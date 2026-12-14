@@ -129,7 +129,8 @@ struct MovementSpeedControl: View {
                     changeTarget(session.usualSpeedMPH(for: mode))
                 } label: {
                     Label("Reset to \(usualSpeed)", systemImage: "arrow.counterclockwise")
-                        .font(.subheadline.weight(.medium)).frame(minHeight: 44)
+                        .font(.subheadline.weight(.medium)).frame(minHeight: 48)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.borderless)
                 .disabled(!session.canEditRouteMovement)
