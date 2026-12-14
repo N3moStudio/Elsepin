@@ -1,5 +1,29 @@
 # Elsepin Change Ledger
 
+## Route controls review · 14 December 2026
+
+- [A · a5427d7](https://github.com/N3moStudio/Elsepin/actions/runs/49403713012)
+  passed all six selected simulator tests. This option keeps Jump to a stop
+  visible, folds the speed graph away and uses a compact menu for traffic.
+- [B · d22128e](https://github.com/N3moStudio/Elsepin/actions/runs/49404774251)
+  passed nine of eleven selected tests on iOS 27.2. The drag test passed on
+  retry. The two reminder tests reached the editor but iOS rejected the save.
+  This option gives more space to the map, highlights the next missing place
+  and shows four traffic choices together.
+- [Combined · 5fe4332](https://github.com/N3moStudio/Elsepin/actions/runs/49406770755)
+  passed both traffic tests, including turning off simulated traffic during
+  a drive. The compact Reset hit area measured 42.25 points under scaling.
+  The next revision raises the frame to 48 while keeping the 44-point test.
+- The combined checkout passed 920 Linux-compatible Swift tests and 162 Python
+  checks. The native workflow for 5fe4332 passed all 940 Swift tests on macOS.
+  Eight tests cover the new traffic behavior. The simulator-only reminder
+  diagnostic in 59ccced reports the error stage, domain and code.
+- [Reset recheck](https://github.com/N3moStudio/Elsepin/actions/runs/49411255508) — Awaiting simulator results at the time of this note.
+- [Reminder checks on macOS 26](https://github.com/N3moStudio/Elsepin/actions/runs/49412311047) — Awaiting simulator results at the time of this note.
+- [Reminder checks with Xcode 27](https://github.com/N3moStudio/Elsepin/actions/runs/49412316327) — Awaiting simulator results at the time of this note.
+- Simulator checks do not establish on-device notification delivery, pairing,
+  battery impact or the accuracy of a simulated traffic pattern in the real world.
+
 ## Repository move · 14 December 2026
 
 - The app, guides and release workflows now share the N3mo Studio releases
