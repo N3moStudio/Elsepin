@@ -28,6 +28,8 @@ struct TripCheckpoint: Codable, Equatable {
     // Omitted by earlier checkpoints. A manual drive must retain the map so
     // switching back after recovery needs neither a network nor a new import.
     var manualDriveMPH: Double?
+    // Only this interrupted journey retains the exact simulated waits.
+    var traffic: DriveTraffic? = nil
 
     var isValid: Bool {
         guard version == 1, let length = trip.validatedTrack?.length else { return false }
@@ -43,7 +45,8 @@ struct TripCheckpoint: Codable, Equatable {
             guard manualDriveMPH.isFinite, TravelMode.drive.speedRangeMPH.contains(manualDriveMPH),
                   roadLimits?.zones.isEmpty == false else { return false }
         }
-        return stops.isValid(for: trip.stops, at: metres) && (roadLimits?.zones.isEmpty != false || roadLimits?.isValid(length: length) == true)
+        if let traffic, !traffic.valid(length: length, planned: trip.stops) { return false }
+        return stops.isValid(for: traffic?.combined(with: trip.stops) ?? trip.stops, at: metres) && (roadLimits?.zones.isEmpty != false || roadLimits?.isValid(length: length) == true)
     }
 
     /// One route per recovery store. Repeated snapshots share immutable array

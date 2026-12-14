@@ -11,7 +11,7 @@ struct RouteTimingProfile {
     var seconds: Double { samples.last?.seconds ?? 0 }
 
     init(track: RouteTrack, mode: TravelMode, speed: Double, smooth: Bool,
-         stops: [RouteStop], sections: [RouteTravelSection], limits: RoadSpeedProfile? = nil) {
+         stops: [RouteStop], sections: [RouteTravelSection], limits: RoadSpeedProfile? = nil, pace: DriveTraffic.Pace? = nil) {
         let speed = speed.isFinite && speed > 0 ? speed : mode.baseSpeed
         let sections = RouteTravelSection.valid(sections, length: track.length) ? sections : []
         let movementBoundaries: [Double] = zip(sections, sections.dropFirst()).compactMap { section, next in
@@ -25,7 +25,8 @@ struct RouteTimingProfile {
             let section = RouteTravelSection.current(in: sections, at: distance)
             let target = section?.metresPerSecond ?? speed
             guard (section?.mode ?? mode) == .drive else { return target }
-            return min(target, limits?.limit(at: distance) ?? target)
+            let limit = limits?.limit(at: distance)
+            return pace?.speed(at: distance, cruise: target, limit: limit) ?? min(target, limit ?? target)
         }
         func intervals() -> [Double] {
             guard let limits else { return boundaries }
@@ -33,7 +34,7 @@ struct RouteTimingProfile {
                 .filter { $0 > 0 && $0 <= track.length }.sorted()
         }
         var output = [Sample(metres: 0, seconds: 0)]
-        if !smooth {
+        if !smooth && pace == nil {
             restart = nil
             // Cruise is normally exact. Closely spaced mandatory writes can
             // take longer than distance / speed even on a perfect connection.
@@ -63,7 +64,7 @@ struct RouteTimingProfile {
             return
         }
         let motion = RouteMotion(track: track)
-        restart = RestartApproach(track: track, motion: motion, mode: mode, cruise: speed, sections: sections, boundaries: boundaries, limits: limits)
+        restart = RestartApproach(track: track, motion: motion, mode: mode, cruise: speed, sections: sections, boundaries: boundaries, limits: limits, pace: pace)
         var position = 0.0, elapsed = 0.0, velocity = 0.0
         var boundaryIndex = 0, turnIndex = 0
         // Bound work for pathological imported paths. Long straight sections
@@ -77,14 +78,17 @@ struct RouteTimingProfile {
             while turnIndex < motion.turns.count, motion.turns[turnIndex].metres < position - 10 { turnIndex += 1 }
             let lookAhead = RouteMotion.lookAhead(cruise: cruise, mode: currentMode)
             let nextTurn = turnIndex < motion.turns.count ? motion.turns[turnIndex].metres : end
-            let change = currentMode == .drive ? limits?.nextChange(after: position) ?? end : end
+            let change = currentMode == .drive
+                ? min(limits?.nextChange(after: position) ?? end, pace?.nextChange(after: position) ?? end) : end
             let straight = min(end, nextTurn, change) - lookAhead - position
-            let capped = currentMode == .drive ? min(cruise, limits?.limit(at: position) ?? cruise) : cruise
+            let cap = currentMode == .drive ? limits?.limit(at: position) : nil
+            let capped = currentMode == .drive
+                ? (pace?.speed(at: position, cruise: cruise, limit: cap) ?? min(cruise, cap ?? cruise)) : cruise
             if abs(velocity - capped) < 0.000001, straight > capped {
                 elapsed += straight / capped
                 position += straight
             } else {
-                let target = motion.target(cruise: cruise, position: position, stopAt: end, mode: currentMode, speed: velocity, limits: limits)
+                let target = motion.target(cruise: cruise, position: position, stopAt: end, mode: currentMode, speed: velocity, limits: limits, pace: pace)
                 let step = RouteMotion.step(speed: velocity, target: target, remaining: end - position,
                                             mode: currentMode, smooth: true)
                 guard step.metres > 0 else { break }
@@ -188,10 +192,11 @@ struct RouteTimingProfile {
         let sections: [RouteTravelSection]
         let boundaries: [Double]
         let limits: RoadSpeedProfile?
+        let pace: DriveTraffic.Pace?
         private let lock = NSLock()
         private var last: (maneuver: Double, seconds: Int, start: Double)?
 
-        init(track: RouteTrack, motion: RouteMotion, mode: TravelMode, cruise: Double, sections: [RouteTravelSection], boundaries: [Double], limits: RoadSpeedProfile?) {
+        init(track: RouteTrack, motion: RouteMotion, mode: TravelMode, cruise: Double, sections: [RouteTravelSection], boundaries: [Double], limits: RoadSpeedProfile?, pace: DriveTraffic.Pace?) {
             self.track = track
             self.motion = motion
             self.mode = mode
@@ -199,6 +204,7 @@ struct RouteTimingProfile {
             self.sections = sections
             self.boundaries = boundaries
             self.limits = limits
+            self.pace = pace
         }
 
         func start(before maneuver: Double, seconds: Int) -> Double {
@@ -218,7 +224,7 @@ struct RouteTimingProfile {
                     let section = RouteTravelSection.current(in: sections, at: position)
                     let mode = section?.mode ?? self.mode
                     let target = motion.target(cruise: section?.metresPerSecond ?? cruise,
-                                               position: position, stopAt: end, mode: mode, speed: velocity, limits: limits)
+                                               position: position, stopAt: end, mode: mode, speed: velocity, limits: limits, pace: pace)
                     let step = RouteMotion.step(speed: velocity, target: target, remaining: end - position,
                                                 mode: mode, smooth: true)
                     position = track.nextWrite(from: position, toward: min(end, position + step.metres))
@@ -238,6 +244,7 @@ final class RouteTimingCache {
     private struct Key: Equatable {
         let routeID: UUID
         let limitsID: UUID?
+        let pace: DriveTraffic.Pace?
         let mode: TravelMode
         let speed: Double
         let smooth: Bool
@@ -248,12 +255,12 @@ final class RouteTimingCache {
     private let lock = NSLock()
     func profile(routeID: UUID, track: RouteTrack, mode: TravelMode, speed: Double,
                  smooth: Bool, stops: [RouteStop], sections: [RouteTravelSection],
-                 limits: RoadSpeedProfile? = nil) -> RouteTimingProfile {
-        let key = Key(routeID: routeID, limitsID: limits?.id, mode: mode, speed: speed, smooth: smooth, stops: stops, sections: sections)
+                 limits: RoadSpeedProfile? = nil, pace: DriveTraffic.Pace? = nil) -> RouteTimingProfile {
+        let key = Key(routeID: routeID, limitsID: limits?.id, pace: pace, mode: mode, speed: speed, smooth: smooth, stops: stops, sections: sections)
         lock.lock()
         if let stored, stored.key == key { lock.unlock(); return stored.profile }
         lock.unlock()
-        let profile = RouteTimingProfile(track: track, mode: mode, speed: speed, smooth: smooth, stops: stops, sections: sections, limits: limits)
+        let profile = RouteTimingProfile(track: track, mode: mode, speed: speed, smooth: smooth, stops: stops, sections: sections, limits: limits, pace: pace)
         lock.lock(); stored = (key, profile); lock.unlock()
         return profile
     }

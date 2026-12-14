@@ -90,6 +90,12 @@ struct RouteStopProgress: Equatable, Codable {
         currentID = nil
         remainingSeconds = 0
     }
+    mutating func discardDelays(_ delays: [RouteStop]) {
+        for delay in delays {
+            if currentID == delay.id { finish() }
+            completed.remove(delay.id)
+        }
+    }
     func remainingWait(in stops: [RouteStop]) -> Double {
         stops.reduce(0) { sum, stop in
             if completed.contains(stop.id) { return sum }
@@ -247,7 +253,7 @@ struct RouteMotion {
 
     func target(cruise: Double, position: Double, stopAt: Double, mode: TravelMode,
                 speed: Double = 0, seconds: Double = MovementPlaybackClock.routeInterval,
-                limits: RoadSpeedProfile? = nil) -> Double {
+                limits: RoadSpeedProfile? = nil, pace: DriveTraffic.Pace? = nil) -> Double {
         let braking = Self.braking(for: mode)
         let dt = MovementPlaybackClock.travelTime(for: seconds, interval: MovementPlaybackClock.routeInterval)
         // Choose a speed for the END of this tick. Include distance travelled
@@ -263,6 +269,9 @@ struct RouteMotion {
         if mode == .drive, let limits {
             target = limits.target(from: position, through: min(stopAt, position + lookAhead),
                                    cruise: target, allowance: allowance)
+        }
+        if mode == .drive, let pace {
+            target = min(target, pace.speed(at: position, cruise: cruise, limit: limits?.limit(at: position)))
         }
         var low = 0, high = turns.count
         while low < high {

@@ -47,7 +47,9 @@ struct RoutePlacesEditor: View {
             } footer: {
                 VStack(alignment: .leading, spacing: 16) {
                     Label(finish, systemImage: "flag.checkered").lineLimit(2)
-                    Text("Drag the handles to change the order. Waits and incoming speeds move with each stop. Apply finds new directions.")
+                    Text(stops == original
+                         ? "Drag a handle to move a stop with its speed and wait."
+                         : "Tap Apply to update directions.")
                 }
             }
             .elsepinSettingsRows()

@@ -515,7 +515,7 @@ final class SpoofSession: ObservableObject {
             linkedTrip: activeSavedTripID) : nil
         recovery.save(TripCheckpoint(trip: trip, metres: progress.travelledMetres, stops: stopProgress,
                                     confirmedAt: confirmedAt, savedAt: Date(), arrival: arrivalChoice,
-                                    roadLimits: route.roadLimits, manualDriveMPH: route.manualDriveMPH),
+                                    roadLimits: route.roadLimits, manualDriveMPH: route.manualDriveMPH, traffic: route.traffic),
                       resumeAutomatically: routeActive && !routePaused, pauseID: pauseID, force: force)
     }
 
@@ -765,10 +765,10 @@ final class SpoofSession: ObservableObject {
               journey.state == .moving || journey.state == .waiting else { return nil }
         let moving = route.movingEstimate(mode: travelMode, speed: cruiseSpeed(for: travelMode),
                                          smooth: currentSmoothMovement, from: journey.travelledMetres)
-        return moving + stopProgress.remainingWait(in: route.stops)
+        return moving + stopProgress.remainingWait(in: route.playbackStops)
     }
 
-    var currentStop: RouteStop? { activeRoute?.stops.first { $0.id == stopProgress.currentID } }
+    var currentStop: RouteStop? { activeRoute?.playbackStops.first { $0.id == stopProgress.currentID } }
     func continueFromStop() {
         DeveloperLogStore.shared.record("continue_from_stop_tapped")
         guard currentStop != nil, canEditRouteMovement, isSpoofing else { return }
@@ -1274,7 +1274,7 @@ final class SpoofSession: ObservableObject {
                         stopProgress = restore.stops
                         jumpUndo = nil
                     } else {
-                        stopProgress.seek(to: target, stops: activeRoute?.stops ?? plan.stops)
+                        stopProgress.seek(to: target, stops: activeRoute?.playbackStops ?? plan.playbackStops)
                         jumpUndo = RouteJumpUndo(routeID: plan.id, metres: previousPosition, wasPaused: seek.wasPaused,
                             stops: previousStops, expiresAt: Date().addingTimeInterval(RouteJumpUndo.duration))
                     }
@@ -1302,7 +1302,7 @@ final class SpoofSession: ObservableObject {
                     resetMovementClock()
                     continue
                 }
-                if let next = stopProgress.next(in: activeRoute?.stops ?? plan.stops), next.metres <= progress.travelledMetres + 0.01 {
+                if let next = stopProgress.next(in: activeRoute?.playbackStops ?? plan.playbackStops), next.metres <= progress.travelledMetres + 0.01 {
                     if stopProgress.currentID != next.id {
                         stopProgress.arrive(next)
                     }
@@ -1337,11 +1337,13 @@ final class SpoofSession: ObservableObject {
                 // The worker's original plan is immutable. Check the current
                 // route on each step so a manual override takes effect live.
                 let limits = travelMode == .drive ? activeRoute?.appliedRoadLimits : nil
+                let pace = travelMode == .drive ? activeRoute?.traffic?.pace : nil
+                let smoothStep = currentSmoothMovement || pace != nil
                 let cruiseBeforeWait = cruiseSpeed(for: travelMode)
                 let step = clock.routeStep(now: ProcessInfo.processInfo.systemUptime, track: plan.track,
                     from: progress.travelledMetres,
                     cruise: min(cruiseBeforeWait, limits?.limit(at: progress.travelledMetres) ?? cruiseBeforeWait),
-                    smooth: currentSmoothMovement,
+                    smooth: smoothStep,
                     speedChange: limits?.nextChange(after: progress.travelledMetres) ?? .infinity)
                 if step.delay > 0 {
                     do { try await Task.sleep(nanoseconds: UInt64((step.delay * 1_000_000_000).rounded(.up))) } catch { return }
@@ -1356,7 +1358,7 @@ final class SpoofSession: ObservableObject {
                 if routePaused || pendingSeek != nil || sendInFlight || effectivePhase != .active
                     || sampledRevision != speedRevision { continue }
                 guard let current = journey else { return }
-                let routeStops = activeRoute?.stops ?? plan.stops
+                let routeStops = activeRoute?.playbackStops ?? plan.playbackStops
                 let sections = routeSectionSettingsEnabled ? (activeRoute?.movementSections ?? plan.movementSections) : []
                 let sectionEnd = RouteTravelSection.movementEnd(in: sections, at: current.travelledMetres, length: plan.track.length)
                 let cruise = cruiseSpeed(for: travelMode)
@@ -1364,13 +1366,13 @@ final class SpoofSession: ObservableObject {
                 let stopAt = min(nextBoundary?.metres ?? plan.track.length, sectionEnd)
                 let dispatchAt = ProcessInfo.processInfo.systemUptime
                 let elapsed = clock.advance(now: dispatchAt)
-                if currentSmoothMovement, motion == nil { motion = RouteMotion(track: plan.track) }
-                let desired = currentSmoothMovement
+                if smoothStep, motion == nil { motion = RouteMotion(track: plan.track) }
+                let desired = smoothStep
                     ? motion?.target(cruise: cruise, position: current.travelledMetres, stopAt: stopAt, mode: travelMode,
-                                     speed: motionSpeed, seconds: elapsed, limits: limits) ?? cruise
+                                     speed: motionSpeed, seconds: elapsed, limits: limits, pace: pace) ?? cruise
                     : min(cruise, limits?.limit(at: current.travelledMetres) ?? cruise)
                 let movement = RouteMotion.step(speed: motionSpeed, target: desired,
-                    remaining: max(0, stopAt - current.travelledMetres), mode: travelMode, smooth: currentSmoothMovement, seconds: elapsed)
+                    remaining: max(0, stopAt - current.travelledMetres), mode: travelMode, smooth: smoothStep, seconds: elapsed)
                 let intended = current.travelledMetres + movement.metres
                 let endpoint = min(stopAt, step.limit)
                 let target = plan.track.nextWrite(from: current.travelledMetres,
@@ -1392,7 +1394,7 @@ final class SpoofSession: ObservableObject {
                 if DeveloperLogObserver.shared.routeTurnCaptureActive {
                     DeveloperLogObserver.shared.recordRouteTurnWrite(route: plan, from: current.travelledMetres,
                         to: target, dispatch: dispatchAt, accepted: confirmedAt,
-                        interval: acknowledgementInterval, cruise: cruise, smooth: currentSmoothMovement)
+                        interval: acknowledgementInterval, cruise: cruise, smooth: smoothStep)
                 }
                 lastMovementConfirmation = confirmedAt
                 if !routePaused, sampledRevision == speedRevision, movementWaitRevision == waitRevision,
@@ -1551,11 +1553,27 @@ final class SpoofSession: ObservableObject {
     }
     func cruiseSpeed(for mode: TravelMode) -> Double { SpeedConversion.metresPerSecond(mph: speedMPH(for: mode)) }
 
+    func disableTraffic() {
+        guard canEditRouteMovement, let traffic = activeRoute?.traffic else { return }
+        if traffic.delays.contains(where: { $0.id == stopProgress.currentID }) {
+            stopInterval = nil
+            journey?.state = routePaused ? .paused : .moving
+        }
+        stopProgress.discardDelays(traffic.delays)
+        activeRoute?.traffic = nil
+        jumpUndo = nil
+        waitRevision += 1
+        speedRevision += 1
+        routeControls.signal()
+        publishActivity(force: true)
+    }
+
     func changeTravelMode(_ mode: TravelMode, keepCurrentPath: Bool = false) {
         guard canEditRouteMovement else { return }
         guard journey == nil || !travelMode.needsRouteChoice(changingTo: mode) || keepCurrentPath else { return }
         let preserveSpeed = routeSectionSettingsEnabled && mode == travelMode ? plannedSpeedMPH(for: mode) : nil
         let changedMode = mode != travelMode
+        if mode != .drive { disableTraffic() }
         routeSectionSettingsEnabled = false
         activeRoute?.travelSections = []
         sectionSpeedOverrides = [:]
@@ -1576,12 +1594,12 @@ final class SpoofSession: ObservableObject {
               let anchor = route.instructions[stepIndex].jumpAnchor(on: route.track, source: route.source,
                   previousEnd: stepIndex == 0 ? 0 : route.instructions[stepIndex - 1].endDistance) else { return nil }
         let profile = route.timingCache.profile(routeID: route.id, track: route.track, mode: travelMode,
-            speed: cruiseSpeed(for: travelMode), smooth: currentSmoothMovement, stops: route.stops, sections: route.movementSections,
-            limits: route.appliedRoadLimits)
+            speed: cruiseSpeed(for: travelMode), smooth: currentSmoothMovement, stops: route.playbackStops, sections: route.movementSections,
+            limits: route.appliedRoadLimits, pace: route.traffic?.pace)
         guard let candidate = profile.metres(before: anchor.metres, leadSeconds: approach.seconds) else { return nil }
         let previousTurn = route.instructions.prefix(stepIndex).reversed().lazy
             .compactMap { $0.maneuver?.metres }.first { $0 < anchor.metres } ?? 0
-        let previousStop = route.stops.lazy.map { $0.metres }.filter { $0 < anchor.metres }.max() ?? 0
+        let previousStop = route.playbackStops.lazy.map { $0.metres }.filter { $0 < anchor.metres }.max() ?? 0
         return approach.target(candidate: candidate, after: max(previousTurn, previousStop), turn: anchor.metres)
     }
 

@@ -172,6 +172,7 @@ struct MapsRouteImportView: View {
         let indices = link.places.indices
         let places = indices.compactMap { selected[$0] }
         let ready = places.count == indices.count && places.allSatisfy { RoutePoint($0.coordinate).isValid }
+        let next = indices.first { selected[$0] == nil }
         let replacing = planner.destination != nil || !planner.waypoints.isEmpty
         Section {
             if !separateLegs {
@@ -203,12 +204,17 @@ struct MapsRouteImportView: View {
                     }.environment(\.elsepinEditorEmbedded, true)
                 } label: {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(link.places[i] == .plannerStart ? "Start in Elsepin" : title)
-                            .font(.caption).foregroundStyle(.secondary)
-                        Text(locationLabel(i, link: link))
-                            .lineLimit(2)
-                        if selected[i] == nil && !search.isEmpty {
-                            Text("Choose a match").font(.subheadline).foregroundStyle(ElsepinTheme.accent)
+                        if i == next {
+                            Label(i == 0 ? "Choose a start" : "Choose \(title.lowercased())",
+                                  systemImage: "magnifyingglass")
+                                .font(.body.weight(.semibold)).foregroundStyle(ElsepinTheme.accent)
+                            if !search.isEmpty { Text(search).font(.subheadline).lineLimit(2) }
+                        } else {
+                            Text(title).font(.caption).foregroundStyle(.secondary)
+                            Text(locationLabel(i, link: link)).lineLimit(2)
+                            if selected[i] == nil {
+                                Text("Choose a match").font(.subheadline).foregroundStyle(ElsepinTheme.accent)
+                            }
                         }
                     }.frame(minHeight: 44)
                 }.accessibilityIdentifier("maps.place.\(i)")
@@ -216,31 +222,37 @@ struct MapsRouteImportView: View {
                     leg(to: i, in: link)
                 }
             }
-        } footer: {
-            Text("Check the places and travel mode. Apple Maps may choose different roads. Preferences like Avoid tolls don’t transfer.")
         }.elsepinSettingsRows()
 
         Section {
+            if ready {
+                Button {
+                    guard library.isCurrentWorkspace, !session.isBusy, session.journey == nil, !planner.isLoading else { return }
+                    if let accept { accept(.route(places, movement)) }
+                    else {
+                        planner.importDirections(places, movement: movement)
+                        dismiss()
+                    }
+                } label: {
+                    Text(replacing ? "Replace current plan" : "Build route")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(ElsepinActionStyle(kind: .primary))
+                .disabled(!library.isCurrentWorkspace || session.isBusy || session.journey != nil || planner.isLoading)
+                .accessibilityIdentifier("maps.build")
+            }
             if link.isSinglePlace, let accept, let pin = selected[1] {
                 Button { accept(.pin(pin)) } label: {
                     Label("Preview pin", systemImage: "mappin").frame(minHeight: 44)
-                }.accessibilityIdentifier("maps.previewPin")
+                }.buttonStyle(.borderless).accessibilityIdentifier("maps.previewPin")
             }
-            Button {
-                guard ready, library.isCurrentWorkspace, !session.isBusy, session.journey == nil, !planner.isLoading else { return }
-                if let accept { accept(.route(places, movement)) }
-                else {
-                    planner.importDirections(places, movement: movement)
-                    dismiss()
-                }
-            } label: {
-                Label(replacing ? "Replace current plan" : "Build route", systemImage: "point.topleft.down.to.point.bottomright.curvepath")
-                    .frame(minHeight: 44)
-            }.disabled(!ready || !library.isCurrentWorkspace || session.isBusy || session.journey != nil || planner.isLoading)
-                .accessibilityIdentifier("maps.build")
             if incoming == nil { Button("Use another link") { review = nil; selected = [:] } }
         } footer: {
-            Text("Review the route in the planner. Nothing starts automatically.")
+            if ready {
+                Text("Review before starting. Apple Maps may change the roads or omit options like Avoid tolls.")
+            } else if link.isSinglePlace {
+                Text("Choose a start for directions or preview just the pin.")
+            }
         }.elsepinSettingsRows()
     }
 }

@@ -226,6 +226,22 @@ final class RoutePlanner: ObservableObject {
         guard !isLoading, selectedID == routeID, draftMode == .drive,
               let index = alternatives.firstIndex(where: { $0.id == routeID }) else { return }
         alternatives[index].roadLimits = profile
+        if let traffic = alternatives[index].traffic {
+            setTraffic(traffic.pace.level, routeID: routeID, seed: traffic.pace.seed)
+        }
+    }
+
+    func setTraffic(_ level: DriveTraffic.Level?, routeID: UUID, seed: UInt32? = nil) {
+        guard !isLoading, selectedID == routeID,
+              let index = alternatives.firstIndex(where: { $0.id == routeID }) else { return }
+        let route = alternatives[index]
+        let traffic = level.map { level in
+            DriveTraffic(level: level, seed: seed ?? route.traffic?.pace.seed ?? .random(in: .min ... .max),
+                         track: route.track, source: route.source, instructions: route.instructions,
+                         planned: route.stops, sections: route.travelSections, limits: route.roadLimits,
+                         fallback: draftMode, speedMPH: draftSpeedMPH)
+        }
+        alternatives[index].traffic = traffic
     }
 
     func setManualDriveMPH(_ mph: Double?, routeID: UUID) {

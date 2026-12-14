@@ -15,11 +15,10 @@ final class DriveModeUITests: XCTestCase {
         add(attachment)
     }
 
-    func testManualSpeedAndReturnToLimits() {
+    private func openDrive() {
         app.launchArguments = ["--elsepin-ui-test", "--stop-wifi", "--tour-simple", "--drive-limit-fixture"]
         app.launchEnvironment["ELSEPIN_TEST_SCENARIO"] = "route-pace-steady"
         app.launch()
-        defer { app.terminate() }
         let spring = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         for title in ["Allow While Using App", "Allow Once", "Allow", "Keep Only While Using"] {
             if spring.buttons[title].exists { spring.buttons[title].tap() }
@@ -30,6 +29,35 @@ final class DriveModeUITests: XCTestCase {
         XCTAssertTrue(drive.waitForExistence(timeout: 10))
         drive.tap()
         XCTAssertTrue(app.navigationBars["Plan a route"].waitForExistence(timeout: 10))
+    }
+
+    func testSimulatedTrafficBeforeStarting() {
+        openDrive()
+        defer { app.terminate() }
+        let control = app.descendants(matching: .any)["route.simulatedTraffic"].firstMatch
+        for _ in 0..<6 {
+            if control.exists && control.isHittable { break }
+            app.swipeUp()
+        }
+        XCTAssertTrue(control.isHittable)
+        control.tap()
+        let heavy = app.buttons["Heavy"].firstMatch
+        XCTAssertTrue(heavy.waitForExistence(timeout: 5))
+        capture("traffic-01-choices")
+        heavy.tap()
+        XCTAssertTrue(app.staticTexts["Speed varies. No simulated stops on this drive."].waitForExistence(timeout: 6))
+        capture("traffic-02-selected")
+        XCTAssertFalse(app.buttons["session.stop"].exists)
+        control.tap()
+        let off = app.buttons["Off"].firstMatch
+        XCTAssertTrue(off.waitForExistence(timeout: 5))
+        off.tap()
+        XCTAssertTrue(app.staticTexts["Speed varies. No simulated stops on this drive."].waitForNonExistence(timeout: 5))
+    }
+
+    func testManualSpeedAndReturnToLimits() {
+        openDrive()
+        defer { app.terminate() }
         let road = app.buttons["route.roadLimits"]
         for _ in 0..<7 {
             if road.exists, road.isHittable, road.frame.maxY < app.buttons["Show route"].frame.minY { break }

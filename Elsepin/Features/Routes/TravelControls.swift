@@ -86,6 +86,7 @@ struct MovementSpeedControl: View {
     @EnvironmentObject private var session: SpoofSession
     @EnvironmentObject private var preferences: SessionPreferences
     @State private var editedManualRoute: UUID?
+    @State private var showMotionOptions = false
     private var mode: TravelMode { session.travelMode }
 
     private func changeTarget(_ mph: Double) {
@@ -100,12 +101,11 @@ struct MovementSpeedControl: View {
     private func driveSpeedDetail(at metres: Double, manual: Bool) -> String {
         let limit = session.activeRoute?.roadLimits?.limit(at: metres)
         let mapped = limit.map { preferences.speedUnit.formatted(mph: SpeedConversion.mph(metresPerSecond: $0)) }
-        let context = mapped.map { "Mapped limit · \($0)." } ?? "No speed limit data here."
-        if manual { return "\(context) Your manual target applies to all driving sections." }
-        if let limit, let mapped, DriveSpeedSummary.capsTarget(session.speedMPH(for: .drive), limit: limit) {
-            return "The recorded limit caps your target at \(mapped)."
-        }
-        return "\(context) Your target speed applies."
+        if manual { return "Manual speed on all driving sections." }
+        guard let mapped, let limit else { return "No limit here. Using your target." }
+        return DriveSpeedSummary.capsTarget(session.speedMPH(for: .drive), limit: limit)
+            ? "Limited to \(mapped) here." : "Road limit here · \(mapped)"
+
     }
 
     var body: some View {
@@ -136,19 +136,31 @@ struct MovementSpeedControl: View {
             .accessibilityValue(usualSpeed)
             .accessibilityIdentifier("movement.resetSpeed")
             if session.journey != nil {
-                Toggle("Smooth route movement", isOn: Binding(get: { session.currentSmoothMovement },
-                    set: { session.setCurrentRouteSmoothing($0) }))
-                    .font(.subheadline)
-                    .disabled(!session.canEditRouteMovement)
-                Text(mode == .drive ? "Brake for turns and stops, then accelerate gradually. This route only." : "This route only.").font(.caption).foregroundStyle(.secondary)
-            }
-            if session.routeSectionSettingsEnabled && !manual {
-                Text("Speed applies to this section. Mode applies to the rest of the route.")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-            if session.journey != nil {
-                RecentRouteSpeedLabel(showTitle: true)
-                    .font(.caption).foregroundStyle(.secondary)
+                if let traffic = session.activeRoute?.traffic {
+                    HStack {
+                        Text("\(traffic.pace.level.title) · Simulated traffic").font(.subheadline)
+                        Spacer()
+                        Button("Turn off") { session.disableTraffic() }
+                            .buttonStyle(.borderless).frame(minHeight: 44)
+                            .disabled(!session.canEditRouteMovement)
+                            .accessibilityLabel("Turn off simulated traffic")
+                    }
+                }
+                DisclosureGroup("Movement details", isExpanded: $showMotionOptions) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        if session.activeRoute?.traffic == nil {
+                            Toggle("Smooth route movement", isOn: Binding(get: { session.currentSmoothMovement },
+                                set: { session.setCurrentRouteSmoothing($0) }))
+                                .disabled(!session.canEditRouteMovement)
+                        } else {
+                            Text("Traffic varies your pace below the target and adds smooth braking.")
+                        }
+                        if session.routeSectionSettingsEnabled && !manual {
+                            Text("Speed changes this section. Mode changes the rest of the route.")
+                        }
+                        RecentRouteSpeedLabel(showTitle: true)
+                    }.font(.footnote).padding(.top, 6)
+                }.font(.subheadline).frame(minHeight: 44)
             } else if session.joystickActive {
                 Text("Push farther for more speed, up to your target. Release to stop moving.")
                     .font(.caption).foregroundStyle(.secondary)
@@ -168,7 +180,7 @@ struct MovementControlsSheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section { RouteModeMenu(); MovementSpeedControl() }.elsepinSettingsRows()
+                Section { HStack { Text("Travel mode"); Spacer(); RouteModeMenu() }; MovementSpeedControl() }.elsepinSettingsRows()
                 if session.routeRerouting {
                     Section {
                         ProgressView("Finding your new route…")

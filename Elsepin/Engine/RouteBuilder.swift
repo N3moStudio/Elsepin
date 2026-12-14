@@ -16,6 +16,7 @@ extension TripCheckpoint {
         guard var route = trip.plannedRoute else { return nil }
         route.roadLimits = roadLimits
         route.manualDriveMPH = manualDriveMPH
+        route.traffic = traffic
         return route
     }
 }
@@ -33,7 +34,16 @@ struct PlannedRoute: Identifiable {
     let appleTravelTime: TimeInterval?
     let instructions: [RouteInstruction]
     let calculatedAt: Date
-    var stops: [RouteStop] = []
+    var stops: [RouteStop] = [] {
+        didSet { combinedStops = traffic?.combined(with: stops) }
+    }
+    var traffic: DriveTraffic? = nil {
+        didSet { combinedStops = traffic?.combined(with: stops) }
+    }
+    // User stops stay editable and are the only stops saved in the library.
+    // Merge only on edits, never in the route worker or at preview frame rate.
+    private(set) var combinedStops: [RouteStop]? = nil
+    var playbackStops: [RouteStop] { combinedStops ?? stops }
     var storedMode: TravelMode? = nil
     var travelSections: [RouteTravelSection] = [] {
         didSet {
@@ -110,10 +120,11 @@ struct PlannedRoute: Identifiable {
     }
     func movingEstimate(mode: TravelMode, speed: Double, smooth: Bool, from metres: Double = 0) -> Double {
         timingCache.profile(routeID: id, track: track, mode: mode, speed: driveSpeed(fallback: speed, mode: mode),
-                            smooth: smooth, stops: stops, sections: movementSections, limits: appliedRoadLimits).remaining(from: metres)
+                            smooth: smooth, stops: playbackStops, sections: movementSections,
+                            limits: appliedRoadLimits, pace: traffic?.pace).remaining(from: metres)
     }
     func estimate(mode: TravelMode, speed: Double, smooth: Bool) -> Double {
-        movingEstimate(mode: mode, speed: speed, smooth: smooth) + stops.reduce(0) { $0 + $1.waitSeconds }
+        movingEstimate(mode: mode, speed: speed, smooth: smooth) + playbackStops.reduce(0) { $0 + $1.waitSeconds }
     }
 }
 

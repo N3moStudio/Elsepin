@@ -571,9 +571,6 @@ struct RoutePlannerSheet: View {
                     }
                 }
                 Spacer(minLength: 0)
-                if !hasJourney {
-                    Text("Edit").font(.subheadline.weight(.medium)).foregroundStyle(ElsepinTheme.accent)
-                }
                 Image(systemName: "chevron.right").font(.caption2).foregroundStyle(.tertiary)
                 }.frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
             }.disabled(!hasJourney && planner.selectedID == nil)
@@ -680,8 +677,13 @@ struct RoutePlannerSheet: View {
         if advancedExpanded {
             Section {
                 if !hasJourney {
-                    Toggle("Smooth route movement", isOn: $planner.draftSmoothMovement)
-                    if planner.draftMode == .drive {
+                    if route?.traffic != nil {
+                        Label("Simulated traffic includes smooth turns and braking.", systemImage: "car")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    } else {
+                        Toggle("Smooth route movement", isOn: $planner.draftSmoothMovement)
+                    }
+                    if planner.draftMode == .drive, route?.traffic == nil {
                         Text("Ease into turns, brake at stops and speed up again on straights.")
                             .font(.footnote).foregroundStyle(.secondary)
                     }
@@ -1015,6 +1017,26 @@ struct RoutePlannerSheet: View {
                     Text(JourneyText.duration(route.estimate(mode: displayMode, speed: SpeedConversion.metresPerSecond(mph: displaySpeed), smooth: displaySmooth))).font(.title3.weight(.semibold))
                 }.frame(maxWidth: .infinity, alignment: .leading)
             }.padding(.vertical, 5)
+            if !hasJourney, !nextRouteMode, displayMode == .drive,
+               route.travelSections.allSatisfy({ $0.mode == .drive }) {
+                Picker("Simulated traffic", selection: Binding<DriveTraffic.Level?>(
+                    get: { route.traffic?.pace.level },
+                    set: { planner.setTraffic($0, routeID: route.id) })) {
+                    Text("Off").tag(DriveTraffic.Level?.none)
+                    ForEach(DriveTraffic.Level.allCases, id: \.self) { level in
+                        Text(level.title).tag(Optional(level))
+                    }
+                }
+                .pickerStyle(.menu)
+                .disabled(planner.isLoading)
+                .accessibilityIdentifier("route.simulatedTraffic")
+                if let traffic = route.traffic {
+                    let count = traffic.delays.count
+                    Text(count == 0 ? "Speed varies. No simulated stops on this drive."
+                         : "Speed varies · \(count) simulated \(count == 1 ? "stop" : "stops") on this drive.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+            }
             if displayMode == .drive, !nextRouteMode {
                 if !hasJourney {
                     NavigationLink {

@@ -7,6 +7,8 @@ struct RoadLimitsView: View {
     @EnvironmentObject private var preferences: SessionPreferences
     @State private var showFiles = false
     @State private var cachedCount = 0
+    @State private var showMapSettings = false
+    @State private var confirmRemoval = false
     @State private var notice: String?
     @State private var request: Request?
 
@@ -35,18 +37,20 @@ struct RoadLimitsView: View {
                             CoverageBar(profile: profile, length: length)
                                 .equatable().frame(height: 7).clipShape(Capsule())
                             let missing = max(0, length - profile.coveredMetres)
-                            Text(missing > 0.001 ? "\(distance(missing)) without speed limit data" : "Mapped for the entire route")
-                                .font(.footnote).foregroundStyle(.secondary)
+                            if missing > 0.001 {
+                                Text("\(distance(missing)) without limits · Using your target")
+                                    .font(.footnote).foregroundStyle(.secondary)
+                                    .accessibilityIdentifier("roadLimits.gap")
+                            } else {
+                                Text("Mapped for the entire route").font(.footnote).foregroundStyle(.secondary)
+                            }
                         } else {
-                            Label("No speed limit data", systemImage: "speedometer").font(.headline)
-                                .accessibilityIdentifier("roadLimits.noData")
-                            Text("Set your target speed for this drive.")
+                            Text("Choose your speed").font(.headline)
+                            Text("No mapped limits yet. Set a target or add a road map.")
                                 .font(.subheadline).foregroundStyle(.secondary)
+                                .accessibilityIdentifier("roadLimits.noData")
                         }
                     }.padding(.vertical, 5)
-                }.elsepinSettingsRows()
-
-                Section {
                     VStack(alignment: .leading, spacing: 4) {
                         if profile?.zones.isEmpty == false {
                             DriveSpeedPicker(manual: Binding(get: { route.manualDriveMPH != nil }, set: { enabled in
@@ -61,23 +65,27 @@ struct RoadLimitsView: View {
                                     planner.setManualDriveMPH(target, routeID: routeID)
                                 } else { planner.draftSpeedMPH = target }
                             }), mode: .drive)
-                        Text(route.manualDriveMPH != nil
-                             ? "This target replaces road limits on all driving sections until you switch back."
-                             : !route.travelSections.isEmpty
-                             ? "Custom sections keep their own speeds. Lower mapped limits still apply."
-                             : profile == nil ? "You can also change this while driving."
-                             : "Used where limits are missing. Lower mapped limits still apply.")
-                            .font(.footnote).foregroundStyle(.secondary)
+                        if route.manualDriveMPH != nil {
+                            Text("Manual speed replaces limits on all driving sections.")
+                                .font(.footnote).foregroundStyle(.secondary)
+                        } else if !route.travelSections.isEmpty {
+                            Text("Sections with custom speeds keep them.")
+                                .font(.footnote).foregroundStyle(.secondary)
+                        } else if profile != nil {
+                            Text("Lower mapped limits apply.").font(.footnote).foregroundStyle(.secondary)
+                        }
                     }.padding(.vertical, 3)
                 }.elsepinSettingsRows()
 
-                if let profile {
-                    RoadLimitDistances(profile: profile, length: length, target: route.manualDriveMPH ?? planner.draftSpeedMPH,
-                                       unit: preferences.speedUnit, manual: route.manualDriveMPH != nil)
-                }
                 Section {
                     if let profile {
-                        LabeledContent(cachedCount > 1 ? "Oldest map date" : "Map date", value: profile.mapDate)
+                        NavigationLink("Limits by distance") {
+                            List {
+                                RoadLimitDistances(profile: profile, length: length,
+                                    target: route.manualDriveMPH ?? planner.draftSpeedMPH,
+                                    unit: preferences.speedUnit, manual: route.manualDriveMPH != nil)
+                            }.elsepinSettingsScreen().navigationTitle("Limits by distance")
+                        }
                         Button("Turn off for this route") { set(nil) }
                             .disabled(request != nil)
                             .accessibilityIdentifier("roadLimits.turnOff")
@@ -89,37 +97,51 @@ struct RoadLimitsView: View {
                             Button(cachedCount == 1 ? "Use saved road map" : "Use \(cachedCount) saved road maps") {
                                 request = Request(sources: nil)
                             }.accessibilityIdentifier("roadLimits.useSaved")
+                        } else if cachedCount == 0 {
+                            Button("Choose road map") { showFiles = true }
+                                .accessibilityIdentifier("roadLimits.choose")
                         }
-                        Button(cachedCount > 0 ? "Choose another map" : "Choose road map") { showFiles = true }
-                            .accessibilityIdentifier("roadLimits.choose")
                         if let notice { Text(notice).font(.footnote).foregroundStyle(.secondary) }
+                    }
+                    DisclosureGroup("Map settings & credits", isExpanded: $showMapSettings) {
+                        if cachedCount > 0 {
+                            Button("Choose another map") { showFiles = true }
+                                .disabled(request != nil).accessibilityIdentifier("roadLimits.choose")
+                        }
+                        if let profile {
+                            LabeledContent(cachedCount > 1 ? "Oldest map date" : "Map date", value: profile.mapDate)
+                        }
+                        Text("Choose up to 128 .elspeeds files totaling 4 GB. Matching stays on this iPhone. Reapply maps after reopening or rebuilding a route. A successful match replaces saved maps. Keep the originals in Files.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                        Link("MotoSema road data", destination: URL(string: "https://motosema.com/documents-and-data")!)
+                        Link("Open Database License (ODbL)", destination: URL(string: "https://opendatacommons.org/licenses/odbl/1-0/")!)
+                        if cachedCount > 0 {
+                            Button("Remove saved maps", role: .destructive) { confirmRemoval = true }
+                                .disabled(request != nil)
+                                .accessibilityIdentifier("roadLimits.remove")
+                                .confirmationDialog("Remove saved maps from this iPhone?", isPresented: $confirmRemoval, titleVisibility: .visible) {
+                                    Button("Remove saved maps", role: .destructive) {
+                                        guard library.isCurrentWorkspace, request == nil else { return }
+                                        do {
+                                            try files.clear()
+                                            cachedCount = 0
+                                            set(nil)
+                                        } catch {
+                                            cachedCount = files.savedCount
+                                            notice = "Couldn’t remove the saved maps. Try again."
+                                        }
+                                    }
+                                    Button("Cancel", role: .cancel) {}
+                                }
+                        }
                     }
                 } header: {
                     Text("Road maps")
                 } footer: {
-                    Text("Select .elspeeds files for the states you need. Matching stays on this iPhone. Reapply saved maps when you reopen or rebuild a route.")
-                }.elsepinSettingsRows()
-
-                Section {
-                    Link("© OpenStreetMap contributors", destination: URL(string: "https://www.openstreetmap.org/copyright")!)
-                    Link("MotoSema road data", destination: URL(string: "https://motosema.com/documents-and-data")!)
-                    Link("Open Database License (ODbL)", destination: URL(string: "https://opendatacommons.org/licenses/odbl/1-0/")!)
-                    if cachedCount > 0 {
-                        Button(cachedCount == 1 ? "Remove saved road map" : "Remove saved road maps", role: .destructive) {
-                            do {
-                                try files.clear()
-                                cachedCount = 0
-                                set(nil)
-                            } catch {
-                                cachedCount = files.savedCount
-                                notice = "Couldn’t remove the saved maps. Try again."
-                            }
-                        }
-                        .disabled(request != nil)
-                        .accessibilityIdentifier("roadLimits.remove")
+                    VStack(alignment: .leading, spacing: 4) {
+                        if cachedCount == 0 { Text("Choose an .elspeeds file from Files.") }
+                        Link("© OpenStreetMap contributors", destination: URL(string: "https://www.openstreetmap.org/copyright")!)
                     }
-                } footer: {
-                    Text("Maps can miss directional or timed limits. Choose up to 128 files totaling 4 GB. A successful match replaces saved maps. Keep the originals in Files.")
                 }.elsepinSettingsRows()
             } else {
                 Text("The route changed. Return to the planner to match the new route.")

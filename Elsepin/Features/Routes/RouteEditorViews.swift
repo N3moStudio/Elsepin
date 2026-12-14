@@ -39,6 +39,7 @@ struct RoutePracticeSheet: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var preview = RouteRehearsal()
     @State private var curve: PracticeCurve?
+    @State private var showDetails = false
     private var shouldPlay: Bool { scenePhase == .active && preview.isPlaying }
 
     var body: some View {
@@ -65,7 +66,7 @@ struct RoutePracticeSheet: View {
                     }
                 }
                 .mapStyle(.standard(elevation: .flat)).mapControlVisibility(.hidden)
-                .frame(height: typeSize.isAccessibilitySize ? 220 : 240)
+                .frame(height: typeSize.isAccessibilitySize ? 220 : 304)
                 .clipShape(RoundedRectangle(cornerRadius: 18)).padding(.horizontal)
                 .accessibilityLabel("Route preview with an orange dot")
                 if let curve { controls(curve).padding(.horizontal) }
@@ -79,7 +80,8 @@ struct RoutePracticeSheet: View {
             .task(id: route.id) {
                 let profile = route.timingCache.profile(routeID: route.id, track: route.track, mode: mode,
                     speed: route.driveSpeed(fallback: speed, mode: mode), smooth: smooth,
-                    stops: route.stops, sections: route.movementSections, limits: route.appliedRoadLimits)
+                    stops: route.playbackStops, sections: route.movementSections, limits: route.appliedRoadLimits,
+                    pace: route.traffic?.pace)
                 curve = PracticeCurve(timing: profile, length: route.track.length)
             }
             .task(id: shouldPlay) {
@@ -90,7 +92,7 @@ struct RoutePracticeSheet: View {
                     let now = ProcessInfo.processInfo.systemUptime
                     if shouldPlay {
                         preview.advance(seconds: now - last, length: route.track.length, speed: speed,
-                                        sections: route.movementSections, stops: route.stops,
+                                        sections: route.movementSections, stops: route.playbackStops,
                                         mode: mode, limits: route.appliedRoadLimits, timing: curve.timing)
                     }
                     last = now
@@ -105,18 +107,77 @@ struct RoutePracticeSheet: View {
     }
     private func controls(_ curve: PracticeCurve) -> some View {
         VStack(spacing: 10) {
-            speedPreview(curve)
+            let pace = curve.timing.previewPace(at: preview.metres)
+            let waiting = route.playbackStops.first { $0.id == preview.waitingID }
+            let mph = waiting == nil ? SpeedConversion.mph(metresPerSecond: pace.speed) : 0
+            HStack {
+                Text(preferences.speedUnit.formatted(mph: mph))
+                    .font(.title3.weight(.semibold)).monospacedDigit()
+                    .accessibilityIdentifier("route.preview.speed")
+                Spacer()
+                Text(waiting?.name ?? (preview.metres == 0 && !preview.isPlaying ? "Ready" : curve.label(for: pace.state)))
+                    .font(.subheadline).foregroundStyle(.secondary)
+                    .accessibilityIdentifier("route.preview.phase")
+            }
             Slider(value: Binding(get: { preview.metres }, set: {
-                preview.seek(to: $0, length: route.track.length, stops: route.stops)
+                preview.seek(to: $0, length: route.track.length, stops: route.playbackStops)
             }), in: 0...max(1, route.track.length))
                 .tint(.orange)
                 .accessibilityLabel("Preview position")
                 .accessibilityValue(JourneyText.distance(preview.metres) + " from start")
             HStack {
-                Text(currentMode.title)
+                if let traffic = route.traffic {
+                    Text("\(traffic.pace.level.title) · Simulated traffic")
+                } else {
+                    Text(currentMode.title)
+                }
                 Spacer()
                 Text("\(JourneyText.distance(preview.metres)) of \(JourneyText.distance(route.track.length))")
             }.font(.caption).foregroundStyle(.secondary)
+            if preview.waitingID != nil {
+                HStack {
+                    Text("\(StopDuration.formatted(ceil(preview.waitingSeconds))) remaining").font(.caption)
+                    Spacer()
+                    Button { preview.skipWait() } label: {
+                        Text("Skip wait").padding(.horizontal, 8).frame(minHeight: 44).contentShape(Rectangle())
+                    }.buttonStyle(.plain)
+                }
+            }
+            HStack(spacing: 12) {
+                Button {
+                    if preview.metres >= route.track.length && preview.waitingID == nil {
+                        let rate = preview.rate
+                        preview.reset()
+                        preview.rate = rate
+                    }
+                    preview.isPlaying.toggle()
+                } label: {
+                    Label(preview.isPlaying ? "Pause preview" : "Play preview",
+                          systemImage: preview.isPlaying ? "pause.fill" : "play.fill")
+                        .frame(maxWidth: .infinity, minHeight: 48)
+                }.buttonStyle(ElsepinActionStyle(kind: .primary))
+                Menu {
+                    Picker("Preview speed", selection: $preview.rate) {
+                        ForEach([1.0, 10.0, 50.0, 100.0], id: \.self) { rate in
+                            Text("\(Int(rate))×").tag(rate)
+                        }
+                    }
+                } label: {
+                    HStack(spacing: 4) {
+                        Text("\(Int(preview.rate))×").monospacedDigit()
+                        Image(systemName: "chevron.down").font(.caption)
+                    }.frame(minWidth: 50, minHeight: 44)
+                }
+                .accessibilityLabel("Preview speed")
+                .accessibilityValue("\(Int(preview.rate)) times")
+                Button {
+                    let rate = preview.rate
+                    preview.reset()
+                    preview.rate = rate
+                } label: {
+                    Image(systemName: "arrow.counterclockwise").frame(width: 44, height: 44)
+                }.accessibilityLabel("Reset")
+            }
             if !route.stops.isEmpty {
                 Menu {
                     ForEach(route.stops) { stop in
@@ -130,55 +191,19 @@ struct RoutePracticeSheet: View {
                 }
                 .accessibilityHint("Pauses the preview at the selected stop")
             }
-            if preview.waitingID != nil {
-                HStack {
-                    Text("Planned stop · \(StopDuration.formatted(ceil(preview.waitingSeconds))) remaining").font(.caption)
-                    Spacer()
-                    Button { preview.skipWait() } label: {
-                        Text("Skip wait").padding(.horizontal, 8).frame(minHeight: 44).contentShape(Rectangle())
-                    }.buttonStyle(.plain)
-                }
+            Divider()
+            DisclosureGroup("Speed details", isExpanded: $showDetails) {
+                if showDetails { speedDetails(curve).padding(.top, 8) }
             }
-            Picker("Preview speed", selection: $preview.rate) {
-                Text("1×").tag(1.0); Text("10×").tag(10.0); Text("50×").tag(50.0); Text("100×").tag(100.0)
-            }.pickerStyle(.segmented)
-            HStack(spacing: 12) {
-                Button {
-                    if preview.metres >= route.track.length && preview.waitingID == nil { preview.reset() }
-                    preview.isPlaying.toggle()
-                } label: {
-                    Label(preview.isPlaying ? "Pause preview" : "Play preview", systemImage: preview.isPlaying ? "pause.fill" : "play.fill")
-                        .frame(maxWidth: .infinity, minHeight: 48).contentShape(Rectangle())
-                }.buttonStyle(.plain).background(.orange.opacity(0.15), in: RoundedRectangle(cornerRadius: 14))
-                Button { preview.reset() } label: {
-                    Label("Reset", systemImage: "arrow.counterclockwise")
-                        .frame(minWidth: 90, minHeight: 48).contentShape(Rectangle())
-                }.buttonStyle(.plain)
-            }
-            Text(curve.timing.approximatedTail
-                ? "The final stretch is an estimate. Connection delays may change the timing."
-                : smooth ? "This estimate includes acceleration, braking and planned waits. Connection delays can change the timing."
-                         : "Smooth movement is off. The estimate includes section speeds and planned waits.")
-                .elsepinSupportingText(.footnote)
+            .frame(minHeight: 44)
+            .accessibilityIdentifier("route.preview.details")
         }
     }
 
-    private func speedPreview(_ curve: PracticeCurve) -> some View {
+    private func speedDetails(_ curve: PracticeCurve) -> some View {
         let length = route.track.length
         let fraction = preview.metres / length
-        let pace = curve.timing.previewPace(at: preview.metres)
-        let waiting = preview.waitingID != nil
-        let mph = waiting ? 0 : SpeedConversion.mph(metresPerSecond: pace.speed)
-        let readout = preferences.speedUnit.formatted(mph: mph)
         return VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text(readout).font(.title3.weight(.semibold)).monospacedDigit()
-                    .accessibilityIdentifier("route.preview.speed")
-                Spacer()
-                Text(waiting ? "Waiting" : curve.label(for: pace.state))
-                    .font(.subheadline).foregroundStyle(.secondary)
-                    .accessibilityIdentifier("route.preview.phase")
-            }
             VStack(spacing: 5) {
                 PracticeGraph(values: curve.values).equatable().frame(height: 54)
                 if let limits = route.roadLimits {
@@ -192,12 +217,30 @@ struct RoutePracticeSheet: View {
                 }
             }
             .accessibilityHidden(true)
+            Text("The line shows speed by distance. Orange marks your position.")
+                .elsepinSupportingText(.footnote)
             if currentMode == .drive || route.roadLimits != nil {
                 HStack {
                     Text(route.roadLimits?.summary(length: length) ?? "No road limit data")
                     Spacer()
                     Text(limitText)
                 }.font(.caption).foregroundStyle(.secondary)
+            }
+            if let traffic = route.traffic {
+                Text("Simulated delays are estimates for this drive. No live traffic or signal data.")
+                    .elsepinSupportingText(.footnote)
+                if !traffic.delays.isEmpty {
+                    Menu("Jump to a simulated stop") {
+                        ForEach(traffic.delays) { stop in
+                            Button("\(stop.name) · \(JourneyText.distance(stop.metres))") {
+                                preview.seek(to: stop.metres, length: length, stops: route.playbackStops)
+                            }
+                        }
+                    }.frame(minHeight: 44)
+                }
+            }
+            if curve.timing.approximatedTail {
+                Text("The final stretch is an estimate.").elsepinSupportingText(.footnote)
             }
         }
     }
