@@ -1,0 +1,322 @@
+import Combine
+import Foundation
+import Network
+
+@MainActor
+final class SetupConnectionModel: ObservableObject {
+    @Published private(set) var wifiAvailable: Bool?
+    @Published private(set) var wifiInterfaceName: String?
+    @Published private(set) var directWiFiBlock: SetupIssue? = .checkingWiFi
+    var directWiFiBlockReason: String? { directWiFiBlock == .checkingWiFi ? "Checking Wi-Fi…" : directWiFiBlock?.title }
+    var directWiFiReady: Bool { directWiFiBlock == nil }
+    @Published private(set) var tunnelDetected = false
+    @Published private(set) var vpnInstalled = false
+    @Published private(set) var lifecycle = SetupCheckLifecycle() {
+        didSet { DeveloperLogStore.shared.record("setup_check_state", ["state": String(describing: lifecycle.state)]) }
+    }
+    @Published private(set) var nativeCheckOutstanding = false
+    @Published private(set) var didRetry = false
+
+    private var monitor: NWPathMonitor?
+    private var monitorID = UUID()
+    private var refreshTask: Task<Void, Never>?
+    private var timeoutTask: Task<Void, Never>?
+    private var cancellation: SetupConnectionCancellation?
+    private var observedProvider: DevelopmentProvider?
+    private var observedTunnelAddress: String?
+
+    var checking: Bool { lifecycle.state == .checking }
+    var issue: SetupIssue? {
+        if case .failed(let issue) = lifecycle.state { return issue }
+        return nil
+    }
+
+    func startMonitoring(refreshPeriodically: Bool = true) {
+        #if ELSEPIN_UI_TESTING && targetEnvironment(simulator)
+        if ValidationFixture.welcomePairing {
+            wifiAvailable = true
+            refreshTunnel()
+            return
+        }
+        #endif
+        guard monitor == nil else {
+            refreshTunnel()
+            return
+        }
+        if wifiAvailable != nil { wifiAvailable = nil }
+        let id = UUID()
+        monitorID = id
+        // A VPN interface is not evidence of Wi-Fi. Observe Wi-Fi separately.
+        let observer = NWPathMonitor(requiredInterfaceType: .wifi)
+        observer.pathUpdateHandler = { [weak self] path in
+            var available = path.status == .satisfied && path.usesInterfaceType(.wifi)
+            var name = DirectWiFiEndpoint.interface(on: path)
+            #if ELSEPIN_UI_TESTING && targetEnvironment(simulator)
+            if ValidationFixture.directWiFiTest {
+                available = true
+                name = "fixture-wifi"
+            }
+            #endif
+            let wifi = (available, name)
+            Task { @MainActor in
+                guard let self, self.monitorID == id else { return }
+                let (available, name) = wifi
+                if self.wifiInterfaceName != name {
+                    self.wifiInterfaceName = name
+                    self.invalidateIfNeeded(.configurationChanged)
+                }
+                if self.wifiAvailable != available {
+                    self.wifiAvailable = available
+                    if available { self.lifecycle.wifiDidReconnect() }
+                }
+                if !available { self.invalidateIfNeeded(.wifiRequired) }
+                self.refreshTunnel()
+            }
+        }
+        monitor = observer
+        observer.start(queue: DispatchQueue(label: "com.n3mostudio.shift.setup-wifi"))
+        refreshTunnel()
+        // Connection Doctor checks once and relies on path change callbacks.
+        guard refreshPeriodically else { return }
+        refreshTask = Task { [weak self] in
+            while !Task.isCancelled {
+                do { try await Task.sleep(nanoseconds: 1_000_000_000) } catch { return }
+                guard let self else { return }
+                self.refreshTunnel()
+                if case .verified(let date) = self.lifecycle.state,
+                   Date().timeIntervalSince(date) >= SetupReadiness.verificationLifetime {
+                    self.lifecycle.invalidate(.verificationExpired)
+                }
+            }
+        }
+    }
+
+    func stopMonitoring() {
+        monitorID = UUID()
+        monitor?.cancel()
+        monitor = nil
+        refreshTask?.cancel()
+        refreshTask = nil
+        cancelCheck()
+    }
+
+    func refreshTunnel() {
+        #if ELSEPIN_UI_TESTING && targetEnvironment(simulator)
+        if ValidationFixture.welcomePairing {
+            tunnelDetected = true
+            vpnInstalled = true
+            directWiFiBlock = .vpnConflict
+            return
+        }
+        #endif
+        let provider = TunnelConfig.provider
+        let address = TunnelConfig.targetIP
+        if observedProvider != provider || observedTunnelAddress != address {
+            invalidateIfNeeded(.configurationChanged)
+        }
+        observedProvider = provider
+        observedTunnelAddress = address
+        let directIssue = directWiFiIssue
+        if directWiFiBlock != directIssue {
+            directWiFiBlock = directIssue
+            if directIssue == nil, issue == .vpnConflict || issue == .wifiAddressUnavailable {
+                lifecycle = SetupCheckLifecycle()
+            }
+        }
+        // During a trial the previous provider still owns map commands.
+        // Losing the candidate path must invalidate this attempt as well.
+        if let candidate = lifecycle.configuration {
+            if candidate.provider == .directWiFi, let directIssue {
+                invalidateIfNeeded(directIssue)
+            } else if candidate != configuration(provider: candidate.provider, revision: candidate.pairingRevision) {
+                invalidateIfNeeded(.configurationChanged)
+            }
+        }
+        let detected = LocalDevVPN.hasMatchingInterface
+        let installed = LocalDevVPN.isInstalled
+        if detected != tunnelDetected { tunnelDetected = detected }
+        if installed != vpnInstalled { vpnInstalled = installed }
+        // A missing interface hint must not cancel a real connection check.
+    }
+
+    func expireVerification(_ date: Date) {
+        if lifecycle.state == .verified(date) { lifecycle.invalidate(.verificationExpired) }
+    }
+
+    func cancelCheck() {
+        cancellation?.cancel()
+        timeoutTask?.cancel()
+        timeoutTask = nil
+        if checking { lifecycle.invalidate(.cancelled) }
+    }
+
+    func leftForeground() {
+        stopMonitoring()
+        if case .verified = lifecycle.state { lifecycle.invalidate(.verificationExpired) }
+    }
+
+    func canFinish(pairing: PairingStore, session: SpoofSession, now: Date = Date()) -> Bool {
+        let provider = TunnelConfig.provider
+        guard provider != .directWiFi || DirectWiFiEndpoint.selectedInterface == wifiInterfaceName else { return false }
+        return lifecycle.isVerified(now: now, prerequisite: prerequisite(provider: provider, pairing: pairing, session: session),
+                                    configuration: configuration(provider: provider, revision: pairing.revision))
+    }
+
+    func transportDidChange() { invalidateIfNeeded(.configurationChanged) }
+
+    func pairingDidChange() {
+        if issue == .pairingRejected || issue == .pairingRequired {
+            lifecycle.invalidate(.configurationChanged)
+        } else {
+            invalidateIfNeeded(.configurationChanged)
+        }
+    }
+
+    private var directWiFiIssue: SetupIssue? {
+        guard let wifiAvailable else { return .checkingWiFi }
+        guard wifiAvailable else { return .wifiRequired }
+        guard DirectWiFiEndpoint.address(on: wifiInterfaceName) != nil else { return .wifiAddressUnavailable }
+        #if ELSEPIN_TUNNEL_SIGNING_CHECK
+        if DevelopmentTunnelController.shared.isInUse { return .vpnConflict }
+        #endif
+        return LocalDevVPN.hasActiveIPv4Tunnel ? .vpnConflict : nil
+    }
+
+    private func prerequisite(provider: DevelopmentProvider, pairing: PairingStore, session: SpoofSession) -> SetupIssue? {
+        if let issue = SetupReadiness.prerequisite(wifiAvailable: wifiAvailable, tunnelDetected: tunnelDetected,
+            hasPairing: pairing.hasPairingFile, hasSession: session.hasSession || session.isBusy || !session.canChangeTunnelAddress) {
+            return issue
+        }
+        if provider == .directWiFi { return directWiFiIssue }
+        if provider == .builtIn && !TunnelConfig.builtInReady { return .vpnRequired }
+        return nil
+    }
+
+    private func configuration(provider: DevelopmentProvider, revision: UUID) -> SetupConfiguration? {
+        let interface = provider == .directWiFi ? wifiInterfaceName : nil
+        guard let address = TunnelConfig.address(for: provider, wifiInterface: interface) else { return nil }
+        return SetupConfiguration(pairingRevision: revision, tunnelAddress: address, provider: provider, wifiInterface: interface)
+    }
+
+    func startCheck(pairing: PairingStore, session: SpoofSession) {
+        beginCheck(provider: TunnelConfig.provider, pairing: pairing, session: session)
+    }
+
+    func startDoctorCheck(pairing: PairingStore, session: SpoofSession) {
+        guard !session.clearUnconfirmed, !session.restoredRouteAwaitingConnection else { return }
+        beginCheck(provider: TunnelConfig.provider, pairing: pairing, session: session, diagnostic: true)
+    }
+
+    func startDirectWiFiCheck(pairing: PairingStore, session: SpoofSession) {
+        beginCheck(provider: .directWiFi, pairing: pairing, session: session)
+    }
+
+    #if ELSEPIN_TUNNEL_SIGNING_CHECK
+    func startBuiltInCheck(pairing: PairingStore, session: SpoofSession) {
+        beginCheck(provider: .builtIn, pairing: pairing, session: session)
+    }
+    #endif
+
+    private func beginCheck(provider: DevelopmentProvider, pairing: PairingStore, session: SpoofSession,
+                            diagnostic: Bool = false) {
+        DeveloperLogStore.shared.record("setup_check_tapped")
+        refreshTunnel()
+        guard !nativeCheckOutstanding else {
+            lifecycle.invalidate(.previousCheckRunning)
+            return
+        }
+        if didRetry { didRetry = false }
+        if let issue = prerequisite(provider: provider, pairing: pairing, session: session) {
+            lifecycle.invalidate(issue)
+            return
+        }
+        guard let candidate = configuration(provider: provider, revision: pairing.revision) else {
+            lifecycle.invalidate(.configurationChanged)
+            return
+        }
+        if diagnostic, provider == .directWiFi, DirectWiFiEndpoint.selectedInterface != candidate.wifiInterface {
+            lifecycle.invalidate(.configurationChanged)
+            return
+        }
+        let id = lifecycle.begin(configuration: candidate)
+        let token = SetupConnectionCancellation()
+        cancellation = token
+        nativeCheckOutstanding = true
+        let path = pairing.pairingPath
+        timeoutTask?.cancel()
+        timeoutTask = Task { [weak self] in
+            do { try await Task.sleep(nanoseconds: 15_000_000_000) } catch { return }
+            guard let self, self.lifecycle.attemptID == id else { return }
+            token.cancel()
+            self.lifecycle.invalidate(.timedOut)
+        }
+        Task { [weak self] in
+            guard let self else { return }
+            defer {
+                self.nativeCheckOutstanding = false
+                self.timeoutTask?.cancel()
+                self.timeoutTask = nil
+                self.cancellation = nil
+            }
+            @MainActor func stillCurrent() -> Bool {
+                !token.isCancelled && self.lifecycle.attemptID == id
+            }
+            @MainActor func sameConfiguration() -> Bool {
+                let candidateMatches = self.configuration(provider: provider, revision: pairing.revision) == candidate
+                guard diagnostic else { return candidateMatches }
+                return candidateMatches && TunnelConfig.provider == provider &&
+                    (provider != .directWiFi || DirectWiFiEndpoint.selectedInterface == candidate.wifiInterface)
+            }
+            @MainActor func prerequisite() -> SetupIssue? {
+                if diagnostic && (session.clearUnconfirmed || session.restoredRouteAwaitingConnection) {
+                    return .activeSession
+                }
+                return self.prerequisite(provider: provider, pairing: pairing, session: session)
+            }
+            var resultIssue: SetupIssue?
+            for attempt in 0...1 {
+                guard stillCurrent() else { return }
+                if diagnostic {
+                    guard sameConfiguration() else { self.lifecycle.invalidate(.configurationChanged); return }
+                    if let problem = prerequisite() { self.lifecycle.invalidate(problem); return }
+                }
+                let nativeIssue = await LocationEngine.checkConnection(pairingPath: path,
+                    configuration: candidate, cancellation: token)
+                guard stillCurrent() else { return }
+                self.refreshTunnel()
+                guard stillCurrent() else { return }
+                let issue: SetupIssue? = provider == .directWiFi && nativeIssue == .tunnelUnavailable
+                    ? .directWiFiUnavailable : nativeIssue
+                let matching = sameConfiguration()
+                let problem = prerequisite()
+                resultIssue = matching ? (issue ?? problem) : .configurationChanged
+                guard diagnostic, ConnectionDoctor.shouldRetry(issue, retries: attempt,
+                    sameConfiguration: matching, prerequisite: problem) else { break }
+                // Share the original deadline and cancellation token. A dismissed
+                // screen or changed session can never schedule another handshake.
+                self.didRetry = true
+                do { try await Task.sleep(for: .seconds(1)) } catch { return }
+            }
+            self.lifecycle.finish(id, issue: resultIssue, now: Date())
+            guard !diagnostic, resultIssue == nil, provider == .directWiFi || provider == .builtIn else { return }
+            // Save only the interface name. A fresh command resolves the phone's
+            // current address and performs a separate authenticated handshake.
+            self.observedProvider = provider
+            self.observedTunnelAddress = candidate.tunnelAddress
+            UserDefaults.standard.set(candidate.wifiInterface, forKey: DevelopmentProvider.directInterfaceKey)
+            UserDefaults.standard.set(provider.rawValue, forKey: DevelopmentProvider.selectionKey)
+            PhoneLink.disconnect()
+        }
+    }
+
+    private func invalidateIfNeeded(_ issue: SetupIssue) {
+        switch lifecycle.state {
+        case .checking, .verified:
+            cancellation?.cancel()
+            timeoutTask?.cancel()
+            timeoutTask = nil
+            lifecycle.invalidate(issue)
+        case .idle, .failed: break
+        }
+    }
+}

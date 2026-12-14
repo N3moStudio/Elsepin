@@ -1,0 +1,21 @@
+{
+  "name": "Elsepin",
+  "repositoryID": 1435164582,
+  "sourceRepository": "N3moStudio/Elsepin-Releases",
+  "releaseRepository": "N3moStudio/Elsepin-Releases",
+  "primaryIcon": "AppIconPrismJumpgate",
+  "defaultTheme": "porcelain",
+  "version": "2.7.4",
+  "build": 131,
+  "releaseState": "development",
+  "releaseChannel": "stable",
+  "compatibility": {
+    "bundleIdentifier": "com.n3mostudio.shift",
+    "extensionIdentifier": "com.n3mostudio.shift.activity",
+    "shareExtensionIdentifier": "com.n3mostudio.shift.share",
+    "appGroup": "group.com.n3mostudio.shift",
+    "urlScheme": "shift",
+    "backupFormat": "Shift library",
+    "note": "These are installation/data identifiers, not visible branding. Changing them requires a separate migration."
+  }
+}

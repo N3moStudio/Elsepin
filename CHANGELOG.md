@@ -1,6 +1,16 @@
 # Elsepin changelog
 
-Updated through **16 November 2026**, including official build 89.
+## 2.7.4 development · Build 131
+
+A LocalDevVPN interface can have a different address from its destination.
+Elsepin now checks which route iOS selects. You can paste a device tunnel
+address ending in `/32` in Settings. [See the test guide](docs/PHONE-131.md).
+
+[Recent work](docs/CHANGE-LEDGER.md) · [Public releases](https://github.com/N3moStudio/Elsepin-Releases/releases)
+
+## Earlier changelog
+
+Updated through **24 November 2026**, including test build 96 and official build 89.
 **Public release: [2.6.1 (89)](https://github.com/N3moStudio/Elsepin-Releases/releases/tag/v2.6.1).**
 
 [What's new in 2.6.1](docs/CHANGES-SINCE-2.6.0.md) · [Build history](docs/BUILD-HISTORY.md) · [Setup](SETUP.md)
@@ -8,6 +18,74 @@ Updated through **16 November 2026**, including official build 89.
 Earlier entries describe their original development checkpoints. A later build may
 supersede a pending check or an intermediate behavior. The build history records
 successful packages separately from failed attempts and simulator/device evidence.
+
+## Build 96 - phone feedback (23 November 2026)
+
+- Hold the current teleport marker to choose its symbol. Joystick movement starts at the usual speed for its mode. An address can use more lines when it wraps.
+- Starting a route focuses its start or checkpoint. Fit toggles back to detail. Along-route search samples both ends and the middle and makes room for matches across the trip.
+- Import using Files or paste JSON, review the additions, and confirm from the Import button. The solid tab bar reserves space for the last control on pushed screens.
+- Icon changes account for delayed system updates. When changing a leg’s movement mode, choose Keep path or New directions above Speed, then tap Done. Reset review separates what is erased from what you keep.
+- Try the [single-loop GPX](Samples/GPX/Garden-loop.gpx) and [two-section GPX](Samples/GPX/Waterfront-sections.gpx) from Files.
+
+## Build 95 - pairing privacy, backups and route editing (23 November 2026)
+
+- Pairing notification logs keep delivery metadata. Diagnostic exports also redact PINs from earlier pairing notifications. PIN notification cleanup runs independently of Live Activities and checks for stale alerts when the app reopens.
+- Trip-inclusive exports read the saved-trip file before presenting Files. A read failure explains the problem and keeps settings-only export available.
+- Saved-place recovery restores the validated copy shown at confirmation. A route change dismisses an old Add stop confirmation and keeps the replacement route moving.
+- The bundled Nearby cloud helper rechecks the provider before sending each device a location alert.
+
+## Build 94 - saved-route editing fix (22 November 2026)
+
+- Adding a stop from Map search now keeps the original saved-route identity. Save changes updates that route while retaining its favorite status and folder; unsaved routes remain new saves.
+- Native simulator checks passed for saved edits, a full 50-route Library, unsaved routes and cancellation. They reload the saved file and verify that the original identity, favorite and folder survive, with unrelated routes unchanged. All 644 Swift regressions and app/extension compilation passed. Build 94 was verified and delivered privately; no release published.
+
+## Build 93 - integration candidate (21 November 2026)
+
+- Keep a matching live developer connection for native location writes and Stop when the bootstrap network changes. Fresh connections still require a successful probe and handshake; native command failures remain visible. Physical Wi-Fi handoff remains a phone check.
+- Separate adding a stop from saving a pin during route search. Keep the route visible when choosing a search area and fit its full path initially. Include both endpoints when sampling very long routes, with explicit area search for gaps.
+- Compare versions and build numbers so equal or older packages do not trigger an update notice. A higher known build within the same version can be offered; unknown or conflicting build metadata is never guessed. Retain trusted release links and bounded cache/backoff behavior.
+- Synchronize simulator Files selection with delayed Open controls and stage the actual current-run settings export. Preserve file and paste imports, all existing recovery data and historical changelog entries.
+- Clear a cancelled route-edit choice before a fresh search, so it cannot reappear later.
+- Validated with 644 Swift regressions, broad and focused simulator checks, and native app/extension compilation. Build 93 was verified and delivered privately; see the build history. Wi-Fi handoff and real Stop/clear remain phone checks. This entry is not a release announcement.
+
+## Build 92 - review follow-up (18 November 2026)
+
+- Keep all supplied GPX corners while budgeting added interpolation points, so accepted large imports remain saveable. Calculate segment distances once and cache the chosen import preview.
+- Export damaged recovery-history containers immediately. Restore only the chosen copy, keep unrelated originals, and retain complete recent-history recovery data when applying retention limits. Refuse invalid or oversized saved-place restores without trimming their originals.
+- Stop optional energy sampling when developer logging is disabled, skip disabled-log snapshots and unchanged recent-route writes, and clear stale remote-check alerts at startup or explicit disabling without repeated idle cleanup.
+- Check cancellation during XML text/CDATA/end callbacks. Let GPX Files selection accept provider items, with format and size validation still enforced after selection.
+- Preserve copy/paste settings import, existing UI, recovery formats, all historical changelog entries and the production location engine. No hard cap silently removes recovery copies. Storage growth from repeated distinct corruption remains an explicit preservation tradeoff; import UI/energy improvements are not measured battery claims.
+- Native and simulator results will be recorded in BUILD-HISTORY.md after validation. No release publication.
+
+## Unreleased — GPX imports, recovery and optional diagnostics
+
+- Read GPX files off the main thread with bounded reads, cancellation and namespace-aware XML parsing. Review tracks, routes or waypoints before applying; choose separated sections or explicitly connect gaps. Imports never start movement.
+- Keep unreadable saved-place originals, including later damaged copies. Export recovery bytes, restore readable copies or explicitly discard them without deleting readable saved pins. Surface recovery in the Library and Import & export.
+- Stop diagnostic network monitors when recording is off, while preserving background observations when recording is enabled. Ignore stale callbacks and avoid repeated idle remote-notification cleanup.
+- Correct GPX Files registration; preserve settings file import/export and copy/paste. Existing build 90 map gestures and production location engine are unchanged.
+- Added cancellation, stale-result, XML, recovery, lifecycle and native import UI regression coverage. Validated with 625 Swift tests, 27 resource checks, helper tests and five simulator scenarios plus a narrow-screen/large-text recheck. Included in the requested private test build 91; no release publication.
+
+## Build 90 - private test candidate (18 November 2026)
+
+- Fix continuous saved-pin visibility measurement during zoom and rotation.
+- Let a lower-edge hold adjust a saved-pin preview without a trailing tap resetting it.
+- Keep Recently Deleted drag selection alive during list-cell updates; retain text scrolling.
+- Include the reviewed route-leg and pairing cleanup fixes below; preserve historical entries.
+- Pass three focused simulator interaction checks (44362835127), with screenshots inspected. Earlier broad validation passed 17 other UI cases and 589 Swift tests. Physical pairing/spoofing and energy use remain device-only checks.
+- No release publication authorized.
+
+## Unreleased — reviewed fixes (17 November 2026)
+
+- Preserve saved-route editing identity and unchanged long stored paths.
+- Keep each incoming leg's movement mode and speed when reopening or reversing a saved route.
+- Keep split-leg settings consistent when another leg is edited after adding a pause.
+- Release pairing resources if its screen/service disappears; old cleanup cannot stop a newer attempt.
+- Match saved-pin hold areas to centered symbols and the selected pin size.
+- Repair pairing cleanup, pin import metadata, and next-route jump timers.
+- Remember map style; isolate demo widgets and improve large-text actions.
+- Repair interrupted log tails and first-use encrypted push delivery.
+- Add regression coverage. Native/simulator validation is recorded separately.
+- No IPA or release produced. Existing build history remains below.
 
 ## Build 89 - Official 2.6.1 release (16 November 2026)
 
@@ -198,7 +276,7 @@ validation note is superseded by the build 80 receipt above.
   automatic continuation; it is not saved in backups or restored sessions.
 
 Native test/build evidence and phone acceptance are tracked in
-[build history](docs/BUILD-HISTORY.md) and [current work](docs/BUILD-HISTORY.md).
+[build history](docs/BUILD-HISTORY.md) and [current work](docs/CURRENT-WORK.md).
 Final run 43356906705 passed 665 checks and native compilation with no compiler
 warnings/errors. Build 79 test IPA delivered; no release published. Physical
 gesture/layout/provider checks remain separate from automated validation.
@@ -572,7 +650,7 @@ before the successful rebuild. No release or deployment; phone crash acceptance 
 
 ## 2.6.1 (62) — private UI test build — 30 October 2026
 
-Delivered privately to Downloads. Native run 41126221099 (private CI record)
+Delivered privately to Downloads. [Native run 41126221099](https://github.com/N3moStudio/Elsepin/actions/runs/41126221099)
 passed at source `a213d8b37a87759b0db719a9caa2ba571427330e`: 422 Swift, 14 packaging/icon,
 19 Companion and 96 cloud tests (551 total), native app/extension compilation and
 signature/package checks. Both bundles are 2.6.1 (62), SDK 27.1. Download integrity,
@@ -628,7 +706,7 @@ warnings remain; no new UI diagnostics. The release remains an unpublished draft
 - Add a responsive static website with nine interactive theme previews, thirteen icon choices, setup/privacy pages and no tracking or keep-alive requirement. Build assets from an explicit allowlist and reject stale unexpected output.
 - Establish private Elsepin development and a public Elsepin-Releases download/help endpoint. Preserve inherited notices and accurately scope restrictions to identified new original files. Catalog dependencies and compatibility traps in the Product Atlas.
 - Branding follow-up: remove the old product name from the incomplete-backup message and exported diagnostic-log description. Keep old backup formats, storage keys and notification IDs compatible. The public update endpoint returns no official release until one is published. Follow-up validation: 32 backup-import and diagnostic-log tests passed on WSL; no native rebuild or IPA. The first test invocation had a shell-quoting error; rerunning the existing compiled tests with direct argument passing passed.
-- Validation: private Mac run 40442493014 (private CI record) passed 533 automated tests (404 shared Swift, 14 packaging/icon, 19 Windows-helper, 96 cloud-helper) and native app/extension compilation at b5f5b24. Website phone-frame checks at 320/375/430/768 pixels showed no horizontal overflow; all preview images loaded. The static website is live at https://elsepin.onrender.com. Device appearance, provider, battery and accessibility acceptance remain pending. No new IPA or GitHub release.
+- Validation: [private Mac run 40442493014](https://github.com/N3moStudio/Elsepin/actions/runs/40442493014) passed 533 automated tests (404 shared Swift, 14 packaging/icon, 19 Windows-helper, 96 cloud-helper) and native app/extension compilation at b5f5b24. Website phone-frame checks at 320/375/430/768 pixels showed no horizontal overflow; all preview images loaded. The static website is live at https://elsepin.onrender.com. Device appearance, provider, battery and accessibility acceptance remain pending. No new IPA or GitHub release.
 
 
 ### Documentation, workflow and build-record follow-up — 26 October 2026
@@ -654,7 +732,7 @@ warnings remain; no new UI diagnostics. The release remains an unpublished draft
 - Package the full 2.5.8 development work and the additional themes/icons for the requested iPhone test. Build both targets as 58 with stable update-channel metadata so the exact tested artifact can become official after acceptance.
 - Include all six additional light/dark themes, four optional icons, the compact cloud/Nearby setup and website, opt-in place alerts, interruption-safe tray/joystick behavior, reset options and Recently Deleted bulk selection described below.
 - Draft the complete release notes while native CI runs. Keep the public release unpublished until the maintainer reports successful device testing; no helper deployment is part of this build.
-- Validation: Mac run 40414605689 (historical record) passed all 526 tests, native app/extension compilation and IPA packaging in 4m 9s. The downloaded build-58 IPA passed independent integrity/identity/resource checks and matches the Actions checksum. Exact evidence is in the Shift Change Ledger. Find My People remains unavailable; real provider and physical-device acceptance are pending.
+- Validation: [Mac run 40414605689](https://github.com/N3moStudio/Shift/actions/runs/40414605689) passed all 526 tests, native app/extension compilation and IPA packaging in 4m 9s. The downloaded build-58 IPA passed independent integrity/identity/resource checks and matches the Actions checksum. Exact evidence is in the Shift Change Ledger. Find My People remains unavailable; real provider and physical-device acceptance are pending.
 
 ## Unreleased — additional themes and icons — 26 October 2026
 
@@ -670,7 +748,7 @@ warnings remain; no new UI diagnostics. The release remains an unpublished draft
 - Keep the app as the full Shift edition with its existing names, identity, routes, driving, saved library, import/export and widgets. No branding changes or plan restrictions are part of this merge.
 - Point current app/website setup links and hosting instructions to `main`, and regenerate the matching source-only helper archive so deleting the old branches does not break the guide.
 - Preserve unfinished Find My People protocol research and unrelated prototypes in verified local recovery snapshots; they are not included in the app or public merge.
-- Validation: Mac run 40398031406 (historical record) passed all 524 tests and native app/extension compilation on source `6e0244a`; packaging and upload were disabled. Device/provider and battery acceptance remain separate.
+- Validation: Mac run [40398031406](https://github.com/N3moStudio/Shift/actions/runs/40398031406) passed all 524 tests and native app/extension compilation on source `6e0244a`; packaging and upload were disabled. Device/provider and battery acceptance remain separate.
 - Retire the old development/test branches after verification. Keep version 2.5.8 (57) and the prerelease channel in source; no release, tag, IPA distribution or hosted deployment is created. Published v2.5.7 remains unchanged.
 
 ## 2.5.8 (57) — requested test build — 25 October 2026
@@ -682,7 +760,7 @@ warnings remain; no new UI diagnostics. The release remains an unpublished draft
 - Package the matching source-only cloud helper and guide. Mac run 40259930059 passed all 524 tests, compiled the app and extension with Xcode 27.1, and produced the test IPA in 5m 42s. Independently verify build 57, the prerelease channel, icons, helper contents and the downloaded checksum against GitHub. Save the IPA, helper and setup/test checklist to Downloads; exact evidence and remaining device/provider checks are in the Change Ledger.
 
 
-Dates below use America/Los_Angeles. The [Elsepin Change Ledger](docs/BUILD-HISTORY.md)
+Dates below use America/Los_Angeles. The [Elsepin Change Ledger](docs/CHANGE-LEDGER.md)
 maps each build to its changes, source owners, validation and distribution status.
 
 ## Unreleased — lightweight cloud setup and Nearby alerts — 25 October 2026
@@ -798,7 +876,7 @@ maps each build to its changes, source owners, validation and distribution statu
 
 - Enter route-stop waits in seconds (0–3,600), including stops under a minute.
 - Choose mph or km/h throughout planning, movement controls, saved trips and history. Conversion uses exact factors; stored trip speeds keep full precision and remain backward compatible.
-- Give Shift an independent app/extension bundle ID and app group, and stop claiming Locus's URL scheme. See [migration notes](SETUP.md) before installing.
+- Give Shift an independent app/extension bundle ID and app group, and stop claiming Locus's URL scheme. See [migration notes](docs/TESTING-2.5.md) before installing.
 - Open session details from notification taps, suppress duplicate foreground connection banners, and offer connection details from session alerts.
 - Validate pairing candidates with the engine decoder before replacing the installed file.
 - Default detailed logging to off on fresh installs and scale the About title with Dynamic Type.
@@ -1113,4 +1191,4 @@ remain intact. This changelog does not claim those foundations were created by
 N3mo Studio or invent a release number for that starting snapshot.
 
 The original binary dependency remains bundled; no new vendor-engine rewrite
-is part of this history. See [credits and scope](LICENSES.txt).
+is part of this history. See [credits and scope](NOTICE.md).

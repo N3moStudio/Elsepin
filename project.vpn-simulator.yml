@@ -1,0 +1,46 @@
+name: ElsepinVPNProbe
+options:
+  deploymentTarget:
+    iOS: "18.0"
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    CODE_SIGN_STYLE: Manual
+    CODE_SIGN_IDENTITY: "-"
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    SUPPORTED_PLATFORMS: iphonesimulator
+    TARGETED_DEVICE_FAMILY: "1"
+targets:
+  ElsepinVPNProbe:
+    type: application
+    platform: iOS
+    sources:
+      - Validation/TunnelProbe/Host
+      - DevelopmentTunnelCheck/Host/DevelopmentTunnelController.swift
+      - DevelopmentTunnelCheck/Shared
+    dependencies:
+      - target: ElsepinTunnelCheckProvider
+        embed: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.n3mostudio.elsepin.validation.vpn
+        CODE_SIGN_ENTITLEMENTS: DevelopmentTunnelCheck/Host.entitlements
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+  ElsepinTunnelCheckProvider:
+    type: app-extension
+    platform: iOS
+    sources:
+      - DevelopmentTunnelCheck/Provider
+      - Shared/LocalPhonePackets.swift
+      - DevelopmentTunnelCheck/Shared
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.n3mostudio.elsepin.validation.vpn.tunnelcheck
+        CODE_SIGN_ENTITLEMENTS: DevelopmentTunnelCheck/Provider.entitlements
+        INFOPLIST_FILE: DevelopmentTunnelCheck/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        APPLICATION_EXTENSION_API_ONLY: YES
+        SKIP_INSTALL: YES

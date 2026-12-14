@@ -1,0 +1,105 @@
+name: Build Elsepin private test IPA
+
+on:
+  workflow_dispatch:
+    inputs:
+      local_extension:
+        description: Include the experimental phone-only VPN extension
+        type: boolean
+        default: false
+      recipient_certificate:
+        description: Base64 PEM public certificate for encrypted IPA pickup
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: xcode-27
+    timeout-minutes: 30
+    env:
+      ELSEPIN_LOCAL_EXTENSION: ${{ inputs.local_extension }}
+      PICKUP_NUMBER: '131'
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/website/
+      - name: Prepare the public encryption recipient
+        env:
+          RECIPIENT: ${{ inputs.recipient_certificate }}
+        run: |
+          set -euo pipefail
+          python3 -c 'import base64, os, pathlib; pathlib.Path(os.environ["RUNNER_TEMP"], "recipient.pem").write_bytes(base64.b64decode(os.environ["RECIPIENT"], validate=True))'
+          "$(brew --prefix openssl@3)/bin/openssl" x509 -in "$RUNNER_TEMP/recipient.pem" -checkend 0 -noout
+      - name: Verify app and extension identities
+        run: python3 scripts/check_app_identity.py
+      - name: Verify source-only helper downloads
+        run: python3 scripts/package_helpers.py --check
+      - name: Test IPA validation and icon sources
+        run: python3 -m unittest discover -s scripts/tests -p 'test_*.py' -v
+      - name: Show Apple toolchain
+        run: |
+          xcodebuild -version
+          if ! xcrun --sdk iphoneos metal --version; then
+            xcodebuild -downloadComponent MetalToolchain
+          fi
+      - name: Install project generator
+        run: brew install xcodegen
+      - name: Test Windows and cloud Find My helpers
+        run: |
+          python3 -m venv "$RUNNER_TEMP/findmy-qa"
+          "$RUNNER_TEMP/findmy-qa/bin/python" -m pip install -r CloudFindMy/requirements.txt
+          "$RUNNER_TEMP/findmy-qa/bin/python" -m unittest discover -s Companion -p "test_*.py" -v
+          "$RUNNER_TEMP/findmy-qa/bin/python" -m unittest discover -s CloudFindMy -p "test_*.py" -v
+      - name: Test status, privacy, and route rules
+        run: swift test
+      - name: Generate and build app with Live Activity extension
+        id: ipa
+        run: bash scripts/build-ipa.sh
+      - name: Verify the Metal library and encrypt the checked IPA
+        env:
+          IPA: ${{ steps.ipa.outputs.ipa_path }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib, os, pathlib, plistlib, zipfile
+          ipa = pathlib.Path(os.environ['IPA'])
+          with zipfile.ZipFile(ipa) as package:
+              root = 'Payload/Elsepin.app/'
+              build = os.environ['PICKUP_NUMBER']
+              version = '2.7.4'
+              targets = [root, root + 'PlugIns/ElsepinActivity.appex/', root + 'PlugIns/ElsepinShare.appex/']
+              if os.environ['ELSEPIN_LOCAL_EXTENSION'] == 'true':
+                  targets.append(root + 'PlugIns/ElsepinTunnelCheckProvider.appex/')
+              extensions = {f[:-len('Info.plist')] for f in package.namelist() if f.endswith('.appex/Info.plist')}
+              assert extensions == set(targets[1:]), 'Unexpected extension set'
+              for bundle in targets:
+                  info = plistlib.loads(package.read(bundle + 'Info.plist'))
+                  assert info['CFBundleVersion'] == build, 'Unexpected test build number'
+                  assert info['CFBundleShortVersionString'] == version, 'Unexpected version'
+                  print(info['CFBundleIdentifier'], info['CFBundleShortVersionString'], info['CFBundleVersion'])
+              app = package.read(root + 'Elsepin')
+              assert b'SIMULATOR TEST DATA' not in app, 'Simulator fixture in app'
+              assert b'_ep_phone_link_start' in app and b'_ep_phone_link_stop' in app, 'WireGuard helper missing'
+              metal = package.read(root + 'default.metallib')
+              assert metal[:4] == b'MTLB' and b'elsepinRefraction' in metal, 'Missing native glass shader'
+          print('Verified IPA SHA-256:', hashlib.sha256(ipa.read_bytes()).hexdigest())
+          PY
+          "$(brew --prefix openssl@3)/bin/openssl" cms -encrypt -binary -aes-256-gcm \
+            -in "$IPA" -outform DER -out "$RUNNER_TEMP/Elsepin-$PICKUP_NUMBER.cms" \
+            -recip "$RUNNER_TEMP/recipient.pem" -keyopt rsa_padding_mode:oaep -keyopt rsa_oaep_md:sha256
+      - name: Keep the encrypted pickup for one day
+        uses: actions/upload-artifact@v7
+        with:
+          name: elsepin-${{ env.PICKUP_NUMBER }}-encrypted
+          path: ${{ runner.temp }}/Elsepin-${{ env.PICKUP_NUMBER }}.cms
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 1

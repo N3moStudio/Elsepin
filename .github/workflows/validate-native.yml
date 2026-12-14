@@ -1,0 +1,671 @@
+name: Validate Elsepin (no IPA)
+run-name: Validate Elsepin · ${{ inputs.ui_focus || 'all' }}
+on:
+  workflow_dispatch:
+    inputs:
+      ui_focus:
+        description: Run all validation, or a focused simulator recheck
+        type: choice
+        options: [all, recovery-130, phone-polish, phone-regression-127, widgets, wireguard, phone-connections, phone-review, question-push, sand, session-safety, safety-recheck, turn-review, pin-and-directions, build-119-map, build-119-files, build-119-motion, search, home, pins, routes, route-search, route-identity, review-fixes, backups, imports, import-text, phone-recheck, route-text, everyday, cellular-stop, map-feedback, route-history-backup, drive-and-import, road-limits, design-review, guided-welcome, native-polish, build-117, phone-settings, phone-trips, phone-legal, phone-regression, route-card, single]
+        default: all
+      ui_test:
+        description: Use Class/testMethod for single, or an optional comma-separated subset for recovery-130
+        type: string
+        default: ''
+      validate_device:
+        description: Also run full regressions and compile the device app for a focused UI run
+        type: boolean
+        default: false
+      simulator_runner:
+        description: Simulator toolchain (production compilation always uses Xcode 27)
+        type: choice
+        options: [xcode-27, macos-26]
+        default: xcode-27
+      simulator_runtime:
+        description: Optional installed iOS version for a focused runtime comparison (for example 27.1)
+        type: string
+        default: ''
+permissions:
+  contents: read
+jobs:
+  wireguard:
+    name: WireGuard profile and local connection
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/website/
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.26.x'
+          cache-dependency-path: scripts/phone-link-check/go.sum
+      - name: Prepare the production Swift profile generator and pinned Rust toolchain
+        run: |
+          set -euo pipefail
+          mkdir -p .build/phone-link-check
+          swiftc Shared/SetupReadiness.swift scripts/phone-link-check/profile/main.swift -o .build/phone-link-check/check-profile
+          version=$(awk -F'"' '/^channel/ {print $2}' Vendor/RouteIndex/rust-toolchain.toml)
+          rustup toolchain install "$version" --profile minimal
+          echo "RUSTUP_TOOLCHAIN=$version" >> "$GITHUB_ENV"
+          echo "CARGO_TARGET_DIR=$PWD/.build/phone-link-check" >> "$GITHUB_ENV"
+      - name: Test peer authentication, packet limits and clean shutdown
+        run: |
+          cargo test --locked --manifest-path Vendor/RouteIndex/Cargo.toml
+          cargo build --locked --release --manifest-path Vendor/RouteIndex/Cargo.toml
+      - name: Verify 48 end-to-end exchanges with wireguard-go over loopback
+        working-directory: scripts/phone-link-check
+        run: |
+          set -euo pipefail
+          go mod download
+          go mod verify
+          go run -mod=readonly -ldflags="-buildid=$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" .
+          echo "Passed four synthetic client profiles and 48 local TCP round trips. Physical iPhone pairing and VPN activation still need hardware." >> "$GITHUB_STEP_SUMMARY"
+  python-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/website/
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install Python test dependencies
+        run: |
+          pip install -r Companion/requirements.txt -r CloudFindMy/requirements.txt
+      - name: Run Companion and CloudFindMy unit tests
+        run: |
+          python3 -m unittest discover -s Companion -p "test_*.py" -v
+          python3 -m unittest discover -s CloudFindMy -p "test_*.py" -v
+  regression-device:
+    if: github.event_name != 'workflow_dispatch' || inputs.ui_focus == 'all' || inputs.validate_device
+    runs-on: xcode-27
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/website/
+      - name: Toolchain and native dependencies
+        run: |
+          xcodebuild -version
+          brew install xcodegen xcbeautify
+          mkdir -p .build/validation-evidence
+          file Vendor/idevice/libidevice_ffi.a | tee .build/validation-evidence/vendor-library.txt
+      - name: Resource and regression checks
+        shell: bash
+        run: |
+          set -o pipefail
+          python3 scripts/check_app_identity.py
+          python3 scripts/check_appearance.py
+          python3 scripts/package_helpers.py --check
+          python3 -m unittest discover -s scripts/tests -v 2>&1 | tee .build/validation-evidence/resource-tests.log
+          swift test 2>&1 | tee .build/validation-evidence/swift-tests.log
+      - name: Compile production app and extension without packaging
+        shell: bash
+        run: |
+          set -o pipefail
+          xcodegen generate
+          cp Elsepin.xcodeproj/project.pbxproj .build/validation-evidence/generated-project.pbxproj
+          xcodebuild -project Elsepin.xcodeproj -scheme Elsepin -configuration Release \
+            -destination 'generic/platform=iOS' -derivedDataPath .build/device-validation \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY='' build \
+            2>&1 | tee .build/validation-evidence/device-build.log | xcbeautify
+          test -d .build/device-validation/Build/Products/Release-iphoneos/Elsepin.app/PlugIns/ElsepinActivity.appex
+          if strings .build/device-validation/Build/Products/Release-iphoneos/Elsepin.app/Elsepin | grep -F 'SIMULATOR TEST DATA'; then
+            echo 'Test-only fixture leaked into production binary'; exit 1
+          fi
+          test -z "$(find . -name '*.ipa' -print -quit)"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: device-validation-evidence
+          path: .build/validation-evidence
+          retention-days: 7
+  simulator:
+    runs-on: ${{ inputs.simulator_runner || 'xcode-27' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: ${{ fromJSON((!inputs.ui_focus || inputs.ui_focus == 'all') && '["flows","other"]' || inputs.ui_focus == 'session-safety' && '["onboarding","tour","session"]' || '["focused"]') }}
+    env:
+      ELSEPIN_VALIDATE_TUNNEL_CONTROLS: ${{ inputs.ui_focus == 'phone-connections' && '1' || '0' }}
+      VALIDATE_HOME_WIDGET: ${{ matrix.suite == 'other' || inputs.ui_focus == 'recovery-130' || inputs.ui_focus == 'phone-polish' || inputs.ui_focus == 'phone-regression-127' || inputs.ui_focus == 'widgets' || startsWith(inputs.ui_test, 'MapShareUITests/') || startsWith(inputs.ui_test, 'LockWidgetUITests/') || startsWith(inputs.ui_test, 'MyWidgetUITests/') || (inputs.ui_test == 'ElsepinFlowUITests/testWidgetFromHomeScreenGallery' || inputs.ui_test == 'ElsepinFlowUITests/testMyWidgetFromHomeScreenGallery') }}
+      VALIDATE_WIREGUARD_PROFILE: ${{ matrix.suite == 'onboarding' || matrix.suite == 'flows' || inputs.ui_focus == 'wireguard' || inputs.ui_test == 'ElsepinFlowUITests/testWireGuardProfileExport' }}
+    # Both full suites exercise slow first boots and can include XCTest retries.
+    timeout-minutes: ${{ matrix.suite == 'focused' && 55 || 90 }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/website/
+      - name: Portable Swift regressions
+        if: '!inputs.validate_device'
+        run: swift test
+      - name: Prepare isolated simulator project
+        env:
+          VALIDATION_RUNTIME_VERSION: ${{ inputs.simulator_runtime }}
+        run: |
+          if ! xcrun --sdk iphonesimulator metal --version; then
+            xcodebuild -downloadComponent MetalToolchain
+          fi
+          brew install xcodegen xcbeautify
+          python3 -m venv .build/validation-venv
+          .build/validation-venv/bin/pip install 'PyYAML==6.0.2'
+          .build/validation-venv/bin/python scripts/make_validation_project.py
+          xcodegen generate --spec project.validation.json
+          python3 scripts/prepare_validation_simulator.py
+      - name: Compile isolated simulator app and UI tests
+        shell: bash
+        run: |
+          set -o pipefail
+          mkdir -p .build/simulator-evidence
+          signing=(CODE_SIGNING_ALLOWED=NO)
+          if [[ "$VALIDATE_WIREGUARD_PROFILE" == true || "$VALIDATE_HOME_WIDGET" == true ]]; then
+            # Keychain and App Group access require an identity. Only the disposable
+            # simulator target gets local ad-hoc signing. No team or certificate.
+            signing=(CODE_SIGNING_ALLOWED=YES 'CODE_SIGN_IDENTITY=-')
+          fi
+          xcodebuild -project ElsepinValidation.xcodeproj -scheme Elsepin -configuration Debug \
+            -destination "platform=iOS Simulator,id=$VALIDATION_SIMULATOR" \
+            -derivedDataPath .build/simulator-validation \
+            -parallel-testing-enabled NO "${signing[@]}" build-for-testing \
+            2>&1 | tee .build/simulator-evidence/simulator-build.log | xcbeautify
+      - name: Check backup format and import rules
+        if: inputs.ui_focus == 'backups'
+        run: |
+          set -o pipefail
+          swift test --filter 'Backup|LibraryMerge|ShiftAppearanceTests' 2>&1 | tee .build/simulator-evidence/backup-rules.log
+      - name: Verify disposable simulator startup
+        timeout-minutes: 15
+        run: |
+          python3 -c 'import os, subprocess; subprocess.run(["xcrun", "simctl", "boot", os.environ["VALIDATION_SIMULATOR"]], check=True, timeout=180)'
+          python3 -c 'import os, subprocess; subprocess.run(["xcrun", "simctl", "bootstatus", os.environ["VALIDATION_SIMULATOR"], "-b"], check=True, timeout=660)'
+          # XCTest owns display/launch and captures app interaction screenshots.
+          # A preliminary SpringBoard image is not an app validation requirement.
+      - name: Compare optimized offline road matching on the simulator
+        if: inputs.ui_focus == 'road-limits' || inputs.ui_focus == 'drive-and-import'
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          set -euo pipefail
+          # The UI target is Debug. Measure the same matcher separately with
+          # optimizations, linked to the simulator app's release Rust archive.
+          tool="$RUNNER_TEMP/road-speed-sim"
+          log=.build/simulator-evidence/road-speed-sim.log
+          swiftc -parse-as-library -O -D ELSEPIN_REQUIRE_RUST -D ELSEPIN_SIMULATOR_BENCHMARK \
+            -I Vendor/RouteIndex/include -sdk "$(xcrun --sdk iphonesimulator --show-sdk-path)" \
+            -target "$(uname -m)-apple-ios18.0-simulator" \
+            Shared/RouteGeometry.swift Shared/RoadSpeedLimits.swift Tests/RoadSpeedBenchmarkTests.swift \
+            .build/simulator-validation/Build/Products/Debug-iphonesimulator/libelsepin_route_index.a \
+            -o "$tool"
+          codesign --force --sign - "$tool"
+          xcrun simctl spawn "$VALIDATION_SIMULATOR" "$tool" 2>&1 | tee "$log"
+          grep -q '^ROAD_BENCH status=passed' "$log"
+          {
+            echo '### Offline road matching on iOS Simulator'
+            echo 'Optimized builds, synthetic routes, matching time only. No timing threshold.'
+            echo '~~~'
+            grep '^ROAD_BENCH' "$log"
+            echo '~~~'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Run focused native UI checks
+        shell: bash
+        env:
+          UI_FOCUS: ${{ inputs.ui_focus }}
+          UI_TEST: ${{ inputs.ui_test }}
+          SIMULATOR_SUITE: ${{ matrix.suite }}
+          TEST_RUNNER_ELSEPIN_HOME_WIDGET: ${{ (inputs.ui_test == 'ElsepinFlowUITests/testWidgetFromHomeScreenGallery' || inputs.ui_test == 'ElsepinFlowUITests/testMyWidgetFromHomeScreenGallery') && '1' || '' }}
+          TEST_RUNNER_ELSEPIN_REAL_UNINSTALL: ${{ inputs.ui_focus == 'phone-legal' && '1' || '' }}
+        run: |
+          set -o pipefail
+          test_selection=()
+          # Use exclusions only for class-wide runs that also exclude individual methods.
+          exclude_other_classes() {
+            for file in Validation/UITests/*UITests.swift; do
+              class=$(basename "$file" .swift)
+              if [[ "$class" != "$1" ]]; then
+                test_selection+=("-skip-testing:ElsepinValidationUITests/$class")
+              fi
+            done
+          }
+          if [[ "$SIMULATOR_SUITE" == flows ]]; then
+            exclude_other_classes ElsepinFlowUITests
+            # Explicit text-size focuses and individual tests can still select these cases.
+            enlarged_text_methods=(
+              testInlineLegPathChoiceResetsAndBackDiscardsAtLargestText
+              testComparisonCardsRemainReadableAtAccessibilityTextSize
+              testMapOptionsLargeTextPreservesStyleAndPresentation
+              testLargestTextRouteJumpWithoutMapGesture
+              testLargestTextLongRouteAndWrappedControls
+              testTurnByTurnPreviewAndStepDistanceAtLargestText
+              testDarkAccessibilityFallbackPausedAtLargestText
+              testFirstLaunchCanDeferSetupAndSaveASearchedPinAtLargestText
+              testLibraryLongNamesLargeDark
+              testInterfaceScalePreservesAccessibilityTextAndControls
+              testDroppedPinAddressSpacingAtLargestTextSize
+            )
+            for method in "${enlarged_text_methods[@]}"; do
+              test_selection+=("-skip-testing:ElsepinValidationUITests/ElsepinFlowUITests/$method")
+            done
+          elif [[ "$SIMULATOR_SUITE" == other ]]; then
+            test_selection+=("-skip-testing:ElsepinValidationUITests/ElsepinFlowUITests")
+            test_selection+=("-skip-testing:ElsepinValidationUITests/ElsepinImportUITests/testNarrowLargeTextDarkImportControlsRemainReachable")
+          elif [[ "$UI_FOCUS" == single || ( "$UI_FOCUS" == recovery-130 && -n "$UI_TEST" ) ]]; then
+            # Recheck specific flows together using one simulator build.
+            if [[ "$UI_FOCUS" == single ]]; then
+              selected_tests=("$UI_TEST")
+            else
+              [[ "$UI_TEST" =~ ^[A-Za-z0-9_/]+(,[A-Za-z0-9_/]+)*$ ]] || exit 1
+              IFS=, read -ra selected_tests <<< "$UI_TEST"
+            fi
+            for test_path in "${selected_tests[@]}"; do
+              if [[ ! "$test_path" =~ ^((Elsepin(Flow|Backup|Import)|Session(Safety|MapEvidence)|LockWidget|MyWidget|MapShare|DriveMode|Doctor|PlannerPolish|Schedule)UITests)/(test[A-Za-z0-9_]+)$ ]]; then
+                echo "Choose an Elsepin UI test as Class/testMethod"; exit 1
+              fi
+              # Split the validated class/method without depending on nested
+              # capture-group numbers in the list of supported test classes.
+              test_file="Validation/UITests/${test_path%%/*}.swift"
+              method="${test_path#*/}"
+              grep -Eq "func[[:space:]]+${method}[(]" "$test_file" || { echo "Unknown test method"; exit 1; }
+              test_selection+=("-only-testing:ElsepinValidationUITests/$test_path")
+            done
+          elif [[ "$UI_FOCUS" == recovery-130 ]]; then
+            for suite in ScheduleUITests DoctorUITests MyWidgetUITests MapShareUITests; do
+              test_selection+=("-only-testing:ElsepinValidationUITests/$suite")
+            done
+            test_selection+=("-only-testing:ElsepinValidationUITests/ElsepinBackupUITests/testSelectiveWidgetImportLeavesUncheckedPinEmpty")
+            for method in testMapAndMovementShowsUndoAndPower testUndoTeleportRequiresConfirmationAndDoesNotChain testUnconfirmedClearStopsLocallyAndOffersRetryWithoutRepeatAlert testSavedRouteStartsFromPreviewAndReconnectsPaused testTripHistoryExcludesSavedRoutePreviews testMapsReviewSavesMixedLegsInOneBuild testMapsLinkReviewBuildsOneDriveWithoutStarting testSimpleUnmappedDriveLetsYouSetSpeedFromTheMap testConfirmedRoutePlaybackTracksSelectedPaceAndResume testRouteRestartsMovementClockAfterTimedStop testWidgetGridOpensTheSelectedPin testSavedLegModeAndCustomSpeedsSurviveReopening; do
+              test_selection+=("-only-testing:ElsepinValidationUITests/ElsepinFlowUITests/$method")
+            done
+          elif [[ "$UI_FOCUS" == phone-polish ]]; then
+            for suite in MapShareUITests LockWidgetUITests PlannerPolishUITests DriveModeUITests ScheduleUITests DoctorUITests; do
+              test_selection+=("-only-testing:ElsepinValidationUITests/$suite")
+            done
+            for method in testWidgetStartingPinOpensWithoutSendingLocation testWidgetReviewOpensPlannerWithoutStarting testWidgetGridOpensTheSelectedPin; do
+              test_selection+=("-only-testing:ElsepinValidationUITests/ElsepinFlowUITests/$method")
+            done
+          elif [[ "$UI_FOCUS" == phone-regression-127 ]]; then
+            for method in testSecondaryRouteMapsReuseGeometryAndKeepControls testSavedPinsCrossCutoffDuringPinchAndStayVisibleWhenRotated testMapsLinkReviewBuildsOneDriveWithoutStarting testSimpleUnmappedDriveLetsYouSetSpeedFromTheMap testConfirmedRoutePlaybackTracksSelectedPaceAndResume testWidgetThemeAndLayoutAreIndependentOfTheApp testSavedRouteStartsFromPreviewAndReconnectsPaused; do
+              test_selection+=("-only-testing:ElsepinValidationUITests/ElsepinFlowUITests/$method")
+            done
+          elif [[ "$UI_FOCUS" == widgets ]]; then
+            test_selection+=("-only-testing:ElsepinValidationUITests/MyWidgetUITests")
+            test_selection+=("-only-testing:ElsepinValidationUITests/LockWidgetUITests")
+            for method in testWidgetThemeAndLayoutAreIndependentOfTheApp testWidgetStartingPinOpensWithoutSendingLocation testWidgetReviewOpensPlannerWithoutStarting testWidgetGridOpensTheSelectedPin; do
+              test_selection+=("-only-testing:ElsepinValidationUITests/ElsepinFlowUITests/$method")
+            done
+          elif [[ "$UI_FOCUS" == road-limits ]]; then
+            test_selection+=("-only-testing:ElsepinValidationUITests/ElsepinFlowUITests/testMapsLinkReviewBuildsOneDriveWithoutStarting")
+            test_selection+=("-only-testing:ElsepinValidationUITests/ElsepinFlowUITests/testRouteRestartsMovementClockAfterTimedStop")
+          elif [[ "$UI_FOCUS" == drive-and-import ]]; then
+            for method in testSimpleUnmappedDriveLetsYouSetSpeedFromTheMap testConfirmedRoutePlaybackTracksSelectedPaceAndResume testRouteRestartsMovementClockAfterTimedStop testPassThroughStopCancelsAndPersistsAfterReopening testMapsLinkReviewBuildsOneDriveWithoutStarting testJoystickUsesUsualSpeedsBetweenEditsAndRestarts testMovingPauseResumeAndStop testSavedRouteStartsFromPreviewAndReconnectsPaused testSavedLegModeAndCustomSpeedsSurviveReopening; do
+              test_selection+=("-only-testing:ElsepinValidationUITests/ElsepinFlowUITests/$method")
+            done
+          elif [[ "$UI_FOCUS" == route-history-backup ]]; then
+            test_selection+=("-only-testing:ElsepinValidationUITests/ElsepinBackupUITests/testNativeGPXImportSizesSaveAndReopen")
+            test_selection+=("-only-testing:ElsepinValidationUITests/ElsepinBackupUITests/testSettingsExportFileSelectiveImportAndRelaunch")
+          elif [[ "$UI_FOCUS" == design-review ]]; then
+            for method in testRouteSearchCoversStartMiddleAndDestination testRouteCameraStartsAtTheRouteAndRestoresDetailAfterFit testDarkAccessibilityFallbackPaused testResetReviewShowsLossAndRetentionBeforeConfirming testDroppedPinAddressSpacingAtStandardTextSize; do
+              test_selection+=("-only-testing:ElsepinValidationUITests/ElsepinFlowUITests/$method")
+            done
+            for method in testSolidTabsLeaveSettingsAndPastedBackupReviewReachable testSettingsExportFileSelectiveImportAndRelaunch; do
+              test_selection+=("-only-testing:ElsepinValidationUITests/ElsepinBackupUITests/$method")
+            done
+          elif [[ "$UI_FOCUS" == guided-welcome || "$UI_FOCUS" == native-polish ]]; then
+            for method in testNoAccountWelcomeOpensMapLibraryAndAppearance testFirstLaunchCanDeferSetupAndSaveASearchedPin testDemoIdleMapLibraryAndSettings testDemoActiveTurnInDarkAppearance; do
+              test_selection+=("-only-testing:ElsepinValidationUITests/ElsepinFlowUITests/$method")
+            done
+            if [[ "$UI_FOCUS" == native-polish ]]; then
+              for method in testLibraryEmptyState testLibraryFoldersAndCategorySelection testRecentlyDeletedSelectionSpansLibraryCategories testFreshCellularTeleportExplainsWiFiBeforeStarting testFailedStateOffersRecovery; do
+                test_selection+=("-only-testing:ElsepinValidationUITests/ElsepinFlowUITests/$method")
+              done
+            fi
+          elif [[ "$UI_FOCUS" == phone-regression ]]; then
+            for method in testSolidAndGlassChangeRenderedMapControlPreview testDemoActiveTurnInDarkAppearance testScaleAtReportedZoomLevels; do
+              test_selection+=("-only-testing:ElsepinValidationUITests/ElsepinFlowUITests/$method")
+            done
+          elif [[ "$UI_FOCUS" == phone-settings ]]; then
+            for method in testIdleTraySitsAboveSolidNavigation testIdleTraySitsAboveGlassNavigation testMinimizeSwitchComesBeforePresetAndAppearanceCardOpensAtOuterEdge testSolidAndGlassChangeRenderedMapControlPreview testUsualSpeedsApplyToNewRoutesAndPersist; do
+              test_selection+=("-only-testing:ElsepinValidationUITests/ElsepinFlowUITests/$method")
+            done
+          elif [[ "$UI_FOCUS" == phone-trips ]]; then
+            for method in testSearchSubmitFailureAndRetry testSearchDismissalAndForegroundInterruption testSavedRouteStartsFromPreviewAndReconnectsPaused testMovingPauseResumeAndStop testMovementSpeedResetRestoresModeDefault; do
+              test_selection+=("-only-testing:ElsepinValidationUITests/ElsepinFlowUITests/$method")
+            done
+          elif [[ "$UI_FOCUS" == phone-connections ]]; then
+            for method in testDirectWiFiFixtureUsesVerifiedEndpointForTeleportAndClear testDirectWiFiFixtureKeepsExternalPathWhenServiceIsUnavailable testBuiltInTunnelConnectRequiresConfirmation; do
+              test_selection+=("-only-testing:ElsepinValidationUITests/ElsepinFlowUITests/$method")
+            done
+          elif [[ "$UI_FOCUS" == question-push ]]; then
+            for method in testFirstQuizAllowsMultipleSelectionsBeforeContinuing testSessionSafetyWelcomeGallery testFourthWelcomeAnswerLocksAcrossRelaunchUntilFreshInstallation; do
+              test_selection+=("-only-testing:ElsepinValidationUITests/ElsepinFlowUITests/$method")
+            done
+          elif [[ "$UI_FOCUS" == phone-legal ]]; then
+            for method in testFirstQuizAllowsMultipleSelectionsBeforeContinuing testLegalRowsOpenSafariAndReturnToWelcome testRecordLockForSystemUninstall; do
+              test_selection+=("-only-testing:ElsepinValidationUITests/ElsepinFlowUITests/$method")
+            done
+          elif [[ "$UI_FOCUS" == safety-recheck ]]; then
+            test_selection+=("-only-testing:ElsepinValidationUITests/ElsepinFlowUITests/testFirstLaunchCanDeferSetupAndSaveASearchedPin")
+            test_selection+=("-only-testing:ElsepinValidationUITests/SessionSafetyUITests/testReviewSafetyNotice")
+          elif [[ "$UI_FOCUS" == wireguard ]]; then
+            test_selection+=("-only-testing:ElsepinValidationUITests/ElsepinFlowUITests/testWireGuardProfileExport")
+          elif [[ "$SIMULATOR_SUITE" == onboarding ]]; then
+            for method in testFirstQuizAllowsMultipleSelectionsBeforeContinuing testFourthWelcomeAnswerLocksAcrossRelaunchUntilFreshInstallation; do
+              test_selection+=("-only-testing:ElsepinValidationUITests/ElsepinFlowUITests/$method")
+            done
+            test_selection+=("-only-testing:ElsepinValidationUITests/ElsepinFlowUITests/testWireGuardProfileExport")
+            test_selection+=("-only-testing:ElsepinValidationUITests/ElsepinFlowUITests/testSessionSafetyWelcomeGallery")
+            test_selection+=("-only-testing:ElsepinValidationUITests/ElsepinFlowUITests/testFirstLaunchCanDeferSetupAndSaveASearchedPin")
+          elif [[ "$SIMULATOR_SUITE" == tour ]]; then
+            test_selection+=("-only-testing:ElsepinValidationUITests/SessionSafetyUITests")
+          elif [[ "$SIMULATOR_SUITE" == session ]]; then
+            test_selection+=("-only-testing:ElsepinValidationUITests/SessionMapEvidenceUITests")
+          elif [[ "$UI_FOCUS" == turn-review ]]; then
+            test_selection+=("-only-testing:ElsepinValidationUITests/ElsepinFlowUITests/testReviewAndJumpBeforeUpcomingTurn")
+            test_selection+=("-only-testing:ElsepinValidationUITests/ElsepinFlowUITests/testDistanceFirstInBothMapViews")
+            test_selection+=("-only-testing:ElsepinValidationUITests/ElsepinRouteSeekUITests/testBackwardJumpRefreshesChangedLeadAndRevealsEarlierPoint")
+            test_selection+=("-only-testing:ElsepinValidationUITests/ElsepinRouteSeekUITests/testFailedJumpLeavesTheCameraWhereItWas")
+          elif [[ "$UI_FOCUS" == pin-and-directions ]]; then
+            for method in testDistanceFirstInBothMapViews testCoordinatesRequireExplicitOptIn testCompactPhoneSavePinKeepsFieldsAndActionsAboveKeyboard testSimpleMapSavesPinAtSelectedLocation testSimpleMapPreviewDismissAndAdvancedToolsStayOutOfTheWay testBookmarkSavesFixedPinAndReopensWithoutRenaming testSimplePreviewRejectsLateDirectionsAndKeepsStop testRecentPinSavesFixedLocationWithKeyboardVisible; do
+              test_selection+=("-only-testing:ElsepinValidationUITests/ElsepinFlowUITests/$method")
+            done
+          elif [[ "$UI_FOCUS" == build-119-map ]]; then
+            for method in testIdleTraySitsAboveSolidNavigation testIdleTraySitsAboveGlassNavigation testScaleAtReportedZoomLevels testMapOptionsPreservesStyleAndPresentation testMovingMarkerUsagePickerRoundTrip testBookmarkSavesFixedPinAndReopensWithoutRenaming testRecentPinSavesFixedLocationWithKeyboardVisible testRecentlyDeletedSelectionSpansLibraryCategories testSimpleMapPreviewDismissAndAdvancedToolsStayOutOfTheWay testSimpleMapKeepsPausedRoutePauseAndStopThroughViewSwitches testCompactRouteDestinationNameIsOneLineAndOpensFullDetails testCompactPhoneSavePinKeepsFieldsAndActionsAboveKeyboard testSimplePreviewRejectsLateDirectionsAndKeepsStop testSimpleMapSavesPinAtSelectedLocation testDistanceFirstInBothMapViews testCoordinatesRequireExplicitOptIn; do
+              test_selection+=("-only-testing:ElsepinValidationUITests/ElsepinFlowUITests/$method")
+            done
+          elif [[ "$UI_FOCUS" == build-119-files ]]; then
+            for method in testSettingsFilePickerAndEverythingExport testSettingsExportFileSelectiveImportAndRelaunch testExportCancelAndRepeatedTapsPresentOneConfirmation; do
+              test_selection+=("-only-testing:ElsepinValidationUITests/ElsepinBackupUITests/$method")
+            done
+          elif [[ "$UI_FOCUS" == build-119-motion ]]; then
+            test_selection+=("-only-testing:ElsepinValidationUITests/ElsepinRouteSeekUITests")
+          elif [[ "$UI_FOCUS" == build-117 ]]; then
+            for method in testNoAccountWelcomeOpensMapLibraryAndAppearance testFourthWelcomeAnswerLocksAcrossRelaunchUntilFreshInstallation testFirstLaunchCanDeferSetupAndSaveASearchedPin testDemoIdleMapLibraryAndSettings testDemoActiveTurnInDarkAppearance testLibraryFoldersAndCategorySelection testPanelShortcutsReorderAndRemoveWithoutPersistentDeleteButtons testSavedPinsCrossCutoffDuringPinchAndStayVisibleWhenRotated; do
+              test_selection+=("-only-testing:ElsepinValidationUITests/ElsepinFlowUITests/$method")
+            done
+          elif [[ "$UI_FOCUS" == route-card ]]; then
+            for method in testMovingPauseResumeAndStop testRouteSearchCoversStartMiddleAndDestination testRouteCameraStartsAtTheRouteAndRestoresDetailAfterFit; do
+              test_selection+=("-only-testing:ElsepinValidationUITests/ElsepinFlowUITests/$method")
+            done
+          elif [[ "$UI_FOCUS" == map-feedback ]]; then
+            for method in testDroppedPinAddressSpacingAtStandardTextSize testRouteSearchCoversStartMiddleAndDestination; do
+              test_selection+=("-only-testing:ElsepinValidationUITests/ElsepinFlowUITests/$method")
+            done
+            for workload in Empty Pins Route; do
+              test_selection+=("-only-testing:ElsepinValidationUITests/ElsepinPerformanceUITests/testFirstAndRepeatProductionMapZoom${workload}")
+            done
+          elif [[ "$UI_FOCUS" == cellular-stop ]]; then
+            for method in testCellularStopFromMovingRouteKeepsThenClearsSession testCellularStopFromHeldPinKeepsThenClearsSession testCellularStopConfirmationDoesNotFollowReplacementRoute testMovingPauseResumeAndStop testFailedStateOffersRecovery; do
+              test_selection+=("-only-testing:ElsepinValidationUITests/ElsepinFlowUITests/$method")
+            done
+          elif [[ "$UI_FOCUS" == everyday ]]; then
+            for method in testDrawnRouteAndCustomLegSurviveRelaunch testFirstLaunchCanDeferSetupAndSaveASearchedPin testSavedRouteStartsFromPreviewAndReconnectsPaused; do
+              test_selection+=("-only-testing:ElsepinValidationUITests/ElsepinFlowUITests/$method")
+            done
+          elif [[ "$UI_FOCUS" == route-text ]]; then
+            test_selection+=("-only-testing:ElsepinValidationUITests/ElsepinFlowUITests/testInlineLegPathChoiceResetsAndBackDiscardsAtLargestText")
+          elif [[ "$UI_FOCUS" == sand ]]; then
+            for method in testSandWithGlassAndTour testAdvancedPinOverLiveHold; do
+              test_selection+=("-only-testing:ElsepinValidationUITests/SessionMapEvidenceUITests/$method")
+            done
+            for method in testDroppedPinAddressSpacingAtStandardTextSize testCoordinatesRequireExplicitOptIn; do
+              test_selection+=("-only-testing:ElsepinValidationUITests/ElsepinFlowUITests/$method")
+            done
+          elif [[ "$UI_FOCUS" == phone-review ]]; then
+            for method in testPhoneReviewSettings testAdvancedPinOverLiveHold testMixedFavoriteOrderPersistsAndResets; do
+              test_selection+=("-only-testing:ElsepinValidationUITests/SessionMapEvidenceUITests/$method")
+            done
+            for method in testSessionSafetyWelcomeGallery testBookmarkSavesFixedPinAndReopensWithoutRenaming testCellularStopFromHeldPinKeepsThenClearsSession; do
+              test_selection+=("-only-testing:ElsepinValidationUITests/ElsepinFlowUITests/$method")
+            done
+          elif [[ "$UI_FOCUS" == phone-recheck ]]; then
+            test_selection+=("-only-testing:ElsepinValidationUITests/ElsepinFlowUITests/testSelectedCustomPinRefreshesItsSavedAndRecentAddresses")
+            test_selection+=("-only-testing:ElsepinValidationUITests/ElsepinBackupUITests/testSettingsExportFileSelectiveImportAndRelaunch")
+          elif [[ "$UI_FOCUS" == search ]]; then
+            for test_name in testSearchSubmitFailureAndRetry testSearchCancellationRejectsLateResults testSearchDismissalAndForegroundInterruption testSearchInterruptedWhilePendingThenReplaced; do
+              test_selection+=("-only-testing:ElsepinValidationUITests/ElsepinFlowUITests/$test_name")
+            done
+          elif [[ "$UI_FOCUS" == home ]]; then
+            for test_name in testIdleTraySitsAboveSolidNavigation testIdleTraySitsAboveGlassNavigation; do
+              test_selection+=("-only-testing:ElsepinValidationUITests/ElsepinFlowUITests/$test_name")
+            done
+          elif [[ "$UI_FOCUS" == pins ]]; then
+            test_selection+=("-only-testing:ElsepinValidationUITests/ElsepinFlowUITests/testSavedPinsCrossCutoffDuringPinchAndStayVisibleWhenRotated")
+            test_selection+=("-only-testing:ElsepinValidationUITests/ElsepinFlowUITests/testDeletedSelectionAfterLongListScroll")
+            test_selection+=("-only-testing:ElsepinValidationUITests/ElsepinFlowUITests/testSavedPinLowerEdgeHoldOnlyMovesPreview")
+          elif [[ "$UI_FOCUS" == routes ]]; then
+            for test_name in testUsualSpeedsApplyToNewRoutesAndPersist testSavedLegModeAndCustomSpeedsSurviveReopening testInlineNewLegDirectionsRecalculatesOnceAndPreservesSavedStops testMixedLegUsesIncomingSettingsAndUnchangedDonePreservesSections testRecalculateSavedRouteRetainsStopsAndSavesNewSpeed; do
+              test_selection+=("-only-testing:ElsepinValidationUITests/ElsepinFlowUITests/$test_name")
+            done
+          elif [[ "$UI_FOCUS" == route-search ]]; then
+            test_selection+=("-only-testing:ElsepinValidationUITests/ElsepinFlowUITests/testRouteSearchCoversStartMiddleAndDestination")
+            test_selection+=("-only-testing:ElsepinValidationUITests/ElsepinFlowUITests/testRouteSearchSeparatesAddStopFromSavePin")
+            test_selection+=("-only-testing:ElsepinValidationUITests/ElsepinFlowUITests/testRouteSearchDismissesAddStopAfterRouteReplacement")
+          elif [[ "$UI_FOCUS" == route-identity ]]; then
+            for test_name in testRouteSearchUpdatesSavedIdentityAndMetadata testRouteSearchUpdatesSavedIdentityAtLibraryLimit testRouteSearchSavesUnsavedRouteAsOneNewTrip testRouteSearchSeparatesAddStopFromSavePin; do
+              test_selection+=("-only-testing:ElsepinValidationUITests/ElsepinFlowUITests/$test_name")
+            done
+          elif [[ "$UI_FOCUS" == review-fixes ]]; then
+            for test_name in testRouteSearchSeparatesAddStopFromSavePin testRouteSearchDismissesAddStopAfterRouteReplacement testRouteSearchUpdatesSavedIdentityAndMetadata testRouteSearchUpdatesSavedIdentityAtLibraryLimit testRouteSearchSavesUnsavedRouteAsOneNewTrip; do
+              test_selection+=("-only-testing:ElsepinValidationUITests/ElsepinFlowUITests/$test_name")
+            done
+            test_selection+=("-only-testing:ElsepinValidationUITests/ElsepinBackupUITests")
+            test_selection+=("-only-testing:ElsepinValidationUITests/ElsepinImportUITests/testSavedPlaceRecoveryPreviewsAndRestoresValidatedCopy")
+            test_selection+=("-only-testing:ElsepinValidationUITests/ElsepinImportUITests/testRecoveryLimitsRetainExportableOriginals")
+          elif [[ "$UI_FOCUS" == backups ]]; then
+            test_selection+=("-only-testing:ElsepinValidationUITests/ElsepinBackupUITests")
+          elif [[ "$UI_FOCUS" == imports ]]; then
+            exclude_other_classes ElsepinImportUITests
+            test_selection+=("-skip-testing:ElsepinValidationUITests/ElsepinImportUITests/testNarrowLargeTextDarkImportControlsRemainReachable")
+          elif [[ "$UI_FOCUS" == import-text ]]; then
+            test_selection+=("-only-testing:ElsepinValidationUITests/ElsepinImportUITests/testNarrowLargeTextDarkImportControlsRemainReachable")
+          fi
+          python3 - <<'PY'
+          import os, subprocess, time
+          udid = os.environ["VALIDATION_SIMULATOR"]
+          app = ".build/simulator-validation/Build/Products/Debug-iphonesimulator/ElsepinValidation.app"
+          def simctl(args, seconds):
+              try:
+                  return subprocess.run(["xcrun", "simctl", *args], timeout=seconds)
+              except subprocess.TimeoutExpired:
+                  print(f"Timed out: simctl {' '.join(args[:2])}", flush=True)
+                  return None
+          for attempt_number in range(1, 4):
+              simctl(["boot", udid], 60)
+              simctl(["bootstatus", udid, "-b"], 300)
+              result = simctl(["install", udid, app], 240)
+              if result is not None and result.returncode == 0:
+                  # A cold simulator can shut down between install and privacy setup.
+                  # Retry the preparation only, never an XCTest failure.
+                  grant = simctl(["privacy", udid, "grant", "location-always", "com.n3mostudio.elsepin.validation"], 120)
+                  if grant is not None and grant.returncode == 0:
+                      break
+              print(f"Simulator setup attempt {attempt_number} failed, retrying.", flush=True)
+              time.sleep(10)
+          else:
+              raise SystemExit("Simulator install or location grant failed after 3 attempts")
+          PY
+          if [[ "$SIMULATOR_SUITE" == other || "$UI_FOCUS" == build-119-files || "$UI_FOCUS" == backups || "$UI_FOCUS" == route-history-backup || "$UI_FOCUS" == review-fixes || "$UI_FOCUS" == phone-recheck || "$UI_FOCUS" == design-review || ( "$UI_FOCUS" == single && "$UI_TEST" == ElsepinBackupUITests/* ) ]]; then
+            # Register Files' local provider before interacting with document UI.
+            python3 - <<'PY'
+          import os, pathlib, subprocess
+          evidence = pathlib.Path('.build/simulator-evidence')
+          with (evidence / 'files-warmup.log').open('w') as log:
+              for args in [['launch', os.environ['VALIDATION_SIMULATOR'], 'com.apple.DocumentsApp'],
+                           ['get_app_container', os.environ['VALIDATION_SIMULATOR'], 'com.apple.DocumentsApp', 'groups']]:
+                  try:
+                      subprocess.run(['xcrun', 'simctl', *args], stdout=log, stderr=log, timeout=90)
+                  except subprocess.TimeoutExpired:
+                      log.write('Files warmup timed out; retaining diagnostics.\n')
+          PY
+            python3 scripts/stage_validation_backup.py > .build/simulator-evidence/files-export-observer.log 2>&1 &
+            observer_pid=$!
+            trap 'kill "$observer_pid" 2>/dev/null || true' EXIT
+          fi
+          # Files warmup can shut down a fresh simulator; boot it again so the
+          # test-without-building run always has a live destination.
+          xcrun simctl boot "$VALIDATION_SIMULATOR" 2>/dev/null || true
+          xcrun simctl bootstatus "$VALIDATION_SIMULATOR" -b
+          if [[ "$UI_FOCUS" == question-push ]]; then
+            # Record only the disposable onboarding simulator for motion review.
+            xcrun simctl io "$VALIDATION_SIMULATOR" recordVideo --codec=h264 .build/simulator-evidence/questions.mp4 > .build/simulator-evidence/video.log 2>&1 &
+            recorder=$!
+            trap 'kill -INT "$recorder" 2>/dev/null || true; for loop in {1..20}; do kill -0 "$recorder" 2>/dev/null || break; sleep 0.5; done; kill -TERM "$recorder" 2>/dev/null || true' EXIT
+          fi
+          signing=(CODE_SIGNING_ALLOWED=NO)
+          if [[ "$VALIDATE_WIREGUARD_PROFILE" == true || "$VALIDATE_HOME_WIDGET" == true ]]; then
+            signing=(CODE_SIGNING_ALLOWED=YES 'CODE_SIGN_IDENTITY=-')
+          fi
+          xcodebuild -project ElsepinValidation.xcodeproj -scheme Elsepin -configuration Debug \
+            -destination "platform=iOS Simulator,id=$VALIDATION_SIMULATOR" \
+            -derivedDataPath .build/simulator-validation -resultBundlePath .build/simulator-evidence/UI.xcresult \
+            -parallel-testing-enabled NO -test-timeouts-enabled YES \
+            -retry-tests-on-failure -test-iterations 2 \
+            -default-test-execution-time-allowance 600 -maximum-test-execution-time-allowance 900 \
+            "${test_selection[@]}" "${signing[@]}" test-without-building \
+            2>&1 | tee .build/simulator-evidence/ui-tests.log | xcbeautify
+      - name: Uninstall the locked app and check the fresh welcome screen
+        if: inputs.ui_focus == 'phone-legal'
+        shell: bash
+        env:
+          TEST_RUNNER_ELSEPIN_REAL_UNINSTALL: '1'
+        run: |
+          set -euo pipefail
+          bundle=com.n3mostudio.elsepin.validation
+          container=$(xcrun simctl get_app_container "$VALIDATION_SIMULATOR" "$bundle" data)
+          marker="Library/Application Support/WelcomeUseRestriction/locked"
+          test -f "$container/$marker"
+          installed_path=$(xcrun simctl get_app_container "$VALIDATION_SIMULATOR" "$bundle" app)
+          xcrun simctl uninstall "$VALIDATION_SIMULATOR" "$bundle"
+          app_path=".build/simulator-validation/Build/Products/Debug-iphonesimulator/$(basename "$installed_path")"
+          xcrun simctl install "$VALIDATION_SIMULATOR" "$app_path"
+          fresh_container=$(xcrun simctl get_app_container "$VALIDATION_SIMULATOR" "$bundle" data)
+          test ! -f "$fresh_container/$marker"
+          xcodebuild -project ElsepinValidation.xcodeproj -scheme Elsepin -configuration Debug \
+            -destination "platform=iOS Simulator,id=$VALIDATION_SIMULATOR" -derivedDataPath .build/simulator-validation \
+            -parallel-testing-enabled NO -test-timeouts-enabled YES -only-testing:ElsepinValidationUITests/ElsepinFlowUITests/testFreshSystemInstallationOpensWelcome \
+            CODE_SIGNING_ALLOWED=NO test-without-building 2>&1 | tee .build/simulator-evidence/reinstall-check.log | xcbeautify
+      - name: Confirm the installed Share extension and all five widget kinds
+        if: inputs.ui_focus == 'widgets' || inputs.ui_focus == 'recovery-130' || inputs.ui_focus == 'phone-polish' || inputs.ui_focus == 'phone-regression-127'
+        run: |
+          set -euo pipefail
+          host=$(xcrun simctl get_app_container "$VALIDATION_SIMULATOR" com.n3mostudio.elsepin.validation app)
+          share="$host/PlugIns/ElsepinShare.appex"
+          test -x "$share/ElsepinShare"
+          test "$(plutil -extract NSExtension.NSExtensionPointIdentifier raw "$share/Info.plist")" = com.apple.share-services
+          ext="$host/PlugIns/ElsepinActivity.appex"
+          test -x "$ext/ElsepinActivity"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :NSExtension:NSExtensionPointIdentifier' "$ext/Info.plist")" = com.apple.widgetkit-extension
+          python3 - "$ext" <<'PY' | tee .build/simulator-evidence/widget-install.log
+          import json, pathlib, sys
+          ext = pathlib.Path(sys.argv[1])
+          metadata = json.loads((ext / "Metadata.appintents/extract.actionsdata").read_bytes())
+          expected = {
+              "ElsepinSavedWidget": ("SavedWidgetConfiguration", {"preset"}),
+              "ElsepinLockWidget": ("LockShortcutConfiguration", {"destination", "routeAction", "showName"}),
+              "ElsepinLocationWidget": ("LocationWidgetConfiguration", {"destination", "theme"}),
+              "ElsepinFavoriteWidget": ("FavoriteConfiguration", {"theme"}),
+              "ElsepinLibraryWidget": ("ShortcutsConfiguration", {"theme", "layout"}),
+          }
+          # Swift can inline short kind strings as machine instructions. Inspect
+          # the deployed types and the actual Edit Widget parameters instead.
+          binaries = [ext / "ElsepinActivity", *ext.glob("*.debug.dylib")]
+          images = [path.read_bytes() for path in binaries]
+          for kind, (intent, names) in expected.items():
+              if not any(kind.encode() in image for image in images):
+                  raise SystemExit(f"Missing installed widget type {kind}")
+              actual = {p["name"] for p in metadata["actions"][intent]["parameters"]}
+              if actual != names:
+                  raise SystemExit(f"{intent} has unexpected options {actual}")
+              print(kind, intent, sorted(actual))
+          PY
+      - name: Export screenshots and test results
+        if: always()
+        timeout-minutes: 8
+        shell: bash
+        env:
+          COLLECT_SCALE: ${{ inputs.ui_focus == 'phone-regression' || (inputs.ui_focus == 'single' && inputs.ui_test == 'ElsepinFlowUITests/testScaleAtReportedZoomLevels') }}
+        run: |
+          if test -f .build/simulator-evidence/UI.xcresult/Info.plist; then
+            xcrun xcresulttool export attachments --path .build/simulator-evidence/UI.xcresult --output-path .build/simulator-evidence/attachments
+            export_options=()
+            if [[ "$COLLECT_SCALE" == true ]]; then export_options+=(--layout); fi
+            python3 scripts/export_map_zoom_evidence.py .build/simulator-evidence/attachments .build/map-zoom-evidence "${export_options[@]}"
+            xcrun xcresulttool get test-results summary --path .build/simulator-evidence/UI.xcresult > .build/simulator-evidence/summary.json
+            xcrun xcresulttool get object --legacy --format json --path .build/simulator-evidence/UI.xcresult > .build/simulator-evidence/result-detail.json
+          fi
+          if test -n "${VALIDATION_SIMULATOR:-}"; then
+            python3 - <<'PY'
+          import os, pathlib, shutil, subprocess
+          evidence = pathlib.Path('.build/simulator-evidence')
+          with (evidence / 'simulator-errors.log').open('w') as log:
+              try:
+                  subprocess.run(['xcrun', 'simctl', 'spawn', os.environ['VALIDATION_SIMULATOR'], 'log', 'show', '--last', '20m', '--style', 'compact', '--predicate', '(process == "ElsepinValidation" OR process == "SpringBoard" OR process CONTAINS[c] "fileprovider" OR process CONTAINS[c] "documentmanager") AND messageType == error'], stdout=log, stderr=log, timeout=45)
+              except subprocess.TimeoutExpired:
+                  log.write('Simulator log collection timed out.\n')
+          reports = pathlib.Path.home() / 'Library/Logs/DiagnosticReports'
+          for report in reports.glob('*'):
+              if report.is_file() and any(name in report.name for name in ['Elsepin', 'ElsepinValidation', 'Simulator']):
+                  shutil.copy2(report, evidence / report.name)
+          try:
+              container = subprocess.check_output(['xcrun', 'simctl', 'get_app_container', os.environ['VALIDATION_SIMULATOR'], 'com.n3mostudio.elsepin.validation', 'data'], text=True, timeout=15).strip()
+              for index, file in enumerate((pathlib.Path(container) / 'Documents').rglob('Elsepin-Settings*.json')):
+                  shutil.copy2(file, evidence / f'disposable-settings-export-{index}.json')
+          except (subprocess.SubprocessError, OSError) as error:
+              print(f'Disposable export collection unavailable: {error}')
+          PY
+            python3 - <<'PY'
+          import os, subprocess
+          for action in ['shutdown', 'delete']:
+              try:
+                  subprocess.run(['xcrun', 'simctl', action, os.environ['VALIDATION_SIMULATOR']], check=True, timeout=30)
+              except subprocess.SubprocessError as error:
+                  print(f'Disposable simulator {action} unavailable: {error}')
+          PY
+          fi
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: ${{ matrix.suite == 'other' && 'simulator-document-evidence' || inputs.ui_focus == 'session-safety' && format('simulator-{0}-evidence', matrix.suite) || 'simulator-validation-evidence' }}
+          path: |
+            .build/simulator-evidence
+            !.build/simulator-evidence/UI.xcresult/**
+          retention-days: 7
+      - name: Share synthetic map crops and timing
+        if: ${{ !cancelled() && hashFiles('.build/map-zoom-evidence/*') != '' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: simulator-map-zoom-evidence
+          path: |
+            .build/map-zoom-evidence/*.png
+            .build/map-zoom-evidence/*.json
+          retention-days: 7
+          if-no-files-found: error
+      - name: Collect the clean onboarding and product screenshots
+        if: success() && (inputs.ui_focus == 'guided-welcome' || inputs.ui_focus == 'native-polish')
+        run: python3 scripts/export_guided_screenshots.py .build/simulator-evidence/attachments .build/guided-screenshots --omit 15 --count ${{ inputs.ui_focus == 'native-polish' && 20 || 18 }}
+      - name: Share the clean product screenshots
+        if: success() && (inputs.ui_focus == 'guided-welcome' || inputs.ui_focus == 'native-polish')
+        uses: actions/upload-artifact@v7
+        with:
+          name: Elsepin-product-screenshots
+          path: .build/guided-screenshots/*.png
+          retention-days: 7
+          if-no-files-found: error

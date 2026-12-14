@@ -1,0 +1,182 @@
+name: Diagnose Elsepin marker events on iOS 26.2
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  production_compile:
+    runs-on: xcode-27
+    timeout-minutes: 35
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/website/
+      - name: Prepare production project
+        run: |
+          xcodebuild -version
+          brew install xcodegen xcbeautify
+          xcodegen generate
+      - name: Compile production app and Live Activity extension
+        run: |
+          set -o pipefail
+          xcodebuild -project Elsepin.xcodeproj -scheme Elsepin -configuration Release \
+            -destination 'generic/platform=iOS' -derivedDataPath .build/device-validation \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY='' build 2>&1 | xcbeautify
+          test -d .build/device-validation/Build/Products/Release-iphoneos/Elsepin.app/PlugIns/ElsepinActivity.appex
+  marker_events_diagnostic:
+    runs-on: macos-15
+    # Preserve the existing overall cap and every command/test deadline.
+    timeout-minutes: 90
+    env:
+      # macOS 15 defaults to Xcode 16.4; select the installed SDK26 toolchain.
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+      VALIDATION_RUNTIME_VERSION: "26.2"
+      # Passive event observation is diagnostic only; final acceptance disables it.
+      ELSEPIN_MARKER_PICKER_PROBE: "1"
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/website/
+          fetch-depth: 0
+      - name: Check source and portable regressions
+        run: |
+          if git rev-parse --verify --quiet HEAD^ >/dev/null; then git diff --check HEAD^ HEAD; fi
+          python3 -m unittest discover -s scripts/tests -v
+          python3 scripts/check_app_identity.py
+          python3 scripts/check_appearance.py
+          swift_status=0
+          swift test -c release > "$RUNNER_TEMP/swift-tests.log" 2>&1 || swift_status=$?
+          python3 scripts/responsiveness_ci.py swift-log --log "$RUNNER_TEMP/swift-tests.log"
+          exit "$swift_status"
+      - name: Prepare projects and disposable simulator
+        run: |
+          xcodebuild -version
+          swift --version
+          brew install xcodegen xcbeautify
+          python3 -m venv .build/validation-venv
+          .build/validation-venv/bin/pip install 'PyYAML==6.0.2'
+          xcodegen generate
+          .build/validation-venv/bin/python scripts/make_validation_project.py
+          xcodegen generate --spec project.validation.json
+          python3 - <<'PY'
+          import xml.etree.ElementTree as ET
+          path = "ElsepinValidation.xcodeproj/xcshareddata/xcschemes/Elsepin.xcscheme"
+          action = ET.parse(path).getroot().find("TestAction")
+          assert action is not None
+          assert action.get("buildConfiguration") == "Release"
+          assert action.get("selectedDebuggerIdentifier") == ""
+          assert action.get("selectedLauncherIdentifier") == "Xcode.IDEFoundation.Launcher.PosixSpawn"
+          assert action.get("codeCoverageEnabled", "NO") == "NO"
+          assert action.get("preferredScreenCaptureFormat") == "screenshots"
+          assert action.get("systemAttachmentLifetime") is None
+          print("VALIDATION_SCHEME release=true debugger=false coverage=false automatic_capture=screenshots")
+          PY
+          # Runtime registrations can outlive an image during host cleanup.
+          python3 scripts/wait_validation_runtime.py
+          VALIDATION_DEVICE_MODEL="iPhone 17" python3 scripts/prepare_validation_simulator.py
+      # Diagnostic scope: startup plus the original three marker methods.
+      # The SDK-26 generator uses the existing legacy resource/MetricKit paths.
+      # This does not replace the full acceptance suite or SDK-27 production build.
+      - name: Compile Release simulator app and tests
+        id: compile_validation
+        run: |
+          set -o pipefail
+          xcodebuild -project ElsepinValidation.xcodeproj -scheme Elsepin -configuration Release \
+            -destination "platform=iOS Simulator,id=$VALIDATION_SIMULATOR" \
+            -derivedDataPath .build/simulator-validation -parallel-testing-enabled NO \
+            CODE_SIGNING_ALLOWED=NO build-for-testing 2>&1 | xcbeautify
+      - name: Verify selected simulator runtime image
+        timeout-minutes: 3
+        run: |
+          # Compilation takes several minutes; recheck the selected image.
+          python3 scripts/wait_validation_runtime.py --runtime "$VALIDATION_SIMULATOR_RUNTIME"
+          python3 scripts/report_validation_host.py --phase pre_boot
+      - name: Boot disposable simulator
+        timeout-minutes: 15
+        run: |
+          python3 -c 'import os, subprocess; subprocess.run(["xcrun", "simctl", "boot", os.environ["VALIDATION_SIMULATOR"]], check=True, timeout=180)'
+          python3 -c 'import os, subprocess; subprocess.run(["xcrun", "simctl", "bootstatus", os.environ["VALIDATION_SIMULATOR"], "-b"], check=True, timeout=660)'
+          python3 scripts/report_validation_host.py --phase post_boot
+      - name: Install validation app with bounded phases
+        id: install
+        continue-on-error: true
+        timeout-minutes: 4
+        run: |
+          python3 scripts/setup_validation_simulator.py install --result "$RUNNER_TEMP/simulator-setup.json"
+      - name: Recover one disposable simulator after timeout or confirmed shutdown
+        if: ${{ !cancelled() && steps.install.outcome == 'failure' && steps.install.outputs.retryable == 'true' }}
+        timeout-minutes: 12
+        run: |
+          python3 scripts/setup_validation_simulator.py recover --result "$RUNNER_TEMP/simulator-setup.json"
+      - name: Require completed simulator setup
+        id: simulator_ready
+        if: ${{ always() && !cancelled() && steps.install.outcome != 'skipped' }}
+        run: |
+          python3 scripts/setup_validation_simulator.py verify --result "$RUNNER_TEMP/simulator-setup.json"
+      - name: Report bounded host health after setup failure
+        if: ${{ !cancelled() && steps.install.outcome == 'failure' }}
+        timeout-minutes: 2
+        run: python3 scripts/report_validation_host.py --phase setup_failure
+      - name: Check first XCTest launch
+        id: startup
+        timeout-minutes: 10
+        run: |
+          python3 scripts/responsiveness_ci.py run --focus startup --directory "$RUNNER_TEMP/startup"
+      - name: Report bounded startup evidence even after failure
+        id: startup_report
+        if: always() && steps.startup.outcome != 'skipped'
+        timeout-minutes: 4
+        run: |
+          python3 scripts/responsiveness_ci.py report --focus startup --directory "$RUNNER_TEMP/startup"
+      - name: Qualify marker-only diagnosis after an unidentified startup runner failure
+        id: startup_diagnostic
+        if: >-
+          ${{ !cancelled() && steps.compile_validation.outcome == 'success' &&
+              steps.simulator_ready.outcome == 'success' &&
+              steps.startup.outcome == 'failure' && steps.startup_report.outcome == 'failure' &&
+              env.ELSEPIN_MARKER_PICKER_PROBE == '1' }}
+        timeout-minutes: 1
+        run: |
+          python3 scripts/allow_marker_diagnostic.py --directory "$RUNNER_TEMP/startup"
+      # The independent marker fixtures run once on the same verified device.
+      # A qualified startup runner failure stays failed while evidence is collected.
+      - name: Check moving and idle marker journeys
+        id: marker_regressions
+        # The exception collects evidence only. Failed startup/report steps
+        # remain fatal; this cannot satisfy startup or final acceptance.
+        if: >-
+          ${{ !cancelled() && steps.compile_validation.outcome == 'success' &&
+              steps.simulator_ready.outcome == 'success' &&
+              ((steps.startup.outcome == 'success' && steps.startup_report.outcome == 'success') ||
+               (env.ELSEPIN_MARKER_PICKER_PROBE == '1' && steps.startup.outcome == 'failure' &&
+                steps.startup_diagnostic.outcome == 'success' &&
+                steps.startup_diagnostic.outputs.eligible == 'true')) }}
+        timeout-minutes: 23
+        run: |
+          python3 scripts/responsiveness_ci.py run --focus marker-recheck --directory "$RUNNER_TEMP/marker-regressions"
+      - name: Read passive native picker trace even after failure
+        if: ${{ !cancelled() && steps.marker_regressions.outcome != 'skipped' && env.ELSEPIN_MARKER_PICKER_PROBE == '1' }}
+        timeout-minutes: 2
+        run: |
+          python3 scripts/project_probe_trace.py --device "$VALIDATION_SIMULATOR"
+      - name: Report bounded marker evidence even after failure
+        if: ${{ !cancelled() && steps.marker_regressions.outcome != 'skipped' }}
+        timeout-minutes: 4
+        run: |
+          python3 scripts/responsiveness_ci.py report --focus marker-recheck --directory "$RUNNER_TEMP/marker-regressions"

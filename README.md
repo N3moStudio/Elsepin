@@ -1,100 +1,56 @@
-<h1 align="center">Elsepin</h1>
-
-<p align="center"><a href="https://elsepin.onrender.com/">Visit the Elsepin website</a></p>
-
-<a href="https://elsepin.onrender.com/"><img src="screenshots/elsepin.jpg" alt="Preview your route, plan every stop, and save your places in Elsepin."></a>
-
-## Latest public release
-
 <p align="center">
-  <strong>More control over routes. A better map. A simpler library.</strong><br>
-  <sub>Released 16 November 2026 · Version 2.6.1, build 89</sub>
+  <a href="https://elsepin.onrender.com/">
+    <picture>
+      <source media="(max-width: 540px)" srcset="screenshots/readme/cover-phone.webp">
+      <img width="100%" src="screenshots/readme/cover.webp" alt="Elsepin — Choose your iPhone’s location. Preview a path or follow a route.">
+    </picture>
+  </a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/N3moStudio/Elsepin-Releases/releases/download/v2.6.1/Elsepin-2.6.1.ipa">Download IPA</a> &nbsp; / &nbsp;
-  <a href="SETUP.md">Setup</a> &nbsp; / &nbsp;
-  <a href="CHANGELOG.md">Full update log</a>
+  <a href="https://github.com/N3moStudio/Elsepin-Releases/releases/latest"><img width="25%" src="screenshots/readme/download.webp" alt="Download the latest public IPA"></a>
+  <a href="https://elsepin.onrender.com/guide.html"><img width="23%" src="screenshots/readme/guide.webp" alt="Setup guide"></a>
+  <a href="https://elsepin.onrender.com/"><img width="25%" src="screenshots/readme/site.webp" alt="Elsepin website"></a>
 </p>
 
-<br>
+<p align="center">
+  <strong>Free, open-source location simulation for iPhone.</strong><br>
+  Drop a pin, steer with the joystick, or plan a trip with stops along the way.
+</p>
 
-<table>
-<tr>
-<td width="50%" valign="top">
+<p align="center">
+  <a href="screenshots/readme/route.webp"><img width="23%" src="screenshots/readme/route.webp" alt="Map with a route ready to start"></a>
+  <a href="screenshots/readme/planner.webp"><img width="23%" src="screenshots/readme/planner.webp" alt="Route planner with travel modes, speeds and stops"></a>
+  <a href="screenshots/readme/library.webp"><img width="23%" src="screenshots/readme/library.webp" alt="Saved places in the Favorites tab"></a>
+  <a href="screenshots/readme/active-route.webp"><img width="23%" src="screenshots/readme/active-route.webp" alt="Night map showing the next turn, Pause and Stop"></a>
+  <br><sub>Map &nbsp; · &nbsp; Planner &nbsp; · &nbsp; Library &nbsp; · &nbsp; Active trip</sub>
+</p>
 
-### ↗ Routes, your way
+## Your first trip
 
-Choose **a mode and speed for each leg**: walk, run, cycle, e-bike or drive. Keep a path when changing movement, or request new directions. Add timed stops and choose what happens at the destination.
+1. **Connect your iPhone.** [Get the public build](https://github.com/N3moStudio/Elsepin-Releases/releases/latest), sign it and [follow the setup guide](https://elsepin.onrender.com/guide.html). Keep your pairing file private. Elsepin is free. A signing provider may charge a fee.
+2. **Choose a place.** Search or tap the map. Pick **Teleport here** to hold that location, or **Route here** to preview the trip.
+3. **Set the pace.** Try driving to a park and walking the final stretch. Choose a speed for each leg and add a timed stop. You can also [try a sample GPX route](Samples/GPX).
+4. **Save the trip.** Bookmark a place or save the route in Library. Find it again without entering the stops from scratch.
 
-</td>
-<td width="50%" valign="top">
+> [!IMPORTANT]
+> Other apps may receive the simulated location. Tap **Stop** when you finish. If the result is unclear, check Wi-Fi, reconnect the [local tunnel](https://elsepin.onrender.com/guide.html#pair) and retry. Closing Elsepin alone doesn’t confirm a reset. Check your real location independently.
 
-### ⇢ Plan what comes next
+## Explore the project
 
-Queue **another route from your destination**, with an optional wait and one-time automatic start. Cancel the next trip without stopping the current one. Reopen planned routes from Recents.
+| On your iPhone | In the source |
+| --- | --- |
+| [Pairing and setup](SETUP.md) | [Build on a Mac](docs/BUILDING.md) |
+| [Widgets and saved areas](docs/WIDGETS-AND-AREAS.md) | [Find a feature in the code](docs/APP-MAP.md) |
+| [Backups and recovery](docs/BACKUPS.md) | [What changed and what was tested](docs/CHANGE-LEDGER.md) |
+| [App privacy](docs/PRIVACY.md) | [Contribute](CONTRIBUTING.md) · [Report a problem](https://github.com/N3moStudio/Elsepin-Releases/issues) |
 
-</td>
-</tr>
-<tr>
-<td width="50%" valign="top">
+Find the latest public build under [Releases](https://github.com/N3moStudio/Elsepin-Releases/releases/latest) and read the [changelog](CHANGELOG.md). The main branch includes work still in testing. Remove addresses and pairing details before sharing a report.
 
-### ☆ Save first. Favorite later.
+## License and credits
 
-**Save to Library** or **Save & Favorite**. Unfavoriting keeps the saved item. The map star and Library update the same route. Swipe to favorite, delete or restore; drag to select several deleted items.
+N3mo Studio publishes its Elsepin app code under the [MIT License](LICENSE). Keep the required copyright and license notices in copies and forks. Use distinct branding for independent releases. The [website and brand](NEW-ADDITIONS-LICENSE.md) have separate terms.
 
-</td>
-<td width="50%" valign="top">
+Elsepin builds on Shift, [Locus](https://github.com/ChrisMack32/Locus) and [idevice](https://github.com/jkcoxson/idevice). Read the [credits](NOTICE.md), [component licenses](Elsepin/Resources/OpenSourceNotices.txt) and [original development history](https://github.com/HonorableLordFishy/Elsepin/commits/main/).
 
-### ⌖ A map you can adjust
-
-Set **pin size and zoom visibility**. Pins update while you pinch and rotate. Show pins and area outlines separately, read the map scale, and choose symbols, emoji or a fixed pin color.
-
-</td>
-</tr>
-<tr>
-<td width="50%" valign="top">
-
-### ⤢ Room to edit
-
-**Larger maps** for pins, areas and route planning, with optional full screen and search. Undo and Redo area corners. Search another city or along your route, not just near your current location.
-
-</td>
-<td width="50%" valign="top">
-
-### ◌ Try it with demo data
-
-**Dev Mode keeps your real library separate.** Explore sample routes, pins and areas, then switch back. Import backups from Files or pasted text, and review changes first.
-
-</td>
-</tr>
-</table>
-
-## The everyday fixes
-
-- **Less clutter:** smaller map panels, simpler settings groups and controls that fit narrow screens. Pause and Stop stay reachable.
-- **Better route handling:** map taps keep your planned route; pin names stay readable during a trip; Destination and Add stop open the right controls.
-- **Clearer directions:** bikes and e-bikes try cycling directions first, with a labeled walking-path fallback where available.
-- **Pairing retries:** cancelled attempts no longer interfere with a later attempt or a newly imported pairing file.
-- **Crash and text fixes:** corrected the saved-pin annotation crash, lingering search bars and garbled labels.
-- **Less unnecessary work:** reduced polling and map updates, with opt-in logs to investigate problems.
-
-**Also included:** eight themes · thirteen app icons · Solid or Liquid Glass · mph/km/h · GPX import/export · Live Activities · widgets where signing allows them.
-
-<details>
-<summary><strong>Usual speeds and saved-route recalculation</strong></summary>
-
-New routes and mode changes use your Usual speeds, while saved trips keep their assigned speeds. Recalculate a saved itinerary in another mode without re-entering its start, stops or destination. Keep the original path or restore it if directions fail.
-
-</details>
-
-<details>
-<summary><strong>Connection requirements</strong></summary>
-
-A compatible iPhone, Wi-Fi, LocalDevVPN and a valid pairing connection are required. Another device's Wi-Fi hotspot can also work. If clearing fails, reconnect Wi-Fi and LocalDevVPN, then retry. Force-quitting does not confirm that the location cleared; check another map app too. [Setup and compatibility](SETUP.md).
-
-</details>
-
----
-
-[Detailed changes](docs/CHANGES-SINCE-2.6.0.md) · [Build history](docs/BUILD-HISTORY.md) · [Report a problem](https://github.com/N3moStudio/Elsepin-Releases/issues) · [Privacy](https://elsepin.onrender.com/privacy.html) · [Credits & licenses](LICENSES.txt)
+<p align="center"><sub><a href="screenshots/README.md">Screenshot sources</a> &nbsp; · &nbsp; <a href="https://elsepin.onrender.com/">Elsepin by N3mo Studio</a></sub></p>

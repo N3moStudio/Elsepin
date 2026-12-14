@@ -1,0 +1,123 @@
+# Build Elsepin
+
+Updated 14 December 2026. Read [PROJECT_STATUS.md](../PROJECT_STATUS.md) and
+[current work](CURRENT-WORK.md) before starting. App source and releases share the N3mo Studio repository (ID 1435164582).
+Older notes and CI runs refer to the original repository. To skip the website
+archive when cloning for development, run the following with the current GitHub
+clone URL.
+
+```sh
+git clone --filter=blob:none --no-checkout https://github.com/N3moStudio/Elsepin-Releases.git Elsepin
+cd Elsepin
+git sparse-checkout set --no-cone '/*' '!/website/'
+git checkout main
+```
+
+## Build 131
+
+The default branch is `main`. Run **Source checks** for repository checks.
+For the native app, choose **Validate Elsepin (no IPA)**. To check LocalDevVPN,
+use **single** with **ElsepinFlowUITests/testDevelopmentTunnelSettingsHasOneProviderActionAndAdvancedAddress**
+and turn on the device build. Run `swift test --filter LocalVPNRouteTests` for
+both tunnel address layouts. See the [phone checks](PHONE-131.md).
+
+## Build 128
+
+The regular app package contains ElsepinActivity and ElsepinShare. Generate
+the project with XcodeGen before compiling. The native validation workflow
+accepts the phone-polish and phone-regression-127 selections. The first
+uses an isolated, ad-hoc signed simulator host for shared storage. See
+[the phone guide](PHONE-128.md) for checks after provisioning.
+
+## Historical builds 108 and 107
+
+Source b26d359959ce7f2adda74527772d6568a53241ad passed
+[native run 47190522031](https://github.com/HonorableLordFishy/Elsepin/actions/runs/47190522031):
+production app/Live Activity extension, portable checks, Rust host/simulator checks,
+and all 16 UI cases. See [verification and measurements](RUST-APP-VERIFICATION-107.md).
+The previous packaged app and extension are 2.6.1 (107). Package run 47231181809 passed, local receipt was
+verified, and temporary ciphertext was deleted. The current source candidate sets 2.6.1 (108) in both targets.
+
+For build 108, the delivery controls bind an exact source commit to a successful
+run of both the production and iOS 26.2 functional jobs on
+`codex/build108-phone-feedback`. The encrypted pickup branch is
+`codex/build108-encrypted-delivery`. It checks the app and extension identities,
+embedded helper bytes, and production Rust exports before sealing the IPA.
+Verify the local decrypted IPA and receipt before deleting its one temporary
+ciphertext artifact. The previous 107 delivery is recorded on
+`codex/delivery-closeout-107`. Preserve the verified local 107 IPA.
+
+Every newly packaged code revision needs a higher CURRENT_PROJECT_VERSION in all
+targets. An exact-source retry may retain its candidate number. Verify the actual
+IPA metadata before any separately authorized release; see AGENTS.md.
+
+## Local Mac build
+
+Use Xcode 27.2 and XcodeGen for the current production candidate. project.yml is
+authoritative; regenerate Elsepin.xcodeproj after configuration/source changes.
+The native workflow compares generation with the tracked project. Run `xcodegen generate` and include the regenerated project when changing the spec or source membership.
+
+```sh
+brew install xcodegen
+swift test
+python3 -m unittest discover -s scripts/tests -v
+python3 scripts/check_app_identity.py
+python3 scripts/check_appearance.py
+python3 scripts/package_helpers.py --check
+bash scripts/build-ipa.sh
+python3 scripts/check-route-index-link.py build/DerivedData/Build/Products/Release-iphoneos/Elsepin.app/Elsepin
+```
+
+Install rustup before the native build. The Xcode prebuild phase uses pinned Rust
+1.100.0 and scripts/build-route-index.sh to compile Vendor/RouteIndex for the requested
+Apple platform/architectures. Generated archives belong in build output, not Git.
+Cargo caches intermediate work. Production requires the real C module and cannot
+silently build a Swift-only route-index configuration.
+
+The output is named for the marketing version, such as build/Elsepin 2.7.1.ipa.
+The packaging script checks both extensions, required resources, appearance
+and ad-hoc signatures. The owner’s signing tool must sign the app and both
+extensions for the intended device. No Apple signing credentials are included. Keep diagnostic files outside the delivery folder and preserve prior
+packages until the replacement is fully verified.
+
+The route-index crate is distinct from Vendor/idevice, the existing prebuilt device
+engine. This work does not claim an exact source rebuild of that vendor binary.
+Retain all required third-party notices.
+
+## Native and helper checks
+
+The main validation workflow is `.github/workflows/validate-native.yml`.
+It compiles production using Xcode 27.2 and runs the isolated iOS 26.2 validation app
+with Xcode 26.3. The validation app exercises the real Rust route geometry while
+stubbing device connectivity. Neither portable nor simulator tests establish actual
+pairing, physical-device battery life, real sessions or Files-provider acceptance.
+See [native validation](NATIVE-VALIDATION.md) and the current verification record.
+
+For helper changes, use an isolated Python environment:
+
+```sh
+python3 -m venv .venv
+.venv/bin/python -m pip install -r CloudFindMy/requirements.txt
+.venv/bin/python -m unittest discover -s Companion -p 'test_*.py' -v
+.venv/bin/python -m unittest discover -s CloudFindMy -p 'test_*.py' -v
+```
+
+On Windows use the environment's Scripts/python.exe instead. Regenerate bundled
+downloads with scripts/package_helpers.py only after helper source/docs change,
+then check their integrity again. Preserve existing real credentials and data.
+
+## Compatibility and release boundaries
+
+App sources remain under Elsepin/, widgets/Live Activities under ElsepinActivity/,
+portable models/tests under Shared/ and Tests/, and optional helpers under Companion/
+and CloudFindMy/. The app bundle ID is com.n3mostudio.shift, with extensions
+com.n3mostudio.shift.activity and com.n3mostudio.shift.share. All three
+use group.com.n3mostudio.shift. Existing
+defaults, Keychain, backup and internal Shift compatibility identifiers remain valid.
+Do not rename them merely to match visible Elsepin branding.
+
+Official release publication is a separate authorized step after device acceptance.
+Historical native/package results remain in [build history](BUILD-HISTORY.md);
+they do not establish current account quota, signing or runner availability.
+Preserve existing remotes, do not enable paid billing, and do not retry unchanged
+quota restrictions. Follow the latest handoff rather than an obsolete build number.

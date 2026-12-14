@@ -1,0 +1,4 @@
+module ElsepinRouteIndexC {
+    header "route_index.h"
+    export *
+}

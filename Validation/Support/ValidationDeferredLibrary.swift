@@ -1,0 +1,114 @@
+#if !ELSEPIN_UI_TESTING || !targetEnvironment(simulator)
+#error("Deferred-library fixture must never compile into a device app")
+#endif
+import Foundation
+import SwiftUI
+
+/// No sleeps: the UI test chooses when the actual file read may finish.
+private actor ValidationLibraryReadGate {
+    private var released = false
+    private var waiters: [UUID: CheckedContinuation<Void, Error>] = [:]
+
+    func wait() async throws {
+        let id = UUID()
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                if Task.isCancelled { continuation.resume(throwing: CancellationError()) }
+                else if released { continuation.resume() }
+                else { waiters[id] = continuation }
+            }
+        } onCancel: {
+            Task { await self.cancel(id) }
+        }
+    }
+
+    private func cancel(_ id: UUID) {
+        waiters.removeValue(forKey: id)?.resume(throwing: CancellationError())
+    }
+
+    func release() {
+        released = true
+        let pending = Array(waiters.values)
+        waiters.removeAll()
+        for continuation in pending { continuation.resume() }
+    }
+}
+
+@MainActor private final class ValidationDeferredLibraryState: ObservableObject {
+    let library: TripLibrary
+    private let gate: ValidationLibraryReadGate
+    private let source: URL
+    private let original: Data
+    private let selectedWidgets: [String]
+    private let primaryWidget: String?
+    @Published private(set) var protectionResult = "not_checked"
+
+    init() {
+        let gate = ValidationLibraryReadGate()
+        self.gate = gate
+        let source = AppDataWorkspace.shared.context.file("Trips.json")
+        self.source = source
+        guard let original = try? Data(contentsOf: source), !original.isEmpty else {
+            preconditionFailure("The deferred library requires the disposable seeded route")
+        }
+        self.original = original
+        selectedWidgets = UserDefaults.standard.stringArray(forKey: "locus.widget.selected") ?? []
+        primaryWidget = UserDefaults.standard.string(forKey: "locus.widget.primary")
+        library = TripLibrary(deferredLoad: true, loader: { source in
+            do {
+                try await gate.wait()
+                try Task.checkCancellation()
+                return .success(try TripLibraryDocument.read(from: source))
+            } catch { return .failure(error) }
+        })
+    }
+
+    private var widgetsUnchanged: Bool {
+        UserDefaults.standard.stringArray(forKey: "locus.widget.selected") == selectedWidgets
+            && UserDefaults.standard.string(forKey: "locus.widget.primary") == primaryWidget
+    }
+
+    func checkWriteProtection() {
+        if library.isReady {
+            protectionResult = widgetsUnchanged && (try? Data(contentsOf: source)) == original
+                ? "ready_and_unchanged" : "protection_failed"
+            return
+        }
+        let saved = library.save(route: ValidationFixture.route, name: "Premature route",
+                                 mode: .walk, speed: 1.4, smooth: false)
+        let unchanged = (try? Data(contentsOf: source)) == original
+        protectionResult = !saved && unchanged && widgetsUnchanged ? "blocked_and_unchanged" : "protection_failed"
+        // The negative mutation probe bypasses disabled production controls.
+        // Clear only its expected diagnostic before continuing the loading UI.
+        if !saved && unchanged { library.error = nil }
+    }
+
+    func finishLoading() async { await gate.release() }
+}
+
+struct ValidationDeferredLibraryRoot: View {
+    @Binding var incomingShortcut: ElsepinShortcut?
+    @Binding var incomingSessionDetails: Bool
+    @StateObject private var fixture = ValidationDeferredLibraryState()
+
+    var body: some View {
+        RootView(incomingShortcut: $incomingShortcut,
+                 incomingSessionDetails: $incomingSessionDetails,
+                 tripLibrary: fixture.library)
+            .safeAreaInset(edge: .top) {
+                VStack(spacing: 4) {
+                    HStack {
+                        Button("Check load protection") { fixture.checkWriteProtection() }
+                            .accessibilityIdentifier("validation.checkLibraryProtection")
+                        Button("Finish library load") { Task { await fixture.finishLoading() } }
+                            .accessibilityIdentifier("validation.finishLibraryLoad")
+                    }
+                    .buttonStyle(.bordered)
+                    Text(fixture.protectionResult)
+                        .accessibilityIdentifier("validation.libraryProtection")
+                }
+                .padding(.top, 24)
+                .background(.background)
+            }
+    }
+}

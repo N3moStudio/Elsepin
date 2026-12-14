@@ -1,0 +1,18 @@
+[package]
+name = "elsepin-route-index"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+publish = false
+
+[lib]
+name = "elsepin_route_index"
+crate-type = ["staticlib", "rlib"]
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+panic = "unwind"
+
+[dependencies]
+boringtun = "=0.7.1"

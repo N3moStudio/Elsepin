@@ -1,0 +1,34 @@
+name: Source checks
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  source:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/website/
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Check app identity, artwork, links and bundled helpers
+        run: |
+          python3 scripts/check_app_identity.py
+          python3 scripts/check_appearance.py
+          python3 scripts/package_helpers.py --check
+          python3 scripts/check_source_layout.py
+      - name: Run regression tests
+        run: python3 -m unittest discover -s scripts/tests -v

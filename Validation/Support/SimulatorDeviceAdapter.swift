@@ -1,0 +1,224 @@
+#if !ELSEPIN_UI_TESTING || !targetEnvironment(simulator)
+#error("Validation adapters must never compile into a device app")
+#endif
+import Foundation
+import UniformTypeIdentifiers
+
+extension ValidationFixture {
+    /// Explicitly opt in only for the synthetic onboarding walkthrough.
+    static var welcomePairing: Bool {
+        enabled && firstLaunch && ProcessInfo.processInfo.arguments.contains("--welcome-pairing-fixture")
+    }
+}
+
+/// No sockets, pairing records, location injection, or remote account access.
+/// Only the separate validation app links this adapter; normal builds fail
+/// closed without an idevice implementation rather than inventing success.
+enum LocationEngine {
+    private static let lock = NSLock()
+    private static var acceptedWrites = 0
+    private static var reconnectFailureSent = false
+    @MainActor private static let welcomeCheck = RouteWakeSignal()
+    @MainActor static func finishWelcomeCheck() { welcomeCheck.signal() }
+
+    @MainActor private static let routeCameraWrite = RouteWakeSignal()
+    @MainActor private static let routeSeekWrite = RouteWakeSignal()
+    struct PlaybackWrite: Encodable {
+        let latitude: Double
+        let longitude: Double
+        let startedAt: TimeInterval
+        let confirmedAt: TimeInterval
+        let requestedLatencyMillis: Int
+    }
+    private static var playbackWrites: [PlaybackWrite] = []
+    private struct DwellDeparture: Encodable {
+        let clockResetAt: TimeInterval
+        let dispatchAt: TimeInterval
+        let fromMetres: Double
+        let targetMetres: Double
+    }
+    private static var dwellDeparture: DwellDeparture?
+
+    static func recordDwellDeparture(clockResetAt: TimeInterval, dispatchAt: TimeInterval,
+                                     fromMetres: Double, targetMetres: Double) {
+        lock.lock()
+        defer { lock.unlock() }
+        dwellDeparture = DwellDeparture(clockResetAt: clockResetAt, dispatchAt: dispatchAt,
+                                        fromMetres: fromMetres, targetMetres: targetMetres)
+    }
+
+    static func dwellDepartureTrace() -> String {
+        lock.lock()
+        let observation = dwellDeparture
+        lock.unlock()
+        guard let data = try? JSONEncoder().encode(observation) else { return "Trace encoding failed" }
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    static func confirmedPlaybackWrites() -> [PlaybackWrite] {
+        lock.lock()
+        defer { lock.unlock() }
+        return playbackWrites
+    }
+
+    static func playbackTrace() -> String {
+        guard let data = try? JSONEncoder().encode(confirmedPlaybackWrites()) else { return "Trace encoding failed" }
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    private static func playbackLatencyMillis() -> Int {
+        lock.lock(); defer { lock.unlock() }
+        return playbackWrites.count.isMultiple(of: 2) ? 20 : 145
+    }
+
+    private static func recordPlaybackWrite(_ write: PlaybackWrite) {
+        lock.lock(); defer { lock.unlock() }
+        playbackWrites.append(write)
+    }
+
+    private static func shouldFailWrite(explicit: Bool) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        if ValidationFixture.routeReconnect, acceptedWrites > 0, !explicit, !reconnectFailureSent {
+            reconnectFailureSent = true
+            return true
+        }
+        let fail = ValidationFixture.scenario == "failed" && acceptedWrites > 0
+        if !fail { acceptedWrites += 1 }
+        return fail
+    }
+    @MainActor static func releaseRouteCameraWrite() { routeCameraWrite.signal() }
+    @MainActor static func releaseRouteSeekWrite() { routeSeekWrite.signal() }
+
+    static var setupCheckIsRunning: Bool { false }
+    static func checkConnection(pairingPath: String, configuration: SetupConfiguration,
+                                cancellation: SetupConnectionCancellation) async -> SetupIssue? {
+        if ValidationFixture.welcomePairing {
+            await welcomeCheck.wait(after: 0, timeout: 12)
+            return await welcomeCheck.revision > 0 ? nil : .serviceUnavailable
+        }
+        if ValidationFixture.directWiFiTest {
+            // This validation-only adapter uses reserved fixture addresses and opens no sockets.
+            guard configuration.provider == .directWiFi, configuration.wifiInterface == "fixture-wifi",
+                  configuration.tunnelAddress == "192.0.2.40" else { return .tunnelUnavailable }
+            switch ValidationFixture.scenario {
+            case "direct-wifi-accepted": return nil
+            case "direct-wifi-no-reply": return .tunnelUnavailable
+            case "direct-wifi-pairing-rejected": return .pairingRejected
+            default: return .serviceUnavailable
+            }
+        }
+        return .serviceUnavailable
+    }
+    static func set(latitude: Double, longitude: Double, pairingPath: String, deviceIP: String,
+                    writeToken: UUID, explicit: Bool = false, checkInterval: TimeInterval = 10) async -> Result<TimeInterval, LocationEngineError> {
+        guard ValidationFixture.enabled else { return .failure(.notActive) }
+        if ValidationFixture.directWiFiTest && (TunnelConfig.provider != .directWiFi || deviceIP != "192.0.2.40") {
+            return .failure(.tunnelUnreachable)
+        }
+        if ValidationFixture.scenario == "connecting" {
+            try? await Task.sleep(for: .seconds(300))
+            return .failure(.tunnelUnreachable)
+        }
+        if ValidationFixture.scenario == "route-camera", latitude > 40 {
+            // Hold the first route write until the test verifies the camera.
+            // Later route writes see the changed revision and proceed normally.
+            await routeCameraWrite.wait(after: 0)
+            guard !Task.isCancelled else { return .failure(.notActive) }
+        }
+        if ValidationFixture.scenario == "route-directions-step", latitude > 40.775,
+           let outcome = ValidationFixture.routeSeekResult {
+            // The test pauses close to the origin and selects the last step.
+            // Withhold that one distant write while it inspects the real map.
+            await routeSeekWrite.wait(after: 0)
+            guard !Task.isCancelled else { return .failure(.notActive) }
+            if outcome == "fail" { return .failure(.tunnelUnreachable) }
+        }
+        if await MovingSeekBaseline.enabled { await MovingSeekBaseline.interceptWrite() }
+        let observePlayback = ValidationFixture.routePace || ValidationFixture.tightTurns || ValidationFixture.scenario == "joystick-presets"
+        let latency = observePlayback ? playbackLatencyMillis() : 60
+        let startedAt = ProcessInfo.processInfo.systemUptime
+        try? await Task.sleep(for: .milliseconds(latency))
+        // Fail after one accepted test command so recovery includes a location
+        // that may remain, rather than the separate never-started case.
+        guard SessionLifetime.shared.admitWrite(writeToken) else { return .failure(.notActive) }
+        if shouldFailWrite(explicit: explicit) { return .failure(.tunnelUnreachable) }
+        let acceptedAt = ProcessInfo.processInfo.systemUptime
+        if observePlayback {
+            recordPlaybackWrite(PlaybackWrite(latitude: latitude, longitude: longitude,
+                startedAt: startedAt, confirmedAt: acceptedAt, requestedLatencyMillis: latency))
+        }
+        _ = SessionLifetime.shared.locationMayRemain()
+        return Result.success(acceptedAt) // TEST ONLY: UI command acceptance, not device spoofing.
+    }
+    static func clear(pairingPath: String, deviceIP: String, token: UUID) async -> Result<Bool, LocationEngineError> {
+        guard ValidationFixture.enabled else { return .failure(.notActive) }
+        if ValidationFixture.directWiFiTest && (TunnelConfig.provider != .directWiFi || deviceIP != "192.0.2.40") {
+            return .failure(.tunnelUnreachable)
+        }
+        if ProcessInfo.processInfo.arguments.contains("--wait-clear") {
+            try? await Task.sleep(for: .seconds(9))
+        }
+        if ProcessInfo.processInfo.arguments.contains("--fail-clear") {
+            return .failure(.tunnelUnreachable)
+        }
+        guard SessionLifetime.shared.acceptsClear(token) else { return .failure(.notActive) }
+        return .success(SessionLifetime.shared.previousLocationMayRemain)
+    }
+    static func prepareForTermination() {}
+    static func invalidateProbe() {}
+}
+
+@MainActor final class PairingStore: ObservableObject {
+    @Published private(set) var hasPairingFile = ValidationFixture.enabled && !ValidationFixture.firstLaunch
+    @Published private(set) var revision = UUID()
+    @Published var lastError: String?
+    static let fileName = "NO-REAL-PAIRING-IN-UI-TESTS"
+    static let supportedTypes: [UTType] = [.data]
+    var pairingURL: URL { URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent(Self.fileName) }
+    var pairingPath: String { pairingURL.path }
+    func refresh() {}
+    fileprivate func finishFixturePairing() {
+        guard ValidationFixture.welcomePairing else { return }
+        hasPairingFile = true
+        revision = UUID()
+    }
+    func importPairing(from url: URL) throws { throw PairingImportError.invalidContents }
+    func importPairingFromClipboard() throws { throw PairingImportError.invalidContents }
+    func removePairing() throws { hasPairingFile = false; revision = UUID() }
+}
+enum PairingImportError: LocalizedError {
+    case invalidContents
+    var errorDescription: String? { "Real pairing is unavailable in the simulator validation app." }
+}
+@MainActor final class PairOnDeviceService: ObservableObject {
+    enum Phase: Equatable {
+        case idle, stopping, advertising, deviceConnected, awaitingPIN(String), succeeded, failed(String)
+    }
+    static var nativeWorkOutstanding: Bool { false }
+    static func cancelCurrentAttempt() {}
+    @Published private(set) var phase: Phase = .idle
+    @Published private(set) var pin: String?
+    @Published private(set) var debugPort: UInt16?
+    var isBusy: Bool {
+        switch phase {
+        case .advertising, .deviceConnected, .awaitingPIN: return true
+        default: return false
+        }
+    }
+    func start(pairingStore: PairingStore, preferences: SessionPreferences) {
+        phase = ValidationFixture.welcomePairing ? .advertising : .failed("Real pairing requires a physical iPhone.")
+    }
+    func advanceFixture(pairingStore: PairingStore) {
+        guard ValidationFixture.welcomePairing else { return }
+        switch phase {
+        case .advertising: phase = .deviceConnected
+        case .deviceConnected: phase = .awaitingPIN("DEMO")
+        case .awaitingPIN:
+            pairingStore.finishFixturePairing()
+            phase = .succeeded
+        default: break
+        }
+    }
+    func acknowledgeFailure() { phase = .idle }
+    func resetToIdle() { phase = .idle }
+}

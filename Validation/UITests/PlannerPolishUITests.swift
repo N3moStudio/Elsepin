@@ -1,0 +1,76 @@
+import XCTest
+
+final class PlannerPolishUITests: XCTestCase {
+    private let app = XCUIApplication()
+
+    private func capture(_ name: String) {
+        let image = XCTAttachment(screenshot: app.screenshot())
+        image.name = name
+        image.lifetime = .keepAlways
+        add(image)
+        let tree = XCTAttachment(string: app.debugDescription)
+        tree.name = name + "-tree"
+        tree.lifetime = .keepAlways
+        add(tree)
+    }
+
+    func testDragStopsAndPreviewMotion() throws {
+        continueAfterFailure = false
+        app.launchArguments = ["--elsepin-ui-test", "--short-sample"]
+        app.launchEnvironment["ELSEPIN_TEST_SCENARIO"] = "route-editing"
+        app.launch()
+        let spring = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        for label in ["Allow While Using App", "Allow Once", "Allow"] {
+            let allow = spring.buttons[label]
+            if allow.waitForExistence(timeout: 1), allow.isHittable { allow.tap() }
+        }
+        XCTAssertTrue(app.buttons["Open saved route"].waitForExistence(timeout: 20))
+        app.buttons["Open saved route"].tap()
+        let practice = app.buttons["Preview without changing location"]
+        XCTAssertTrue(practice.waitForExistence(timeout: 8))
+        practice.tap()
+        let speed = app.staticTexts["route.preview.speed"]
+        XCTAssertTrue(speed.waitForExistence(timeout: 8))
+        let initial = speed.label
+        let slider = app.sliders["Preview position"]
+        slider.adjust(toNormalizedSliderPosition: 0.43)
+        XCTAssertNotEqual(speed.label, initial)
+        XCTAssertFalse(app.buttons["session.stop"].exists)
+        capture("planner-01-motion")
+        app.navigationBars["Route preview"].buttons["Done"].tap()
+        let reorder = app.buttons["route.reorder"]
+        XCTAssertTrue(reorder.waitForExistence(timeout: 6))
+        reorder.tap()
+        let apply = app.buttons["route.order.apply"]
+        XCTAssertTrue(apply.waitForExistence(timeout: 5))
+        XCTAssertFalse(apply.isEnabled)
+        capture("planner-02-before")
+        // The two movable rows live in their own List. Drag the first native
+        // reorder handle below the second row without moving either endpoint.
+        let first = app.cells.element(boundBy: 0)
+        let second = app.cells.element(boundBy: 1)
+        XCTAssertTrue(second.waitForExistence(timeout: 5))
+        let handle = first.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Reorder'")).firstMatch
+        let dragOrigin = handle.exists ? handle.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)) :
+            first.coordinate(withNormalizedOffset: CGVector(dx: 0.94, dy: 0.5))
+        dragOrigin.press(forDuration: 0.65, thenDragTo: second.coordinate(withNormalizedOffset: CGVector(dx: 0.94, dy: 0.83)),
+                    withVelocity: .slow, thenHoldForDuration: 0.35)
+        let enabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: apply)
+        XCTAssertEqual(XCTWaiter.wait(for: [enabled], timeout: 6), .completed)
+        capture("planner-03-reordered")
+        apply.tap()
+        let recalculate = app.buttons["Recalculate route"]
+        XCTAssertTrue(recalculate.waitForExistence(timeout: 6))
+        recalculate.tap()
+        XCTAssertTrue(app.buttons["Show route"].waitForExistence(timeout: 10))
+        let pond = app.buttons["Movement to Test pond"]
+        let cafe = app.buttons["Movement to Test cafe"]
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.76))
+        start.press(forDuration: 0.08, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)))
+        XCTAssertTrue(pond.waitForExistence(timeout: 5))
+        XCTAssertTrue(cafe.waitForExistence(timeout: 5))
+        XCTAssertLessThan(pond.frame.minY, cafe.frame.minY)
+        XCTAssertFalse(app.buttons["session.stop"].exists)
+        capture("planner-04-legs")
+    }
+}

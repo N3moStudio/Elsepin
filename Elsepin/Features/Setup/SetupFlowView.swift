@@ -1,0 +1,532 @@
+import SwiftUI
+import UniformTypeIdentifiers
+
+/// One connection checklist. Verification still uses a temporary handshake;
+/// simplifying the presentation never skips prerequisites or sends a location.
+struct SetupFlowView: View {
+    typealias Step = SetupStage
+    @EnvironmentObject private var preferences: SessionPreferences
+    @Environment(\.elsepinVisualStyle) private var style
+    @EnvironmentObject private var pairing: PairingStore
+    @EnvironmentObject private var session: SpoofSession
+    @Environment(\.scenePhase) private var scenePhase
+    @StateObject private var connection = SetupConnectionModel()
+    @StateObject private var pairingHost = PairOnDeviceService()
+    @State private var showImporter = false
+    @AppStorage(DevelopmentProvider.selectionKey) private var provider = DevelopmentProvider.localDevVPN.rawValue
+    @State private var showWireGuard = false
+    #if ELSEPIN_TUNNEL_SIGNING_CHECK
+    @State private var showLocal = false
+    @ObservedObject private var localVPN = DevelopmentTunnelController.shared
+    private var localVPNBusy: Bool { localVPN.isInUse }
+    #else
+    private var localVPNBusy: Bool { false }
+    #endif
+    @State private var importHelp: String?
+    @State private var wantsNewPairing = false
+    @State private var pairingOptionsExpanded: Bool
+    let isReview: Bool
+    var onFinished: () -> Void
+    var onSkip: (() -> Void)?
+
+    init(initialStep: Step = .wifi, isReview: Bool = false, onFinished: @escaping () -> Void, onSkip: (() -> Void)? = nil) {
+        _pairingOptionsExpanded = State(initialValue: initialStep == .pairing)
+        self.isReview = isReview
+        self.onFinished = onFinished
+        self.onSkip = onSkip
+    }
+
+    private var supportsOnDevicePairing: Bool {
+        #if ELSEPIN_UI_TESTING && targetEnvironment(simulator)
+        if ValidationFixture.welcomePairing { return true }
+        #endif
+        if #available(iOS 27.0, *) { return true }
+        return false
+    }
+    private var setupBlocked: Bool { session.hasSession || session.isBusy }
+    private var changingProviderBlocked: Bool {
+        setupBlocked || connection.checking || connection.nativeCheckOutstanding || pairingHost.isBusy
+    }
+    private var verified: Bool { !needsPairing && connection.canFinish(pairing: pairing, session: session) }
+    private var needsPairing: Bool { !pairing.hasPairingFile || wantsNewPairing }
+    private var pairingFailed: Bool {
+        if case .failed = pairingHost.phase { return true }
+        return false
+    }
+    private var wifiStatus: String {
+        guard let available = connection.wifiAvailable else { return "Checking…" }
+        return available ? "Connected" : "Not connected"
+    }
+
+    private var vpnStatus: String {
+        if verified { return "Verified" }
+        if connection.tunnelDetected { return "Tunnel detected" }
+        return "Needs connection"
+    }
+
+    private var directStatus: String {
+        if needsPairing { return "Pair first to try without a VPN" }
+        if let reason = connection.directWiFiBlockReason { return reason }
+        if provider == DevelopmentProvider.directWiFi.rawValue {
+            return verified ? "Verified" : "Tap to check again"
+        }
+        return "Check this iPhone without a VPN"
+    }
+
+    @ViewBuilder private var onPhoneOptions: some View {
+        Button {
+            connection.startDirectWiFiCheck(pairing: pairing, session: session)
+        } label: {
+            connectionRow("Direct Wi-Fi", status: directStatus, symbol: "iphone.radiowaves.left.and.right",
+                          complete: verified && provider == DevelopmentProvider.directWiFi.rawValue)
+        }
+        .buttonStyle(ElsepinActionStyle(kind: .row))
+        .accessibilityIdentifier("setup.directWiFi")
+        .disabled(changingProviderBlocked || needsPairing || !connection.directWiFiReady)
+        #if ELSEPIN_TUNNEL_SIGNING_CHECK
+        rowDivider
+        Button { showLocal = true } label: {
+            connectionRow("Built-in VPN", status: provider == DevelopmentProvider.builtIn.rawValue ? vpnStatus : "Try Elsepin VPN on this iPhone",
+                          symbol: "lock.shield", complete: verified && provider == DevelopmentProvider.builtIn.rawValue)
+        }
+        .buttonStyle(ElsepinActionStyle(kind: .row))
+        .accessibilityIdentifier("setup.builtIn")
+        .disabled(changingProviderBlocked)
+        .sheet(isPresented: $showLocal, onDismiss: { connection.refreshTunnel() }) {
+            NavigationStack {
+                DevelopmentTunnelSigningSection(canStart: {
+                    !session.hasSession && session.canChangeTunnelAddress
+                }, controller: localVPN, connection: connection, inChecklist: true)
+                .elsepinSettingsScreen().navigationTitle("Built-in VPN").navigationBarTitleDisplayMode(.inline)
+                .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { showLocal = false } } }
+            }
+        }
+        #endif
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                setupHeading
+
+                VStack(spacing: 0) {
+                    connectionRow("Wi-Fi", status: wifiStatus, symbol: "wifi",
+                                  complete: connection.wifiAvailable == true)
+                    rowDivider
+                    onPhoneOptions
+                    rowDivider
+                    Button { showWireGuard = true } label: {
+                        connectionRow("WireGuard",
+                            status: provider == DevelopmentProvider.wireGuard.rawValue ? vpnStatus : "Set up a local tunnel",
+                            symbol: "shield.lefthalf.filled", complete: verified && provider == DevelopmentProvider.wireGuard.rawValue)
+                    }
+                    .buttonStyle(ElsepinActionStyle(kind: .row))
+                    .accessibilityIdentifier("setup.wireguard")
+                    .disabled(changingProviderBlocked || localVPNBusy)
+                    rowDivider
+                    Button {
+                        guard connection.vpnInstalled, !changingProviderBlocked else { return }
+                        provider = DevelopmentProvider.localDevVPN.rawValue
+                        PhoneLink.disconnect()
+                        connection.transportDidChange()
+                        LocalDevVPN.openInstalled()
+                    } label: {
+                        connectionRow("LocalDevVPN",
+                            status: provider == DevelopmentProvider.localDevVPN.rawValue && (connection.vpnInstalled || verified)
+                                ? vpnStatus : (connection.vpnInstalled ? "Use installed app" : "Requires an existing install"),
+                            symbol: "lock.shield", complete: verified && provider == DevelopmentProvider.localDevVPN.rawValue,
+                            opensApp: connection.vpnInstalled)
+                    }
+                    .buttonStyle(ElsepinActionStyle(kind: .row))
+                    .disabled(changingProviderBlocked || !connection.vpnInstalled || localVPNBusy)
+                    rowDivider
+                    connectionRow("iPhone pairing", status: pairing.hasPairingFile ? "Saved" : "Not paired",
+                                  symbol: "iphone", complete: pairing.hasPairingFile)
+                }
+                .background(ElsepinPalette.color(.surface, style: style),
+                            in: RoundedRectangle(cornerRadius: style.cornerRadius, style: .continuous))
+
+                #if !ELSEPIN_TUNNEL_SIGNING_CHECK
+                if provider == DevelopmentProvider.builtIn.rawValue {
+                    Text("This edition has no built-in VPN. Choose Direct Wi-Fi, WireGuard or LocalDevVPN to continue.")
+                        .elsepinSupportingText(.footnote)
+                }
+                #endif
+                if setupBlocked { issueCard(.activeSession) }
+                else if connection.wifiAvailable == false { issueCard(.wifiRequired) }
+                else if let issue = connection.issue { issueCard(issue) }
+
+                if !setupBlocked {
+                    if pairingHost.isBusy || pairingFailed { pairingProgress }
+                    if let importHelp {
+                        Label(importHelp, systemImage: "exclamationmark.circle")
+                            .font(.subheadline).foregroundStyle(ElsepinTheme.statusWarn)
+                    }
+                    DisclosureGroup(isExpanded: $pairingOptionsExpanded) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Use an RPPairing file from idevice_pair.")
+                                .elsepinSupportingText(.footnote).padding(.vertical, 6)
+                            Button("Import pairing file") { showImporter = true }.elsepinRowAction()
+                            Button("Paste pairing file") {
+                                do { try pairing.importPairingFromClipboard(); importHelp = nil; wantsNewPairing = false }
+                                catch { importHelp = error.localizedDescription }
+                            }.elsepinRowAction()
+                            if pairing.hasPairingFile && supportsOnDevicePairing {
+                                Button(wantsNewPairing ? "Use saved pairing" : "Pair again") {
+                                    pairingHost.resetToIdle(); wantsNewPairing.toggle()
+                                }.elsepinRowAction()
+                            }
+                        }
+                    } label: { Text("Pairing options").frame(minHeight: 44) }
+                    .disabled(pairingHost.isBusy || connection.checking || connection.nativeCheckOutstanding)
+                }
+            }
+            .padding(24).frame(maxWidth: 560).frame(maxWidth: .infinity)
+        }
+        .background { ElsepinCanvas() }.tint(ElsepinTheme.accent)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            VStack(spacing: 4) {
+                #if ELSEPIN_UI_TESTING && targetEnvironment(simulator)
+                if ValidationFixture.welcomePairing {
+                    if pairingHost.isBusy || connection.checking {
+                        Button("Simulator demo · Next step") {
+                            if connection.checking { LocationEngine.finishWelcomeCheck() }
+                            else { pairingHost.advanceFixture(pairingStore: pairing) }
+                        }
+                        .font(.footnote.weight(.medium))
+                        .frame(minHeight: 44)
+                        .accessibilityIdentifier("setup.demo.next")
+                    } else {
+                        Text("Simulator demo · No device connection")
+                            .font(.footnote).foregroundStyle(.secondary)
+                            .accessibilityIdentifier("setup.demo.label")
+                    }
+                }
+                #endif
+                footerAction.disabled(setupBlocked)
+                if let onSkip {
+                    Button {
+                        connection.cancelCheck(); pairingHost.resetToIdle(); onSkip()
+                    } label: {
+                        Text(isReview ? "Close checklist" : "Set up later")
+                            .font(.subheadline.weight(.medium))
+                            .frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
+                    }
+                }
+            }
+            .padding(.horizontal, 24).padding(.top, 12).padding(.bottom, 8)
+            .frame(maxWidth: 560).frame(maxWidth: .infinity)
+            .background(ElsepinPalette.canvas)
+        }
+        .onAppear {
+            #if ELSEPIN_TUNNEL_SIGNING_CHECK
+            if TunnelConfig.provider == .builtIn { DevelopmentTunnelController.shared.refresh() }
+            #endif
+            if !SetupGate.isComplete { SetupGate.markInProgress() }
+            if scenePhase == .active { connection.startMonitoring() }
+        }
+        .onDisappear { connection.stopMonitoring(); pairingHost.resetToIdle() }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { connection.startMonitoring() }
+            else if phase == .background { connection.leftForeground() }
+        }
+        .onChange(of: pairingHost.phase) { _, phase in
+            if phase == .succeeded {
+                pairing.refresh(); wantsNewPairing = false; pairingOptionsExpanded = false
+            }
+        }
+        .onChange(of: pairing.revision) { _, _ in connection.pairingDidChange() }
+        .onChange(of: connection.issue) { _, issue in
+            if issue == .pairingRejected { pairingOptionsExpanded = true }
+        }
+        .onChange(of: setupBlocked) { _, blocked in
+            if blocked { showImporter = false; connection.cancelCheck(); pairingHost.resetToIdle() }
+        }
+        .sheet(isPresented: $showWireGuard, onDismiss: { connection.refreshTunnel() }) {
+            WireGuardSetupView { connection.transportDidChange() }
+        }
+        .sheet(isPresented: $showImporter) {
+            PairingDocumentPicker(onPick: { url in
+                showImporter = false
+                guard !setupBlocked else { importHelp = "Stop your session before changing pairing."; return }
+                do {
+                    try pairing.importPairing(from: url)
+                    importHelp = nil; wantsNewPairing = false; pairingOptionsExpanded = false
+                } catch { importHelp = error.localizedDescription }
+            }, onCancel: { showImporter = false }).ignoresSafeArea()
+        }
+    }
+
+    @ViewBuilder private var setupHeading: some View {
+        if style == .afterhours {
+            VStack(spacing: 18) {
+                ElsepinAppIconPreview(selection: preferences.iconSelection, size: 88)
+                setupTitle.multilineTextAlignment(.center)
+            }.frame(maxWidth: .infinity).padding(.vertical, 16)
+        } else {
+            VStack(alignment: .leading, spacing: 12) {
+                if style == .glacier { ElsepinAppIconPreview(selection: preferences.iconSelection, size: 72) }
+                setupTitle
+                if style == .porcelain { ElsepinAppIconPreview(selection: preferences.iconSelection, size: 58) }
+            }.padding(.vertical, 12)
+        }
+    }
+    private var setupTitle: some View {
+        VStack(alignment: style == .afterhours ? .center : .leading, spacing: 8) {
+            Text(verified ? "Connection verified" : "Connect your iPhone")
+                .elsepinTitle(.largeTitle).accessibilityAddTraits(.isHeader)
+            if !setupBlocked && !verified && !needsPairing {
+                Text("The connection check keeps your location in place.").elsepinSupportingText(.body)
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+    // Row leading inset + icon width + label gap aligns each rule with the text.
+    private var rowDivider: some View { Divider().padding(.leading, 16 + 38 + 12) }
+
+    private func connectionRow(_ title: String, status: String, symbol: String,
+                               complete: Bool, opensApp: Bool = false) -> some View {
+        HStack(spacing: 12) {
+            ElsepinRowIcon(symbol: symbol)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title).font(.body.weight(.semibold)).foregroundStyle(.primary)
+                Text(status).elsepinSupportingText()
+            }.fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 8)
+            if complete {
+                Image(systemName: "checkmark.circle.fill").foregroundStyle(ElsepinTheme.accent).accessibilityHidden(true)
+            }
+            if opensApp {
+                Image(systemName: "arrow.up.forward.app").foregroundStyle(.secondary).accessibilityHidden(true)
+            }
+        }
+        .padding(.horizontal, 16).padding(.vertical, 8)
+        .frame(maxWidth: .infinity, minHeight: 54, alignment: .leading)
+        .contentShape(Rectangle()).accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder private var pairingProgress: some View {
+        switch pairingHost.phase {
+        case .idle, .succeeded: EmptyView()
+        case .failed(let message):
+            Label(message, systemImage: "exclamationmark.circle")
+                .font(.subheadline).foregroundStyle(ElsepinTheme.statusWarn)
+        case .stopping:
+            ProgressView("Finishing the previous pairing attempt…")
+        case .advertising:
+            VStack(alignment: .leading, spacing: 10) {
+                ProgressView("Waiting for iPhone Settings")
+                Text("In Settings, open Privacy & Security › Developer Mode › Pair with Elsepin. Tap Pair and enter your iPhone passcode.")
+                    .elsepinSupportingText()
+                Text("Touch and hold the Dynamic Island for the code, or check the pairing notification or this screen.")
+                    .elsepinSupportingText(.footnote)
+            }
+        case .deviceConnected: ProgressView("Preparing pairing code")
+        case .awaitingPIN(let pin):
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Enter this code in the second Settings prompt").font(.headline)
+                Text(pin).font(.system(.largeTitle, design: .monospaced, weight: .bold))
+                    .monospacedDigit().tracking(4).lineLimit(1).minimumScaleFactor(0.5)
+                    .foregroundStyle(ElsepinTheme.accent).privacySensitive()
+                    .accessibilityLabel("Pairing code \(pin.map(String.init).joined(separator: " "))")
+            }
+        }
+    }
+
+    @ViewBuilder private var footerAction: some View {
+        if connection.checking {
+            ProgressView("Checking connection…").font(.subheadline)
+            primaryButton("Cancel check") { connection.cancelCheck() }
+        } else if connection.nativeCheckOutstanding {
+            primaryButton("Finishing check…", enabled: false) { }
+        } else if pairingHost.isBusy {
+            primaryButton("Cancel pairing") { pairingHost.resetToIdle(); wantsNewPairing = false }
+        } else if verified {
+            primaryButton(isReview ? "Finish setup" : "Open map") {
+                guard connection.canFinish(pairing: pairing, session: session) else { return }
+                onFinished()
+            }
+        } else if connection.wifiAvailable == nil {
+            ProgressView("Checking Wi-Fi…").frame(minHeight: 52)
+        } else if connection.wifiAvailable == false {
+            // The checklist gives the next action. Monitoring advances this
+            // footer automatically when Wi-Fi returns.
+            EmptyView()
+        } else if needsPairing {
+            if supportsOnDevicePairing {
+                primaryButton("Pair iPhone") {
+                    importHelp = nil; connection.cancelCheck()
+                    pairingHost.acknowledgeFailure(); pairingHost.start(pairingStore: pairing, preferences: preferences)
+                }
+            } else { primaryButton("Import pairing file") { showImporter = true } }
+        } else {
+            primaryButton(connection.issue == nil ? "Check connection" : "Try again") {
+                connection.startCheck(pairing: pairing, session: session)
+            }
+        }
+    }
+
+    private func primaryButton(_ title: String, enabled: Bool = true, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title).frame(maxWidth: .infinity, minHeight: 52).contentShape(Rectangle())
+        }.buttonStyle(ElsepinActionStyle()).disabled(!enabled)
+    }
+
+    private func issueCard(_ issue: SetupIssue) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Label(issue.title, systemImage: "exclamationmark.circle")
+                .font(.headline).foregroundStyle(ElsepinTheme.statusWarn)
+            Text(issue == .cancelled && connection.nativeCheckOutstanding
+                 ? SetupIssue.previousCheckRunning.setupAction : issue.setupAction)
+                .elsepinSupportingText()
+        }.fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+enum SetupGate {
+    static let defaultsKey = "locus.setupComplete"
+    static let inProgressKey = "locus.setupInProgress"
+    static let deferredKey = "locus.setupDeferred"
+    static let lastStepKey = "shift.setup.lastStep"
+
+    static var isComplete: Bool { UserDefaults.standard.bool(forKey: defaultsKey) }
+
+    static func markInProgress() { UserDefaults.standard.set(true, forKey: inProgressKey) }
+    static func markComplete() {
+        UserDefaults.standard.set(true, forKey: defaultsKey)
+        UserDefaults.standard.set(false, forKey: inProgressKey)
+        UserDefaults.standard.set(false, forKey: deferredKey)
+    }
+    static func markDeferred() {
+        UserDefaults.standard.set(true, forKey: deferredKey)
+        UserDefaults.standard.set(false, forKey: inProgressKey)
+    }
+    static func initialStep(hasPairingFile: Bool) -> SetupFlowView.Step {
+        let saved = SetupStage(rawValue: UserDefaults.standard.integer(forKey: lastStepKey)) ?? .wifi
+        if saved == .ready { return .connection }
+        if saved == .connection && !hasPairingFile { return .pairing }
+        return saved
+    }
+}
+
+
+/// A private client configuration created only on an explicit export.
+private struct PhoneProfileDocument: FileDocument {
+    static let type = UTType(filenameExtension: "conf", conformingTo: .data) ?? .data
+    static var readableContentTypes: [UTType] { [type] }
+    let data: Data
+    init(data: Data) { self.data = data }
+    init(configuration: ReadConfiguration) throws { throw CocoaError(.fileReadUnsupportedScheme) }
+    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
+        FileWrapper(regularFileWithContents: data)
+    }
+}
+
+struct WireGuardSetupView: View {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
+    @EnvironmentObject private var session: SpoofSession
+    @AppStorage(DevelopmentProvider.selectionKey) private var provider = DevelopmentProvider.localDevVPN.rawValue
+    @State private var document: PhoneProfileDocument?
+    @State private var exporting = false
+    @State private var preparing = false
+    @State private var saved = false
+    @State private var errorMessage: String?
+    @State private var seenInterface = LocalDevVPN.hasWireGuardAddress
+    var didSelect: () -> Void
+
+    private var blocked: Bool {
+        preparing || exporting || session.hasSession || session.isBusy || !session.canChangeTunnelAddress
+    }
+
+    private func exportProfile() {
+        guard !blocked else { return }
+        preparing = true
+        errorMessage = nil
+        Task {
+            defer { preparing = false }
+            do {
+                let data = try await Task.detached(priority: .userInitiated) { try PhoneLink.profile() }.value
+                guard !session.hasSession, !session.isBusy else { return }
+                document = PhoneProfileDocument(data: data)
+                exporting = true
+            } catch {
+                errorMessage = "Couldn’t prepare the profile. Unlock this iPhone and try again."
+            }
+        }
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    Text("Set up WireGuard").font(.title.bold())
+                    Text("Elsepin runs the local helper. The WireGuard app handles the VPN on this iPhone.")
+                        .foregroundStyle(.secondary)
+                    VStack(alignment: .leading, spacing: 14) {
+                        Link(destination: URL(string: "https://apps.apple.com/us/app/wireguard/id1441195209")!) {
+                            Label("Get WireGuard", systemImage: "arrow.up.right.square")
+                                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        }
+                        Divider()
+                        Label("Save your profile", systemImage: "doc.badge.gearshape").font(.headline)
+                        Text("Choose On My iPhone. The file contains a private key. Don’t share it.")
+                            .font(.subheadline).foregroundStyle(.secondary)
+                        Button(action: exportProfile) {
+                            Label(saved ? "Save again" : "Save Elsepin.conf", systemImage: "square.and.arrow.down")
+                                .frame(maxWidth: .infinity, minHeight: 44)
+                        }.buttonStyle(ElsepinActionStyle(kind: .secondary, compact: true))
+                            .accessibilityIdentifier("wireguard.export").disabled(blocked)
+                        Divider()
+                        Label("Import and connect", systemImage: "lock.shield").font(.headline)
+                        Text("In WireGuard, tap + and import Elsepin.conf. Turn it on, then return here. Delete the saved file after importing.")
+                            .font(.subheadline).foregroundStyle(.secondary)
+                    }
+                    .padding(18).background(ElsepinPalette.surface, in: RoundedRectangle(cornerRadius: 24))
+                    if let errorMessage {
+                        Text(errorMessage).foregroundStyle(ElsepinTheme.statusWarn).font(.subheadline)
+                            .accessibilityIdentifier("wireguard.error")
+                    }
+                    Text(seenInterface ? "Tunnel address detected. Finish pairing and run Check connection." :
+                         "Experimental. After pairing, run Check connection to verify that your iPhone responds.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }.padding(22).frame(maxWidth: 560)
+            }
+            .fileExporter(isPresented: $exporting, document: document, contentType: PhoneProfileDocument.type,
+                          defaultFilename: "Elsepin.conf") { result in
+                document = nil
+                switch result {
+                case .success: saved = true
+                case .failure(let error):
+                    if (error as? CocoaError)?.code != .userCancelled { errorMessage = "Couldn’t save the profile. Try again." }
+                }
+            }
+            .onChange(of: scenePhase) { _, phase in if phase == .active { seenInterface = LocalDevVPN.hasWireGuardAddress } }
+            .safeAreaInset(edge: .bottom) {
+                Button {
+                    guard !blocked else { return }
+                    // Generating keys before a cancelled export does not set up a tunnel.
+                    guard saved || provider == DevelopmentProvider.wireGuard.rawValue || (seenInterface && PhoneLink.hasIdentity) else {
+                        errorMessage = "Save your profile before selecting WireGuard."
+                        return
+                    }
+                    provider = DevelopmentProvider.wireGuard.rawValue
+                    didSelect()
+                    dismiss()
+                } label: { Text("Use WireGuard").frame(maxWidth: .infinity, minHeight: 48) }
+                .accessibilityIdentifier("wireguard.select")
+                .buttonStyle(ElsepinActionStyle())
+                .disabled(blocked)
+                .padding(.horizontal, 22).padding(.bottom, 12)
+            }
+            .background { ElsepinCanvas() }
+            .tint(ElsepinTheme.accent)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }.accessibilityIdentifier("wireguard.done")
+                }
+            }
+        }
+    }
+}

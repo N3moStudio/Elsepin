@@ -1,0 +1,140 @@
+import SwiftUI
+
+struct PrivacySettingsView: View {
+    @EnvironmentObject private var preferences: SessionPreferences
+    @EnvironmentObject private var protection: AppPrivacyController
+    @EnvironmentObject private var session: SpoofSession
+    @EnvironmentObject private var library: TripLibrary
+    @State private var deletion: Deletion?
+    @State private var historyError: String?
+    @State private var hasStoredSummaries = false
+
+    private enum Deletion: String, Identifiable {
+        case recents, stopSaving, favorites, trips
+        var id: String { rawValue }
+        var title: String {
+            switch self {
+            case .recents: return "Clear recent pins & routes?"
+            case .stopSaving: return "Stop saving and clear recent pins & routes?"
+            case .favorites: return "Delete all saved pins?"
+            case .trips: return "Delete all saved routes?"
+            }
+        }
+    }
+
+    var body: some View {
+        List {
+            appPrivacy
+            recentHistory
+            savedLibrary
+        }
+        .elsepinSettingsScreen()
+        .loggedNavigationTitle(SettingsDestination.privacy.title)
+        .navigationBarTitleDisplayMode(.inline)
+        .onAppear {
+            // A damaged history file must remain clearable even if no
+            // summaries or recent pins could be displayed.
+            hasStoredSummaries = session.completedTrips.isEmpty &&
+                FileManager.default.fileExists(atPath: AppDataWorkspace.file(RecentRouteStore.completedPath).path)
+        }
+        .loggedConfirmationDialog(deletion?.title ?? "Clear history?", isPresented: Binding(
+            get: { deletion != nil }, set: { if !$0 { deletion = nil } }
+        ), titleVisibility: .visible) {
+            if let deletion {
+                Button(deletion == .stopSaving ? "Stop saving & clear" : "Delete", role: .destructive) { perform(deletion) }
+            }
+            Button("Cancel", role: .cancel) { deletion = nil }
+        } message: {
+            if deletion == .favorites { Text("Permanently deletes saved pins, including favorites in Recently Deleted. Recent history, saved routes, and an active route are kept. This cannot be undone.") }
+            else if deletion == .trips { Text("Permanently deletes saved routes, including routes in Recently Deleted. Saved pins, recent history, and an active route are kept. This cannot be undone.") }
+            else { Text("This clears recent pins, recent routes and completed trip summaries. Your saved pins, saved routes and active route are kept.") }
+        }
+    }
+
+    private var appPrivacy: some View {
+        Section {
+            Toggle("Require Face ID or passcode", isOn: Binding(
+                get: { preferences.appLockEnabled },
+                set: { protection.setProtectionEnabled($0) }
+            )).disabled(protection.isAuthenticating)
+            Toggle("Hide Elsepin Contents in App Switcher", isOn: Binding(
+                get: { preferences.appLockEnabled || preferences.hideInAppSwitcher },
+                set: { preferences.hideInAppSwitcher = $0 }
+            ))
+                .disabled(preferences.appLockEnabled)
+            if preferences.appLockEnabled {
+                Text("App protection always covers Elsepin while it is inactive.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            if let error = protection.error {
+                Text(error).font(.footnote).foregroundStyle(ElsepinTheme.statusWarn)
+            }
+        } header: {
+            Text("App privacy")
+        } footer: {
+            if preferences.appLockEnabled || preferences.hideInAppSwitcher {
+                Text("Background reliability is still being tested with these options on.")
+            }
+        }.elsepinSettingsRows()
+    }
+
+    private var recentHistory: some View {
+        Section {
+            Toggle("Don't save recent pins & routes", isOn: Binding(
+                get: { !preferences.saveRecentLocations },
+                set: { stopSaving in
+                    if stopSaving { deletion = .stopSaving }
+                    else { preferences.saveRecentLocations = true }
+                }
+            ))
+            Picker("Delete recents", selection: $preferences.recentHistoryRetention) {
+                ForEach(RecentHistoryRetention.allCases) { option in Text(option.title).tag(option) }
+            }.disabled(!preferences.saveRecentLocations)
+            Button("Clear recent pins & routes", role: .destructive) { deletion = .recents }
+                .disabled(historyError == nil && !hasStoredSummaries && session.recents.isEmpty &&
+                          session.recentRoutes.isEmpty && session.completedTrips.isEmpty)
+            if let historyError {
+                Text(historyError).font(.footnote).foregroundStyle(ElsepinTheme.statusWarn)
+            }
+            SettingsHelp(title: "About history", lines: [
+                "Your history stays on this phone. Old recents are removed when Elsepin is running or you reopen it.",
+                "Trip history follows the same settings. Each completed trip stores its name, finish time, elapsed time and distance.",
+                "Choosing a time limit also clears old entries that have no date.",
+                "Elsepin has no account or analytics. Apple Maps uses Apple services for maps, search and routes.",
+                "Reviewing a short Google Maps link contacts Google to expand it. Full directions links are read locally. Place searches and route planning use Apple Maps.",
+                "Road limits are matched on this phone. Only the imported map is cached. You can remove it in Road limits."
+            ])
+        } header: {
+            Text("Recent history")
+        } footer: {
+            Text("Clearing recents also clears trip history. Your saved pins and routes are kept.")
+        }.elsepinSettingsRows()
+    }
+
+    private var savedLibrary: some View {
+        Section("Saved library") {
+            Button("Delete all saved pins…", role: .destructive) { deletion = .favorites }
+                .disabled(session.savedPins.isEmpty)
+            Button("Delete all saved routes…", role: .destructive) { deletion = .trips }
+                .disabled(library.trips.isEmpty && library.error == nil)
+        }.elsepinSettingsRows()
+    }
+
+    private func perform(_ action: Deletion) {
+        switch action {
+        case .recents, .stopSaving:
+            if action == .stopSaving { preferences.saveRecentLocations = false }
+            do {
+                try session.clearRecentHistory()
+                hasStoredSummaries = false
+                historyError = nil
+            } catch {
+                historyError = "Couldn’t clear all recent history. Try clearing it again."
+            }
+        case .favorites: session.clearFavorites()
+        case .trips:
+            if !library.clearAll() { session.lastError = library.error }
+        }
+        deletion = nil
+    }
+}

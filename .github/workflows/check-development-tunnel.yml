@@ -1,0 +1,222 @@
+name: Check Elsepin development tunnel settings and signing prototype
+on:
+  workflow_dispatch:
+    inputs:
+      simulator_probe:
+        type: boolean
+        description: Try the actual provider on a disposable simulator and verify its packet path separately
+        default: false
+      probe_ios26:
+        type: boolean
+        description: Compare simulator behavior on the older iOS 26 runtime
+        default: false
+      compile_only:
+        type: boolean
+        description: Compile the separate extension without running legacy simulator tests
+        default: false
+permissions:
+  contents: read
+jobs:
+  simulator_activation:
+    if: inputs.simulator_probe
+    runs-on: ${{ inputs.probe_ios26 && 'macos-15' || 'xcode-27' }}
+    timeout-minutes: 22
+    env:
+      DEVELOPER_DIR: ${{ inputs.probe_ios26 && '/Applications/Xcode_26.3.app/Contents/Developer' || '/Applications/Xcode_27.2.app/Contents/Developer' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/website/
+      - name: Build the real embedded extension with simulator signing
+        run: |
+          set -euo pipefail
+          brew install xcodegen
+          xcodegen generate --spec project.vpn-simulator.yml
+          xcodebuild -project ElsepinVPNProbe.xcodeproj -scheme ElsepinVPNProbe -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' -sdk iphonesimulator -derivedDataPath .build/vpn-probe \
+            CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- build > "$RUNNER_TEMP/build.log" 2>&1 || {
+              tail -100 "$RUNNER_TEMP/build.log"
+              exit 1
+            }
+      - name: Create an empty iPhone simulator
+        run: |
+          python3 scripts/wait_validation_runtime.py
+          python3 scripts/prepare_validation_simulator.py
+      - name: Boot the test simulator
+        timeout-minutes: 12
+        run: |
+          xcrun simctl boot "$VALIDATION_SIMULATOR"
+          xcrun simctl bootstatus "$VALIDATION_SIMULATOR" -b
+      - name: Attempt save, start and fresh provider challenge
+        timeout-minutes: 6
+        run: bash Validation/TunnelProbe/run.sh
+      - name: Delete only the disposable simulator
+        if: always() && env.VALIDATION_SIMULATOR != ''
+        run: |
+          xcrun simctl shutdown "$VALIDATION_SIMULATOR" || true
+          xcrun simctl delete "$VALIDATION_SIMULATOR"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: vpn-simulator-evidence
+          path: .build/vpn-evidence/
+          retention-days: 7
+          if-no-files-found: warn
+  local_packets:
+    if: inputs.simulator_probe
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/website/
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.26.x'
+          cache-dependency-path: scripts/phone-link-check/go.sum
+      - name: Exchange TCP data with the extension's Swift packet code in memory
+        run: |
+          set -euo pipefail
+          mkdir -p .build/phone-link-check
+          swiftc Shared/LocalPhonePackets.swift scripts/phone-link-check/LocalServiceProbe/main.swift -o .build/phone-link-check/local-service-probe
+          cd scripts/phone-link-check
+          go mod download
+          go mod verify
+          go run -race -mod=readonly ./cmd/local-service-check ../../.build/phone-link-check/local-service-probe
+  compile_signing_check:
+    if: ${{ !inputs.simulator_probe }}
+    runs-on: xcode-27
+    timeout-minutes: 50
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/website/
+      - name: Generate the opt-in project
+        run: |
+          brew install xcodegen xcbeautify
+          xcodegen generate --spec project.tunnel-check.yml
+      - name: Compile host and both embedded extensions
+        run: |
+          set -euo pipefail
+          xcodebuild -project ElsepinTunnelCheck.xcodeproj -scheme Elsepin -configuration Release \
+            -destination 'generic/platform=iOS' -derivedDataPath .build/tunnel-probe \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build 2>&1 | xcbeautify
+          app=.build/tunnel-probe/Build/Products/Release-iphoneos/Elsepin.app
+          provider="$app/PlugIns/ElsepinTunnelCheckProvider.appex"
+          test -x "$app/Elsepin"
+          test -x "$provider/ElsepinTunnelCheckProvider"
+          activity="$app/PlugIns/ElsepinActivity.appex"
+          test -x "$activity/ElsepinActivity"
+          for bundle in "$app" "$activity" "$provider"; do
+            test "$(plutil -extract CFBundleShortVersionString raw "$bundle/Info.plist")" = "2.7.4"
+            test "$(plutil -extract CFBundleVersion raw "$bundle/Info.plist")" = "131"
+          done
+          test "$(plutil -extract NSExtension.NSExtensionPointIdentifier raw "$provider/Info.plist")" = "com.apple.networkextension.packet-tunnel"
+  settings_ui:
+    if: ${{ !inputs.compile_only && !inputs.simulator_probe }}
+    runs-on: macos-15
+    timeout-minutes: 50
+    env:
+      # macOS 15 defaults to Xcode 16.4; select the installed SDK26 toolchain.
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+      VALIDATION_RUNTIME_VERSION: "26.2"
+      ELSEPIN_VALIDATE_TUNNEL_CONTROLS: "1"
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/website/
+          fetch-depth: 0
+      - name: Prepare projects and disposable simulator
+        run: |
+          xcodebuild -version
+          swift --version
+          brew install xcodegen xcbeautify
+          python3 -m venv .build/validation-venv
+          .build/validation-venv/bin/pip install 'PyYAML==6.0.2'
+          .build/validation-venv/bin/python scripts/make_validation_project.py
+          xcodegen generate --spec project.validation.json
+          python3 scripts/wait_validation_runtime.py
+          VALIDATION_DEVICE_MODEL="iPhone 17" python3 scripts/prepare_validation_simulator.py
+      - name: Compile Release simulator app and tests
+        id: compile_validation
+        run: |
+          set -euo pipefail
+          xcodebuild -project ElsepinValidation.xcodeproj -scheme Elsepin -configuration Release \
+            -destination "platform=iOS Simulator,id=$VALIDATION_SIMULATOR" \
+            -derivedDataPath .build/simulator-validation -parallel-testing-enabled NO \
+            CODE_SIGNING_ALLOWED=NO build-for-testing 2>&1 | xcbeautify
+      - name: Verify selected simulator runtime image
+        timeout-minutes: 3
+        run: |
+          # Compilation takes several minutes; recheck the selected image.
+          python3 scripts/wait_validation_runtime.py --runtime "$VALIDATION_SIMULATOR_RUNTIME"
+          python3 scripts/report_validation_host.py --phase pre_boot
+      - name: Boot disposable simulator
+        timeout-minutes: 15
+        run: |
+          python3 -c 'import os, subprocess; subprocess.run(["xcrun", "simctl", "boot", os.environ["VALIDATION_SIMULATOR"]], check=True, timeout=180)'
+          python3 -c 'import os, subprocess; subprocess.run(["xcrun", "simctl", "bootstatus", os.environ["VALIDATION_SIMULATOR"], "-b"], check=True, timeout=660)'
+          python3 scripts/report_validation_host.py --phase post_boot
+      - name: Install validation app with bounded phases
+        id: install
+        continue-on-error: true
+        timeout-minutes: 4
+        run: |
+          python3 scripts/setup_validation_simulator.py install --result "$RUNNER_TEMP/simulator-setup.json"
+      - name: Recover one disposable simulator after timeout or confirmed shutdown
+        if: ${{ !cancelled() && steps.install.outcome == 'failure' && steps.install.outputs.retryable == 'true' }}
+        timeout-minutes: 12
+        run: |
+          python3 scripts/setup_validation_simulator.py recover --result "$RUNNER_TEMP/simulator-setup.json"
+      - name: Require completed simulator setup
+        id: simulator_ready
+        if: ${{ always() && !cancelled() && steps.install.outcome != 'skipped' }}
+        run: |
+          python3 scripts/setup_validation_simulator.py verify --result "$RUNNER_TEMP/simulator-setup.json"
+      - name: Report bounded host health after setup failure
+        if: ${{ !cancelled() && steps.install.outcome == 'failure' }}
+        timeout-minutes: 2
+        run: python3 scripts/report_validation_host.py --phase setup_failure
+      - name: Check first XCTest launch
+        id: startup
+        timeout-minutes: 10
+        run: |
+          python3 scripts/responsiveness_ci.py run --focus startup --directory "$RUNNER_TEMP/startup"
+      - name: Report bounded startup evidence even after failure
+        id: startup_report
+        if: always() && steps.startup.outcome != 'skipped'
+        timeout-minutes: 4
+        run: |
+          python3 scripts/responsiveness_ci.py report --focus startup --directory "$RUNNER_TEMP/startup"
+      - name: Check Development tunnel settings and existing connection recovery
+        id: settings_test
+        if: ${{ !cancelled() && steps.startup.outcome == 'success' && steps.startup_report.outcome == 'success' }}
+        timeout-minutes: 23
+        run: |
+          python3 scripts/responsiveness_ci.py run --focus development-tunnel-settings --directory "$RUNNER_TEMP/tunnel-settings"
+      - name: Report settings and recovery results
+        if: ${{ !cancelled() && steps.settings_test.outcome != 'skipped' }}
+        timeout-minutes: 4
+        run: |
+          python3 scripts/responsiveness_ci.py report --focus development-tunnel-settings --directory "$RUNNER_TEMP/tunnel-settings"

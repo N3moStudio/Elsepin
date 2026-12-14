@@ -1,0 +1,107 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1160" height="660" viewBox="0 0 1160 660" role="img" aria-label="Four labeled iPhone states for the Simple map">
+  <rect width="1160" height="660" fill="#0E0F12"/>
+  <g font-family="-apple-system, BlinkMacSystemFont, 'Helvetica Neue', Arial, sans-serif" fill="#F4F1EA">
+    <text x="20" y="42" font-size="22" font-weight="700">Elsepin · Simple map · four states</text>
+    <text x="20" y="66" font-size="13" fill="#A7A39B">Build 119 source · standard text size · Afterhours sketch (not a capture)</text>
+
+    <!-- A -->
+    <text x="24" y="104" font-size="15" font-weight="700">A · Find a place</text>
+    <text x="24" y="124" font-size="12" fill="#A7A39B">one launcher · recenter · quiet hint</text>
+    <rect x="20" y="140" width="260" height="500" rx="36" fill="#17181C" stroke="#3A3B40" stroke-width="2"/>
+    <rect x="30" y="152" width="240" height="476" rx="28" fill="#1D2024"/>
+    <rect x="42" y="164" width="216" height="16" rx="8" fill="#2A2D33"/>
+    <rect x="42" y="192" width="216" height="44" rx="22" fill="#30343B" stroke="#5A5F68" stroke-width="1"/>
+    <text x="58" y="220" font-size="12" fill="#F4F1EA">⌕  Where do you want to…</text>
+    <rect x="70" y="248" width="160" height="24" rx="12" fill="#24272D" stroke="#3C4048" stroke-width="1"/>
+    <text x="80" y="264" font-size="10" fill="#BDB8AF">Tap the map to choose a place.</text>
+    <path d="M30 430 C90 400 110 360 170 340 C220 324 240 300 270 292" stroke="#4E6B78" stroke-width="26" fill="none" opacity="0.65"/>
+    <path d="M30 330 L270 300 M70 470 L270 380 M120 290 L120 620" stroke="#33373E" stroke-width="10" opacity="0.8"/>
+    <circle cx="236" cy="360" r="18" fill="#2C3037" stroke="#6E737C" stroke-width="1"/>
+    <text x="228" y="366" font-size="14" fill="#E9C46A">◎</text>
+    <rect x="30" y="548" width="240" height="44" rx="16" fill="#24272C"/>
+    <text x="52" y="576" font-size="11" fill="#E9C46A">Map</text>
+    <text x="112" y="576" font-size="11" fill="#A7A39B">Library</text>
+    <text x="180" y="576" font-size="11" fill="#A7A39B">Settings</text>
+
+    <!-- B -->
+    <text x="304" y="104" font-size="15" font-weight="700">B · Choose an action</text>
+    <text x="304" y="124" font-size="12" fill="#A7A39B">selection previews only</text>
+    <rect x="300" y="140" width="260" height="500" rx="36" fill="#17181C" stroke="#3A3B40" stroke-width="2"/>
+    <rect x="310" y="152" width="240" height="476" rx="28" fill="#1D2024"/>
+    <rect x="322" y="164" width="216" height="16" rx="8" fill="#2A2D33"/>
+    <rect x="322" y="192" width="216" height="44" rx="22" fill="#30343B" stroke="#5A5F68" stroke-width="1"/>
+    <text x="338" y="220" font-size="12" fill="#F4F1EA">⌕  Where do you want to…</text>
+    <path d="M310 380 C370 350 390 320 450 310 C500 300 520 280 550 270" stroke="#4E6B78" stroke-width="26" fill="none" opacity="0.65"/>
+    <path d="M310 300 L550 270 M350 470 L550 380" stroke="#33373E" stroke-width="10" opacity="0.8"/>
+    <circle cx="436" cy="318" r="8" fill="#E9C46A" stroke="#17181C" stroke-width="3"/>
+    <text x="450" y="310" font-size="11" fill="#F4F1EA">Riverside Park</text>
+    <rect x="322" y="404" width="216" height="134" rx="20" fill="#2B2F36" stroke="#565B64" stroke-width="1"/>
+    <text x="338" y="428" font-size="13" font-weight="600">Riverside Park</text>
+    <text x="510" y="428" font-size="12" fill="#BDB8AF">✕</text>
+    <text x="338" y="448" font-size="10" fill="#A7A39B">37.76942, -122.48621</text>
+    <rect x="338" y="462" width="88" height="44" rx="12" fill="#E9C46A"/>
+    <text x="348" y="482" font-size="10" fill="#1B1C20">Teleport</text>
+    <text x="352" y="495" font-size="10" fill="#1B1C20">here</text>
+    <rect x="434" y="462" width="88" height="44" rx="12" fill="#3A3F47" stroke="#6A707A" stroke-width="1"/>
+    <text x="456" y="482" font-size="10" fill="#F4F1EA">Route</text>
+    <text x="460" y="495" font-size="10" fill="#F4F1EA">here</text>
+    <rect x="310" y="548" width="240" height="44" rx="16" fill="#24272C"/>
+    <text x="332" y="576" font-size="11" fill="#A7A39B">Map</text>
+    <text x="392" y="576" font-size="11" fill="#A7A39B">Library</text>
+    <text x="460" y="576" font-size="11" fill="#E9C46A">Settings</text>
+
+    <!-- C -->
+    <text x="584" y="104" font-size="15" font-weight="700">C · Follow a route</text>
+    <text x="584" y="124" font-size="12" fill="#A7A39B">progress · Pause/Resume · Stop</text>
+    <rect x="580" y="140" width="260" height="500" rx="36" fill="#17181C" stroke="#3A3B40" stroke-width="2"/>
+    <rect x="590" y="152" width="240" height="476" rx="28" fill="#1D2024"/>
+    <rect x="602" y="164" width="216" height="16" rx="8" fill="#2A2D33"/>
+    <rect x="602" y="192" width="216" height="58" rx="14" fill="#30343B" stroke="#5A5F68" stroke-width="1"/>
+    <text x="618" y="214" font-size="11" font-weight="600">← Turn right on 2nd St</text>
+    <text x="618" y="234" font-size="10" fill="#BDB8AF">0.4 mi left in step</text>
+    <path d="M602 360 C650 330 670 300 714 300 C750 300 760 330 830 320" stroke="#E9C46A" stroke-width="6" fill="none"/>
+    <circle cx="710" cy="300" r="7" fill="#E9C46A" stroke="#17181C" stroke-width="3"/>
+    <rect x="602" y="386" width="216" height="152" rx="20" fill="#2B2F36" stroke="#565B64" stroke-width="1"/>
+    <text x="618" y="410" font-size="12" font-weight="600">Riverside Park</text>
+    <text x="618" y="428" font-size="10" fill="#BDB8AF">Following route</text>
+    <text x="618" y="444" font-size="10" fill="#A7A39B">20 mph · 1.2 mi left</text>
+    <rect x="618" y="454" width="184" height="6" rx="3" fill="#3C4048"/>
+    <rect x="618" y="454" width="114" height="6" rx="3" fill="#E9C46A"/>
+    <rect x="618" y="472" width="88" height="44" rx="12" fill="#3A3F47" stroke="#6A707A" stroke-width="1"/>
+    <text x="646" y="498" font-size="11" fill="#F4F1EA">Pause</text>
+    <rect x="714" y="472" width="88" height="44" rx="12" fill="#7A3B3B"/>
+    <text x="744" y="498" font-size="11" fill="#F4F1EA">Stop</text>
+    <rect x="590" y="548" width="240" height="44" rx="16" fill="#24272C"/>
+    <text x="612" y="576" font-size="11" fill="#A7A39B">Map</text>
+    <text x="672" y="576" font-size="11" fill="#A7A39B">Library</text>
+    <text x="740" y="576" font-size="11" fill="#A7A39B">Settings</text>
+
+    <!-- D -->
+    <text x="864" y="104" font-size="15" font-weight="700">D · Switch views</text>
+    <text x="864" y="124" font-size="12" fill="#A7A39B">Settings → Appearance</text>
+    <rect x="860" y="140" width="260" height="500" rx="36" fill="#17181C" stroke="#3A3B40" stroke-width="2"/>
+    <rect x="870" y="152" width="240" height="476" rx="28" fill="#1D2024"/>
+    <rect x="882" y="164" width="216" height="16" rx="8" fill="#2A2D33"/>
+    <text x="882" y="200" font-size="13" font-weight="700">Appearance</text>
+    <text x="882" y="232" font-size="11" fill="#A7A39B">Map surfaces</text>
+    <rect x="882" y="240" width="216" height="34" rx="8" fill="#30343B"/>
+    <rect x="884" y="242" width="106" height="30" rx="7" fill="#4A4F58"/>
+    <text x="900" y="262" font-size="10" fill="#F4F1EA">Liquid Glass</text>
+    <text x="1004" y="262" font-size="10" fill="#A7A39B">Solid</text>
+    <text x="882" y="300" font-size="11" fill="#A7A39B">Map view</text>
+    <rect x="882" y="308" width="216" height="34" rx="8" fill="#30343B"/>
+    <rect x="884" y="310" width="106" height="30" rx="7" fill="#E9C46A"/>
+    <text x="910" y="330" font-size="10" fill="#1B1C20" font-weight="600">Simple</text>
+    <text x="1004" y="330" font-size="10" fill="#F4F1EA">Advanced</text>
+    <text x="882" y="360" font-size="10" fill="#A7A39B">Simple keeps one search field,</text>
+    <text x="882" y="374" font-size="10" fill="#A7A39B">a recenter button and a short</text>
+    <text x="882" y="388" font-size="10" fill="#A7A39B">place card.</text>
+    <rect x="882" y="420" width="216" height="1" fill="#3A3B40"/>
+    <text x="882" y="444" font-size="10" fill="#A7A39B">Advanced keeps presets and</text>
+    <text x="882" y="458" font-size="10" fill="#A7A39B">every map tool.</text>
+    <rect x="870" y="548" width="240" height="44" rx="16" fill="#24272C"/>
+    <text x="892" y="576" font-size="11" fill="#A7A39B">Map</text>
+    <text x="952" y="576" font-size="11" fill="#A7A39B">Library</text>
+    <text x="1020" y="576" font-size="11" fill="#E9C46A">Settings</text>
+  </g>
+</svg>

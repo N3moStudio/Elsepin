@@ -1,34 +1,75 @@
-# Location widgets and named areas — 2.5.7
+# Home Screen and Lock Screen widgets and named areas
 
-## One saved location per widget
+## My widgets
 
-1. Save a place or route in Elsepin and open Elsepin at least once after installing
-   the update. The signed app and widget extension must share their app group.
-2. Hold an empty spot on the Home Screen → Edit → Add Widget → Elsepin →
-   **Location shortcut**. Choose small or medium.
-3. Hold the added widget → **Edit Widget** → **Saved place or route start**.
-   Search for a saved place or route. Routes use their first saved point.
-4. Add more widgets and choose a different target for each. These individual
-   widgets are independent of the four shared shortcuts in Elsepin's widget settings.
-5. Tap a widget: Elsepin opens and selects a preview pin. **You must manually tap
-   Teleport to pin in Elsepin.** Setup, pairing and connection requirements still
-   apply. Unlock Elsepin first if app lock is enabled.
+1. Save the pins and routes you want in Library. Open **Settings → Home Screen widgets → My widgets → New widget**.
+2. Tap **Add pins or routes**. Pick one to four items in the order you want them. Use search, **Pins** or **Routes** to narrow the results. Tap **Add**.
+3. Give the widget a distinct name of up to 30 characters. Try the **Medium** and **Large** previews. These buttons change the preview size. You choose the actual size on the Home Screen.
+4. Tap a tile and then a second tile to swap their destinations. Tap the first tile again to cancel. Tap a shortcut row to replace it, or use its minus button to remove it from this widget. The original stays in Library.
+5. Choose **Widget theme** to preview colors on your layout, then go back and tap **Save**.
+6. Hold an empty area of your iPhone Home Screen. Choose **Edit → Add Widget → Elsepin → My widget** and add a medium or large copy. Hold the new widget, choose **Edit Widget**, then tap **Choose** beside **Saved widget** and pick your layout by name.
 
-This manual step is mandatory even if another spoofing session is active. A
-widget tap does not teleport, start, stop or pause that session. The current
-route/joystick keeps running until you use an in-app control. An open route
-editor must be closed before a widget preview can replace its draft.
+| Items | How they fit |
+| --- | --- |
+| One | A pin opens its preview. A route offers **Start pin** and **Review route**. |
+| Two | Side by side or stacked. |
+| Three | One larger tile at the top, bottom, left or right. Tap two tiles to switch which item gets more room. |
+| Four | A grid with a shortcut in each corner. |
 
-Existing **Favorite shortcut** and **Saved shortcuts** widgets still work.
-Their shared selections stay in **Settings → Home Screen widgets**. A configured
-location that has been deleted shows **Location unavailable** instead of silently
-selecting another place. Edit the widget to choose a replacement.
+Add another copy to show a different layout at the same time. Copies linked to the same saved layout share edits. Use the **…** menu to duplicate a layout before customizing a copy. If you delete a layout, choose a replacement in **Edit Widget**. If a Library item disappears, its tile stays in place and shows **Unavailable**. Edit the widget in Elsepin to replace it.
 
-Widgets read only saved names and IDs from the app group, with bounded file reads.
-They do not query the network or run periodic location checks. Content refreshes
-when the app publishes library/appearance changes; iOS controls display timing.
-Keep the extension when signing. If the signed app cannot access its app group,
-Elsepin's Home Screen widgets settings explain the storage problem.
+A shortcut opens a preview. It never starts movement. Changes to widgets can take a moment to appear on the Home Screen because iOS schedules refreshes. For a small single shortcut, use **Location shortcut** below.
+
+## Other widget options
+
+1. Open Elsepin after installing it and save a place or route.
+2. In **Settings → Home Screen widgets**, choose up to four shortcuts and a favorite.
+   Try **Saved**, **Location** and **Favorite** in the preview.
+3. Hold an empty spot on the Home Screen, then choose **Edit → Add Widget → Elsepin**.
+4. Hold a widget and choose **Edit Widget** to customize that copy.
+
+| Widget | Size | What opens |
+| --- | --- | --- |
+| Favorite shortcut | Small | A preview of your chosen place or a review of your chosen route |
+| Saved shortcuts | Medium or large | The selected place or route. Medium fits two rows or four grid tiles. Large fits up to four in either layout. |
+| Location shortcut | Small or medium | A saved pin or the first pin of a route. Medium routes also have a separate **Review route** button. |
+
+In **Edit Widget → Saved place or route start**, a Location widget can use any saved
+place or route, independently of the four shared shortcuts. If the item was
+deleted, choose a replacement. A widget tap never starts, pauses, stops or
+changes an active location. Open Elsepin and explicitly confirm any movement.
+App lock, connection requirements and protection of an open route draft still apply.
+
+## Choose colors
+
+**Match app** follows the current Elsepin theme. Choose a fixed app color or a
+widget-only color (Lagoon, Dusk or Apricot) to keep the widgets independent.
+The defaults in Settings apply to copies using **Widget default**. A theme or
+layout selected in **Edit Widget** overrides only that copy. These choices leave
+the app, its icon and Live Activities unchanged. iOS may tint the Home Screen
+and controls when a widget refreshes.
+
+## Lock Screen
+
+Add Elsepin from the Lock Screen widget picker. A shortcut opens session
+details, a saved place, the first pin of a route, or a route for review.
+A missing item asks you to choose a replacement. A name appears only if
+you opt in and the privacy settings allow it. The system controls tint
+and may hide content while locked or dimmed.
+
+Live Activities are separate. A current activity can show route progress,
+including when paused. An unverified update hides progress. Open the
+Lock Screen section inside Home Screen widgets to preview these states.
+Updates to Home Screen colors alone do not request a Lock Screen refresh.
+
+## Signing and privacy
+
+Keep both extensions when signing. The app, widget and Maps share extension
+need access to the same App Group. Settings reports missing access. The widget reads
+a local snapshot of saved names, opaque IDs, item types, layouts and appearance choices.
+It receives no coordinates, credentials or location history. A saved name may
+itself reveal a private place. The app requests refreshes on changes. These
+widgets have no network polling or continuous location checks.
 
 ## Drawing separate pieces of an area
 
@@ -49,6 +90,7 @@ for that legacy data.
 
 ## Phone acceptance checklist
 
+- Create two named widgets with different layouts. Edit one, switch its upper corners, then check that the other keeps its order. Remove a saved item and verify that its old slot opens no other destination.
 - Configure two widgets for different places and a third for a route start.
 - With spoofing stopped, each tap selects the correct pin and sends no location.
 - Repeat during a held location, moving route and joystick session. The existing

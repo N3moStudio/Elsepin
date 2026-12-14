@@ -1,0 +1,5870 @@
+import CoreFoundation
+import CoreImage
+import Foundation
+import CoreLocation
+import XCTest
+
+/// No AX queries occur here. Output is emitted only after the original waiter returns.
+private final class MarkerPredicateObservation: @unchecked Sendable {
+    struct Token { let sequence: Int; let start: Int }
+    struct Sample {
+        let token: Token
+        let selectedEnd: Int
+        let end: Int
+        let selected: Bool
+        let previewMatches: Bool
+    }
+    private let origin = ProcessInfo.processInfo.systemUptime
+    private let lock = NSLock()
+    private var started = 0
+    private var completed = 0
+    private var countCapped = false
+    private var samples: [Sample] = []
+
+    func milliseconds() -> Int {
+        Int(min(max((ProcessInfo.processInfo.systemUptime - origin) * 1_000, 0), 1_200_000))
+    }
+    func begin() -> Token {
+        lock.lock(); defer { lock.unlock() }
+        guard started < 65_535 else { countCapped = true; return Token(sequence: 0, start: milliseconds()) }
+        started += 1
+        return Token(sequence: started, start: milliseconds())
+    }
+    func finish(_ token: Token, selectedEnd: Int, end: Int, selected: Bool, previewMatches: Bool) {
+        guard token.sequence > 0 else { return }
+        lock.lock(); defer { lock.unlock() }
+        completed += 1
+        // Keep the first eight and most recent eight completions, not an unbounded log.
+        if samples.count == 16 { samples.remove(at: 8) }
+        samples.append(Sample(token: token, selectedEnd: selectedEnd, end: end,
+                              selected: selected, previewMatches: previewMatches))
+    }
+    func emit(journey: String?, target: String, result: XCTWaiter.Result, waitStart: Int, waitEnd: Int) {
+        guard let journey, ["marker_active", "marker_idle", "marker_paged"].contains(journey),
+              ["held", "moving"].contains(target) else { return }
+        let resultName: String
+        switch result {
+        case .completed: resultName = "completed"
+        case .timedOut: resultName = "timed_out"
+        case .incorrectOrder: resultName = "incorrect_order"
+        case .invertedFulfillment: resultName = "inverted_fulfillment"
+        case .interrupted: resultName = "interrupted"
+        @unknown default: resultName = "other"
+        }
+        lock.lock()
+        let saved = samples
+        let startedCount = started
+        let completedCount = completed
+        let capped = countCapped
+        lock.unlock()
+        let rows: [[String: Any]] = saved.sorted { $0.token.sequence < $1.token.sequence }.map { sample in
+            ["sequence": sample.token.sequence, "start_ms": sample.token.start,
+             "selection_ms": sample.selectedEnd - sample.token.start,
+             "preview_ms": sample.end - sample.selectedEnd, "end_ms": sample.end,
+             "selected": sample.selected, "preview_evaluated": sample.selected,
+             "preview_matches": sample.previewMatches]
+        }
+        let payload: [String: Any] = [
+            "journey": journey, "target": target, "result": resultName,
+            "wait_start_ms": waitStart, "wait_end_ms": waitEnd, "wait_ms": waitEnd - waitStart,
+            "started_count": startedCount, "completed_count": completedCount,
+            "in_flight": startedCount - completedCount, "count_capped": capped,
+            "samples_capped": completedCount > 16, "samples": rows
+        ]
+        guard let data = try? JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys]),
+              let json = String(data: data, encoding: .utf8) else { return }
+        FileHandle.standardError.write(Data(("ELSEPIN_MARKER_PREDICATE " + json + "\n").utf8))
+    }
+}
+
+final class ElsepinFlowUITests: XCTestCase {
+    private var app: XCUIApplication!
+    private var restoreAccessibility = false
+    private var diagnosticJourney: String?
+    private var diagnosticStarted = ProcessInfo.processInfo.systemUptime
+    private var capturesFinalState = true
+    private var clearsInstallationLockOnTearDown = false
+
+    /// Only fixed test phases and elapsed time leave the runner; no UI content.
+    private func diagnosticPhase(_ phase: String) {
+        guard let diagnosticJourney else { return }
+        let elapsed = ProcessInfo.processInfo.systemUptime - diagnosticStarted
+        let message = String(format: "ELSEPIN_UI_PHASE %@ %@ elapsed_seconds=%.3f\n",
+                             diagnosticJourney, phase, elapsed)
+        FileHandle.standardError.write(Data(message.utf8))
+    }
+    override func setUpWithError() throws {
+        continueAfterFailure = false
+        diagnosticJourney = nil
+        diagnosticStarted = ProcessInfo.processInfo.systemUptime
+        capturesFinalState = true
+        clearsInstallationLockOnTearDown = false
+    }
+    override func tearDownWithError() throws {
+        diagnosticPhase("teardown_begin")
+        if let app, app.state == .runningForeground {
+            if capturesFinalState {
+                diagnosticPhase("teardown_capture_begin")
+                capture("final-" + name)
+                diagnosticPhase("teardown_capture_complete")
+            }
+            diagnosticPhase("terminate_begin")
+            app.terminate()
+        }
+        if clearsInstallationLockOnTearDown {
+            app.terminate()
+            app.launchArguments.append("--reset-welcome-installation-lock")
+            app.launch()
+            app.terminate()
+        }
+        // XCTest can abort through Objective-C when continueAfterFailure is false;
+        // a Swift defer in the test method is not a reliable cleanup boundary.
+        if restoreAccessibility {
+            configureAccessibility(false)
+            restoreAccessibility = false
+        }
+        diagnosticPhase("teardown_complete")
+    }
+    private func launch(_ scenario: String, large: Bool = false, dark: Bool = false, fallback: Bool = false,
+                        narrow: Bool = true, cellular: Bool? = nil, failClear: Bool = false,
+                        traceSpeed: Bool = false, freshCellular: Bool = false, joystickViewport: Bool = false,
+                        guidedCapture: Bool = false, welcomePairing: Bool = false, retainedLibraryItem: Bool = false,
+                        resetWelcomeInstallationLock: Bool = false, seedLegacyWelcomeLock: Bool = false, routeBrowserFixture: Bool = false,
+                        simpleDrive: Bool = false) {
+        app = XCUIApplication()
+        app.launchArguments = ["--elsepin-ui-test"]
+        if simpleDrive { app.launchArguments.append("--tour-simple") }
+        if routeBrowserFixture { app.launchArguments.append("--route-browser-fixture") }
+        if guidedCapture { app.launchArguments.append("--guided-capture") }
+        if welcomePairing { app.launchArguments += ["--welcome-pairing-fixture", "--spotlight-tour"] }
+        if seedLegacyWelcomeLock { app.launchArguments.append("--seed-legacy-welcome-lock") }
+        if resetWelcomeInstallationLock { app.launchArguments.append("--reset-welcome-installation-lock") }
+        if narrow { app.launchArguments.append("--narrow") }
+        if large { app.launchArguments.append("--large-text") }
+        if dark { app.launchArguments.append("--dark") }
+        if fallback { app.launchArguments.append("--accessibility-fallback") }
+        if let cellular { app.launchArguments.append(cellular ? "--stop-cellular" : "--stop-wifi") }
+        if failClear { app.launchArguments.append("--fail-clear") }
+        if traceSpeed { app.launchArguments.append("--speed-slider-trace") }
+        if freshCellular { app.launchArguments.append("--fresh-cellular") }
+        if joystickViewport { app.launchArguments.append("--joystick-viewport") }
+        if retainedLibraryItem { app.launchArguments.append("--retained-library-item") }
+        app.launchEnvironment["ELSEPIN_TEST_SCENARIO"] = scenario
+        if let diagnosticJourney, ["marker_paged", "marker_active", "marker_idle"].contains(diagnosticJourney) {
+            app.launchEnvironment["ELSEPIN_MARKER_PROBE_JOURNEY"] = diagnosticJourney
+        }
+        diagnosticPhase("launch_requested")
+        app.launch()
+        diagnosticPhase("launch_returned")
+        diagnosticPhase("permissions_begin")
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let startsSession = scenario.hasPrefix("route-identity-") ||
+            ["moving", "paused", "connecting", "failed", "map-pins", "route-search-replacement",
+             "route-search-coverage", "route-camera", "route-directions-step", "route-directions-demo"].contains(scenario)
+        // A new simulator can present the notification prompt before XCTest
+        // obtains its first snapshot of the validation app.
+        if startsSession {
+            let allow = springboard.alerts.buttons["Allow"]
+            if allow.waitForExistence(timeout: 3) { allow.tap() }
+        }
+        for label in ["Allow While Using App", "Allow Once", "Allow", "Keep Only While Using", "Change to Always Allow"] {
+            let button = springboard.buttons[label]
+            if button.exists { button.tap() }
+        }
+        diagnosticPhase("permissions_complete")
+        diagnosticPhase("banner_wait_begin")
+        let banner = app.staticTexts["validation.banner"]
+        if !guidedCapture || startsSession {
+            XCTAssertTrue(banner.waitForExistence(timeout: 20))
+        }
+        diagnosticPhase("banner_ready")
+        if startsSession {
+            let start = app.buttons["validation.start"]
+            if !start.isEnabled, springboard.buttons["Allow"].waitForExistence(timeout: 5) {
+                springboard.buttons["Allow"].tap()
+            }
+            let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: start)
+            XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 10), .completed)
+            start.tap()
+        }
+    }
+    private func capture(_ name: String, layoutEvidence: String? = nil) {
+        let screenshot = app.screenshot()
+        let attachment = XCTAttachment(screenshot: screenshot)
+        attachment.name = name; attachment.lifetime = .keepAlways
+        add(attachment)
+        if let layoutEvidence { captureLayout(layoutEvidence, screenshot) }
+        let tree = XCTAttachment(string: app.debugDescription)
+        tree.name = name + "-accessibility-tree"; tree.lifetime = .keepAlways; add(tree)
+    }
+    private func captureLayout(_ name: String, _ image: XCUIScreenshot) {
+        if name.hasPrefix("guided-") { assertNoDiagnosticBanner(in: image) }
+        let attachment = XCTAttachment(data: image.pngRepresentation, uniformTypeIdentifier: "public.png")
+        attachment.name = name; attachment.lifetime = .keepAlways; add(attachment)
+    }
+    // Check the delivered pixels. Asking XCTest to find a nonexistent AX node
+    // during simulator startup can time out before the first screen appears.
+    private func assertNoDiagnosticBanner(in screenshot: XCUIScreenshot) {
+        guard let image = CIImage(image: screenshot.image) else {
+            XCTFail("Could not check the screenshot for a diagnostic banner.")
+            return
+        }
+        let screenWidth = Double(image.extent.width)
+        let width = Int(screenWidth * 0.42)
+        let height = Int(ceil(image.extent.height * 0.16))
+        let bounds = CGRect(x: image.extent.midX - CGFloat(width) / 2,
+                            y: image.extent.maxY - CGFloat(height),
+                            width: CGFloat(width), height: CGFloat(height))
+        var pixels = [UInt8](repeating: 0, count: width * height * 4)
+        CIContext().render(image, toBitmap: &pixels, rowBytes: width * 4, bounds: bounds,
+                           format: .RGBA8, colorSpace: CGColorSpace(name: CGColorSpace.sRGB))
+        var bannerRows = 0
+        for y in 0..<height {
+            var first = width, last = -1, yellow = 0
+            for x in 0..<width {
+                let i = (y * width + x) * 4
+                if pixels[i] >= 252, (202...217).contains(pixels[i+1]), pixels[i+2] <= 12 {
+                    first = min(first, x)
+                    last = x
+                    yellow += 1
+                }
+            }
+            let span = last - first
+            let centered = Double(abs(first + last - width)) < screenWidth * 0.025
+            let spanMatches = Double(span) > screenWidth * 0.21 && Double(span) < screenWidth * 0.34
+            let matches = centered && spanMatches && Double(yellow) > Double(span) * 0.34
+            bannerRows = matches ? bannerRows + 1 : 0
+            if bannerRows >= Int((screenWidth * 0.02).rounded()) {
+                XCTFail("The yellow simulator diagnostic banner is visible in the product screenshot.")
+                return
+            }
+        }
+    }
+    private func captureRouteDemo(_ name: String) {
+        let instruction = app.buttons["map.routeInstruction"]
+        let pause = app.buttons["session.pause"]
+        let stop = app.buttons["session.stop"]
+        let window = app.windows.firstMatch.frame
+        let tabBar = app.tabBars.firstMatch
+        capture(name)
+        XCTAssertTrue(instruction.isHittable)
+        reachable("session.pause"); reachable("session.stop")
+        XCTAssertTrue(window.contains(instruction.frame))
+        XCTAssertGreaterThanOrEqual(pause.frame.width, 44)
+        XCTAssertGreaterThanOrEqual(stop.frame.width, 44)
+        XCTAssertFalse(instruction.frame.intersects(pause.frame))
+        XCTAssertFalse(instruction.frame.intersects(stop.frame))
+        XCTAssertFalse(pause.frame.intersects(stop.frame))
+        XCTAssertTrue(tabBar.exists)
+        XCTAssertLessThanOrEqual(max(pause.frame.maxY, stop.frame.maxY), tabBar.frame.minY,
+                                 "Route actions must clear native navigation")
+        print("DEMO_LAYOUT \(name) window=\(window) instruction=\(instruction.frame) pause=\(pause.frame) stop=\(stop.frame) tabs=\(tabBar.frame)")
+    }
+
+    private func confirmStop() {
+        app.buttons["session.stop"].tap()
+        let confirmation = app.alerts["Stop spoofing?"]
+        let transitioned = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            confirmation.exists || !self.app.buttons["session.stop"].exists
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [transitioned], timeout: 5), .completed)
+        if confirmation.exists { confirmation.buttons["Stop spoofing"].tap() }
+    }
+
+    func testResetReviewShowsLossAndRetentionBeforeConfirming() {
+        launch("reset-review", dark: true, narrow: false)
+        app.buttons["Wipe everything…"].tap()
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Wipe data, keep setup")).firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["Confirm reset"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Saved pins, routes, named areas, recent history and Recently Deleted."].exists)
+        XCTAssertTrue(app.staticTexts["Saved cloud and Windows helper connections. You’ll need to reconnect them."].exists)
+        let keptSetup = app.staticTexts["Device pairing, tunnel address and setup progress."]
+        if !keptSetup.exists { app.swipeUp() }
+        XCTAssertTrue(keptSetup.exists)
+        capture("reset-review-keep-setup")
+        app.buttons["Cancel"].tap()
+        XCTAssertTrue(app.navigationBars["Wipe everything"].waitForExistence(timeout: 5))
+    }
+
+    func testJoystickUsesUsualSpeedsBetweenEditsAndRestarts() throws {
+        launch("joystick-presets")
+        let result = app.staticTexts["Joystick presets passed"]
+        XCTAssertTrue(result.waitForExistence(timeout: 35), app.debugDescription)
+        let data = Data(try XCTUnwrap(result.value as? String).utf8)
+        let rows = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [[String: Double]])
+        XCTAssertEqual(rows.count, 3)
+        XCTAssertEqual(rows.compactMap { $0["targetMPH"] }, [3, 85, 90])
+        for row in rows {
+            XCTAssertGreaterThanOrEqual(try XCTUnwrap(row["acceptedWriteCount"]), 12)
+            for field in ["acceptedMPH", "acceptedWritesPerSecond", "medianWriteIntervalMilliseconds",
+                          "medianAdapterLatencyMilliseconds"] {
+                let value = try XCTUnwrap(row[field])
+                XCTAssertTrue(value.isFinite && value > 0, field)
+            }
+        }
+        let evidence = XCTAttachment(data: data, uniformTypeIdentifier: "public.json")
+        evidence.name = "joystick-adapter-measurements"
+        evidence.lifetime = .keepAlways
+        add(evidence)
+    }
+
+    private func launchRoutes(large: Bool = false, mixedLeg: Bool = false, roadLimits: Bool = false) {
+        let scenario = mixedLeg ? "route-editing-mixed" : "route-editing"
+        launch(roadLimits ? "route-editing-limits" : scenario, large: large, narrow: false)
+        let report = app.staticTexts["validation.routeRules"]
+        let passed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == 'Passed'"), object: report)
+        XCTAssertEqual(XCTWaiter.wait(for: [passed], timeout: 20), .completed, report.label)
+    }
+
+    func testMapsReviewSavesMixedLegsInOneBuild() throws {
+        launchRoutes()
+        let initial = try savedSnapshot()
+        let requests = try XCTUnwrap(initial["directionsRequests"] as? Int)
+        let drive = try XCTUnwrap(initial["usualDrive"] as? Double)
+        app.buttons["New drawn route"].tap()
+        XCTAssertTrue(app.navigationBars["Plan a route"].waitForExistence(timeout: 5))
+        routeControl(app.buttons["route.importMaps"]).tap()
+        let link = app.textFields["maps.link"]
+        XCTAssertTrue(link.waitForExistence(timeout: 5))
+        link.tap()
+        link.typeText("https://www.google.com/maps/dir/37.801,-122.349/37.802,-122.345/37.801,-122.341")
+        app.buttons["maps.review"].tap()
+        let toggle = app.switches["maps.separateLegs"]
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+        XCTAssertEqual(toggle.value as? String, "0")
+        toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+        routeControl(app.descendants(matching: .any)["maps.leg.1"].firstMatch).tap()
+        // The system disclosure group propagates its own identifier to
+        // descendants. Select the mode picker by role and its visible label.
+        let modePicker = app.buttons.matching(NSPredicate(format: "label == %@", "Travel mode")).firstMatch
+        routeControl(modePicker).tap()
+        XCTAssertTrue(app.buttons["Walk"].waitForExistence(timeout: 5))
+        app.buttons["Walk"].tap()
+        let slider = app.sliders.matching(NSPredicate(format: "label == %@", "Walk speed in miles per hour")).firstMatch
+        routeControl(slider).adjust(toNormalizedSliderPosition: 0.35)
+        let speed = try XCTUnwrap(slider.value as? String)
+        let walk = try XCTUnwrap(Double(speed.components(separatedBy: " ")[0]))
+        capture("maps-mixed-review")
+        routeControl(app.buttons["maps.build"]).tap()
+        let save = app.buttons["Save route & preview"]
+        XCTAssertTrue(save.waitForExistence(timeout: 8))
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: save)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 5), .completed)
+        save.tap()
+        XCTAssertTrue(app.buttons["Read saved data"].waitForExistence(timeout: 5))
+        let snapshot = try savedSnapshot()
+        XCTAssertEqual(snapshot["directionsRequests"] as? Int, requests + 1)
+        let trip = try XCTUnwrap(snapshot["saved"] as? [String: Any])
+        let legs = try XCTUnwrap(trip["travelSections"] as? [[String: Any]])
+        let stop = try XCTUnwrap((trip["stops"] as? [[String: Any]])?.first)
+        XCTAssertEqual(stop["waitSeconds"] as? Double, 0)
+        XCTAssertEqual(legs.compactMap { $0["mode"] as? String }, ["walk", "drive"])
+        XCTAssertEqual(legs.first?["id"] as? String, stop["id"] as? String)
+        XCTAssertEqual(try XCTUnwrap(legs.first?["speedMPH"] as? Double), walk, accuracy: 0.11)
+        XCTAssertEqual(try XCTUnwrap(legs.last?["speedMPH"] as? Double), drive, accuracy: 0.11)
+        XCTAssertFalse(app.buttons["session.stop"].exists)
+    }
+
+    func testMapsLinkReviewBuildsOneDriveWithoutStarting() throws {
+        launchRoutes(roadLimits: true)
+        let requests = try XCTUnwrap(savedSnapshot()["directionsRequests"] as? Int)
+        app.buttons["Open saved route"].tap()
+        XCTAssertTrue(app.navigationBars["Plan a route"].waitForExistence(timeout: 5))
+        routeControl(app.buttons["route.importMaps"]).tap()
+        let link = app.textFields["maps.link"]
+        XCTAssertTrue(link.waitForExistence(timeout: 5))
+        link.tap()
+        link.typeText("https://www.google.com/maps/dir/37.801,-122.349/37.802,-122.345/37.801,-122.341")
+        app.buttons["maps.review"].tap()
+        XCTAssertTrue(app.navigationBars["Review stops"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["maps.place.1"].exists)
+        routeControl(app.buttons["maps.build"]).tap()
+        XCTAssertTrue(app.navigationBars["Plan a route"].waitForExistence(timeout: 5))
+        // The practice button scrolls out with the top map. The persistent
+        // Show route footer confirms this drive is still only a preview.
+        XCTAssertTrue(app.buttons["Show route"].waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["session.stop"].exists)
+        routeControl(app.buttons["route.roadLimits"]).tap()
+        XCTAssertTrue(app.navigationBars["Road limits"].waitForExistence(timeout: 5))
+        let useSaved = app.buttons["roadLimits.useSaved"]
+        XCTAssertTrue(useSaved.waitForExistence(timeout: 5))
+        XCTAssertEqual(useSaved.label, "Use 2 saved road maps")
+        let target = app.staticTexts["movement.targetSpeed"]
+        XCTAssertTrue(target.waitForExistence(timeout: 5))
+        let original = target.label
+        app.buttons["Increase speed"].tap()
+        XCTAssertNotEqual(original, target.label)
+        let edited = target.label
+        capture("road-speed-01-manual")
+        useSaved.tap()
+        let turnOff = app.buttons["roadLimits.turnOff"]
+        let gap = app.staticTexts["roadLimits.gap"].firstMatch
+        XCTAssertTrue(gap.waitForExistence(timeout: 8))
+        XCTAssertEqual(edited, target.label)
+        capture("road-speed-02-partial")
+        if !turnOff.isHittable { app.swipeUp() }
+        XCTAssertTrue(turnOff.waitForExistence(timeout: 5))
+        turnOff.tap()
+        XCTAssertTrue(useSaved.waitForExistence(timeout: 5))
+        app.navigationBars["Road limits"].buttons.firstMatch.tap()
+        closeRoute()
+        XCTAssertEqual(try savedSnapshot()["directionsRequests"] as? Int, requests + 1)
+    }
+
+    func testSecondaryRouteMapsReuseGeometryAndKeepControls() throws {
+        launchRoutes()
+        let requests = try XCTUnwrap(savedSnapshot()["directionsRequests"] as? Int)
+        app.buttons["Open saved route"].tap()
+        let planner = app.navigationBars["Plan a route"]
+        XCTAssertTrue(planner.waitForExistence(timeout: 5))
+
+        let preview = app.buttons["Preview without changing location"]
+        XCTAssertTrue(preview.waitForExistence(timeout: 5))
+        preview.tap()
+        let practice = app.navigationBars["Route preview"]
+        XCTAssertTrue(practice.waitForExistence(timeout: 5))
+        let seek = app.sliders["Preview position"]
+        let start = seek.value as? String
+        seek.adjust(toNormalizedSliderPosition: 0.6)
+        XCTAssertNotEqual(seek.value as? String, start)
+        practice.buttons["Done"].tap()
+
+        routeControl(app.buttons["Stop and route options"]).tap()
+        app.buttons["Pause on this path"].tap()
+        let pause = app.navigationBars["Pause along path"]
+        XCTAssertTrue(pause.waitForExistence(timeout: 5))
+        let position = app.sliders["Stop position along route"]
+        let midpoint = position.value as? String
+        position.adjust(toNormalizedSliderPosition: 0.8)
+        XCTAssertNotEqual(position.value as? String, midpoint)
+        pause.buttons.element(boundBy: 0).tap()
+
+        routeControl(app.buttons["Options"]).tap()
+        routeControl(app.buttons["Move places on map"]).tap()
+        let editor = app.navigationBars["Edit route on map"]
+        XCTAssertTrue(editor.waitForExistence(timeout: 5))
+        app.buttons["Add stop"].tap()
+        XCTAssertTrue(app.staticTexts["Tap the map to add a stop"].exists)
+        app.buttons["Cancel add"].tap()
+        editor.buttons["Done"].tap()
+        XCTAssertTrue(planner.waitForExistence(timeout: 5))
+        closeRoute()
+        XCTAssertEqual(try savedSnapshot()["directionsRequests"] as? Int, requests)
+    }
+
+    func testLargeRouteGeometryIsReusedOnReopen() {
+        app = XCUIApplication()
+        app.launchArguments = ["--elsepin-ui-test"]
+        app.launchEnvironment["ELSEPIN_TEST_SCENARIO"] = "geometry-latency"
+        app.launch()
+        let report = app.staticTexts["validation.geometryLatency"]
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label BEGINSWITH 'Passed' OR label BEGINSWITH 'Failed'"), object: report)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 45), .completed)
+        print("GEOMETRY_LATENCY \(report.label)")
+        XCTAssertTrue(report.label.hasPrefix("Passed"), report.label)
+    }
+
+    private func routeControl(_ element: XCUIElement) -> XCUIElement {
+        for _ in 0..<9 {
+            var bottom = app.frame.maxY - 60
+            for label in ["Show route", "Save route & preview"] {
+                let action = app.buttons[label]
+                if action.exists && action.isHittable { bottom = min(bottom, action.frame.minY - 24) }
+            }
+            let top = app.frame.minY + 150
+            // XCTest can call a partially covered row hittable even though
+            // its center lies beneath the sticky Show route button.
+            if element.exists && element.isHittable && element.frame.minY >= top && element.frame.maxY <= bottom { return element }
+            let isAbove = element.exists && element.frame.minY < top
+            if app.launchArguments.contains("--large-text") {
+                // The fixed Show route footer can reach the usual swipe start.
+                // Stay in the exposed scroll band and outside the preview map.
+                let origin = app.coordinate(withNormalizedOffset: .zero)
+                let x = app.frame.width - 8
+                let upper = origin.withOffset(CGVector(dx: x, dy: top - app.frame.minY + 24))
+                let lower = origin.withOffset(CGVector(dx: x, dy: bottom - app.frame.minY - 12))
+                (isAbove ? upper : lower).press(forDuration: 0.05, thenDragTo: isAbove ? lower : upper)
+                continue
+            }
+            // Start on the list below the map, not inside the pannable preview.
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: isAbove ? 0.35 : 0.77))
+                .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: isAbove ? 0.77 : 0.35)))
+        }
+        XCTAssertTrue(element.exists && element.isHittable, "Unreachable route control: \(element)")
+        return element
+    }
+
+    private func savedSnapshot() throws -> [String: Any] {
+        app.buttons["Read saved data"].tap()
+        let text = app.staticTexts["validation.savedSnapshot"].label
+        let value = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any])
+        XCTAssertEqual(value["loadError"] as? String, "")
+        return value
+    }
+
+    private func savedTrip() throws -> [String: Any] {
+        try XCTUnwrap(savedSnapshot()["saved"] as? [String: Any])
+    }
+
+    private func closeRoute() {
+        app.navigationBars.buttons["Cancel"].tap()
+        XCTAssertTrue(app.buttons["Read saved data"].waitForExistence(timeout: 5))
+    }
+
+    private func saveRouteChanges() {
+        routeControl(app.buttons["Save changes"]).tap()
+        XCTAssertTrue(app.alerts["Save trip"].waitForExistence(timeout: 5))
+        app.alerts["Save trip"].buttons["Save"].tap()
+        XCTAssertTrue(app.staticTexts["Trip saved with its place names and stops."].waitForExistence(timeout: 5))
+    }
+
+    @discardableResult private func setVisibleSpeed(_ mode: String, position: CGFloat) throws -> Double {
+        let slider = routeControl(app.sliders["\(mode) speed in miles per hour"])
+        slider.adjust(toNormalizedSliderPosition: position)
+        let text = try XCTUnwrap(slider.value as? String)
+        return try XCTUnwrap(Double(text.components(separatedBy: " ")[0]))
+    }
+
+    private func setDriveSpeedToMaximum() {
+        let slider = routeControl(app.sliders["Drive speed in miles per hour"])
+        slider.adjust(toNormalizedSliderPosition: 0.5)
+        // Normalized adjustments can stop short of the last value. Drag
+        // the thumb to the edge of the control.
+        let center = slider.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        let edge = slider.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5))
+        center.press(forDuration: 0.05, thenDragTo: edge)
+        XCTAssertEqual(slider.value as? String, "90.0 mph")
+    }
+
+    func testUsualSpeedsApplyToNewRoutesAndPersist() throws {
+        launchRoutes()
+        app.buttons["Usual speeds"].tap()
+        // XCUITest's normalized slider drag stops short of the track ends, so this
+        // check uses a mid-range usual speed; RouteInteractionTests covers the bounds.
+        let walk = try setVisibleSpeed("Walk", position: 0.9)
+        XCTAssertGreaterThan(walk, 1)
+        XCTAssertLessThan(walk, 6)
+        capture("24-settings-walk-usual-speed")
+        app.buttons["Done"].tap()
+        XCTAssertEqual(try XCTUnwrap(savedSnapshot()["usualWalk"] as? Double), walk, accuracy: 0.05)
+        for action in ["New drawn route", "New planned route"] {
+            app.buttons[action].tap()
+            let save = app.buttons["Save route & preview"]
+            XCTAssertTrue(save.waitForExistence(timeout: 5))
+            let enabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: save)
+            XCTAssertEqual(XCTWaiter.wait(for: [enabled], timeout: 5), .completed)
+            capture("25-" + action)
+            save.tap()
+            XCTAssertTrue(app.buttons["Read saved data"].waitForExistence(timeout: 5))
+            let saved = try savedTrip()
+            XCTAssertEqual(try XCTUnwrap(saved["speedMPH"] as? Double), walk, accuracy: 0.05)
+            XCTAssertEqual(saved["mode"] as? String, "walk")
+            app.buttons["Reopen last saved route"].tap()
+            closeRoute()
+            XCTAssertEqual(try XCTUnwrap(savedSnapshot()["draftSpeed"] as? Double), walk, accuracy: 0.05)
+        }
+        // A previously saved route must keep its assigned speed, not take 6.
+        app.buttons["Open saved route"].tap()
+        routeControl(app.buttons["Movement to Test cafe"]).tap()
+        XCTAssertTrue(app.staticTexts["1.4 mph"].exists)
+        capture("26-existing-speed-preserved")
+    }
+
+    func testSavedLegModeAndCustomSpeedsSurviveReopening() throws {
+        launchRoutes()
+        let snapshotBefore = try savedSnapshot()
+        let before = try XCTUnwrap(snapshotBefore["saved"] as? [String: Any])
+        let requestsBefore = try XCTUnwrap(snapshotBefore["directionsRequests"] as? Int)
+        app.buttons["Open saved route"].tap()
+        routeControl(app.buttons["Movement to Test cafe"]).tap()
+        app.buttons["Drive"].tap()
+        XCTAssertTrue(app.staticTexts["85.0 mph"].exists)
+        XCTAssertTrue(app.staticTexts["Walk → Drive"].exists)
+        let keepPath = routeControl(app.buttons["Keep path"])
+        XCTAssertTrue(app.buttons["New directions"].isSelected)
+        capture("leg-walk-to-drive-inline")
+        keepPath.tap()
+        setDriveSpeedToMaximum()
+        let drive = 90.0
+        capture("27-custom-drive-leg")
+        app.buttons["Done"].tap()
+        XCTAssertTrue(app.navigationBars["Plan a route"].waitForExistence(timeout: 5))
+        capture("27b-kept-path-before-second-leg")
+        routeControl(app.buttons["Movement to Test pond"]).tap()
+        app.buttons["E-bike"].tap()
+        XCTAssertTrue(app.staticTexts["31.0 mph"].exists)
+        routeControl(app.buttons["Keep path"]).tap()
+        let bike = try setVisibleSpeed("E-bike", position: 0.35)
+        app.buttons["Done"].tap()
+        saveRouteChanges()
+        closeRoute()
+        let snapshotAfter = try savedSnapshot()
+        let saved = try XCTUnwrap(snapshotAfter["saved"] as? [String: Any])
+        XCTAssertEqual(snapshotAfter["directionsRequests"] as? Int, requestsBefore)
+        let originalPoints = try XCTUnwrap(before["points"] as? [[String: Any]])
+        let keptPoints = try XCTUnwrap(saved["points"] as? [[String: Any]])
+        XCTAssertEqual(keptPoints as NSArray, originalPoints as NSArray)
+        XCTAssertEqual(saved["id"] as? String, before["id"] as? String)
+        let sections = try XCTUnwrap(saved["travelSections"] as? [[String: Any]])
+        XCTAssertEqual(sections.count, 3)
+        XCTAssertEqual(sections[0]["mode"] as? String, "drive")
+        XCTAssertEqual(try XCTUnwrap(sections[0]["speedMPH"] as? Double), drive, accuracy: 0.11)
+        XCTAssertEqual(sections[1]["mode"] as? String, "eBike")
+        XCTAssertEqual(try XCTUnwrap(sections[1]["speedMPH"] as? Double), bike, accuracy: 0.11)
+        app.buttons["Reopen last saved route"].tap()
+        routeControl(app.buttons["Movement to Test cafe"]).tap()
+        XCTAssertEqual(try XCTUnwrap(Double((app.sliders.firstMatch.value as? String ?? "").components(separatedBy: " ")[0])), drive, accuracy: 0.11)
+        capture("28-reopened-custom-drive-speed")
+        app.buttons["Done"].tap()
+        routeControl(app.buttons["Movement to Test pond"]).tap()
+        XCTAssertEqual(try XCTUnwrap(Double((app.sliders.firstMatch.value as? String ?? "").components(separatedBy: " ")[0])), bike, accuracy: 0.11)
+        capture("29-reopened-custom-ebike-speed")
+    }
+
+    func testPassThroughStopCancelsAndPersistsAfterReopening() throws {
+        launchRoutes()
+        let beforeSnapshot = try savedSnapshot()
+        let before = try XCTUnwrap(beforeSnapshot["saved"] as? [String: Any])
+        let beforeStops = try XCTUnwrap(before["stops"] as? [[String: Any]])
+        XCTAssertEqual(beforeStops.count, 2)
+        let fixed = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Wait at Test cafe,")).firstMatch
+        let pass = app.buttons["Wait at Test cafe, Pass through"]
+        let waitEditor = app.navigationBars["Wait at stop"]
+        let preset = app.buttons["Pass through without waiting"]
+
+        app.buttons["Open saved route"].tap()
+        routeControl(fixed).tap()
+        XCTAssertTrue(waitEditor.waitForExistence(timeout: 5))
+        preset.tap()
+        waitEditor.buttons["Cancel"].tap()
+        XCTAssertTrue(fixed.waitForExistence(timeout: 5))
+        XCTAssertFalse(pass.exists)
+        routeControl(fixed).tap()
+        XCTAssertTrue(waitEditor.waitForExistence(timeout: 5))
+        preset.tap()
+        waitEditor.buttons["Done"].tap()
+        XCTAssertTrue(pass.waitForExistence(timeout: 5))
+        saveRouteChanges()
+        closeRoute()
+
+        let afterSnapshot = try savedSnapshot()
+        let after = try XCTUnwrap(afterSnapshot["saved"] as? [String: Any])
+        let afterStops = try XCTUnwrap(after["stops"] as? [[String: Any]])
+        XCTAssertEqual(afterStops.count, 2)
+        XCTAssertEqual(afterSnapshot["count"] as? Int, beforeSnapshot["count"] as? Int)
+        XCTAssertEqual(afterSnapshot["directionsRequests"] as? Int, beforeSnapshot["directionsRequests"] as? Int)
+        XCTAssertEqual(after["id"] as? String, before["id"] as? String)
+        XCTAssertEqual(after["points"] as? NSArray, before["points"] as? NSArray)
+        XCTAssertEqual(afterStops[0]["id"] as? String, beforeStops[0]["id"] as? String)
+        XCTAssertEqual(afterStops[0]["name"] as? String, "Test cafe")
+        XCTAssertEqual(afterStops[0]["metres"] as? Double, beforeStops[0]["metres"] as? Double)
+        XCTAssertEqual(afterStops[0]["waitSeconds"] as? Double, 0)
+        XCTAssertEqual(afterStops[1] as NSDictionary, beforeStops[1] as NSDictionary)
+
+        app.buttons["Reopen last saved route"].tap()
+        routeControl(pass).tap()
+        XCTAssertTrue(waitEditor.waitForExistence(timeout: 5))
+        XCTAssertTrue(preset.isSelected)
+        capture("reopened-saved-pass-through-stop")
+    }
+
+    func testInlineLegPathChoiceResetsAndBackDiscardsAtLargestText() throws {
+        launchRoutes(large: true)
+        let requestsBefore = try XCTUnwrap(savedSnapshot()["directionsRequests"] as? Int)
+        app.buttons["Open saved route"].tap()
+        let previewHeading = app.staticTexts["Route preview"]
+        let searchAroundPreview = app.buttons["planner.searchPlaces"]
+        XCTAssertTrue(previewHeading.waitForExistence(timeout: 5))
+        XCTAssertFalse(searchAroundPreview.exists)
+        capture("route-preview-largest-text")
+        let moveToCafe = app.buttons["Movement to Test cafe"]
+        routeControl(moveToCafe).tap()
+        let drive = app.buttons["Drive"]
+        let walk = app.buttons["Walk"]
+        let keepPath = app.buttons["Keep path"]
+        let newDirections = app.buttons["New directions"]
+
+        routeControl(drive).tap()
+        XCTAssertTrue(routeControl(newDirections).isSelected)
+        XCTAssertFalse(app.segmentedControls.buttons["Keep path"].exists)
+        capture("leg-walk-to-drive-inline-largest-text")
+        XCTAssertGreaterThanOrEqual(keepPath.frame.height, 44)
+        // Adjacent rows can report their shared edge with different floating-point rounding.
+        XCTAssertGreaterThanOrEqual(keepPath.frame.minY + 0.001, newDirections.frame.maxY)
+        let scopeNote = app.staticTexts["Recalculates the whole route through your stops."]
+        XCTAssertTrue(routeControl(scopeNote).isHittable)
+        capture("leg-walk-to-drive-inline-largest-text-scrolled")
+
+        routeControl(keepPath).tap()
+        XCTAssertTrue(keepPath.isSelected)
+        routeControl(walk).tap()
+        XCTAssertTrue(newDirections.waitForNonExistence(timeout: 5))
+        routeControl(drive).tap()
+        XCTAssertTrue(routeControl(newDirections).isSelected)
+        let back = app.navigationBars["Leg movement"].buttons.matching(NSPredicate(format: "label != 'Done'")).firstMatch
+        XCTAssertTrue(back.isHittable)
+        back.tap()
+        XCTAssertTrue(app.navigationBars["Plan a route"].waitForExistence(timeout: 5))
+
+        routeControl(moveToCafe).tap()
+        XCTAssertTrue(walk.isSelected)
+        XCTAssertFalse(newDirections.exists)
+        back.tap()
+        closeRoute()
+        XCTAssertEqual(try savedSnapshot()["directionsRequests"] as? Int, requestsBefore)
+    }
+
+    func testInlineNewLegDirectionsRecalculatesOnceAndPreservesSavedStops() throws {
+        launchRoutes()
+        let snapshotBefore = try savedSnapshot()
+        let before = try XCTUnwrap(snapshotBefore["saved"] as? [String: Any])
+        let requestsBefore = try XCTUnwrap(snapshotBefore["directionsRequests"] as? Int)
+        app.buttons["Open saved route"].tap()
+        routeControl(app.buttons["Movement to Test cafe"]).tap()
+        app.buttons["Drive"].tap()
+        let newDirections = routeControl(app.buttons["New directions"])
+        XCTAssertTrue(newDirections.isSelected)
+        app.buttons["Done"].tap()
+        XCTAssertTrue(app.navigationBars["Plan a route"].waitForExistence(timeout: 5))
+        saveRouteChanges()
+        closeRoute()
+
+        let snapshotAfter = try savedSnapshot()
+        let saved = try XCTUnwrap(snapshotAfter["saved"] as? [String: Any])
+        XCTAssertEqual(snapshotAfter["directionsRequests"] as? Int, requestsBefore + 1)
+        XCTAssertEqual(snapshotAfter["count"] as? Int, snapshotBefore["count"] as? Int)
+        XCTAssertEqual(saved["id"] as? String, before["id"] as? String)
+        let sections = try XCTUnwrap(saved["travelSections"] as? [[String: Any]])
+        XCTAssertEqual(sections.map { $0["mode"] as? String }, ["drive", "walk", "walk"])
+        let originalStops = try XCTUnwrap(before["stops"] as? [[String: Any]])
+        let savedStops = try XCTUnwrap(saved["stops"] as? [[String: Any]])
+        XCTAssertEqual(savedStops.count, originalStops.count)
+        for (newStop, oldStop) in zip(savedStops, originalStops) {
+            XCTAssertEqual(newStop["id"] as? String, oldStop["id"] as? String)
+            XCTAssertEqual(newStop["name"] as? String, oldStop["name"] as? String)
+            XCTAssertEqual(newStop["waitSeconds"] as? Double, oldStop["waitSeconds"] as? Double)
+        }
+    }
+
+    func testRestorePreviousPathAfterReopeningKeepsNewSpeed() throws {
+        launchRoutes()
+        let original = try savedSnapshot()
+        let trip = try XCTUnwrap(original["saved"] as? [String: Any])
+        let points = try XCTUnwrap(trip["points"] as? NSArray)
+        let requests = try XCTUnwrap(original["directionsRequests"] as? Int)
+        app.buttons["Open saved route"].tap()
+        let leg = app.buttons["Movement to Test cafe"]
+        let plannerBar = app.navigationBars["Plan a route"]
+        let show = app.buttons["Show route"]
+        func openCafeLeg(_ phase: String) {
+            XCTAssertTrue(plannerBar.waitForExistence(timeout: 5), "\(phase): \(app.debugDescription)")
+            let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == true AND enabled == true"), object: show)
+            XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 8), .completed, "\(phase): \(app.debugDescription)")
+            // Both visits start near the top of the planner. Keep drags within
+            // the scrolling list, clear of its preview map and fixed footer.
+            let origin = app.coordinate(withNormalizedOffset: .zero)
+            let x = app.frame.width - 8
+            let top = plannerBar.frame.maxY + 8
+            let bottom = show.frame.minY - 35
+            let middle = (top + bottom) / 2
+            let upper = origin.withOffset(CGVector(dx: x, dy: middle - app.frame.minY))
+            let lower = origin.withOffset(CGVector(dx: x, dy: bottom - app.frame.minY))
+            for _ in 0..<6 {
+                if leg.exists && leg.isHittable && leg.frame.midY >= top && leg.frame.midY <= bottom {
+                    leg.tap()
+                    XCTAssertTrue(app.navigationBars["Leg movement"].waitForExistence(timeout: 5), "\(phase): \(app.debugDescription)")
+                    return
+                }
+                if leg.exists && leg.frame.midY < top {
+                    upper.press(forDuration: 0.05, thenDragTo: lower)
+                } else {
+                    lower.press(forDuration: 0.05, thenDragTo: upper)
+                }
+            }
+            XCTFail("\(phase): café leg unreachable. \(app.debugDescription)")
+        }
+        openCafeLeg("Open original leg")
+        app.buttons["Drive"].tap()
+        let speed = try setVisibleSpeed("Drive", position: 0.6)
+        XCTAssertTrue(routeControl(app.buttons["New directions"]).isSelected)
+        app.buttons["Done"].tap()
+        // The switch in the reopened editor proves the recalculation finished.
+        // Scrolling to the separate planner action first recycles the café row.
+        openCafeLeg("Reopen recalculated leg")
+        let choice = app.switches["leg.switchPath"]
+        XCTAssertTrue(choice.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertEqual(choice.label, "Restore previous Walk/Run path")
+        XCTAssertFalse(app.staticTexts["leg.pathFamily"].exists)
+        let restore = routeControl(choice)
+        captureLayout("route-leg-recalculated-drive", app.screenshot())
+        restore.tap()
+        routeControl(app.buttons["Run"]).tap()
+        XCTAssertFalse(choice.exists)
+        XCTAssertTrue(routeControl(app.buttons["New directions"]).isSelected)
+        routeControl(app.buttons["Keep path"]).tap()
+        routeControl(app.buttons["Cycle"]).tap()
+        XCTAssertFalse(choice.exists)
+        XCTAssertTrue(routeControl(app.buttons["New directions"]).isSelected)
+        routeControl(app.buttons["Drive"]).tap()
+        XCTAssertTrue(choice.exists)
+        XCTAssertEqual(choice.value as? String, "0")
+        routeControl(choice).tap()
+        app.buttons["Done"].tap()
+        XCTAssertFalse(app.buttons["planner.switchPath"].exists)
+        if plannerBar.exists { captureLayout("route-planner-after-path-restore", app.screenshot()) }
+        openCafeLeg("Open restored leg")
+        XCTAssertEqual(app.switches["leg.switchPath"].label, "Use recalculated Drive path")
+        XCTAssertFalse(app.staticTexts["leg.pathFamily"].exists)
+        if app.switches["leg.switchPath"].isHittable {
+            captureLayout("route-leg-restored-walk", app.screenshot())
+        }
+        app.buttons["Done"].tap()
+        saveRouteChanges()
+        closeRoute()
+
+        let result = try savedSnapshot()
+        let saved = try XCTUnwrap(result["saved"] as? [String: Any])
+        XCTAssertEqual(saved["favorite"] as? Bool, true)
+        XCTAssertEqual(result["count"] as? Int, original["count"] as? Int)
+        XCTAssertEqual(result["directionsRequests"] as? Int, requests + 1)
+        XCTAssertEqual(try XCTUnwrap(saved["points"] as? NSArray), points)
+        let legs = try XCTUnwrap(saved["travelSections"] as? [[String: Any]])
+        XCTAssertEqual(legs.first?["mode"] as? String, "drive")
+        XCTAssertEqual(try XCTUnwrap(legs.first?["speedMPH"] as? Double), speed, accuracy: 0.11)
+    }
+
+    func testMixedLegUsesIncomingSettingsAndUnchangedDonePreservesSections() throws {
+        launchRoutes(mixedLeg: true)
+        let snapshotBefore = try savedSnapshot()
+        let before = try XCTUnwrap(snapshotBefore["saved"] as? [String: Any])
+        let originalSections = try XCTUnwrap(before["travelSections"] as? [[String: Any]])
+        XCTAssertEqual(originalSections.map { $0["mode"] as? String }, ["walk", "drive", "walk", "walk"])
+        let requestsBefore = try XCTUnwrap(snapshotBefore["directionsRequests"] as? Int)
+
+        app.buttons["Open saved route"].tap()
+        let moveToCafe = app.buttons["Movement to Test cafe"]
+        routeControl(moveToCafe).tap()
+        XCTAssertTrue(app.buttons["Drive"].isSelected)
+        XCTAssertEqual(app.sliders["Drive speed in miles per hour"].value as? String, "23.0 mph")
+        app.buttons["Done"].tap()
+        saveRouteChanges()
+        closeRoute()
+        let unchanged = try savedSnapshot()
+        XCTAssertEqual(unchanged["directionsRequests"] as? Int, requestsBefore)
+        let saved = try XCTUnwrap(unchanged["saved"] as? [String: Any])
+        let savedSections = try XCTUnwrap(saved["travelSections"] as? [[String: Any]])
+        XCTAssertEqual(savedSections as NSArray, originalSections as NSArray)
+
+        app.buttons["Open saved route"].tap()
+        routeControl(moveToCafe).tap()
+        app.buttons["Walk"].tap()
+        XCTAssertTrue(app.staticTexts["Drive → Walk"].exists)
+        XCTAssertTrue(routeControl(app.buttons["New directions"]).isSelected)
+        app.buttons["Done"].tap()
+        saveRouteChanges()
+        closeRoute()
+        XCTAssertEqual(try savedSnapshot()["directionsRequests"] as? Int, requestsBefore + 1)
+    }
+
+    func testRecalculateSavedRouteRetainsStopsAndSavesNewSpeed() throws {
+        launchRoutes()
+        let countBefore = try XCTUnwrap(savedSnapshot()["count"] as? Int)
+        let before = try savedTrip()
+        app.buttons["Open saved route"].tap()
+        let cafeWait = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Wait at Test cafe,")).firstMatch
+        routeControl(cafeWait).tap()
+        let waitEditor = app.navigationBars["Wait at stop"]
+        XCTAssertTrue(waitEditor.waitForExistence(timeout: 5))
+        app.buttons["Pass through without waiting"].tap()
+        waitEditor.buttons["Done"].tap()
+        routeControl(app.buttons["Stop and route options"]).tap()
+        app.buttons["Recalculate with another mode"].tap()
+        app.buttons["E-bike"].tap()
+        XCTAssertEqual(app.sliders["E-bike speed in miles per hour"].value as? String, "31.0 mph")
+        let speed = try setVisibleSpeed("E-bike", position: 0.65)
+        capture("30-recalculate-same-stops")
+        routeControl(app.buttons["route.recalculate.confirm"]).tap()
+        XCTAssertTrue(app.buttons["Movement to Test cafe"].waitForExistence(timeout: 5))
+        saveRouteChanges()
+        closeRoute()
+        let saved = try savedTrip()
+        XCTAssertEqual(try savedSnapshot()["count"] as? Int, countBefore,
+                       "Save changes must update the existing route instead of creating a duplicate")
+        for key in ["id", "name", "originName", "destinationName"] {
+            XCTAssertEqual(saved[key] as? String, before[key] as? String, key)
+        }
+        XCTAssertEqual(saved["mode"] as? String, "eBike")
+        XCTAssertEqual(try XCTUnwrap(saved["speedMPH"] as? Double), speed, accuracy: 0.11)
+        XCTAssertEqual(saved["smoothMovement"] as? Bool, true)
+        XCTAssertEqual(saved["arrival"] as? String, before["arrival"] as? String)
+        let stops = try XCTUnwrap(saved["stops"] as? [[String: Any]])
+        let originalStops = try XCTUnwrap(before["stops"] as? [[String: Any]])
+        XCTAssertEqual(stops.count, 2)
+        for index in stops.indices {
+            for key in ["id", "name"] { XCTAssertEqual(stops[index][key] as? String, originalStops[index][key] as? String) }
+            XCTAssertEqual(stops[index]["waitSeconds"] as? Double, index == 0 ? 0 : originalStops[index]["waitSeconds"] as? Double)
+        }
+        let points = try XCTUnwrap(saved["points"] as? [[String: Any]])
+        let oldPoints = try XCTUnwrap(before["points"] as? [[String: Any]])
+        XCTAssertTrue(NSDictionary(dictionary: points.first!).isEqual(to: oldPoints.first!))
+        XCTAssertTrue(NSDictionary(dictionary: points.last!).isEqual(to: oldPoints.last!))
+        let sections = try XCTUnwrap(saved["travelSections"] as? [[String: Any]])
+        XCTAssertEqual(sections.count, 3)
+        for section in sections {
+            XCTAssertEqual(section["mode"] as? String, "eBike")
+            XCTAssertEqual(try XCTUnwrap(section["speedMPH"] as? Double), speed, accuracy: 0.11)
+        }
+        app.buttons["Reopen last saved route"].tap()
+        XCTAssertTrue(routeControl(app.buttons["Wait at Test cafe, Pass through"]).exists)
+        routeControl(app.buttons["Movement to Test cafe"]).tap()
+        XCTAssertEqual(try XCTUnwrap(Double((app.sliders.firstMatch.value as? String ?? "").components(separatedBy: " ")[0])), speed, accuracy: 0.11)
+        capture("31-reopened-recalculated-route")
+    }
+
+    func testCollapsedRouteTrayReclaimsVisibleMapSpace() {
+        launch("paused", narrow: false)
+        let tray = app.descendants(matching: .any)["route.controlTray"].firstMatch
+        let collapse = app.buttons["Collapse route details"]
+        XCTAssertTrue(collapse.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Route paused"].waitForExistence(timeout: 10))
+        let speed = app.buttons["route.targetSpeed"]
+        XCTAssertTrue(speed.isHittable)
+        let zero = 0.0.formatted(.number.precision(.fractionLength(1)))
+        XCTAssertEqual(speed.label, "Recent speed, \(zero) mph", "A paused route must show zero recent speed.")
+        XCTAssertTrue(tray.exists)
+        let expanded = tray.frame
+        captureLayout("route-tray-expanded", app.screenshot())
+        collapse.tap()
+        XCTAssertTrue(app.buttons["Expand route details"].waitForExistence(timeout: 5))
+        let shrank = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            tray.frame.height < expanded.height - 20
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [shrank], timeout: 5), .completed)
+        XCTAssertEqual(tray.frame.maxY, expanded.maxY, accuracy: 3)
+        XCTAssertFalse(speed.exists)
+        XCTAssertTrue(app.staticTexts["Route paused"].exists)
+        reachable("route.actions")
+        reachable("session.pause")
+        reachable("session.stop")
+        captureLayout("route-tray-collapsed", app.screenshot())
+    }
+
+    func testPreparedRouteTrayCollapsesWithoutSeparatingShortcuts() {
+        launch("route-reconnect", narrow: false)
+        openInterfaceScale()
+        let scale = revealLayoutElement(app.sliders["appearance.interfaceScale"], towardTop: true)
+        scale.adjust(toNormalizedSliderPosition: 0)
+        expectInterfaceScale("Ultra compact", towardTop: true)
+        openLibrary()
+        let trip = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Test park loop")).firstMatch
+        XCTAssertTrue(trip.waitForExistence(timeout: 10))
+        trip.tap()
+        let show = app.buttons["Show route"]
+        XCTAssertTrue(show.waitForExistence(timeout: 10))
+        XCTAssertTrue(show.isHittable)
+        show.tap()
+
+        let start = app.buttons["Start route"]
+        let discard = app.buttons["Discard route preview"]
+        verifyCompactMapTray(primary: start, alternate: discard, evidence: "prepared-route-tray")
+        XCTAssertFalse(app.buttons["session.stop"].exists)
+        discard.tap()
+        XCTAssertTrue(start.waitForNonExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Saved"].exists)
+        XCTAssertTrue(app.buttons["Joystick"].isHittable)
+    }
+
+    func testJoystickTrayCollapsesWithoutSeparatingShortcuts() {
+        launch("held-location", narrow: false, cellular: false)
+        let teleport = app.buttons["Teleport"]
+        XCTAssertTrue(teleport.waitForExistence(timeout: 10))
+        teleport.tap()
+        let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow"]
+        if allow.waitForExistence(timeout: 3) { allow.tap() }
+        XCTAssertTrue(app.staticTexts["Holding location"].waitForExistence(timeout: 10))
+        let joystick = app.buttons["Joystick"]
+        XCTAssertTrue(joystick.isHittable)
+        joystick.tap()
+
+        let stop = app.buttons["session.stop"]
+        verifyCompactMapTray(primary: stop, evidence: "joystick-tray")
+        let handle = app.buttons["map.trayHandle"]
+        handle.tap()
+        let directions = app.buttons.matching(identifier: "Move up on map")
+        let compactReady = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            handle.label == "Expand controls" && directions.count == 1 && directions.firstMatch.isEnabled
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [compactReady], timeout: 5), .completed,
+                       "The compact pad must expose one enabled direction after the transition")
+        let changes = app.staticTexts["validation.joystickTrayPointChanges"]
+        XCTAssertTrue(changes.waitForExistence(timeout: 5))
+        let before = Int(changes.label) ?? -1
+        XCTAssertGreaterThanOrEqual(before, 0)
+
+        // The compact pad is 82 pt wide, aligned to the tray's trailing edge,
+        // and sits 10 pt above the Standard tray. Hold inside its upper ring
+        // to exercise the actual touch gesture, independently of accessibility.
+        let tray = app.descendants(matching: .any)["map.actionTray"].firstMatch.frame
+        let window = app.frame
+        let point = CGPoint(x: tray.maxX - 41, y: tray.minY - 10 - 41 - 22)
+        XCTAssertTrue(window.contains(point))
+        let touch = app.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: point.x - window.minX, dy: point.y - window.minY))
+        touch.press(forDuration: 0.95)
+        let moved = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            (Int(changes.label) ?? -1) > before
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [moved], timeout: 5), .completed,
+                       "A touch on the compact pad must move the last confirmed synthetic position")
+        confirmStop()
+        XCTAssertTrue(stop.waitForNonExistence(timeout: 10))
+    }
+
+    func testCloseJoystickCameraFollowsDiagonalSteeringAfterPanInBothTrayStates() throws {
+        launch("held-location", narrow: false, cellular: false, joystickViewport: true)
+        let teleport = app.buttons["Teleport"]
+        XCTAssertTrue(teleport.waitForExistence(timeout: 10))
+        teleport.tap()
+        let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow"]
+        if allow.waitForExistence(timeout: 3) { allow.tap() }
+        XCTAssertTrue(app.staticTexts["Holding location"].waitForExistence(timeout: 10))
+        app.buttons["Joystick"].tap()
+        app.buttons["Change travel mode"].tap()
+        app.buttons["Drive"].tap()
+        app.buttons["Adjust movement speed"].tap()
+        let slider = app.sliders["movement.speedSlider"]
+        XCTAssertTrue(slider.waitForExistence(timeout: 5))
+        XCTAssertEqual(slider.value as? String, "90.0 mph")
+        app.navigationBars["Mode & speed"].buttons["Done"].tap()
+
+        struct CameraReading {
+            let center: CLLocation
+            let point: CLLocation
+            let zoom: Double
+            let heading: Double
+            let marker: CGPoint
+            let manual: Bool
+
+            init?(_ label: String) {
+                let values = label.split(separator: "|").compactMap { Double($0) }
+                guard values.count == 9 else { return nil }
+                center = CLLocation(latitude: values[0], longitude: values[1])
+                point = CLLocation(latitude: values[2], longitude: values[3])
+                zoom = values[4]
+                heading = values[5]
+                marker = CGPoint(x: values[6], y: values[7])
+                manual = values[8] == 1
+            }
+        }
+
+        let evidence = app.staticTexts["validation.joystickViewport"]
+        let close = app.buttons["validation.joystickCloseCamera"]
+        let tray = app.descendants(matching: .any)["map.actionTray"].firstMatch
+        let status = app.buttons["map.connectionStatus"]
+        let pad = app.buttons["Stop movement"]
+        func reading(matching predicate: @escaping (CameraReading) -> Bool) throws -> CameraReading {
+            let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                CameraReading(evidence.label).map(predicate) ?? false
+            }, object: nil)
+            XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 8), .completed, evidence.label)
+            return try XCTUnwrap(CameraReading(evidence.label))
+        }
+        func coordinate(at point: CGPoint) -> XCUICoordinate {
+            app.coordinate(withNormalizedOffset: .zero)
+                .withOffset(CGVector(dx: point.x - app.frame.minX, dy: point.y - app.frame.minY))
+        }
+        func verifyMap(name: String) throws {
+            XCTAssertTrue(close.isHittable)
+            close.tap()
+            let initial = try reading {
+                abs($0.zoom - 335) < 15 && abs($0.heading - 30) < 2 && !$0.manual
+                    && $0.center.distance(from: $0.point) < 10
+            }
+
+            let y = (max(status.frame.maxY, close.frame.maxY) + tray.frame.minY) / 2
+            let panStart = CGPoint(x: app.frame.midX - 34, y: y)
+            coordinate(at: panStart).press(forDuration: 0.05,
+                thenDragTo: coordinate(at: CGPoint(x: panStart.x + 100, y: panStart.y + 18)),
+                withVelocity: .slow, thenHoldForDuration: 0)
+            let panned = try reading { $0.manual && $0.center.distance(from: initial.center) > 20 }
+            XCTAssertEqual(panned.point.distance(from: initial.point), 0, accuracy: 1,
+                           "A map pan must move only the camera")
+
+            XCTAssertTrue(pad.isEnabled)
+            let center = CGPoint(x: pad.frame.midX, y: pad.frame.midY)
+            coordinate(at: center).press(forDuration: 0.05,
+                thenDragTo: coordinate(at: CGPoint(x: center.x + 23, y: center.y - 23)),
+                withVelocity: .slow, thenHoldForDuration: 2.0)
+
+            let window = app.frame
+            let clearTop = status.frame.maxY + 22
+            let clearBottom = tray.frame.minY - 22
+            let steered = try reading {
+                !$0.manual && $0.point.distance(from: panned.point) > 35
+                    && $0.center.distance(from: panned.center) > 20
+                    && $0.marker.x > window.minX + 22 && $0.marker.x < window.maxX - 22
+                    && $0.marker.y > clearTop && $0.marker.y < clearBottom
+            }
+            XCTAssertEqual(steered.zoom, panned.zoom, accuracy: 15)
+            XCTAssertEqual(steered.heading, panned.heading, accuracy: 2)
+            let markerWithLabel = CGRect(x: steered.marker.x - 48, y: steered.marker.y - 30,
+                                         width: 96, height: 60)
+            for control in [status, app.buttons["map.follow"], app.buttons["Map options"], tray, app.tabBars.firstMatch]
+                where control.exists {
+                XCTAssertFalse(markerWithLabel.intersects(control.frame), "\(control.label) covers the marker")
+            }
+            capture(name)
+        }
+
+        try verifyMap(name: "joystick-expanded-after-diagonal-steering")
+        enableMinimalFollow()
+        try verifyMap(name: "joystick-minimized-after-diagonal-steering")
+        confirmStop()
+    }
+
+    // Keep the selector used by the responsiveness workflow.
+    func testMinimizedScaleLeadsFollowInNarrowMap() {
+        launch("home-solid-pin-layout")
+        enableMinimalFollow()
+    }
+
+    private func enableMinimalFollow() {
+        app.tabBars.buttons["Settings"].tap()
+        setMinimizeEnabled(true, using: openMinimizeSettings())
+        let camera = app.descendants(matching: .any)["mapInterface.group.camera"].firstMatch
+        revealLayoutElement(camera).tap()
+        let toggle = revealLayoutElement(app.switches["mapInterface.option.follow"])
+        XCTAssertFalse(app.switches["mapInterface.option.scale"].exists)
+        toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+        XCTAssertEqual(toggle.value as? String, "1")
+        app.tabBars.buttons["Map"].tap()
+        reachable("map.follow")
+        XCTAssertFalse(app.descendants(matching: .any)["map.distanceLegend"].firstMatch.exists)
+    }
+
+    private func verifyCompactMapTray(primary: XCUIElement, alternate: XCUIElement? = nil, evidence: String) {
+        let tray = app.descendants(matching: .any)["map.actionTray"].firstMatch
+        let handle = app.buttons["map.trayHandle"]
+        XCTAssertFalse(app.buttons["Saved"].exists)
+        let shortcut = alternate == nil ? app.buttons["Joystick"] : app.buttons["Route options"]
+        XCTAssertTrue(primary.waitForExistence(timeout: 10))
+        XCTAssertTrue(tray.waitForExistence(timeout: 5))
+        XCTAssertEqual(handle.label, "Collapse controls")
+
+        func verifyControls() {
+            let controls = [primary, shortcut, handle] + (alternate.map { [$0] } ?? [])
+            for control in controls {
+                XCTAssertTrue(control.isHittable && control.isEnabled, control.label)
+                XCTAssertGreaterThanOrEqual(control.frame.width, 43, control.label)
+                XCTAssertGreaterThanOrEqual(control.frame.height, 43, control.label)
+                XCTAssertTrue(tray.frame.insetBy(dx: -1, dy: -1).contains(control.frame), control.label)
+            }
+            XCTAssertEqual(shortcut.frame.midY, handle.frame.midY, accuracy: 3)
+            XCTAssertFalse(shortcut.frame.insetBy(dx: 1, dy: 1).intersects(handle.frame))
+            if alternate != nil { XCTAssertFalse(app.buttons["Joystick"].exists) }
+            if let alternate {
+                XCTAssertEqual(primary.frame.midY, alternate.frame.midY, accuracy: 3)
+                XCTAssertFalse(primary.frame.insetBy(dx: 1, dy: 1).intersects(alternate.frame))
+            }
+        }
+
+        verifyControls()
+        let expanded = tray.frame.height
+        captureLayout(evidence + "-expanded", app.screenshot())
+        handle.tap()
+        let shrank = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            handle.label == "Expand controls" && tray.frame.height < expanded - 20
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [shrank], timeout: 5), .completed)
+        verifyControls()
+        let gap = primary.frame.minY - tray.frame.minY
+        XCTAssertGreaterThanOrEqual(gap, -1)
+        XCTAssertLessThanOrEqual(gap, 17, "Collapsing must remove space above the primary action")
+        captureLayout(evidence + "-collapsed", app.screenshot())
+        handle.tap()
+        let expandedAgain = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            handle.label == "Collapse controls" && tray.frame.height >= expanded - 3
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [expandedAgain], timeout: 5), .completed)
+        verifyControls()
+    }
+
+    func testSpeedEditorContentDragKeepsScreenAndLeadingEdgeGoesBack() {
+        launchRoutes()
+        app.buttons["Open saved route"].tap()
+        routeControl(app.buttons["Movement to Test cafe"]).tap()
+        let slider = app.sliders.firstMatch
+        XCTAssertTrue(slider.waitForExistence(timeout: 10))
+        let center = slider.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.5))
+        let trailing = slider.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5))
+        center.press(forDuration: 0.05, thenDragTo: trailing)
+        XCTAssertTrue(slider.isHittable)
+        let frame = app.frame
+        let interior = app.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: frame.width * 0.35, dy: slider.frame.midY - frame.minY - 8))
+        interior.press(forDuration: 0.05, thenDragTo: trailing)
+        XCTAssertTrue(slider.isHittable)
+        let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0.003, dy: 0.48))
+        let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.87, dy: 0.48))
+        edge.press(forDuration: 0.05, thenDragTo: end)
+        XCTAssertTrue(app.navigationBars["Plan a route"].waitForExistence(timeout: 5))
+    }
+
+    func testScaleAtReportedZoomLevels() {
+        launch("map-pins", narrow: false)
+        let legend = app.descendants(matching: .any)["map.distanceLegend"].firstMatch
+        let width = app.staticTexts["validation.pinWidth"]
+        let settled = app.staticTexts["validation.pinSettled"]
+        XCTAssertTrue(settled.waitForExistence(timeout: 15))
+        // Keep the export names for these zooms. The camera probe measures the
+        // ground span in miles independently of the retired distance ruler.
+        for (camera, name) in [("feet", "scale-100-ft"), ("miles", "scale-2-mi")] {
+            let control = app.buttons["validation.pin." + camera]
+            XCTAssertTrue(control.waitForExistence(timeout: 5))
+            let previous = Int(settled.label) ?? -1
+            control.tap()
+            let updated = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                guard let count = Int(settled.label), count > previous,
+                      let miles = Double(width.label), miles > 0 else { return false }
+                return camera == "feet" ? miles < 1 : miles > 1
+            }, object: nil)
+            XCTAssertEqual(XCTWaiter.wait(for: [updated], timeout: 12), .completed)
+            XCTAssertFalse(legend.exists)
+            reachable("map.follow")
+            captureLayout(name, app.screenshot())
+            captureLayout(name + "-detail", app.buttons["map.follow"].screenshot())
+        }
+    }
+
+    func testSavedPinsCrossCutoffDuringPinchAndStayVisibleWhenRotated() {
+        launch("map-pins", narrow: false)
+        reachable("session.pause"); reachable("session.stop")
+        app.buttons["Collapse route details"].tap()
+        func requestCamera(_ action: String) {
+            let button = app.buttons["validation.pin." + action]
+            XCTAssertTrue(button.isHittable)
+            button.tap()
+            let ack = app.staticTexts["validation.pinRequest"]
+            let received = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", action), object: ack)
+            XCTAssertEqual(XCTWaiter.wait(for: [received], timeout: 5), .completed)
+        }
+        requestCamera("near")
+        let count = app.staticTexts["validation.pinCount"]
+        func expectPins(_ shown: Bool) {
+            let expectation = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                guard let number = Int(count.label) else { return false }
+                return shown ? number > 0 : number == 0
+            }, object: nil)
+            XCTAssertEqual(XCTWaiter.wait(for: [expectation], timeout: 8), .completed)
+        }
+        func value(_ id: String) -> Int { Int(app.staticTexts[id].label) ?? -1 }
+        expectPins(true)
+        let legend = app.descendants(matching: .any)["map.distanceLegend"].firstMatch
+        XCTAssertFalse(legend.exists)
+        let width = app.staticTexts["validation.pinWidth"]
+        XCTAssertLessThan(Double(width.label) ?? 2, 1)
+        capture("18-pins-near-active-route", layoutEvidence: "moving-route-close")
+        let pinchArea = app.otherElements["validation.pinchSurface"]
+        XCTAssertLessThan(pinchArea.frame.maxY, app.buttons["Expand route details"].frame.minY - 16,
+                          "Both pinch fingers must stay above the route tray")
+        let hides = value("validation.pinLiveHides")
+        pinchArea.pinch(withScale: 0.2, velocity: -0.5)
+        expectPins(false)
+        XCTAssertGreaterThan(Double(width.label) ?? 0, 1)
+        XCTAssertGreaterThan(value("validation.pinLiveHides"), hides, "Pins must hide in a continuous callback, before camera settles")
+        XCTAssertFalse(legend.exists)
+        capture("19-pins-hidden-after-live-crossing", layoutEvidence: "moving-route-wide")
+        let shows = value("validation.pinLiveShows")
+        pinchArea.pinch(withScale: 5, velocity: 0.5)
+        expectPins(true)
+        XCTAssertLessThan(Double(width.label) ?? 2, 1)
+        XCTAssertGreaterThan(value("validation.pinLiveShows"), shows, "Pins must reappear in a continuous callback, before camera settles")
+        requestCamera("edge")
+        expectPins(true)
+        // Wait for this camera's settled sample before comparing its heading.
+        let edge = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            let miles = Double(width.label) ?? 0
+            return miles > 0.85 && miles < 0.95
+        }, object: nil)
+        let edgeResult = XCTWaiter.wait(for: [edge], timeout: 8)
+        let observed = Int(((Double(width.label) ?? -1) * 1_000).rounded())
+        let evidence = XCTAttachment(string: "Projected horizontal width in thousandths of a mile")
+        evidence.name = "pin-edge-millimiles-" + String(observed)
+        evidence.lifetime = .keepAlways
+        add(evidence)
+        XCTAssertEqual(edgeResult, .completed)
+        let before = Double(width.label)!
+        let settled = value("validation.pinSettled")
+        requestCamera("rotate")
+        let rotated = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            let heading = Double(self.app.staticTexts["validation.pinHeading"].label) ?? -1
+            return value("validation.pinSettled") > settled && abs(heading - 45) < 0.5
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [rotated], timeout: 8), .completed)
+        expectPins(true)
+        XCTAssertEqual(Double(width.label) ?? 0, before, accuracy: 0.03, "Rotation alone must not change visible-up-to width")
+        XCTAssertFalse(legend.exists)
+        reachable("session.pause"); reachable("session.stop")
+        capture("20-pins-rotated-at-same-ground-scale")
+    }
+    private func reachable(_ id: String) {
+        let button = app.buttons[id]
+        XCTAssertTrue(button.waitForExistence(timeout: 12), id)
+        XCTAssertTrue(button.isHittable, id)
+        XCTAssertGreaterThanOrEqual(button.frame.height, 43, id)
+        XCTAssertTrue(app.windows.firstMatch.frame.contains(button.frame), id)
+    }
+
+    private func visibleRouteRemainingDistance() -> String {
+        let status = app.staticTexts["route.activeStatus"]
+        let distance = app.staticTexts["route.remainingDistance"]
+        let following = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            status.exists && status.label == "Following route"
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [following], timeout: 10), .completed)
+        XCTAssertTrue(distance.waitForExistence(timeout: 5))
+
+        let window = app.windows.firstMatch.frame
+        let instructionFrame = app.buttons["map.routeInstruction"].frame
+        let pauseFrame = app.buttons["session.pause"].frame
+        let stopFrame = app.buttons["session.stop"].frame
+        let followFrame = app.buttons["map.follow"].frame
+        let navFrame = app.tabBars.firstMatch.frame
+        let tray = app.descendants(matching: .any)["route.controlTray"].firstMatch
+        XCTAssertTrue(tray.waitForExistence(timeout: 5))
+        let trayFrame = tray.frame
+        let statusFrame = status.frame
+        let distanceFrame = distance.frame
+        let details = app.scrollViews["route.detailsScroll"]
+        let detailsFrame = details.exists ? details.frame : nil
+        print("ROUTE_SUMMARY_LAYOUT window=\(window) tray=\(trayFrame) instruction=\(instructionFrame) status=\(statusFrame) total=\(distanceFrame) details=\(String(describing: detailsFrame)) pause=\(pauseFrame) stop=\(stopFrame) tabs=\(navFrame)")
+        XCTAssertFalse(statusFrame.isEmpty)
+        XCTAssertFalse(distanceFrame.isEmpty)
+        XCTAssertTrue(window.contains(statusFrame), "Route status should be visible before scrolling")
+        XCTAssertTrue(window.contains(distanceFrame), "Remaining distance should be visible before scrolling")
+        XCTAssertLessThanOrEqual(instructionFrame.maxY, statusFrame.minY)
+        XCTAssertLessThanOrEqual(followFrame.maxY, statusFrame.minY, "The map tools and route summary must have separate space")
+        let trayBounds = trayFrame.insetBy(dx: -1, dy: -1)
+        for frame in [statusFrame, distanceFrame, pauseFrame, stopFrame] {
+            XCTAssertTrue(trayBounds.contains(frame), "All fixed route controls must fit inside the tray")
+        }
+        XCTAssertLessThanOrEqual(max(pauseFrame.maxY, stopFrame.maxY), navFrame.minY,
+                                 "Native tabs must not cover route controls")
+        XCTAssertLessThanOrEqual(statusFrame.maxY, distanceFrame.minY)
+        XCTAssertLessThanOrEqual(distanceFrame.maxY, pauseFrame.minY)
+        if let detailsFrame {
+            XCTAssertLessThanOrEqual(distanceFrame.maxY, detailsFrame.minY,
+                                     "The total should be visible above the details viewport")
+        }
+        XCTAssertTrue(distance.label.hasSuffix(" remaining"), distance.label)
+        return distance.label
+    }
+    func testDeletedSelectionAfterLongListScroll() {
+        launch("deleted-selection", narrow: false)
+        app.buttons["recentlyDeleted.select"].tap()
+        for _ in 0..<3 { app.swipeUp(velocity: .fast) }
+        app.swipeDown(velocity: .slow)
+        let rows = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "recentlyDeleted.row.Test deleted pin"))
+            .allElementsBoundByIndex.filter {
+                $0.value != nil && $0.isHittable && $0.frame.minY > 160 && $0.frame.maxY < app.frame.maxY - 150
+            }.sorted { $0.frame.minY < $1.frame.minY }
+        guard rows.count >= 3 else { XCTFail("Expected three visible selection rows"); return }
+        let first = rows[0], third = rows[2]
+        first.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5)).withOffset(CGVector(dx: 42, dy: 0))
+            .press(forDuration: 0.1, thenDragTo: third.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5)).withOffset(CGVector(dx: 42, dy: 0)))
+        let delete = app.buttons["recentlyDeleted.deleteSelected"]
+        XCTAssertTrue(app.staticTexts["3 selected"].waitForExistence(timeout: 5))
+        for row in rows.prefix(3) { XCTAssertTrue(row.isSelected) }
+        capture("31-deleted-selection-after-scroll")
+        delete.tap()
+        XCTAssertTrue(app.alerts.firstMatch.waitForExistence(timeout: 5))
+        app.alerts.firstMatch.buttons["Cancel"].tap()
+        XCTAssertTrue(first.exists)
+    }
+    func testSavedPinLowerEdgeHoldOnlyMovesPreview() {
+        launch("pin-adjustment", narrow: false)
+        let pin = app.buttons["Test botanical garden walking route beside the riverside observatory and community orchard"]
+        XCTAssertTrue(pin.waitForExistence(timeout: 12))
+        XCTAssertTrue(pin.isHittable)
+        let coordinate = app.staticTexts["validation.adjustedPin"]
+        let before = coordinate.label
+        let bottom = pin.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.85))
+        // A cold simulator can drop the first synthetic long press before the
+        // pin's gesture recognizer attaches. Hold the same lower edge again
+        // instead of loosening what this check is about.
+        var adjusted = false
+        for _ in 0..<3 where !adjusted {
+            bottom.press(forDuration: 0.35, thenDragTo: bottom.withOffset(CGVector(dx: 65, dy: -35)))
+            let moved = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in coordinate.label != before }, object: nil)
+            adjusted = XCTWaiter.wait(for: [moved], timeout: 6) == .completed
+        }
+        XCTAssertTrue(adjusted, "Holding the pin's lower edge must move only the preview")
+        XCTAssertEqual(app.staticTexts["validation.pinCommand"].label, "No location sent")
+        capture("32-pin-lower-edge-adjustment")
+    }
+
+    func testHeldLocationMarkerChangesSymbolWithoutPreparingOrSendingAnotherLocation() {
+        launch("held-location", narrow: false)
+        let teleport = app.buttons["Teleport"]
+        XCTAssertTrue(teleport.waitForExistence(timeout: 10))
+        teleport.tap()
+        XCTAssertTrue(app.staticTexts["Holding location"].waitForExistence(timeout: 10))
+        app.buttons["map.follow"].tap()
+
+        let marker = app.descendants(matching: .any)["map.heldLocationMarker"].firstMatch
+        XCTAssertTrue(marker.waitForExistence(timeout: 10))
+        XCTAssertTrue(marker.isHittable)
+        XCTAssertEqual(marker.value as? String, "Automatic")
+        let generation = app.staticTexts["validation.commandGeneration"].label
+        marker.press(forDuration: 0.7)
+        let star = app.buttons["Star"]
+        XCTAssertTrue(star.waitForExistence(timeout: 5))
+        star.tap()
+
+        XCTAssertEqual(marker.value as? String, "Star")
+        XCTAssertTrue(app.staticTexts["Holding location"].exists)
+        XCTAssertFalse(teleport.exists)
+        XCTAssertEqual(app.staticTexts["validation.commandGeneration"].label, generation)
+        capture("held-location-marker-star")
+    }
+
+    func testHeldLocationReopensUnverifiedUntilExplicitStop() {
+        launch("hold-relaunch", narrow: false, cellular: false)
+        let teleport = app.buttons["Teleport"]
+        XCTAssertTrue(teleport.waitForExistence(timeout: 10))
+        teleport.tap()
+        XCTAssertTrue(app.staticTexts["Holding location"].waitForExistence(timeout: 10))
+        captureLayout("held-place-label", app.screenshot())
+        app.terminate()
+        app.launchArguments.append("--preserve-everyday-test-data")
+        app.launch()
+        let lastKnown = app.descendants(matching: .any)["map.lastKnownLocationMarker"].firstMatch
+        XCTAssertTrue(lastKnown.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.staticTexts["Holding location"].exists)
+        let status = app.buttons["map.connectionStatus"]
+        XCTAssertEqual(status.label, "Last location unverified")
+        XCTAssertFalse(app.buttons["Try clearing location"].exists)
+        checkRetainedLocationConnectionHelp(from: status)
+        #if ELSEPIN_TUNNEL_SIGNING_CHECK
+        app.tabBars.buttons["Settings"].tap()
+        revealLayoutElement(app.buttons["settings.connection"]).tap()
+        revealLayoutElement(app.buttons["settings.developmentTunnel"]).tap()
+        revealLayoutElement(app.buttons["developmentTunnel.startupTest"]).tap()
+        let connect = app.buttons["developmentTunnel.connect"]
+        XCTAssertTrue(connect.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["End your active session and disconnect LocalDevVPN before starting this test."].exists)
+        XCTAssertFalse(connect.isEnabled)
+        app.tabBars.buttons["Map"].tap()
+        #endif
+        XCTAssertTrue(lastKnown.exists)
+        XCTAssertEqual(status.label, "Last location unverified")
+        let stop = app.buttons["session.stop"]
+        XCTAssertEqual(stop.label, "Stop spoofing")
+        stop.tap()
+        XCTAssertFalse(app.alerts["Stop spoofing?"].exists)
+        XCTAssertTrue(stop.waitForNonExistence(timeout: 10))
+        app.terminate()
+        app.launch()
+        XCTAssertFalse(stop.exists)
+        XCTAssertFalse(lastKnown.exists)
+    }
+
+    private func checkRetainedLocationConnectionHelp(from status: XCUIElement) {
+        XCTAssertTrue(status.isHittable)
+        status.tap()
+        let details = app.navigationBars["Connection details"]
+        XCTAssertTrue(details.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(
+            format: "label CONTAINS %@", "Last location unverified")).firstMatch.exists)
+        let actions = app.buttons.matching(identifier: "Connection help")
+        let help = revealLayoutElement(actions.firstMatch)
+        XCTAssertEqual(actions.count, 1)
+        XCTAssertLessThanOrEqual(app.staticTexts.matching(identifier: "Connection help").count, 1)
+        XCTAssertGreaterThanOrEqual(help.frame.height, 43)
+        captureLayout("connection-details-single-help", app.screenshot())
+        help.tap()
+
+        let heading = app.navigationBars["Connection help"]
+        XCTAssertTrue(heading.waitForExistence(timeout: 5))
+        let explanation = app.staticTexts.matching(NSPredicate(
+            format: "label CONTAINS %@", "the location may still be set."))
+        XCTAssertEqual(explanation.count, 1)
+        XCTAssertTrue(explanation.firstMatch.isHittable)
+        XCTAssertEqual(app.staticTexts.matching(NSPredicate(
+            format: "label CONTAINS %@", "Return to Elsepin to retry or stop.")).count, 1)
+        let recoveryAction = app.buttons["localDevVPN.openOrInstall"]
+        XCTAssertTrue(recoveryAction.isHittable)
+        XCTAssertFalse(actions.firstMatch.isHittable, "Help should open directly without another help action")
+        XCTAssertLessThan(recoveryAction.frame.minY - heading.frame.maxY, 300,
+                          "Recovery should be close to the help heading")
+        captureLayout("connection-help-retained-location", app.screenshot())
+
+        heading.buttons.firstMatch.tap()
+        XCTAssertTrue(details.waitForExistence(timeout: 5))
+        details.buttons["Done"].tap()
+        XCTAssertTrue(details.waitForNonExistence(timeout: 5))
+    }
+
+    #if ELSEPIN_TUNNEL_SIGNING_CHECK
+    private func attachScreenshot(_ name: String) {
+        captureLayout(name, app.screenshot())
+    }
+
+    private func openDevelopmentTunnelSettings() {
+        let settings = app.tabBars.buttons["Settings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 12))
+        settings.tap()
+        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 8))
+        let rows = app.descendants(matching: .any)
+        revealLayoutElement(rows["settings.connection"].firstMatch).tap()
+        XCTAssertTrue(app.navigationBars["Connection"].waitForExistence(timeout: 8))
+        revealLayoutElement(rows["settings.developmentTunnel"].firstMatch).tap()
+        XCTAssertTrue(rows["developmentTunnel.service"].firstMatch.waitForExistence(timeout: 8))
+    }
+
+    private func checkDirectWiFiFixture(_ scenario: String) {
+        launch(scenario, narrow: false, cellular: false, guidedCapture: true)
+        openDevelopmentTunnelSettings()
+        expectDirectWiFiStatus("Unchecked", path: "LocalDevVPN")
+        let check = app.buttons["developmentTunnel.checkService"]
+        XCTAssertTrue(check.waitForExistence(timeout: 8))
+        let enabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: check)
+        XCTAssertEqual(XCTWaiter.wait(for: [enabled], timeout: 10), .completed)
+        XCTAssertTrue(revealLayoutElement(check).isHittable)
+        if scenario == "direct-wifi-accepted" { attachScreenshot("W30-direct-trial") }
+        check.tap()
+    }
+
+    func testDirectWiFiFixtureUsesVerifiedEndpointForTeleportAndClear() {
+        checkDirectWiFiFixture("direct-wifi-accepted")
+        let external = app.buttons["Use LocalDevVPN for Teleport"]
+        XCTAssertTrue(external.waitForExistence(timeout: 10))
+        expectDirectWiFiStatus("Paired service reached", path: "Direct Wi-Fi")
+        XCTAssertTrue(external.isEnabled)
+        attachScreenshot("W31-direct-ready")
+        app.tabBars.buttons["Map"].tap()
+        let teleport = app.buttons["Teleport"]
+        XCTAssertTrue(teleport.waitForExistence(timeout: 10))
+        teleport.tap()
+        let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons["Allow"]
+        if allow.waitForExistence(timeout: 2) { allow.tap() }
+        XCTAssertTrue(app.staticTexts["Holding location"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["session.stop"].waitForExistence(timeout: 5))
+        confirmStop()
+        XCTAssertTrue(app.buttons["session.stop"].waitForNonExistence(timeout: 10))
+        // Stop hides the controls even if the adapter rejects the clear endpoint.
+        let accepted = app.buttons.matching(NSPredicate(
+            format: "identifier == %@ AND label == %@", "map.connectionStatus", "Clear request accepted"))
+        XCTAssertTrue(accepted.firstMatch.waitForExistence(timeout: 10))
+    }
+
+    func testDirectWiFiFixtureKeepsExternalPathWhenServiceIsUnavailable() {
+        let outcomes = [
+            ("direct-wifi-no-reply", "No endpoint reply", "W34-direct-no-reply"),
+            ("direct-wifi-pairing-rejected", "Pairing failed", "W35-direct-pairing-failed"),
+            ("direct-wifi-unavailable", "Developer service unavailable", "W36-direct-unavailable")
+        ]
+        for (scenario, status, screenshot) in outcomes {
+            checkDirectWiFiFixture(scenario)
+            expectDirectWiFiStatus(status, path: "LocalDevVPN")
+            XCTAssertFalse(app.buttons["Use LocalDevVPN for Teleport"].exists)
+            attachScreenshot(screenshot)
+        }
+    }
+
+    private func expectDirectWiFiStatus(_ status: String, path: String) {
+        let service = app.descendants(matching: .any)["developmentTunnel.service"].firstMatch
+        let statusPredicate = NSPredicate(format: "value == %@ OR label CONTAINS %@", status, status)
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: statusPredicate, object: service)],
+                                      timeout: 10), .completed)
+        let selection = app.descendants(matching: .any)["developmentTunnel.teleportPath"].firstMatch
+        XCTAssertTrue(selection.isHittable)
+        XCTAssertTrue((selection.value as? String)?.contains(path) == true || selection.label.contains(path))
+    }
+
+    func testBuiltInVPNMapAndSettingsOpenTheSameServiceStatus() {
+        launch("home-solid-pin-layout", narrow: false)
+        let icon = app.buttons["map.developmentVPN"]
+        let nav = app.navigationBars["Development tunnel"]
+        let service = app.descendants(matching: .any)["developmentTunnel.service"].firstMatch
+        XCTAssertFalse(icon.exists)
+        enableMapVPNShortcut()
+        reachable("map.developmentVPN")
+        icon.tap()
+        XCTAssertTrue(nav.waitForExistence(timeout: 5))
+        XCTAssertTrue(revealLayoutElement(service).isHittable)
+        XCTAssertTrue(app.buttons["developmentTunnel.checkService"].exists)
+        nav.buttons["Done"].tap()
+        XCTAssertTrue(nav.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(icon.isHittable)
+        app.tabBars.buttons["Settings"].tap()
+        revealLayoutElement(app.buttons["settings.vpn"]).tap()
+        XCTAssertTrue(nav.waitForExistence(timeout: 5))
+        XCTAssertTrue(revealLayoutElement(service).isHittable)
+        let toggle = revealLayoutElement(app.switches["developmentTunnel.showMapShortcut"], towardTop: true)
+        XCTAssertEqual(toggle.value as? String, "1")
+        toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+        XCTAssertEqual(toggle.value as? String, "0")
+        nav.buttons.firstMatch.tap()
+        app.tabBars.buttons["Map"].tap()
+        XCTAssertTrue(icon.waitForNonExistence(timeout: 5))
+    }
+
+    private func enableMapVPNShortcut() {
+        app.tabBars.buttons["Settings"].tap()
+        revealLayoutElement(app.buttons["settings.vpn"], towardTop: true).tap()
+        let nav = app.navigationBars["Development tunnel"]
+        XCTAssertTrue(nav.waitForExistence(timeout: 5))
+        let toggle = revealLayoutElement(app.switches["developmentTunnel.showMapShortcut"])
+        XCTAssertEqual(toggle.value as? String, "0")
+        toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+        XCTAssertEqual(toggle.value as? String, "1")
+        nav.buttons.firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
+        app.tabBars.buttons["Map"].tap()
+    }
+
+    func testBuiltInTunnelConnectRequiresConfirmation() {
+        launch("home-solid-pin-layout", narrow: false, guidedCapture: true)
+        openDevelopmentTunnelSettings()
+        XCTAssertFalse(app.buttons["developmentTunnel.connect"].exists)
+        revealLayoutElement(app.descendants(matching: .any)["developmentTunnel.startupTest"].firstMatch).tap()
+        let connect = app.buttons["developmentTunnel.connect"]
+        XCTAssertTrue(connect.waitForExistence(timeout: 8))
+        let enabled = NSPredicate(format: "enabled == true")
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: enabled, object: connect)],
+                                      timeout: 10), .completed)
+        XCTAssertTrue(app.descendants(matching: .any)["developmentTunnel.systemStatus"].firstMatch.exists)
+        attachScreenshot("W32-elsepin-vpn")
+        let local = app.buttons["developmentTunnel.connectLocal"]
+        XCTAssertTrue(local.waitForExistence(timeout: 6))
+        revealLayoutElement(local).tap()
+        let localPrompt = app.alerts["Connect Elsepin VPN?"]
+        XCTAssertTrue(localPrompt.waitForExistence(timeout: 5))
+        XCTAssertTrue(localPrompt.buttons["Connect and check"].isHittable)
+        attachScreenshot("W37-local-confirmation")
+        localPrompt.buttons["Cancel"].tap()
+        XCTAssertTrue(localPrompt.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(local.isEnabled)
+        revealLayoutElement(connect).tap()
+        let consent = app.alerts["Connect Elsepin’s test VPN?"]
+        XCTAssertTrue(consent.waitForExistence(timeout: 5))
+        XCTAssertTrue(consent.buttons["Connect test VPN"].isHittable)
+        let cancel = consent.buttons["Cancel"]
+        XCTAssertTrue(cancel.isHittable)
+        attachScreenshot("W33-elsepin-vpn-confirmation")
+        cancel.tap()
+        XCTAssertTrue(consent.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(connect.isEnabled)
+        XCTAssertFalse(app.buttons["Disconnect"].exists)
+        XCTAssertFalse(app.buttons["Remove test configuration"].exists)
+    }
+    #endif
+
+    func testDevelopmentTunnelSettingsHasOneProviderActionAndAdvancedAddress() {
+        launch("hold-relaunch", narrow: false)
+        app.tabBars.buttons["Settings"].tap()
+        revealLayoutElement(app.buttons["settings.connection"]).tap()
+        XCTAssertTrue(app.navigationBars["Connection"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["localDevVPN.openOrInstall"].exists)
+        revealLayoutElement(app.buttons["settings.developmentTunnel"]).tap()
+        XCTAssertTrue(app.navigationBars["Development tunnel"].waitForExistence(timeout: 5))
+        #if ELSEPIN_TUNNEL_SIGNING_CHECK
+        revealLayoutElement(app.buttons["developmentTunnel.externalSettings"]).tap()
+        #endif
+
+        XCTAssertTrue(app.descendants(matching: .any)["developmentTunnel.provider"].firstMatch.exists)
+        XCTAssertTrue(app.descendants(matching: .any)["developmentTunnel.interface"].firstMatch.exists)
+        let actions = app.buttons.matching(identifier: "localDevVPN.openOrInstall")
+        XCTAssertEqual(actions.count, 1)
+        XCTAssertTrue(["LocalDevVPN unavailable", "Open LocalDevVPN"].contains(actions.firstMatch.label))
+        XCTAssertTrue(revealLayoutElement(actions.firstMatch).isHittable)
+
+        revealLayoutElement(app.buttons["Advanced connection settings"]).tap()
+        XCTAssertEqual(app.textFields["Device tunnel IP"].value as? String, "10.7.0.1")
+        XCTAssertTrue(app.buttons["Save tunnel IP"].isEnabled)
+    }
+
+    func testBookmarkSavesFixedPinAndReopensWithoutRenaming() {
+        launch("home-solid-pin-layout", narrow: false)
+        app.buttons["Select short address"].tap()
+        let bookmark = app.buttons["simple.save"]
+        XCTAssertTrue(bookmark.waitForExistence(timeout: 10))
+        bookmark.tap()
+        let editor = app.descendants(matching: .any)["pin.quickEditor"].firstMatch
+        XCTAssertTrue(editor.waitForExistence(timeout: 5))
+        let pinName = app.textFields["Pin name"]
+        XCTAssertEqual(pinName.value as? String, "Oak entrance")
+        verifyFixedPinEditorWithKeyboard(editor, evidence: "bookmark-fixed-pin-keyboard")
+        pinName.typeText(" edited")
+        XCTAssertTrue((pinName.value as? String)?.contains("edited") == true)
+        editor.buttons["Cancel"].tap()
+        XCTAssertTrue(editor.waitForNonExistence(timeout: 5))
+        bookmark.tap()
+        XCTAssertTrue(editor.waitForExistence(timeout: 5))
+        XCTAssertEqual(pinName.value as? String, "Oak entrance", "Cancelling must preserve the original name")
+        let favorite = app.buttons["pin.favorite"]
+        expectFavoriteValue("0", on: favorite)
+        editor.buttons["Save"].tap()
+        XCTAssertTrue(editor.waitForNonExistence(timeout: 5))
+        bookmark.tap()
+        XCTAssertTrue(editor.waitForExistence(timeout: 5))
+        XCTAssertEqual(pinName.value as? String, "Oak entrance")
+        expectFavoriteValue("0", on: favorite)
+        editor.buttons["Cancel"].tap()
+        XCTAssertTrue(editor.waitForNonExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["session.stop"].exists)
+        verifySingleLibraryPin(named: "Oak entrance", favorite: false)
+    }
+
+    func testRecentPinSavesFixedLocationWithKeyboardVisible() {
+        launch("home-solid", narrow: false)
+        let search = app.buttons["map.whereTo"]
+        XCTAssertTrue(search.waitForExistence(timeout: 10))
+        search.tap()
+        let query = app.textFields["route.searchField"]
+        XCTAssertTrue(query.waitForExistence(timeout: 5))
+        query.tap()
+        query.typeText("cafe\n")
+        let name = "Test cafe result for cafe"
+        let result = app.staticTexts[name]
+        XCTAssertTrue(result.waitForExistence(timeout: 10))
+        result.tap()
+        let show = app.buttons["Show pin"].firstMatch
+        XCTAssertTrue(show.waitForExistence(timeout: 5))
+        show.tap()
+        XCTAssertTrue(app.buttons["Teleport"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["session.stop"].exists)
+        search.tap()
+        XCTAssertTrue(app.staticTexts["Recent pins"].waitForExistence(timeout: 5))
+        // The recent list exposes a single button for its name and address.
+        let recent = app.buttons.matching(identifier: "placeSearch.recentPin")
+            .matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch
+        XCTAssertTrue(recent.waitForExistence(timeout: 5))
+        revealLayoutElement(recent).tap()
+        XCTAssertTrue(app.navigationBars["Where to?"].waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Teleport"].isHittable)
+        XCTAssertFalse(app.buttons["session.stop"].exists)
+        search.tap()
+        XCTAssertTrue(recent.waitForExistence(timeout: 5))
+        revealLayoutElement(recent).press(forDuration: 1)
+        let savePin = app.buttons["Save pin"].firstMatch
+        XCTAssertTrue(savePin.waitForExistence(timeout: 5))
+        savePin.tap()
+
+        // Fixed-coordinate Save pin is a native compact naming card with stable
+        // identifiers, not a navigation-bar editor. The search sheet closes
+        // first so the map is visible above the sheet.
+        let editor = app.descendants(matching: .any)["pin.quickEditor"].firstMatch
+        XCTAssertTrue(editor.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["Where to?"].waitForNonExistence(timeout: 5),
+                      "The full-height search sheet must not stay behind Save pin")
+        let pinName = app.textFields["Pin name"]
+        XCTAssertEqual(pinName.value as? String, name)
+        expectFavoriteValue("0", on: app.buttons["pin.favorite"])
+        verifyFixedPinEditorWithKeyboard(editor, evidence: "recent-fixed-pin-keyboard")
+        editor.buttons["Save"].tap()
+        XCTAssertTrue(editor.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["map.follow"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["session.stop"].exists)
+
+        app.buttons["simple.save"].tap()
+        XCTAssertTrue(editor.waitForExistence(timeout: 5))
+        XCTAssertEqual(pinName.value as? String, name)
+        app.buttons["pin.favorite"].tap()
+        editor.buttons["Save"].tap()
+        XCTAssertTrue(editor.waitForNonExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["session.stop"].exists)
+        verifySingleLibraryPin(named: name, favorite: true)
+    }
+
+    private func expectFavoriteValue(_ expected: String, on element: XCUIElement,
+                                     file: StaticString = #filePath, line: UInt = #line) {
+        let reached = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            element.exists && element.isHittable && (element.value as? String) == expected
+        }, object: nil)
+        let result = XCTWaiter.wait(for: [reached], timeout: 5)
+        let actual = element.exists ? element.value : nil
+        XCTAssertEqual(result, .completed,
+                       "Expected reachable favorite control to report \(expected); value: \(String(describing: actual))",
+                       file: file, line: line)
+    }
+
+    private func verifySingleLibraryPin(named name: String, favorite: Bool) {
+        openLibrary()
+        let pins = app.buttons["library.category.pins"]
+        XCTAssertTrue(pins.waitForExistence(timeout: 5))
+        if !pins.isSelected { pins.tap() }
+        let toggle = app.buttons[name]
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+        XCTAssertEqual(toggle.value as? String, favorite ? "Favorite" : "Saved", "The pin's saved favorite state must match the map")
+        XCTAssertEqual(app.buttons.matching(identifier: "Options for \(name)").count, 1,
+                       "Repeated star toggles must retain a single saved identity")
+    }
+
+    private func verifyFixedPinEditorWithKeyboard(_ editor: XCUIElement, evidence: String) {
+        XCTAssertFalse(app.buttons["Search for a location"].exists)
+        XCTAssertFalse(app.buttons["Expand map"].exists)
+        XCTAssertFalse(app.buttons["Remove name"].exists)
+        XCTAssertFalse(app.staticTexts["pin.coordinates"].exists)
+        XCTAssertTrue(app.buttons["pin.favorite"].isHittable)
+        let pinName = app.textFields["Pin name"]
+        XCTAssertTrue(pinName.isHittable)
+        pinName.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(pinName.isHittable)
+        XCTAssertTrue(editor.buttons["Save"].isHittable && editor.buttons["Save"].isEnabled)
+        XCTAssertTrue(editor.buttons["Cancel"].isHittable)
+        captureLayout(evidence, app.screenshot())
+    }
+
+    func testFreshCellularTeleportExplainsWiFiBeforeStarting() {
+        launch("held-location", narrow: false, freshCellular: true)
+        let teleport = app.buttons["Teleport"]
+        XCTAssertTrue(teleport.waitForExistence(timeout: 10))
+        teleport.tap()
+        let warning = app.alerts.staticTexts["Connect to Wi-Fi or a hotspot to start a new Teleport."]
+        XCTAssertTrue(warning.waitForExistence(timeout: 3))
+        XCTAssertFalse(app.buttons["session.stop"].exists)
+        XCTAssertFalse(app.staticTexts["Holding location"].exists)
+        capture("simulated-cellular-fresh-teleport-rejected")
+        app.alerts.buttons["OK"].tap()
+        XCTAssertTrue(teleport.isHittable)
+        XCTAssertFalse(app.descendants(matching: .any)["map.heldLocationMarker"].exists)
+    }
+
+    func testUndoTeleportRequiresConfirmationAndDoesNotChain() {
+        launch("home-solid-pin-layout", narrow: false, cellular: false)
+        let short = app.buttons["Select short address"]
+        XCTAssertTrue(short.waitForExistence(timeout: 12))
+        short.tap()
+        let teleport = app.buttons["Teleport"]
+        XCTAssertTrue(teleport.waitForExistence(timeout: 8))
+        teleport.tap()
+        XCTAssertTrue(app.staticTexts["Holding location"].waitForExistence(timeout: 10))
+        let undo = app.buttons["map.undoTeleport"]
+        XCTAssertFalse(undo.exists)
+        app.buttons["Select long address"].tap()
+        XCTAssertTrue(teleport.waitForExistence(timeout: 8))
+        teleport.tap()
+        XCTAssertTrue(undo.waitForExistence(timeout: 8))
+        capture("two-teleports-undo")
+        undo.tap()
+        let review = app.alerts["Teleport back?"]
+        XCTAssertTrue(review.waitForExistence(timeout: 3))
+        review.buttons["Cancel"].tap()
+        XCTAssertTrue(undo.waitForExistence(timeout: 3))
+        undo.tap()
+        XCTAssertTrue(review.waitForExistence(timeout: 3))
+        review.buttons["Teleport back"].tap()
+        XCTAssertTrue(undo.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Holding location"].waitForExistence(timeout: 8))
+        XCTAssertFalse(undo.exists)
+        confirmStop()
+    }
+
+    func testMapAndMovementShowsUndoAndPower() {
+        launch("home-native-library", narrow: false)
+        let settings = app.tabBars.buttons["Settings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 12))
+        settings.tap()
+        let power = app.descendants(matching: .any)["settings.lowPowerMode"].firstMatch
+        XCTAssertTrue(revealLayoutElement(power).exists)
+        let undo = app.descendants(matching: .any)["settings.teleportUndo"].firstMatch
+        XCTAssertTrue(undo.waitForExistence(timeout: 5))
+        capture("map-movement-power-and-undo")
+        undo.tap()
+        let option = app.buttons["30 seconds"].firstMatch
+        XCTAssertTrue(option.waitForExistence(timeout: 5))
+        option.tap()
+        XCTAssertTrue(undo.waitForExistence(timeout: 5))
+        // Menu pickers report the selected text in the label on iOS 26.2.
+        let changed = app.buttons.matching(NSPredicate(format: "identifier == %@ AND (label CONTAINS %@ OR value CONTAINS %@)",
+            "settings.teleportUndo", "30 seconds", "30 seconds")).firstMatch
+        XCTAssertTrue(changed.waitForExistence(timeout: 5))
+        capture("map-movement-thirty-seconds")
+    }
+
+    func testUnconfirmedClearStopsLocallyAndOffersRetryWithoutRepeatAlert() {
+        launch("hold-relaunch", narrow: false, cellular: false, failClear: true)
+        let teleport = app.buttons["Teleport"]
+        XCTAssertTrue(teleport.waitForExistence(timeout: 10))
+        teleport.tap()
+        XCTAssertTrue(app.staticTexts["Holding location"].waitForExistence(timeout: 10))
+        app.buttons["map.follow"].tap()
+
+        let annotations = app.descendants(matching: .any)
+        let held = annotations["map.heldLocationMarker"].firstMatch
+        let moving = annotations["map.movingLocationMarker"].firstMatch
+        XCTAssertTrue(held.waitForExistence(timeout: 10))
+        let stop = app.buttons["session.stop"]
+        confirmStop()
+        XCTAssertTrue(stop.waitForNonExistence(timeout: 5))
+        let note = app.staticTexts["Your location may still be simulated."]
+        XCTAssertTrue(note.waitForExistence(timeout: 10))
+        XCTAssertFalse(held.exists)
+        XCTAssertFalse(moving.exists)
+        capture("stopped-clear-unconfirmed")
+
+        let status = app.buttons["map.connectionStatus"]
+        XCTAssertEqual(status.label, "Location may still be simulated")
+        XCTAssertTrue(app.staticTexts["Clear not confirmed"].exists)
+        XCTAssertTrue(app.buttons["map.retryClear"].isHittable)
+        app.buttons["map.clearDetails"].tap()
+        let details = app.navigationBars["Connection details"]
+        XCTAssertTrue(details.waitForExistence(timeout: 5))
+        let retry = revealLayoutElement(app.buttons["connection.retryClear"])
+        XCTAssertGreaterThanOrEqual(retry.frame.height, 44)
+        retry.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+        details.buttons["Done"].tap()
+        XCTAssertTrue(note.waitForExistence(timeout: 5))
+        let recurrence = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            self.app.alerts.firstMatch.exists || held.exists || moving.exists || stop.exists
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [recurrence], timeout: 21), .timedOut)
+        XCTAssertEqual(status.label, "Location may still be simulated")
+
+        app.terminate()
+        app.launchArguments.append("--preserve-everyday-test-data")
+        app.launch()
+        XCTAssertTrue(note.waitForExistence(timeout: 10))
+        XCTAssertEqual(status.label, "Location may still be simulated")
+        XCTAssertFalse(held.exists)
+        XCTAssertFalse(moving.exists)
+        XCTAssertFalse(stop.exists)
+    }
+
+    func testSelectedCustomPinRefreshesItsSavedAndRecentAddresses() {
+        launch("pin-address-refresh", narrow: false)
+        XCTAssertTrue(app.staticTexts["12 Main Street, New York, NY 10019"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["My saved destination"].exists)
+        app.buttons["Check saved address refresh"].tap()
+        XCTAssertEqual(app.staticTexts["validation.pinAddressReport"].label, "Saved and recent addresses refreshed")
+
+        app.buttons["Edit pin from old snapshot"].tap()
+        let save = app.navigationBars["Edit pin"].buttons["Save"]
+        XCTAssertTrue(save.waitForExistence(timeout: 5))
+        save.tap()
+        let check = app.buttons["Check saved address refresh"]
+        let editorDismissed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: save)
+        XCTAssertEqual(XCTWaiter.wait(for: [editorDismissed], timeout: 5), .completed)
+        XCTAssertTrue(check.isHittable)
+        check.tap()
+        XCTAssertEqual(app.staticTexts["validation.pinAddressReport"].label, "Saved and recent addresses refreshed")
+    }
+    func testIdleTraySitsAboveSolidNavigation() {
+        checkIdleTray(solid: true)
+    }
+    func testIdleTraySitsAboveGlassNavigation() {
+        checkIdleTray(solid: false)
+    }
+    private func checkIdleTray(solid: Bool) {
+        launch(solid ? "home-solid" : "home-glass", narrow: false)
+        XCTAssertTrue(app.staticTexts["Where to next?"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["Saved"].exists)
+        let joystick = app.buttons["Joystick"]
+        XCTAssertTrue(joystick.isHittable)
+        let navigation = app.tabBars.firstMatch
+        XCTAssertTrue(navigation.exists)
+        let gap = navigation.frame.minY - joystick.frame.maxY
+        XCTAssertGreaterThanOrEqual(gap, 12, "Tray actions must clear navigation")
+        XCTAssertLessThanOrEqual(gap, 60, "The compact idle tray must not float above navigation")
+        capture(solid ? "16-idle-solid-tray-spacing" : "17-idle-glass-tray-spacing")
+    }
+    func testWidgetFromHomeScreenGallery() throws {
+        try verifyWidgetInSystemGallery(custom: false)
+    }
+    func testMyWidgetFromHomeScreenGallery() throws {
+        try verifyWidgetInSystemGallery(custom: true)
+    }
+    private func verifyWidgetInSystemGallery(custom: Bool) throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["ELSEPIN_HOME_WIDGET"] == "1")
+        launch("widget-home-screen", narrow: false)
+        XCTAssertTrue(app.staticTexts["validation.widgetInstall"].waitForExistence(timeout: 12))
+        capture("home-widget-00-library")
+        let spring = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        func snapshot(_ name: String) {
+            let screen = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            screen.name = name
+            screen.lifetime = .keepAlways
+            self.add(screen)
+            let tree = XCTAttachment(string: spring.debugDescription)
+            tree.name = name + "-tree"
+            tree.lifetime = .keepAlways
+            self.add(tree)
+        }
+        func control(_ label: String) -> XCUIElement {
+            spring.descendants(matching: .any).matching(NSPredicate(format: "label ==[c] %@", label)).firstMatch
+        }
+        XCUIDevice.shared.press(.home)
+        let icon = spring.icons.matching(NSPredicate(format: "label BEGINSWITH[c] 'Elsepin'")).firstMatch
+        for _ in 0..<3 {
+            if icon.waitForExistence(timeout: 4) && icon.isHittable { break }
+            spring.swipeLeft()
+        }
+        snapshot("home-widget-01-home")
+        guard icon.exists, icon.isHittable else { return XCTFail("Missing Elsepin icon") }
+        icon.press(forDuration: 1.0)
+        let edit = control("Edit Home Screen")
+        _ = edit.waitForExistence(timeout: 6)
+        snapshot("home-widget-02-menu")
+        if edit.exists && edit.isHittable { edit.tap() }
+        let editor = control("Edit")
+        guard editor.waitForExistence(timeout: 7) else {
+            snapshot("home-widget-03-edit-missing")
+            return XCTFail("Home Screen editing controls unavailable")
+        }
+        editor.tap()
+        let addWidget = control("Add Widget")
+        _ = addWidget.waitForExistence(timeout: 5)
+        snapshot("home-widget-03-add")
+        guard addWidget.exists else { return XCTFail("No Add Widget in Home Screen editor") }
+        addWidget.tap()
+        let search = spring.searchFields.firstMatch
+        _ = search.waitForExistence(timeout: 12)
+        snapshot("home-widget-04-picker")
+        guard search.exists else { return XCTFail("No widget search field") }
+        search.tap()
+        search.typeText("Elsepin")
+        let result = spring.descendants(matching: .any).matching(NSPredicate(
+            format: "(label ==[c] 'Elsepin' OR label ==[c] 'ElsepinValidation') AND elementType != %d AND elementType != %d",
+            XCUIElement.ElementType.icon.rawValue, XCUIElement.ElementType.searchField.rawValue)).firstMatch
+        _ = result.waitForExistence(timeout: 10)
+        snapshot("home-widget-05-results")
+        guard result.exists, result.isHittable else { return XCTFail("Elsepin missing from WidgetKit search") }
+        result.tap()
+        // On iOS 26 the plus glyph contributes a leading space to this label.
+        let add = spring.buttons.matching(NSPredicate(format: "label ENDSWITH[c] 'Add Widget'")).firstMatch
+        _ = add.waitForExistence(timeout: 12)
+        snapshot("home-widget-06-detail")
+        guard add.exists, add.isHittable else { return XCTFail("No Add Widget in gallery") }
+        // Select the intended widget kind even if iOS reorders the gallery.
+        let saved = spring.buttons[custom ? "Elsepin, My widget" : "Elsepin, Saved shortcuts"]
+        for page in 1...7 {
+            if saved.exists && saved.isHittable { break }
+            let start = spring.coordinate(withNormalizedOffset: CGVector(dx: 0.77, dy: 0.58))
+            let end = spring.coordinate(withNormalizedOffset: CGVector(dx: 0.17, dy: 0.58))
+            start.press(forDuration: 0.08, thenDragTo: end)
+            Thread.sleep(forTimeInterval: 1.5)
+            snapshot("home-widget-1\(page)-choice")
+        }
+        if custom {
+            guard saved.exists, saved.isHittable else { return XCTFail("My widget missing in the system gallery") }
+            snapshot("my-system-01-gallery")
+        }
+        add.tap()
+        let done = control("Done")
+        if done.waitForExistence(timeout: 7), done.isHittable { done.tap() }
+        _ = add.waitForNonExistence(timeout: 5)
+        Thread.sleep(forTimeInterval: 4)
+        snapshot("home-widget-07-installed")
+        if custom {
+            // In the gallery this is a button. On the Home Screen it is
+            // exposed as an icon alongside the normal app icon.
+            let widget = spring.icons.matching(NSPredicate(format: "label == 'Elsepin' AND value == 'Widget'")).firstMatch
+            guard widget.waitForExistence(timeout: 8), widget.isHittable else {
+                return XCTFail("Installed My widget missing from SpringBoard")
+            }
+            widget.press(forDuration: 1.0)
+            let editWidget = control("Edit Widget")
+            _ = editWidget.waitForExistence(timeout: 6)
+            snapshot("my-system-02-menu")
+            guard editWidget.exists && editWidget.isHittable else { return XCTFail("No Edit Widget action") }
+            editWidget.tap()
+            // SpringBoard exposes the label as inert text and the value as a separate button.
+            let field = spring.buttons["Choose"].firstMatch
+            _ = field.waitForExistence(timeout: 8)
+            snapshot("my-system-03-edit")
+            guard field.exists && field.isHittable else { return XCTFail("No Saved widget picker") }
+            field.tap()
+            let weekend = spring.descendants(matching: .any).matching(NSPredicate(
+                format: "label CONTAINS[c] 'Weekend'")).firstMatch
+            _ = weekend.waitForExistence(timeout: 15)
+            snapshot("my-system-04-options")
+            guard weekend.exists && weekend.isHittable else { return XCTFail("Missing saved Weekend layout") }
+            weekend.tap()
+            let chosen = spring.buttons["Weekend"].firstMatch
+            _ = chosen.waitForExistence(timeout: 6)
+            snapshot("my-system-05-chosen")
+            spring.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.81)).tap()
+            let cedar = spring.descendants(matching: .any).matching(NSPredicate(
+                format: "label CONTAINS[c] 'Cedar Point'")).firstMatch
+            _ = cedar.waitForExistence(timeout: 22)
+            Thread.sleep(forTimeInterval: 1)
+            snapshot("my-system-06-configured")
+            XCTAssertTrue(cedar.exists, "Home Screen has not loaded the selected layout")
+        }
+        app.activate()
+        let registered = app.staticTexts.matching(NSPredicate(format: "label IN %@",
+            (custom ? ["Installed · ElsepinSavedWidget"] : ["Installed · LocusLibrary", "Installed · LocusFavorite", "Installed · ShiftLocation"]) as NSArray)).firstMatch
+        XCTAssertTrue(registered.waitForExistence(timeout: 20), "WidgetCenter did not confirm an Elsepin widget")
+        XCTAssertFalse(app.buttons["session.stop"].exists)
+        capture("home-widget-08-registered")
+    }
+
+    func testWidgetThemeAndLayoutAreIndependentOfTheApp() {
+        launch("widget-settings", narrow: false)
+        let picker = app.buttons["widgets.theme"]
+        XCTAssertTrue(picker.waitForExistence(timeout: 12))
+        let preview = app.descendants(matching: .any)["widgets.preview"].firstMatch
+        XCTAssertTrue(preview.waitForExistence(timeout: 6))
+        XCTAssertTrue((preview.value as? String)?.contains("Match app, List") == true)
+        capture("widget-01-list")
+        app.buttons["Grid"].tap()
+        picker.tap()
+        let dusk = app.buttons["widgets.theme.dusk"]
+        XCTAssertTrue(dusk.waitForExistence(timeout: 6))
+        dusk.tap()
+        XCTAssertTrue(dusk.isSelected)
+        capture("widget-02-colors")
+        app.navigationBars["Widget theme"].buttons.firstMatch.tap()
+        XCTAssertTrue(picker.waitForExistence(timeout: 6))
+        XCTAssertEqual(preview.value as? String, "Dusk, Grid, Porcelain app")
+        capture("widget-03-grid")
+        app.buttons["Location"].tap()
+        capture("widget-04-route")
+        app.buttons["Favorite"].tap()
+        capture("widget-05-favorite")
+        picker.tap()
+        app.buttons["widgets.theme.matchApp"].tap()
+        app.navigationBars["Widget theme"].buttons.firstMatch.tap()
+        XCTAssertTrue(picker.waitForExistence(timeout: 6))
+        XCTAssertEqual(preview.value as? String, "Match app, Grid, Porcelain app")
+    }
+
+    func testWidgetStartingPinOpensWithoutSendingLocation() {
+        launch("widget-gallery", narrow: false)
+        let link = app.descendants(matching: .any)["widget.startPin"].firstMatch
+        XCTAssertTrue(link.waitForExistence(timeout: 12))
+        capture("widget-06-independent")
+        link.tap()
+        XCTAssertTrue(app.buttons["simple.route"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["session.stop"].exists)
+        XCTAssertTrue(app.staticTexts["Oak Terrace"].waitForExistence(timeout: 6))
+        _ = app.staticTexts["Pin ready. Your location hasn’t changed."].waitForNonExistence(timeout: 5)
+        capture("widget-07-pin-handoff")
+    }
+
+    func testWidgetGridOpensTheSelectedPin() {
+        launch("widget-gallery", narrow: false)
+        let tile = app.buttons["Preview pin, Cedar Point"]
+        XCTAssertTrue(tile.waitForExistence(timeout: 12))
+        XCTAssertGreaterThanOrEqual(tile.frame.height, 44)
+        tile.tap()
+        XCTAssertTrue(app.buttons["simple.route"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Cedar Point"].waitForExistence(timeout: 6))
+        XCTAssertFalse(app.buttons["session.stop"].exists)
+        capture("widget-09-grid-handoff")
+    }
+
+    func testWidgetReviewOpensPlannerWithoutStarting() {
+        launch("widget-gallery", narrow: false)
+        let link = app.descendants(matching: .any)["widget.reviewRoute"].firstMatch
+        XCTAssertTrue(link.waitForExistence(timeout: 12))
+        link.tap()
+        XCTAssertTrue(app.navigationBars["Plan a route"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Show route"].waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["session.stop"].exists)
+        capture("widget-08-review-handoff")
+    }
+
+    func testNativeTabsPreserveDrillDownInLightAppearance() {
+        checkNativeTabs(dark: false)
+    }
+
+    func testNativeTabsPreserveDrillDownWithDarkReducedMotion() {
+        restoreAccessibility = true
+        configureAccessibility(true)
+        checkNativeTabs(dark: true)
+    }
+
+    func testDeferredLibraryLoadPreservesRoutesAndKeepsTabsUsable() {
+        diagnosticJourney = "deferred_library"
+        diagnosticStarted = ProcessInfo.processInfo.systemUptime
+        launch("home-library-loading", narrow: false)
+        let tabs = app.tabBars.firstMatch
+        tabs.buttons["Library"].tap()
+        XCTAssertTrue(app.navigationBars["Library"].waitForExistence(timeout: 5))
+        let routes = app.buttons["library.category.routes"]
+        XCTAssertTrue(routes.waitForExistence(timeout: 5))
+        routes.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["library.loading"].firstMatch.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.staticTexts["Create a route here, or save one from the map."].exists)
+        XCTAssertFalse(app.buttons["Create a route"].exists)
+        diagnosticPhase("loading_visible")
+
+        tabs.buttons["Map"].tap()
+        XCTAssertTrue(app.staticTexts["Where to next?"].waitForExistence(timeout: 5))
+        XCTAssertTrue(tabs.buttons["Map"].isSelected)
+        diagnosticPhase("map_usable")
+        tabs.buttons["Settings"].tap()
+        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
+        XCTAssertTrue(tabs.buttons["Settings"].isSelected)
+        diagnosticPhase("settings_usable")
+        let widgets = app.buttons["Home Screen widgets"]
+        XCTAssertTrue(widgets.waitForExistence(timeout: 5))
+        revealLayoutElement(widgets).tap()
+        XCTAssertTrue(app.navigationBars["Home Screen widgets"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.descendants(matching: .any)["library.loading"].firstMatch.exists)
+        XCTAssertFalse(app.switches["Riverside walk"].exists)
+        app.buttons["validation.checkLibraryProtection"].tap()
+        let protection = app.staticTexts["validation.libraryProtection"]
+        XCTAssertTrue(protection.waitForExistence(timeout: 5))
+        XCTAssertEqual(protection.label, "blocked_and_unchanged")
+        diagnosticPhase("write_protected")
+
+        tabs.buttons["Library"].tap()
+        XCTAssertTrue(routes.isSelected)
+        XCTAssertTrue(app.descendants(matching: .any)["library.loading"].firstMatch.exists)
+        diagnosticPhase("release_requested")
+        app.buttons["validation.finishLibraryLoad"].tap()
+        let trip = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Riverside walk")).firstMatch
+        XCTAssertTrue(trip.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.descendants(matching: .any)["library.loading"].firstMatch.exists)
+        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Premature route")).firstMatch.exists)
+        XCTAssertFalse(app.buttons["session.stop"].exists, "Loading the library must not start movement")
+        diagnosticPhase("route_loaded")
+        tabs.buttons["Settings"].tap()
+        XCTAssertTrue(app.navigationBars["Home Screen widgets"].waitForExistence(timeout: 5))
+        app.buttons["validation.checkLibraryProtection"].tap()
+        XCTAssertEqual(protection.label, "ready_and_unchanged")
+    }
+
+    func testNativeTabsStartupControl() {
+        diagnosticJourney = "startup_control"
+        diagnosticStarted = ProcessInfo.processInfo.systemUptime
+        capturesFinalState = false
+        launch("home-glass", narrow: false)
+        let map = app.tabBars.buttons["Map"]
+        XCTAssertTrue(map.waitForExistence(timeout: 10))
+        XCTAssertTrue(map.isSelected)
+        diagnosticPhase("map_ready")
+    }
+
+    private func checkNativeTabs(dark: Bool) {
+        diagnosticJourney = "native_tabs"
+        diagnosticStarted = ProcessInfo.processInfo.systemUptime
+        launch(dark ? "home-solid" : "home-glass", dark: dark, narrow: false, retainedLibraryItem: true)
+        let bar = app.tabBars.firstMatch
+        let map = bar.buttons["Map"]
+        let library = bar.buttons["Library"]
+        let settings = bar.buttons["Settings"]
+        XCTAssertTrue(map.waitForExistence(timeout: 10))
+        XCTAssertTrue(map.isSelected)
+        diagnosticPhase("map_ready")
+
+        diagnosticPhase("settings_requested")
+        settings.tap()
+        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
+        XCTAssertTrue(settings.isSelected)
+        diagnosticPhase("settings_ready")
+        diagnosticPhase("appearance_requested")
+        revealLayoutElement(app.buttons["settings.appearance"]).tap()
+        let appearance = app.navigationBars["Appearance"]
+        XCTAssertTrue(appearance.waitForExistence(timeout: 5))
+        diagnosticPhase("appearance_ready")
+
+        diagnosticPhase("library_requested")
+        library.tap()
+        XCTAssertTrue(app.navigationBars["Library"].waitForExistence(timeout: 5))
+        XCTAssertTrue(library.isSelected)
+        diagnosticPhase("library_ready")
+        let routes = app.buttons["library.category.routes"]
+        XCTAssertTrue(routes.waitForExistence(timeout: 5))
+        diagnosticPhase("routes_requested")
+        routes.tap()
+        XCTAssertTrue(routes.isSelected)
+        diagnosticPhase("routes_ready")
+        diagnosticPhase("deleted_requested")
+        revealLayoutElement(app.buttons["library.recentlyDeleted"]).tap()
+        let deleted = app.navigationBars["Recently Deleted"]
+        XCTAssertTrue(deleted.waitForExistence(timeout: 5))
+        diagnosticPhase("deleted_ready")
+
+        diagnosticPhase("map_requested")
+        map.tap()
+        XCTAssertTrue(app.staticTexts["Where to next?"].waitForExistence(timeout: 5))
+        XCTAssertTrue(map.isSelected)
+        diagnosticPhase("map_returned")
+        diagnosticPhase("restore_settings_requested")
+        settings.tap()
+        XCTAssertTrue(appearance.waitForExistence(timeout: 5))
+        XCTAssertTrue(settings.isSelected)
+        diagnosticPhase("restored_appearance")
+        diagnosticPhase("restore_library_requested")
+        library.tap()
+        XCTAssertTrue(deleted.waitForExistence(timeout: 5))
+        XCTAssertTrue(library.isSelected)
+        diagnosticPhase("restored_deleted")
+        diagnosticPhase("back_requested")
+        deleted.buttons.firstMatch.tap()
+        XCTAssertTrue(routes.waitForExistence(timeout: 5))
+        XCTAssertTrue(routes.isSelected)
+        diagnosticPhase("routes_restored")
+        diagnosticPhase("capture_begin")
+        capture(dark ? "native-tabs-dark-reduced-motion" : "native-tabs-light")
+        diagnosticPhase("capture_complete")
+    }
+    func testWireGuardProfileExport() {
+        capturesFinalState = false
+        launch("empty", dark: true, narrow: false)
+        app.tabBars.buttons["Settings"].tap()
+        revealLayoutElement(app.buttons["settings.connection"]).tap()
+        XCTAssertTrue(app.navigationBars["Connection"].waitForExistence(timeout: 8))
+        revealLayoutElement(app.buttons["Review setup checklist"]).tap()
+        let open = app.buttons["setup.wireguard"]
+        XCTAssertTrue(open.waitForExistence(timeout: 10))
+        revealWelcomeElement(open).tap()
+        let export = app.buttons["wireguard.export"]
+        XCTAssertTrue(export.waitForExistence(timeout: 8))
+        let choose = app.buttons["wireguard.select"]
+        XCTAssertTrue(choose.exists)
+        revealWelcomeElement(export).tap()
+
+        // Exercise real profile generation, Keychain and the Files handoff.
+        // The private test profile must never leave the disposable simulator.
+        let picker = app.navigationBars["FullDocumentManagerViewControllerNavigationBar"]
+        XCTAssertTrue(picker.waitForExistence(timeout: 35))
+        let cancel = picker.buttons["Cancel"].firstMatch
+        XCTAssertTrue(cancel.waitForExistence(timeout: 15))
+        captureLayout("W26-wireguard-files", app.screenshot())
+        cancel.tap()
+        XCTAssertTrue(picker.waitForNonExistence(timeout: 10))
+        XCTAssertTrue(export.waitForExistence(timeout: 8))
+        XCTAssertEqual(export.label, "Save Elsepin.conf")
+        choose.tap()
+        XCTAssertTrue(app.staticTexts["wireguard.error"].waitForExistence(timeout: 6))
+        XCTAssertTrue(app.buttons["wireguard.done"].isHittable)
+        app.buttons["wireguard.done"].tap()
+        XCTAssertTrue(open.waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["session.stop"].exists)
+    }
+
+    func testSessionSafetyWelcomeGallery() {
+        capturesFinalState = false
+        launch("first-launch", narrow: false, guidedCapture: true, welcomePairing: true,
+               resetWelcomeInstallationLock: true)
+        func snap(_ name: String) {
+            Thread.sleep(forTimeInterval: 0.45)
+            captureLayout(name, app.screenshot())
+        }
+        func readPolicy(_ page: String, first: String, last: String) {
+            app.buttons["welcome." + page].tap()
+            let title = app.staticTexts["welcome.legal." + page]
+            XCTAssertTrue(title.waitForExistence(timeout: 8))
+            snap(first)
+            let row = page == "privacy" ? "documentation" : "website"
+            let bottom = app.descendants(matching: .any)["welcome.legal." + page + "." + row].firstMatch
+            revealWelcomeElement(bottom)
+            if !title.isHittable { snap(last) }
+            app.buttons["welcome.legal.done"].tap()
+            XCTAssertTrue(title.waitForNonExistence(timeout: 5))
+        }
+
+        assertWelcomePage("intro")
+        snap("W01-welcome")
+        readPolicy("privacy", first: "W02-privacy", last: "W03-privacy-links")
+        readPolicy("terms", first: "W04-terms", last: "W05-license-links")
+        app.buttons["welcome.begin"].tap()
+        let next = app.buttons["welcome.continue"]
+        assertWelcomePage("goal")
+        revealWelcomeElement(app.buttons["welcome.goal.testing"]).tap()
+        revealWelcomeElement(app.buttons["welcome.goal.fun"]).tap()
+        snap("W06-purpose")
+        XCTAssertTrue(next.isEnabled)
+        next.tap()
+        assertWelcomePage("priority")
+        revealWelcomeElement(app.buttons["welcome.priority.ease"]).tap()
+        revealWelcomeElement(app.buttons["welcome.priority.advanced"]).tap()
+        snap("W07-priorities")
+        next.tap()
+        assertWelcomePage("map")
+        XCTAssertFalse(next.isEnabled)
+        XCTAssertTrue(app.staticTexts["welcome.map.hint"].exists)
+        let advanced = app.buttons["welcome.map.advanced"]
+        let simple = app.buttons["welcome.map.simple"]
+        revealWelcomeElement(advanced).tap()
+        XCTAssertTrue(advanced.isSelected)
+        snap("W08-map-advanced")
+        revealWelcomeElement(simple).tap()
+        XCTAssertTrue(simple.isSelected)
+        XCTAssertFalse(advanced.isSelected)
+        snap("W09-map-simple")
+        next.tap()
+        assertWelcomePage("comparison")
+        snap("W10-comparison")
+        revealWelcomeElement(app.buttons["welcome.comparison.more"]).tap()
+        revealWelcomeElement(comparisonElement("feature.elsepin.gpx"))
+        snap("W11-comparison-features")
+        revealWelcomeElement(comparisonElement("feature.vanish.support"))
+        snap("W12-comparison-vanish")
+        revealWelcomeElement(comparisonElement("feature.ghost.support"))
+        snap("W13-comparison-ghost")
+        app.buttons["welcome.open"].tap()
+
+        let ack = app.buttons["safety.acknowledge"]
+        let accept = app.buttons["safety.continue"]
+        XCTAssertTrue(ack.waitForExistence(timeout: 10))
+        XCTAssertFalse(ack.isSelected)
+        XCTAssertFalse(accept.isEnabled)
+        XCTAssertFalse(app.buttons["welcome.back"].exists)
+        XCTAssertFalse(app.buttons["Set up later"].exists)
+        snap("W14-safety-unchecked")
+        app.buttons["safety.terms"].tap()
+        let terms = app.staticTexts["welcome.legal.terms"]
+        XCTAssertTrue(terms.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["Emergency location"].exists)
+        XCTAssertTrue(app.staticTexts["Limits of liability"].exists)
+        app.buttons["welcome.legal.done"].tap()
+        XCTAssertTrue(terms.waitForNonExistence(timeout: 5))
+        XCTAssertFalse(accept.isEnabled)
+        ack.tap()
+        XCTAssertTrue(ack.isSelected)
+        XCTAssertTrue(accept.isEnabled)
+        snap("W15-safety-confirmed")
+        ack.tap()
+        XCTAssertFalse(accept.isEnabled)
+        ack.tap()
+        accept.tap()
+
+        let later = app.buttons["Set up later"]
+        XCTAssertTrue(later.waitForExistence(timeout: 10))
+        let pair = app.buttons["Pair iPhone"]
+        XCTAssertTrue(pair.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["setup.demo.label"].exists)
+        snap("W16-connection-checklist")
+        revealWelcomeElement(app.buttons["setup.wireguard"]).tap()
+        let done = app.buttons["wireguard.done"]
+        XCTAssertTrue(done.waitForExistence(timeout: 8))
+        snap("W16b-wireguard-setup")
+        done.tap()
+        XCTAssertTrue(done.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(pair.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["setup.demo.label"].exists)
+        let options = app.scrollViews.firstMatch.buttons["Pairing options"]
+        revealWelcomeElement(options).tap()
+        revealWelcomeElement(app.buttons["Paste pairing file"])
+        app.scrollViews.firstMatch.swipeUp()
+        snap("W17-pairing-options")
+        let importer = app.scrollViews.firstMatch.buttons["Import pairing file"].firstMatch
+        revealWelcomeElement(importer).tap()
+        let cancel = app.navigationBars["FullDocumentManagerViewControllerNavigationBar"].buttons["Cancel"]
+        XCTAssertTrue(cancel.waitForExistence(timeout: 25))
+        snap("W18-file-picker")
+        cancel.tap()
+        XCTAssertTrue(cancel.waitForNonExistence(timeout: 10))
+        revealWelcomeElement(options).tap()
+
+        pair.tap()
+        let demo = app.buttons["setup.demo.next"]
+        XCTAssertTrue(demo.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Cancel pairing"].exists)
+        snap("W19-simulated-waiting")
+        demo.tap()
+        snap("W20-simulated-preparation")
+        demo.tap()
+        let prompt = app.staticTexts["Enter this code in the second Settings prompt"]
+        revealWelcomeElement(prompt)
+        snap("W21-simulated-code")
+        demo.tap()
+        let check = app.buttons["Check connection"]
+        XCTAssertTrue(check.waitForExistence(timeout: 8))
+        snap("W22-simulated-pairing-saved")
+        check.tap()
+        XCTAssertTrue(demo.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Cancel check"].exists)
+        snap("W23-simulated-connection-check")
+        demo.tap()
+        let open = app.buttons["Open map"]
+        XCTAssertTrue(open.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["Connection verified"].exists)
+        snap("W24-simulated-setup-complete")
+        open.tap()
+        let skip = app.buttons["tour.skip"]
+        XCTAssertTrue(skip.waitForExistence(timeout: 12))
+        XCTAssertTrue(app.staticTexts["tour.step.1"].exists)
+        skip.tap()
+        XCTAssertTrue(app.buttons["map.whereTo"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["session.stop"].exists)
+        XCTAssertFalse(ack.exists)
+        snap("W25-simple-map")
+    }
+
+    func testNoAccountWelcomeOpensMapLibraryAndAppearance() {
+        launch("first-launch", narrow: false, guidedCapture: true)
+        assertWelcomePage("intro")
+        let welcome = app.screenshot()
+        assertCanvasBrightness(in: welcome, region: CGRect(x: 0.12, y: 0.83, width: 0.76, height: 0.07),
+                             dark: true, screenName: "Welcome artwork")
+        captureLayout("guided-01-welcome", welcome)
+
+        let legalPages = [
+            (id: "privacy", title: "Privacy Policy", capture: "guided-02-privacy", destinations: ["website", "documentation"]),
+            (id: "terms", title: "Terms of Service", capture: "guided-16-terms", destinations: ["license", "website"])
+        ]
+        for page in legalPages {
+            let link = app.buttons["welcome." + page.id]
+            XCTAssertEqual(link.label, page.title)
+            XCTAssertTrue(link.isHittable)
+            XCTAssertGreaterThanOrEqual(link.frame.height, 44)
+            link.tap()
+            let heading = app.staticTexts["welcome.legal." + page.id]
+            XCTAssertTrue(heading.waitForExistence(timeout: 5))
+            for destination in page.destinations {
+                let identifier = "welcome.legal." + page.id + "." + destination
+                revealWelcomeElement(app.descendants(matching: .any)[identifier].firstMatch)
+            }
+            captureLayout(page.capture, app.screenshot())
+            if page.id == "terms" {
+                revealWelcomeElement(app.buttons["welcome.legal.terms.license"]).tap()
+                let licenses = app.navigationBars["Acknowledgments"]
+                XCTAssertTrue(licenses.waitForExistence(timeout: 5))
+                XCTAssertTrue(app.staticTexts["Built on open source"].exists)
+                licenses.buttons.firstMatch.tap()
+                XCTAssertTrue(heading.waitForExistence(timeout: 5))
+            }
+            app.buttons["welcome.legal.done"].tap()
+            XCTAssertTrue(heading.waitForNonExistence(timeout: 5))
+        }
+
+        app.buttons["welcome.begin"].tap()
+        assertWelcomePage("goal")
+        let next = app.buttons["welcome.continue"]
+        XCTAssertFalse(next.isEnabled)
+        let testing = revealWelcomeElement(app.buttons["welcome.goal.testing"])
+        testing.tap()
+        XCTAssertTrue(testing.isSelected)
+        captureCanvas("guided-03-goal", dark: false)
+        XCTAssertTrue(next.isEnabled)
+        next.tap()
+
+        assertWelcomePage("priority")
+        XCTAssertFalse(next.isEnabled)
+        let advanced = revealWelcomeElement(app.buttons["welcome.priority.advanced"])
+        advanced.tap()
+        XCTAssertTrue(advanced.isSelected)
+        captureCanvas("guided-04-priority", dark: false)
+        next.tap()
+        assertWelcomePage("map")
+        XCTAssertFalse(next.isEnabled)
+        revealWelcomeElement(app.buttons["welcome.map.advanced"]).tap()
+        next.tap()
+
+        assertWelcomePage("comparison")
+        XCTAssertTrue(app.staticTexts["welcome.comparison.result.advancedFeatures"].exists)
+        let elsepin = comparisonElement("elsepin")
+        let vanish = comparisonElement("vanish")
+        let ghost = comparisonElement("ghost")
+        XCTAssertTrue(revealWelcomeElement(elsepin).label.hasPrefix("Elsepin. Zero dollars"))
+        XCTAssertGreaterThan(vanish.frame.minY, elsepin.frame.maxY)
+        XCTAssertGreaterThan(ghost.frame.minY, vanish.frame.maxY)
+        captureCanvas("guided-05-comparison", dark: false)
+
+        let more = app.buttons["welcome.comparison.more"]
+        let gpx = comparisonElement("feature.elsepin.gpx")
+        XCTAssertFalse(gpx.exists)
+        revealWelcomeElement(more).tap()
+        XCTAssertTrue(revealWelcomeElement(gpx).label.localizedCaseInsensitiveContains("GPX"))
+        captureLayout("guided-14-comparison-details", app.screenshot())
+        XCTAssertTrue(revealWelcomeElement(vanish).label.hasPrefix("Vanish Mobile"))
+        XCTAssertTrue(revealWelcomeElement(ghost).label.hasPrefix("Ghost Me"))
+        let schedule = comparisonElement("feature.ghost.schedule")
+        XCTAssertTrue(revealWelcomeElement(schedule).label.localizedCaseInsensitiveContains("schedul"))
+
+        app.buttons["welcome.back"].tap()
+        assertWelcomePage("map")
+        XCTAssertTrue(app.buttons["welcome.map.advanced"].isSelected)
+        app.buttons["welcome.back"].tap()
+        assertWelcomePage("priority")
+        XCTAssertTrue(advanced.isSelected)
+        revealWelcomeElement(advanced).tap()
+        revealWelcomeElement(app.buttons["welcome.priority.price"]).tap()
+        next.tap()
+        assertWelcomePage("map")
+        XCTAssertTrue(app.buttons["welcome.map.advanced"].isSelected)
+        next.tap()
+        assertWelcomePage("comparison")
+        XCTAssertTrue(app.staticTexts["welcome.comparison.result.pricing"].exists)
+        XCTAssertFalse(app.staticTexts["welcome.comparison.result.advancedFeatures"].exists)
+        XCTAssertFalse(app.buttons["welcome.comparison.sources"].exists)
+        openMapFromComparison()
+
+        let tabs = app.tabBars.firstMatch
+        XCTAssertTrue(app.staticTexts["Where to next?"].exists)
+        XCTAssertFalse(app.buttons["map.planRoute"].exists)
+        captureLayout("guided-06-map", app.screenshot())
+
+        tabs.buttons["Library"].tap()
+        XCTAssertTrue(app.navigationBars["Library"].waitForExistence(timeout: 10))
+        assertEmptyFavorites()
+        captureLayout("guided-07-library", app.screenshot())
+
+        tabs.buttons["Settings"].tap()
+        let card = app.buttons["settings.appearance"]
+        XCTAssertTrue(card.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["settings.welcomeGuide"].exists)
+        captureCanvas("guided-08-settings", dark: false)
+        revealLayoutElement(card).tap()
+        XCTAssertTrue(app.navigationBars["Appearance"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["appearance.previewTitle"].exists)
+        captureCanvas("guided-09-appearance", dark: false)
+        XCTAssertEqual(app.buttons["appearance.themes"].value as? String, "Porcelain")
+        let material = app.segmentedControls["appearance.material"]
+        let glass = revealLayoutElement(material.buttons["Liquid Glass"])
+        let frosted = material.buttons["Solid"]
+        XCTAssertTrue(glass.isSelected)
+        XCTAssertFalse(frosted.isSelected)
+        XCTAssertLessThan(glass.frame.midX, frosted.frame.midX)
+        expectInterfaceScale("Ultra compact")
+        captureCanvas("guided-17-appearance-defaults", dark: false)
+    }
+
+    func testComparisonCardsRemainReadableAtAccessibilityTextSize() {
+        launch("first-launch", large: true, narrow: true, guidedCapture: true)
+        answerWelcomeQuestions(goal: "fun", priority: "ease")
+        XCTAssertTrue(app.staticTexts["welcome.comparison.result.easeOfUse"].exists)
+
+        let heading = revealWelcomeElement(comparisonElement("elsepin"))
+        let viewport = app.scrollViews.firstMatch.frame
+        XCTAssertGreaterThanOrEqual(heading.frame.minX, viewport.minX - 1)
+        XCTAssertLessThanOrEqual(heading.frame.maxX, viewport.maxX + 1)
+        captureLayout("guided-15-comparison-large-text", app.screenshot())
+        XCTAssertTrue(revealWelcomeElement(comparisonElement("vanish")).label.hasPrefix("Vanish Mobile"))
+        XCTAssertTrue(revealWelcomeElement(comparisonElement("ghost")).label.hasPrefix("Ghost Me"))
+        openMapFromComparison()
+    }
+
+    func testLegalRowsOpenSafariAndReturnToWelcome() {
+        launch("first-launch", narrow: false, guidedCapture: true)
+        let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        for (page, rows) in [("privacy", ["website", "documentation"]), ("terms", ["website"])] {
+            app.buttons["welcome." + page].tap()
+            let heading = app.staticTexts["welcome.legal." + page]
+            XCTAssertTrue(heading.waitForExistence(timeout: 8))
+            for row in rows {
+                let link = app.descendants(matching: .any)["welcome.legal." + page + "." + row].firstMatch
+                revealWelcomeElement(link).tap()
+                if !safari.wait(for: .runningForeground, timeout: 5) {
+                    let open = springboard.alerts.buttons["Open"].firstMatch
+                    if open.exists { open.tap() }
+                }
+                XCTAssertTrue(safari.wait(for: .runningForeground, timeout: 15), link.identifier)
+                app.activate()
+                XCTAssertTrue(heading.waitForExistence(timeout: 8))
+            }
+            app.buttons["welcome.legal.done"].tap()
+        }
+        assertWelcomePage("intro")
+    }
+
+    func testRecordLockForSystemUninstall() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["ELSEPIN_REAL_UNINSTALL"] == "1")
+        launch("first-launch", narrow: false, guidedCapture: true)
+        app.buttons["welcome.begin"].tap()
+        revealWelcomeElement(app.buttons["welcome.goal.cheating"]).tap()
+        let next = app.buttons["welcome.continue"]
+        XCTAssertTrue(next.isEnabled)
+        next.tap()
+        assertLockedInstallation()
+        captureLayout("locked-installation", app.screenshot())
+        XCUIDevice.shared.press(.home)
+        app.activate()
+        assertLockedInstallation()
+        app.terminate()
+        launch("first-launch", narrow: false, guidedCapture: true)
+        assertLockedInstallation()
+        XCTAssertFalse(app.staticTexts["welcome.lock.countdown"].exists)
+    }
+
+    func testFirstQuizAllowsMultipleSelectionsBeforeContinuing() {
+        launch("first-launch", narrow: false, guidedCapture: true)
+        let next = app.buttons["welcome.continue"]
+        app.buttons["welcome.begin"].tap()
+        assertWelcomePage("goal")
+        XCTAssertFalse(next.isEnabled)
+        let back = app.buttons["welcome.back"]
+        let backFrame = back.frame
+        let nextFrame = next.frame
+        func assertFixedControls() {
+            XCTAssertEqual(back.frame, backFrame)
+            XCTAssertEqual(next.frame, nextFrame)
+        }
+
+        let restricted = revealWelcomeElement(app.buttons["welcome.goal.cheating"])
+        restricted.tap()
+        XCTAssertTrue(next.isEnabled)
+        XCTAssertEqual(next.label, "Continue")
+        XCTAssertTrue(restricted.isSelected)
+        XCTAssertFalse(app.staticTexts["welcome.lock.title"].exists)
+
+        let testing = revealWelcomeElement(app.buttons["welcome.goal.testing"])
+        testing.tap()
+        assertWelcomePage("goal")
+        XCTAssertTrue(testing.isSelected)
+        XCTAssertTrue(restricted.isSelected)
+        revealWelcomeElement(restricted).tap()
+        XCTAssertFalse(restricted.isSelected)
+        XCTAssertTrue(testing.isSelected)
+        XCTAssertTrue(next.isEnabled)
+        next.tap()
+
+        assertWelcomePage("priority")
+        assertFixedControls()
+        XCTAssertFalse(next.isEnabled)
+        let ease = revealWelcomeElement(app.buttons["welcome.priority.ease"])
+        let price = app.buttons["welcome.priority.price"]
+        ease.tap()
+        XCTAssertTrue(next.isEnabled)
+        revealWelcomeElement(price).tap()
+        assertWelcomePage("priority")
+        XCTAssertTrue(ease.isSelected)
+        XCTAssertTrue(price.isSelected)
+
+        revealWelcomeElement(ease).tap()
+        XCTAssertFalse(ease.isSelected)
+        XCTAssertTrue(price.isSelected)
+        XCTAssertTrue(next.isEnabled)
+        revealWelcomeElement(price).tap()
+        XCTAssertFalse(next.isEnabled)
+
+        revealWelcomeElement(ease).tap()
+        revealWelcomeElement(price).tap()
+        next.tap()
+        assertWelcomePage("map")
+        assertFixedControls()
+        let simple = revealWelcomeElement(app.buttons["welcome.map.simple"])
+        simple.tap()
+        back.tap()
+        assertWelcomePage("priority")
+        assertFixedControls()
+        XCTAssertTrue(ease.isSelected)
+        XCTAssertTrue(price.isSelected)
+        back.tap()
+        assertWelcomePage("goal")
+        assertFixedControls()
+        XCTAssertTrue(testing.isSelected)
+        XCTAssertFalse(restricted.isSelected)
+        next.tap()
+        assertWelcomePage("priority")
+        next.tap()
+        assertWelcomePage("map")
+        assertFixedControls()
+        XCTAssertTrue(simple.isSelected)
+    }
+
+    func testFreshSystemInstallationOpensWelcome() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["ELSEPIN_REAL_UNINSTALL"] == "1")
+        launch("first-launch", narrow: false, guidedCapture: true)
+        assertWelcomePage("intro")
+        app.buttons["welcome.begin"].tap()
+        assertWelcomePage("goal")
+    }
+
+    func testFourthWelcomeAnswerLocksAcrossRelaunchUntilFreshInstallation() {
+        clearsInstallationLockOnTearDown = true
+        launch("first-launch", narrow: false, guidedCapture: true, resetWelcomeInstallationLock: true, seedLegacyWelcomeLock: true)
+        assertWelcomePage("intro")
+        app.buttons["welcome.begin"].tap()
+        assertWelcomePage("goal")
+        let testing = revealWelcomeElement(app.buttons["welcome.goal.testing"])
+        testing.tap()
+        let restricted = revealWelcomeElement(app.buttons["welcome.goal.cheating"])
+        restricted.tap()
+        assertWelcomePage("goal")
+        XCTAssertTrue(testing.isSelected)
+        XCTAssertTrue(restricted.isSelected)
+        XCTAssertFalse(app.staticTexts["welcome.lock.title"].exists)
+        let next = app.buttons["welcome.continue"]
+        XCTAssertTrue(next.isEnabled)
+        next.tap()
+        assertLockedInstallation()
+        captureCanvas("guided-21-installation-locked", dark: true)
+
+        // A separate scenario normally bypasses the first-run guide.
+        // The same installed app must remain blocked even in that case.
+        app.terminate()
+        launch("home-professional-demo", narrow: false, guidedCapture: true)
+        assertLockedInstallation()
+
+        app.terminate()
+        launch("first-launch", narrow: false, guidedCapture: true, resetWelcomeInstallationLock: true)
+        assertWelcomePage("intro")
+        clearsInstallationLockOnTearDown = false
+    }
+
+    private func assertLockedInstallation() {
+        let title = app.staticTexts["welcome.lock.title"]
+        XCTAssertTrue(title.waitForExistence(timeout: 10))
+        XCTAssertEqual(title.label, "NO")
+        XCTAssertEqual(app.staticTexts["welcome.lock.reason"].label, "Elsepin does not support cheating.")
+        XCTAssertFalse(app.tabBars.firstMatch.exists)
+        for id in ["welcome.back", "welcome.continue", "welcome.open", "welcome.begin"] {
+            XCTAssertFalse(app.buttons[id].exists)
+        }
+        let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.5))
+        edge.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5)))
+        XCTAssertTrue(title.isHittable)
+        XCTAssertFalse(app.tabBars.firstMatch.exists)
+    }
+
+    private func assertEmptyFavorites() {
+        XCTAssertTrue(app.staticTexts["No favorites yet"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.searchFields.firstMatch.exists)
+        XCTAssertFalse(app.textFields.firstMatch.exists)
+        XCTAssertFalse(app.buttons["Find a place"].exists)
+        reachable("library.add.favorites")
+    }
+
+    private func comparisonElement(_ key: String) -> XCUIElement {
+        app.descendants(matching: .any)["welcome.comparison." + key].firstMatch
+    }
+
+    @discardableResult
+    private func revealWelcomeElement(_ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) -> XCUIElement {
+        let page = app.scrollViews.firstMatch
+        for _ in 0..<12 {
+            if element.isHittable { return element }
+            if element.exists && !element.frame.isEmpty && element.frame.midY < page.frame.midY {
+                page.swipeDown()
+            } else {
+                page.swipeUp()
+            }
+        }
+        XCTAssertTrue(element.isHittable, "Unreachable item on the onboarding page: " + element.description, file: file, line: line)
+        return element
+    }
+
+    private func captureCanvas(_ name: String, dark: Bool) {
+        let screenshot = app.screenshot()
+        // The leading gutter stays clear of content and navigation controls.
+        assertCanvasBrightness(in: screenshot, region: CGRect(x: 0.02, y: 0.32, width: 0.02, height: 0.50),
+                             dark: dark, screenName: name)
+        captureLayout(name, screenshot)
+    }
+
+    private func assertCanvasBrightness(in screenshot: XCUIScreenshot, region: CGRect, dark: Bool, screenName: String) {
+        guard let screen = CIImage(image: screenshot.image) else {
+            XCTFail("Could not read the screenshot for \(screenName).")
+            return
+        }
+        let bounds = screen.extent
+        let background = CGRect(x: bounds.minX + bounds.width * region.minX, y: bounds.minY + bounds.height * region.minY,
+                                width: bounds.width * region.width, height: bounds.height * region.height)
+        let average = screen.applyingFilter("CIAreaAverage", parameters: [
+            kCIInputExtentKey: CIVector(cgRect: background)
+        ])
+        var sample = [UInt8](repeating: 0, count: 4)
+        CIContext().render(average, toBitmap: &sample, rowBytes: 4,
+                           bounds: CGRect(x: 0, y: 0, width: 1, height: 1),
+                           format: .RGBA8, colorSpace: CGColorSpace(name: CGColorSpace.sRGB))
+        if dark {
+            XCTAssertLessThan(sample.prefix(3).max() ?? 255, 128, "\(screenName) should render a dark background.")
+        } else {
+            XCTAssertGreaterThan(sample.prefix(3).min() ?? 0, 128, "\(screenName) should render a light background.")
+        }
+    }
+
+    private func assertWelcomePage(_ current: String, file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertTrue(app.staticTexts["welcome." + current + ".title"].waitForExistence(timeout: 10),
+                      "Expected onboarding page: " + current, file: file, line: line)
+        for other in ["intro", "goal", "priority", "map", "comparison"] where other != current {
+            XCTAssertFalse(app.staticTexts["welcome." + other + ".title"].exists,
+                           "Two onboarding pages are visible", file: file, line: line)
+        }
+        XCTAssertFalse(app.buttons["welcome.explore"].exists, "First launch should require all three questions.", file: file, line: line)
+        if let step = ["goal", "priority", "map"].firstIndex(of: current) {
+            let progress = app.descendants(matching: .any)["Question \(step + 1) of 3"].firstMatch
+            XCTAssertTrue(progress.exists, "The current question should expose quiz progress", file: file, line: line)
+            let answers = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "welcome." + current + "."))
+            XCTAssertEqual(answers.count, 4 - step, "A quiz slide should contain only its own answers", file: file, line: line)
+        }
+        if current != "comparison" {
+            let pairing = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] %@", "pairing"))
+            XCTAssertFalse(pairing.firstMatch.exists, "Pairing appeared in onboarding", file: file, line: line)
+        }
+        XCTAssertFalse(app.buttons["welcome.setup"].exists, "Onboarding must not start device setup", file: file, line: line)
+        XCTAssertFalse(app.buttons["Pairing options"].exists, file: file, line: line)
+        XCTAssertFalse(app.buttons["Sign up"].exists, file: file, line: line)
+        XCTAssertFalse(app.buttons["Sign in"].exists, file: file, line: line)
+    }
+
+    func testDemoIdleMapLibraryAndSettings() {
+        launch("home-professional-demo", narrow: false, guidedCapture: true)
+        let tabs = app.tabBars.firstMatch
+        let map = tabs.buttons["Map"]
+        let library = tabs.buttons["Library"]
+        let settings = tabs.buttons["Settings"]
+        XCTAssertTrue(map.waitForExistence(timeout: 10))
+        XCTAssertTrue(map.isSelected)
+        XCTAssertFalse(app.buttons["Saved"].exists)
+        reachable("Joystick")
+        capture("demo-map-idle-light")
+        let search = app.buttons["map.whereTo"]
+        let searchBar = app.navigationBars["Where to?"]
+        let searchArea = app.buttons["placeSearch.area"]
+        search.tap()
+        XCTAssertTrue(app.textFields["route.searchField"].waitForExistence(timeout: 5))
+        XCTAssertFalse(searchArea.exists)
+        searchBar.buttons["Cancel"].tap()
+        XCTAssertTrue(searchBar.waitForNonExistence(timeout: 5))
+
+        library.tap()
+        XCTAssertTrue(app.navigationBars["Library"].waitForExistence(timeout: 5))
+        XCTAssertTrue(library.isSelected)
+        XCTAssertTrue(app.buttons["library.category.favorites"].isSelected)
+        XCTAssertTrue(app.buttons["Riverside Park"].isHittable)
+        let route = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Riverside walk")).firstMatch
+        XCTAssertTrue(route.isHittable, "Favorites should show saved places and routes together")
+        capture("demo-library-light", layoutEvidence: "guided-10-library-saved")
+
+        settings.tap()
+        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
+        XCTAssertTrue(settings.isSelected)
+        let appearance = app.buttons["settings.appearance"]
+        XCTAssertTrue(appearance.isHittable)
+        XCTAssertEqual(appearance.label, "Appearance")
+        XCTAssertEqual(appearance.value as? String, "Porcelain theme, Prism Jumpgate icon")
+        capture("demo-settings-light")
+
+        library.tap()
+        let routes = app.buttons["library.category.routes"]
+        XCTAssertTrue(routes.waitForExistence(timeout: 5))
+        routes.tap()
+        revealLayoutElement(route).tap()
+        let planner = app.navigationBars["Plan a route"]
+        XCTAssertTrue(planner.waitForExistence(timeout: 10))
+        let show = app.buttons["Show route"]
+        XCTAssertTrue(show.isEnabled)
+        captureLayout("guided-12-planner", app.screenshot())
+        revealLayoutElement(show).tap()
+        let start = app.buttons["Start route"]
+        XCTAssertTrue(start.waitForExistence(timeout: 10))
+        XCTAssertTrue(start.isHittable)
+        XCTAssertFalse(app.buttons["session.stop"].exists)
+        captureLayout("guided-13-prepared-route", app.screenshot())
+        search.tap()
+        XCTAssertTrue(searchArea.waitForExistence(timeout: 5))
+        searchArea.tap()
+        XCTAssertTrue(app.navigationBars["Search area"].waitForExistence(timeout: 5))
+    }
+
+    func testNarrowLibraryCategoryAndPinActionsHaveIndependentTargets() {
+        launch("home-professional-demo")
+        openLibrary()
+        let categories = ["favorites", "pins", "routes", "areas"].map { app.buttons["library.category." + $0] }
+        for button in categories {
+            XCTAssertTrue(button.waitForExistence(timeout: 5))
+            XCTAssertGreaterThanOrEqual(button.frame.width, 44)
+            XCTAssertGreaterThanOrEqual(button.frame.height, 44)
+        }
+        XCTAssertTrue(categories[0].isSelected)
+        let pins = categories[1]
+        pins.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+        XCTAssertTrue(pins.isSelected)
+        XCTAssertFalse(categories[0].isSelected)
+
+        let name = "Riverside Park"
+        let pin = revealLayoutElement(app.buttons[name])
+        let options = app.buttons["Options for " + name]
+        XCTAssertTrue(options.isHittable)
+        XCTAssertGreaterThanOrEqual(options.frame.width, 44)
+        XCTAssertGreaterThanOrEqual(options.frame.height, 44)
+        XCTAssertFalse(options.frame.intersects(pin.frame))
+        options.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+        let edit = app.buttons["Edit pin"]
+        XCTAssertTrue(edit.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Move to folder…"].exists)
+        edit.tap()
+        let editor = app.navigationBars["Edit pin"]
+        XCTAssertTrue(editor.waitForExistence(timeout: 5))
+        editor.buttons["Cancel"].tap()
+        XCTAssertTrue(editor.waitForNonExistence(timeout: 5))
+        options.tap()
+        app.buttons["Unfavorite"].tap()
+        options.tap()
+        XCTAssertTrue(app.buttons["Favorite"].waitForExistence(timeout: 5))
+        app.buttons["Favorite"].tap()
+        XCTAssertTrue(pins.isSelected)
+        XCTAssertTrue(pin.isHittable)
+        XCTAssertTrue(app.tabBars.buttons["Library"].isSelected)
+    }
+
+    func testTripHistoryExcludesSavedRoutePreviews() {
+        launch("home-native-library", narrow: false)
+        openLibrary()
+        let routes = app.buttons["library.category.routes"]
+        XCTAssertTrue(routes.waitForExistence(timeout: 5))
+        routes.tap()
+        let saved = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Riverside walk")).firstMatch
+        XCTAssertTrue(saved.waitForExistence(timeout: 5))
+        saved.tap()
+        let show = app.buttons["Show route"]
+        XCTAssertTrue(show.waitForExistence(timeout: 10))
+        show.tap()
+        XCTAssertTrue(app.buttons["Start route"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["session.stop"].exists)
+        openLibrary()
+        XCTAssertTrue(routes.waitForExistence(timeout: 5))
+        if !routes.isSelected { routes.tap() }
+        let history = app.buttons["library.tripHistory"]
+        XCTAssertTrue(history.waitForExistence(timeout: 5))
+        history.tap()
+        XCTAssertTrue(app.navigationBars["Trip history"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.descendants(matching: .any)["tripHistory.empty"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Clear trip history"].exists)
+    }
+
+    func testLibraryFoldersAndCategorySelection() {
+        launch("home-native-library", narrow: false, guidedCapture: true)
+        openLibrary()
+        let favorites = app.buttons["library.category.favorites"]
+        let pins = app.buttons["library.category.pins"]
+        let routes = app.buttons["library.category.routes"]
+        let areas = app.buttons["library.category.areas"]
+        let categories = [favorites, pins, routes, areas]
+        let pin = app.buttons["Riverside Park"]
+        let folder = app.buttons["library.pinFolder.Weekend"]
+        let route = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Riverside walk")).firstMatch
+
+        func assertCategory(_ category: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
+            XCTAssertTrue(category.isSelected, category.label, file: file, line: line)
+            XCTAssertEqual(categories.filter(\.isSelected).count, 1, file: file, line: line)
+            XCTAssertFalse(app.searchFields.firstMatch.exists, category.label, file: file, line: line)
+            XCTAssertFalse(app.textFields.firstMatch.exists, category.label, file: file, line: line)
+        }
+
+        for category in categories { XCTAssertTrue(category.waitForExistence(timeout: 5)) }
+        for (left, right) in zip(categories, categories.dropFirst()) {
+            XCTAssertLessThan(left.frame.midX, right.frame.midX)
+        }
+        assertCategory(favorites)
+        XCTAssertTrue(pin.isHittable)
+        XCTAssertTrue(route.isHittable)
+        pins.tap()
+        assertCategory(pins)
+        XCTAssertTrue(pin.isHittable)
+        XCTAssertFalse(folder.exists)
+        XCTAssertTrue(app.buttons["Hudson Greenway"].exists)
+        captureLayout("guided-19-library-flat-pins", app.screenshot())
+        routes.tap()
+        assertCategory(routes)
+        XCTAssertTrue(route.waitForExistence(timeout: 5))
+        captureLayout("build-119-library-routes", app.screenshot())
+        areas.tap()
+        assertCategory(areas)
+        captureLayout("build-119-library-areas", app.screenshot())
+        favorites.tap()
+        assertCategory(favorites)
+        XCTAssertTrue(pin.isHittable)
+        XCTAssertTrue(route.isHittable)
+        captureLayout("build-119-library-favorites", app.screenshot())
+    }
+
+    func testRecentlyDeletedSelectionSpansLibraryCategories() {
+        launch("home-native-library", narrow: false, guidedCapture: true, retainedLibraryItem: true)
+        openLibrary()
+        let entry = app.buttons["library.recentlyDeleted"]
+        revealLayoutElement(entry).tap()
+        let page = app.navigationBars["Recently Deleted"]
+        XCTAssertTrue(page.waitForExistence(timeout: 5))
+        let select = app.buttons["recentlyDeleted.select"]
+        select.tap()
+        for name in ["pins", "routes", "areas"] {
+            XCTAssertTrue(app.descendants(matching: .any)["recentlyDeleted.section." + name].firstMatch.exists)
+        }
+
+        let pin = app.buttons["recentlyDeleted.row.Old pin"]
+        let route = app.buttons["recentlyDeleted.row.Old route"]
+        let area = app.buttons["recentlyDeleted.row.Old area"]
+        XCTAssertTrue(pin.isHittable)
+        XCTAssertTrue(route.isHittable)
+        let start = pin.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5)).withOffset(CGVector(dx: 42, dy: 0))
+        let end = route.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5)).withOffset(CGVector(dx: 42, dy: 0))
+        start.press(forDuration: 0.1, thenDragTo: end)
+        XCTAssertTrue(app.staticTexts["2 selected"].waitForExistence(timeout: 5))
+        XCTAssertTrue(pin.isSelected)
+        XCTAssertTrue(route.isSelected)
+        XCTAssertFalse(area.isSelected)
+        let restore = app.buttons["recentlyDeleted.restoreSelected"]
+        XCTAssertTrue(restore.isHittable)
+        captureLayout("guided-20-recently-deleted-selection", app.screenshot())
+        restore.tap()
+        XCTAssertTrue(pin.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(route.waitForNonExistence(timeout: 5))
+
+        if select.label == "Select" { select.tap() }
+        let selectedArea = revealLayoutElement(area, towardTop: true)
+        selectedArea.tap()
+        app.buttons["recentlyDeleted.deleteSelected"].tap()
+        let confirmation = app.alerts.firstMatch
+        XCTAssertTrue(confirmation.waitForExistence(timeout: 5))
+        confirmation.buttons["Permanently delete"].tap()
+        XCTAssertTrue(area.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Nothing recently deleted"].exists)
+        page.buttons.matching(NSPredicate(format: "identifier != %@", "recentlyDeleted.select")).firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["Library"].waitForExistence(timeout: 5))
+        XCTAssertFalse(entry.exists, "The Recently Deleted link should disappear when it is empty")
+
+        app.buttons["library.category.pins"].tap()
+        XCTAssertTrue(revealLayoutElement(app.buttons["Old pin"], towardTop: true).isHittable)
+        app.buttons["library.category.routes"].tap()
+        let restoredRoute = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Old route")).firstMatch
+        XCTAssertTrue(revealLayoutElement(restoredRoute, towardTop: true).isHittable)
+    }
+
+    func testDemoActiveTurnInDarkAppearance() {
+        launch("route-directions-demo", dark: true, narrow: false, guidedCapture: true)
+        let instruction = app.buttons["map.routeInstruction"]
+        XCTAssertTrue(instruction.waitForExistence(timeout: 10))
+        XCTAssertEqual(instruction.label, "Turn left onto Riverside Walk")
+        XCTAssertTrue((instruction.value as? String ?? "").hasSuffix("left in this step"))
+        XCTAssertTrue(app.tabBars.buttons["Map"].isSelected)
+        XCTAssertFalse(app.buttons["map.openRouteSearch"].exists)
+        let tray = app.descendants(matching: .any)["route.controlTray"].firstMatch
+        XCTAssertTrue(tray.waitForExistence(timeout: 5))
+        XCTAssertLessThanOrEqual(instruction.frame.maxY, tray.frame.minY + 1)
+        captureRouteDemo("demo-route-active-dark")
+        captureLayout("guided-11-active-route", app.screenshot())
+
+        reachable("route.actions")
+        let applicationFrame = app.frame
+        app.buttons["route.actions"].tap()
+        let movement = app.buttons["Mode & speed"]
+        XCTAssertTrue(movement.waitForExistence(timeout: 5))
+        let menu = app.descendants(matching: .menu).firstMatch
+        if menu.exists {
+            XCTAssertEqual(menu.buttons.firstMatch.label, "Mode & speed")
+        }
+        captureLayout("guided-18-route-actions", app.screenshot())
+        // The native menu can expose the row before UIKit publishes a usable rectangle.
+        let visibleRow = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            let frame = movement.frame
+            return !frame.isEmpty && !frame.isInfinite && applicationFrame.contains(frame)
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [visibleRow], timeout: 10), .completed)
+        let row = movement.frame
+        XCTAssertTrue(!row.isEmpty && !row.isInfinite && applicationFrame.contains(row))
+        // A visible native menu row can still report an invalid AX activation point on iOS 27.2.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0))
+            .withOffset(CGVector(dx: row.midX - applicationFrame.minX, dy: row.midY - applicationFrame.minY)).tap()
+        let sheet = app.navigationBars["Mode & speed"]
+        XCTAssertTrue(sheet.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["movement.targetSpeed"].exists)
+        captureLayout("active-route-mode-and-speed-dark", app.screenshot())
+        sheet.buttons["Done"].tap()
+        XCTAssertTrue(sheet.waitForNonExistence(timeout: 5))
+        reachable("session.pause")
+        reachable("session.stop")
+    }
+
+    private func openMarkerSettings() {
+        app.tabBars.buttons["Settings"].tap()
+        if !app.navigationBars["Appearance"].exists {
+            revealLayoutElement(app.buttons["settings.appearance"], towardTop: true).tap()
+        }
+        revealLayoutElement(app.buttons["appearance.marker"]).tap()
+        XCTAssertTrue(app.navigationBars["Location marker"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor
+    private func checkMarkerUsagePicker(initiallyMoving: Bool) async {
+        diagnosticPhase("map_options_requested")
+        openMarkerSettings()
+        diagnosticPhase("map_options_returned")
+
+        let usagePicker = app.segmentedControls.containing(NSPredicate(format: "label == %@", "While moving")).firstMatch
+        let stopped = (button: usagePicker.buttons["When stopped"], caption: "Held location marker", phase: "marker_held")
+        let moving = (button: usagePicker.buttons["While moving"], caption: "Route or joystick marker", phase: "marker_moving")
+        let initial = initiallyMoving ? moving : stopped
+        let alternate = initiallyMoving ? stopped : moving
+        XCTAssertTrue(initial.button.waitForExistence(timeout: 5))
+        XCTAssertTrue(initial.button.isSelected)
+        let preview = app.descendants(matching: .any)["map.iconPreview"].firstMatch
+        XCTAssertTrue(preview.exists)
+
+        for usage in [alternate, initial] {
+            // XCTest can hit the native segment directly. Its container is an
+            // accessibility group and need not expose its own separate hit point.
+            let segment = usage.button
+            XCTAssertTrue(segment.waitForExistence(timeout: 5))
+            XCTAssertTrue(segment.isHittable)
+            diagnosticPhase("\(usage.phase)_tap_requested")
+            segment.tap()
+            diagnosticPhase("\(usage.phase)_tap_returned")
+            let observation = MarkerPredicateObservation()
+            let matchingState = XCTNSPredicateExpectation(
+                predicate: NSPredicate { _, _ in
+                    let token = observation.begin()
+                    // One AX capture supplies both attributes coherently. The
+                    // old serial remote reads could consume the entire deadline.
+                    let state = self.markerSnapshot(target: usage.phase == "marker_held" ? "held" : "moving")
+                    let selected = state?.hasUniqueSelection == true
+                    // selection_ms now includes the full capture/walk; preview_ms
+                    // is only local evaluation, not the former second remote read.
+                    let selectedEnd = observation.milliseconds()
+                    let matches = selected && state?.previewCount == 1
+                        && (usage.phase == "marker_held"
+                            ? state?.previewHeld == true && state?.previewMoving == false
+                            : state?.previewMoving == true && state?.previewHeld == false)
+                    let end = selected ? observation.milliseconds() : selectedEnd
+                    observation.finish(token, selectedEnd: selectedEnd, end: end,
+                                       selected: selected, previewMatches: matches)
+                    return matches
+                }, object: usage.button
+            )
+            let waitStart = observation.milliseconds()
+            let originalResult = await XCTWaiter.fulfillment(of: [matchingState], timeout: 5)
+            let waitEnd = observation.milliseconds()
+            observation.emit(journey: diagnosticJourney,
+                             target: usage.phase == "marker_held" ? "held" : "moving",
+                             result: originalResult, waitStart: waitStart, waitEnd: waitEnd)
+            if originalResult != .completed {
+                recordMarkerAXFailure(target: usage.phase == "marker_held" ? "held" : "moving")
+            }
+            XCTAssertEqual(originalResult, .completed,
+                           "The selected segment and preview should match \(usage.caption)")
+            diagnosticPhase("\(usage.phase)_ready")
+        }
+    }
+
+    private struct MarkerSnapshotState {
+        let pickerCount: Int
+        let targetCount: Int
+        let otherCount: Int
+        let targetSelected: Bool
+        let otherSelected: Bool
+        let previewCount: Int
+        let previewHeld: Bool
+        let previewMoving: Bool
+        var hasUniqueSelection: Bool {
+            pickerCount == 1 && targetCount == 1 && otherCount == 1 && targetSelected && !otherSelected
+        }
+    }
+
+    @MainActor
+    private func markerSnapshot(target: String) -> MarkerSnapshotState? {
+        guard let snapshot = try? app.snapshot() else { return nil }
+        func descendants(_ root: any XCUIElementSnapshot) -> [any XCUIElementSnapshot] {
+            var pending = [root], result: [any XCUIElementSnapshot] = []
+            while let node = pending.popLast() {
+                result.append(node)
+                pending.append(contentsOf: node.children)
+            }
+            return result
+        }
+        let elements = descendants(snapshot)
+        let pickers = elements.filter { node in
+            node.elementType == .segmentedControl && descendants(node).contains {
+                $0.elementType == .button && $0.label == "While moving"
+            }
+        }
+        let buttons = pickers.first.map(descendants)?.filter { $0.elementType == .button } ?? []
+        let targetLabel = target == "held" ? "When stopped" : "While moving"
+        let otherLabel = target == "held" ? "While moving" : "When stopped"
+        let targets = buttons.filter { $0.label == targetLabel }
+        let others = buttons.filter { $0.label == otherLabel }
+        let previews = elements.filter { $0.identifier == "map.iconPreview" }
+        let caption = previews.first?.label ?? ""
+        return MarkerSnapshotState(pickerCount: pickers.count, targetCount: targets.count,
+            otherCount: others.count, targetSelected: targets.first?.isSelected == true,
+            otherSelected: others.first?.isSelected == true, previewCount: previews.count,
+            previewHeld: caption.contains("Held location marker"),
+            previewMoving: caption.contains("Route or joystick marker"))
+    }
+
+    /// One failure-only capture after the original wait, never an extra retry.
+    @MainActor
+    private func recordMarkerAXFailure(target: String) {
+        guard let journey = diagnosticJourney,
+              ["marker_active", "marker_idle", "marker_paged"].contains(journey),
+              ["held", "moving"].contains(target) else { return }
+        let state = markerSnapshot(target: target)
+        let payload: [String: Any] = [
+            "journey": journey, "target": target, "picker_count": min(state?.pickerCount ?? 0, 2),
+            "target_exists": (state?.targetCount ?? 0) > 0, "target_selected": state?.targetSelected == true,
+            "other_exists": (state?.otherCount ?? 0) > 0, "other_selected": state?.otherSelected == true,
+            "preview_count": min(state?.previewCount ?? 0, 2), "preview_exists": (state?.previewCount ?? 0) > 0,
+            "preview_has_held_caption": state?.previewHeld == true,
+            "preview_has_moving_caption": state?.previewMoving == true
+        ]
+        guard let data = try? JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys]),
+              let json = String(data: data, encoding: .utf8) else { return }
+        FileHandle.standardError.write(Data(("ELSEPIN_MARKER_AX " + json + "\n").utf8))
+    }
+
+    @MainActor
+    func testMovingMarkerUsagePickerRoundTrip() async {
+        diagnosticJourney = "marker_active"
+        launch("moving", cellular: false)
+        let pause = app.buttons.matching(NSPredicate(
+            format: "identifier == %@ AND label == %@", "session.pause", "Pause"
+        )).firstMatch
+        XCTAssertTrue(pause.waitForExistence(timeout: 5))
+        await checkMarkerUsagePicker(initiallyMoving: true)
+        closeMarkerUsagePicker()
+        capturesFinalState = false
+    }
+
+    @MainActor
+    func testIdleMarkerUsagePickerRoundTrip() async {
+        diagnosticJourney = "marker_idle"
+        launch("home-professional-demo")
+        await checkMarkerUsagePicker(initiallyMoving: false)
+        closeMarkerUsagePicker()
+        capturesFinalState = false
+    }
+
+    func testMapOptionsPreservesStyleAndPresentation() {
+        checkMapOptions(large: false)
+    }
+
+    func testMapOptionsLargeTextPreservesStyleAndPresentation() {
+        checkMapOptions(large: true)
+    }
+
+    private func checkMapOptions(large: Bool) {
+        launch("home-professional-demo", large: large)
+        openMarkerSettings()
+        XCTAssertTrue(app.segmentedControls["Location icon"].waitForExistence(timeout: 5))
+        app.buttons["While moving"].tap()
+        revealLayoutElement(app.buttons["map.icon.car"]).tap()
+        XCTAssertTrue(app.navigationBars["Location marker"].exists)
+        let preview = app.descendants(matching: .any)["map.iconPreview"].firstMatch
+        XCTAssertTrue(revealLayoutElement(preview, towardTop: true).label.contains("Car"))
+        closeMarkerUsagePicker()
+
+        app.buttons["Map options"].tap()
+        let satellite = app.buttons["Satellite + names"]
+        XCTAssertTrue(satellite.waitForExistence(timeout: 5))
+        satellite.tap()
+        XCTAssertTrue(app.buttons["Map options"].isHittable)
+        app.terminate()
+        app.launchArguments.append("--preserve-performance-fixture")
+        app.launch()
+        XCTAssertTrue(app.staticTexts["validation.banner"].waitForExistence(timeout: 20))
+        app.buttons["Map options"].tap()
+        XCTAssertTrue(app.buttons["Satellite + names"].waitForExistence(timeout: 5))
+        app.buttons["Standard"].tap()
+    }
+
+    private func closeMarkerUsagePicker() {
+        diagnosticPhase("map_options_done_requested")
+        app.tabBars.buttons["Map"].tap()
+        diagnosticPhase("map_options_done_returned")
+    }
+
+    private func assertDirectionsOnly() {
+        XCTAssertTrue(app.buttons["map.routeInstruction"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["map.routeSearch"].exists)
+        XCTAssertFalse(app.buttons["map.openRouteSearch"].exists)
+        XCTAssertFalse(app.scrollViews["map.routePages"].exists)
+    }
+
+    func testDistanceFirstInBothMapViews() {
+        launch("route-directions-step", dark: true, narrow: false, cellular: false)
+        let instruction = app.buttons["map.routeInstruction"]
+        assertDirectionsOnly()
+        XCTAssertEqual(instruction.label, "Turn left onto Riverside Walk")
+        captureLayout("advanced-distance-first", app.screenshot())
+        app.buttons["session.pause"].tap()
+        openInterfaceScale()
+        let picker = revealLayoutElement(app.segmentedControls["appearance.mapView"], towardTop: true)
+        picker.buttons["Simple"].tap()
+        app.tabBars.buttons["Map"].tap()
+        assertDirectionsOnly()
+        captureLayout("simple-distance-first", app.screenshot())
+        instruction.tap()
+        XCTAssertTrue(app.navigationBars["Directions"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.staticTexts["map.fullRouteInstruction"].label, "Turn left onto Riverside Walk")
+        captureLayout("current-directions-sheet", app.screenshot())
+        app.buttons["map.closeRouteInstruction"].tap()
+        confirmStop()
+    }
+
+    @MainActor
+    func testMovingPauseResumeAndStop() async {
+        diagnosticJourney = "marker_paged"
+        launch("moving", cellular: false)
+        let backend = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "rust"),
+                                               object: app.staticTexts["validation.banner"])
+        let backendResult = await XCTWaiter.fulfillment(of: [backend], timeout: 10)
+        XCTAssertEqual(backendResult, .completed,
+                       "The active route must reuse and query the production Rust index")
+        reachable("session.pause"); reachable("session.stop")
+        assertDirectionsOnly(); reachable("map.follow")
+        reachable("route.actions")
+        XCTAssertFalse(app.buttons["map.follow"].frame.intersects(app.buttons["route.actions"].frame))
+        let hint = app.staticTexts["map.routeJumpHint"]
+        XCTAssertTrue(hint.waitForExistence(timeout: 5))
+        XCTAssertFalse(hint.frame.intersects(app.buttons["map.follow"].frame))
+        XCTAssertFalse(hint.frame.intersects(app.buttons["map.routeInstruction"].frame))
+        captureRouteDemo("demo-route-active-light")
+        assertDirectionsOnly()
+        await checkMarkerUsagePicker(initiallyMoving: true)
+        capture("map-icons-moving")
+        let suv = app.buttons["map.icon.suv"]
+        XCTAssertTrue(suv.waitForExistence(timeout: 5))
+        suv.tap()
+        XCTAssertTrue(app.navigationBars["Location marker"].exists)
+        closeMarkerUsagePicker()
+        let marker = app.descendants(matching: .any)["map.movingLocationMarker"].firstMatch
+        XCTAssertTrue(marker.waitForExistence(timeout: 5))
+        XCTAssertEqual(marker.value as? String, "SUV")
+        XCTAssertEqual(marker.label, "Moving location marker")
+        XCTAssertEqual(app.buttons["session.stop"].label, "Stop spoofing")
+        capture("01-moving-narrow-light")
+        app.buttons["session.pause"].tap()
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier == 'session.pause' AND label CONTAINS 'Resume'")).firstMatch.waitForExistence(timeout: 10))
+        let pausedMarker = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "label == %@", "Paused route location marker"), object: marker
+        )
+        let pausedResult = await XCTWaiter.fulfillment(of: [pausedMarker], timeout: 5)
+        XCTAssertEqual(pausedResult, .completed)
+        XCTAssertEqual(app.buttons["session.stop"].label, "Stop spoofing")
+        capture("02-paused-narrow-light")
+        app.buttons["session.pause"].tap()
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier == 'session.pause' AND label CONTAINS 'Pause'")).firstMatch.waitForExistence(timeout: 10))
+        confirmStop()
+        XCTAssertTrue(app.buttons["map.whereTo"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.alerts["Stop spoofing?"].exists)
+        capture("03-cleared-test-session")
+    }
+
+    func testMovementSpeedResetRestoresModeDefault() throws {
+        launch("paused", cellular: false)
+        let paused = app.buttons["session.pause"]
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@ AND enabled == true", "Resume"), object: paused)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 10), .completed)
+        let controls = app.buttons["Route controls and shortcuts"]
+        XCTAssertTrue(controls.isHittable)
+        controls.tap()
+        let movement = app.buttons["Mode & speed"]
+        XCTAssertTrue(movement.waitForExistence(timeout: 8))
+        movement.tap()
+        let slider = app.sliders["movement.speedSlider"]
+        XCTAssertTrue(slider.waitForExistence(timeout: 5))
+        let reset = revealLayoutElement(app.buttons["movement.resetSpeed"])
+        XCTAssertTrue(reset.isEnabled)
+        XCTAssertGreaterThanOrEqual(reset.frame.height, 44, "Reset action bounds: \(reset.frame)")
+        XCTAssertEqual(reset.label, "Reset speed")
+        let target = try XCTUnwrap(reset.value as? String)
+        XCTAssertFalse(target.isEmpty)
+        let currentSpeed = app.staticTexts["movement.targetSpeed"]
+        XCTAssertTrue(currentSpeed.exists)
+
+        revealLayoutElement(app.buttons["Increase speed"], towardTop: true).tap()
+        if currentSpeed.label == target { app.buttons["Decrease speed"].tap() }
+        XCTAssertNotEqual(currentSpeed.label, target, "The adjustment must change the speed before testing Reset")
+        revealLayoutElement(reset).coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
+        let restored = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", target), object: currentSpeed)
+        XCTAssertEqual(XCTWaiter.wait(for: [restored], timeout: 5), .completed,
+                       "Expected \(target), target speed shows \(currentSpeed.label)")
+    }
+
+    func testFastMovementSpeedSweepPublishesIntermediateValuesInBothDirections() throws {
+        launch("paused", narrow: false, cellular: false, traceSpeed: true)
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@ AND enabled == true", "Resume"),
+                                               object: app.buttons["session.pause"])
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 10), .completed)
+        let sheet = app.navigationBars["Mode & speed"]
+        let slider = app.sliders["movement.speedSlider"]
+        func openSlider() {
+            app.buttons["Route controls and shortcuts"].tap()
+            let movement = app.buttons["Mode & speed"]
+            XCTAssertTrue(movement.waitForExistence(timeout: 8))
+            movement.tap()
+            XCTAssertTrue(slider.waitForExistence(timeout: 5))
+        }
+        openSlider()
+
+        struct Sample: Decodable {
+            let phase: String
+            let thumb: Double
+            let requested: Double
+            let binding: Double
+        }
+        func readTrace(_ name: String) throws -> [Sample] {
+            sheet.buttons["Done"].tap()
+            XCTAssertTrue(sheet.waitForNonExistence(timeout: 5))
+            let read = app.buttons["validation.readSpeedSliderTrace"]
+            XCTAssertTrue(read.isHittable)
+            read.tap()
+            let data = Data(app.staticTexts["validation.speedSliderTrace"].label.utf8)
+            let attachment = XCTAttachment(data: data, uniformTypeIdentifier: "public.json")
+            attachment.name = name
+            attachment.lifetime = .keepAlways
+            add(attachment)
+            return try JSONDecoder().decode([Sample].self, from: data)
+        }
+        func sweep(from start: Double, to end: Double, name: String, increasing: Bool) throws {
+            XCTAssertTrue(slider.isHittable)
+            let origin = slider.coordinate(withNormalizedOffset: CGVector(dx: start, dy: 0.5))
+            let destination = slider.coordinate(withNormalizedOffset: CGVector(dx: end, dy: 0.5))
+            origin.press(forDuration: 0.03, thenDragTo: destination, withVelocity: .fast, thenHoldForDuration: 0)
+            let displayed = try XCTUnwrap(Double((slider.value as? String ?? "").components(separatedBy: " ")[0]))
+            let trace = try readTrace(name)
+            openSlider()
+            let changes = trace.filter { $0.phase == "change" }
+            XCTAssertGreaterThanOrEqual(Set(changes.map(\.requested)).count, 2,
+                                        "The session must receive distinct speed values before touch-up")
+            let first = try XCTUnwrap(changes.first)
+            let last = try XCTUnwrap(changes.last)
+            XCTAssertGreaterThan((last.thumb - first.thumb) * (increasing ? 1 : -1), 0)
+            for sample in changes {
+                XCTAssertEqual(sample.binding, sample.requested, accuracy: 0.0001)
+                XCTAssertEqual(sample.thumb, sample.requested, accuracy: 0.51)
+            }
+            let release = try XCTUnwrap(trace.last)
+            XCTAssertEqual(release.phase, "end")
+            XCTAssertEqual(release.binding, release.requested, accuracy: 0.0001)
+            XCTAssertEqual(displayed, release.binding, accuracy: 0.051)
+        }
+        slider.adjust(toNormalizedSliderPosition: 0.5)
+        _ = try readTrace("speed-slider-initial-position")
+        openSlider()
+        try sweep(from: 0.5, to: 0.99, name: "speed-slider-fast-forward", increasing: true)
+        let upper = slider.value as? String
+        try sweep(from: 0.95, to: 0.01, name: "speed-slider-fast-reverse", increasing: false)
+        XCTAssertEqual(slider.value as? String, "1.0 mph")
+        let upperBounds = ["Walk": "6.0", "Run": "15.0", "Cycle": "35.0", "E-bike": "35.0", "Drive": "90.0"]
+        let mode = try XCTUnwrap(upperBounds.keys.first { slider.label.hasPrefix($0 + " ") })
+        XCTAssertEqual(upper, upperBounds[mode].map { $0 + " mph" })
+    }
+
+    private struct ConfirmedPlaybackWrite: Decodable {
+        let latitude: Double
+        let longitude: Double
+        let startedAt: TimeInterval
+        let confirmedAt: TimeInterval
+        let requestedLatencyMillis: Int
+
+        func distance(to other: Self) -> Double {
+            CLLocation(latitude: latitude, longitude: longitude)
+                .distance(from: CLLocation(latitude: other.latitude, longitude: other.longitude))
+        }
+    }
+
+    private func readPlaybackTrace(attachmentName: String? = nil) throws -> [ConfirmedPlaybackWrite] {
+        app.buttons["validation.readPlaybackTrace"].tap()
+        let trace = app.staticTexts["validation.playbackTrace"].label
+        if let attachmentName {
+            let attachment = XCTAttachment(string: trace)
+            attachment.name = attachmentName
+            attachment.lifetime = .keepAlways
+            add(attachment)
+        }
+        return try JSONDecoder().decode([ConfirmedPlaybackWrite].self, from: Data(trace.utf8))
+    }
+
+    private func observePlayback(for seconds: TimeInterval) {
+        let elapsed = expectation(description: "Observe adapter confirmations for \(seconds) seconds")
+        DispatchQueue.global().asyncAfter(deadline: .now() + seconds) { elapsed.fulfill() }
+        XCTAssertEqual(XCTWaiter.wait(for: [elapsed], timeout: seconds + 5), .completed)
+    }
+
+    private func waitForPlaybackAction(_ title: String) -> XCUIElement {
+        let control = app.buttons.matching(NSPredicate(
+            format: "identifier == 'session.pause' AND label == %@", title)).firstMatch
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            control.exists && control.isEnabled && control.isHittable
+        }, object: control)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 10), .completed,
+                       "Expected a visible, enabled \(title) button during the route")
+        return control
+    }
+
+    func testSimpleUnmappedDriveLetsYouSetSpeedFromTheMap() throws {
+        launch("route-pace-steady", narrow: false, cellular: false, simpleDrive: true)
+        openLibrary()
+        let trip = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Test straight drive")).firstMatch
+        XCTAssertTrue(trip.waitForExistence(timeout: 10))
+        trip.tap()
+        XCTAssertTrue(app.navigationBars["Plan a route"].waitForExistence(timeout: 10))
+        app.buttons["Show route"].tap()
+        let start = app.buttons["Start route"]
+        XCTAssertTrue(start.waitForExistence(timeout: 10))
+        start.tap()
+        let gap = app.buttons["route.gapSpeed"]
+        XCTAssertTrue(gap.waitForExistence(timeout: 10))
+        capture("road-speed-03-simple")
+        gap.tap()
+        let speed = app.staticTexts["movement.targetSpeed"]
+        XCTAssertTrue(speed.waitForExistence(timeout: 6))
+        let before = speed.label
+        app.buttons["Increase speed"].tap()
+        XCTAssertNotEqual(before, speed.label)
+        capture("road-speed-04-adjust")
+    }
+
+    func testConfirmedRoutePlaybackTracksSelectedPaceAndResume() throws {
+        launch("route-pace-steady", narrow: false, cellular: false)
+        openLibrary()
+        let trip = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Test straight drive")).firstMatch
+        XCTAssertTrue(trip.waitForExistence(timeout: 10))
+        trip.tap()
+        XCTAssertTrue(app.navigationBars["Plan a route"].waitForExistence(timeout: 10))
+        app.buttons["Show route"].tap()
+        let start = app.buttons["Start route"]
+        XCTAssertTrue(start.waitForExistence(timeout: 10))
+        capture("90mph-saved-route-before-start")
+        start.tap()
+
+        let following = app.buttons["route.gapSpeed"]
+        XCTAssertTrue(following.waitForExistence(timeout: 10))
+        capture("road-speed-05-advanced")
+        observePlayback(for: 23)
+        let moving = try readPlaybackTrace(attachmentName: "90mph-steady-adapter-confirmations")
+        let pause = waitForPlaybackAction("Pause")
+        XCTAssertTrue(following.exists, "The route must still be moving when Pause is tapped")
+        pause.tap()
+        let resume = waitForPlaybackAction("Resume")
+        let paused = try readPlaybackTrace()
+        let pauseObservedAt = ProcessInfo.processInfo.systemUptime
+        observePlayback(for: 4)
+        let held = try readPlaybackTrace(attachmentName: "90mph-paused-adapter-confirmations")
+        let observedPause = ProcessInfo.processInfo.systemUptime - pauseObservedAt
+        capture("90mph-route-paused")
+        resume.tap()
+        XCTAssertTrue(following.waitForExistence(timeout: 10))
+        observePlayback(for: 3)
+        let resumed = try readPlaybackTrace(attachmentName: "90mph-resumed-adapter-confirmations")
+        confirmStop()
+        XCTAssertTrue(app.buttons["session.stop"].waitForNonExistence(timeout: 10))
+
+        let initial = try XCTUnwrap(moving.first)
+        let steady = moving.filter { $0.confirmedAt >= initial.confirmedAt + 2 }
+        let first = try XCTUnwrap(steady.first)
+        let last = try XCTUnwrap(steady.last)
+        let elapsed = last.confirmedAt - first.confirmedAt
+        let metres = first.distance(to: last)
+        let measuredMPH = metres / elapsed / 0.44704
+        let latencyLow = steady.filter { $0.requestedLatencyMillis == 20 }.map { $0.confirmedAt - $0.startedAt }
+        let latencyHigh = steady.filter { $0.requestedLatencyMillis == 145 }.map { $0.confirmedAt - $0.startedAt }
+        let pausedPoint = try XCTUnwrap(paused.last)
+        let heldPoint = try XCTUnwrap(held.last)
+        let pauseMovement = held.dropFirst(paused.count).map { pausedPoint.distance(to: $0) }.max() ?? 0
+        let firstResumed = try XCTUnwrap(resumed.dropFirst(held.count).first { heldPoint.distance(to: $0) > 0.01 })
+        let resumeStep = heldPoint.distance(to: firstResumed)
+        let report = XCTAttachment(string: """
+            Pace from adapter-confirmed coordinates and monotonic timestamps: \(measuredMPH) mph
+            Distance: \(metres) m. Steady observation time: \(elapsed) s. Confirmed writes: \(steady.count).
+            Mean latency at 20 ms request: \(latencyLow.reduce(0, +) / Double(latencyLow.count)) s.
+            Mean latency at 145 ms request: \(latencyHigh.reduce(0, +) / Double(latencyHigh.count)) s.
+            Largest movement over \(observedPause) seconds of settled pause: \(pauseMovement) m.
+            First movement after resume: \(resumeStep) m.
+            """)
+        report.name = "90mph-independent-playback-measurement"
+        report.lifetime = .keepAlways
+        add(report)
+        XCTAssertGreaterThanOrEqual(elapsed, 18)
+        XCTAssertGreaterThan(latencyLow.count, 10)
+        XCTAssertGreaterThan(latencyHigh.count, 10)
+        XCTAssertEqual(measuredMPH, 90, accuracy: 6)
+        XCTAssertEqual(pauseMovement, 0, accuracy: 0.01)
+        XCTAssertLessThanOrEqual(resumeStep, 90 * 0.44704 * 0.85)
+    }
+
+    private struct DwellDeparture: Decodable {
+        let clockResetAt: TimeInterval
+        let dispatchAt: TimeInterval
+        let fromMetres: Double
+        let targetMetres: Double
+    }
+
+    func testRouteRestartsMovementClockAfterTimedStop() throws {
+        launch("route-pace-dwell", narrow: false, cellular: false)
+        openLibrary()
+        let trip = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Test straight drive")).firstMatch
+        XCTAssertTrue(trip.waitForExistence(timeout: 10))
+        trip.tap()
+        XCTAssertTrue(app.navigationBars["Plan a route"].waitForExistence(timeout: 10))
+        app.buttons["Show route"].tap()
+        let start = app.buttons["Start route"]
+        XCTAssertTrue(start.waitForExistence(timeout: 10))
+        start.tap()
+
+        let waiting = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@",
+            "left · Test four-second stop")).firstMatch
+        XCTAssertTrue(waiting.waitForExistence(timeout: 10))
+        let arrivalDeadline = ProcessInfo.processInfo.systemUptime + 12
+        // Leave the normal four-second stop and the next movement ticks
+        // undisturbed by accessibility polling. Keep the same arrival deadline.
+        observePlayback(for: 5)
+        let arrivalBudget = arrivalDeadline - ProcessInfo.processInfo.systemUptime
+        XCTAssertTrue(arrivalBudget > 0 && app.staticTexts["Arrived"].waitForExistence(timeout: arrivalBudget),
+                      "The route did not visibly arrive within 12 seconds of the timed-stop state")
+        let writes = try readPlaybackTrace(attachmentName: "90mph-timed-stop-and-turn-adapter-confirmations")
+        let arrivalIndex = try XCTUnwrap(writes.firstIndex {
+            abs($0.latitude - 40.7705) < 0.000001 && abs($0.longitude + 73.981) < 0.000001
+        })
+        let arrival = writes[arrivalIndex]
+        let departureIndex = try XCTUnwrap(writes.indices.dropFirst(arrivalIndex + 1).first { arrival.distance(to: writes[$0]) > 0.01 })
+        let departure = writes[departureIndex]
+        let clockTrace = app.staticTexts["validation.dwellClockTrace"].label
+        let evidence = XCTAttachment(string: clockTrace)
+        evidence.name = "90mph-dwell-clock-reset-and-dispatch"
+        evidence.lifetime = .keepAlways
+        add(evidence)
+        let clock = try JSONDecoder().decode(DwellDeparture.self, from: Data(clockTrace.utf8))
+
+        let completed = try XCTUnwrap(writes.last)
+        let elapsedSinceReset = clock.dispatchAt - clock.clockResetAt
+        let speed = 90 * 0.44704
+        // The real clock integrates normal scheduler latency. A long stall
+        // allows one nominal tick, and the final step is bounded by the route.
+        let budget = speed * (elapsedSinceReset > 1.5 ? 0.5 : elapsedSinceReset)
+        let expectedDistance = min(arrival.distance(to: completed), budget)
+        XCTAssertGreaterThanOrEqual(clock.clockResetAt - arrival.confirmedAt, 3.95)
+        XCTAssertGreaterThanOrEqual(elapsedSinceReset, 0.49)
+        XCTAssertLessThanOrEqual(clock.dispatchAt, departure.startedAt)
+        XCTAssertGreaterThanOrEqual(departure.startedAt - arrival.confirmedAt, 4.45)
+        XCTAssertTrue(writes[(arrivalIndex + 1)..<departureIndex].allSatisfy { arrival.distance(to: $0) <= 0.01 })
+        XCTAssertEqual(clock.targetMetres - clock.fromMetres, expectedDistance, accuracy: 1)
+        XCTAssertEqual(arrival.distance(to: departure), expectedDistance, accuracy: 1)
+        for write in writes.dropFirst(arrivalIndex + 1) {
+            XCTAssertEqual(write.latitude, 40.7705, accuracy: 0.000001)
+            XCTAssertLessThanOrEqual(write.longitude, -73.9802 + 0.000001)
+        }
+        XCTAssertEqual(completed.longitude, -73.9802, accuracy: 0.000001)
+        // The 67 m exit leg needs several 20 m ticks. Bound each actual
+        // dispatch by its own elapsed time, including the last partial tick.
+        let exit = writes.dropFirst(departureIndex)
+        for (from, to) in zip(exit, exit.dropFirst()) {
+            let elapsed = to.startedAt - from.startedAt
+            XCTAssertGreaterThan(elapsed, 0)
+            XCTAssertGreaterThanOrEqual(to.longitude, from.longitude)
+            XCTAssertLessThanOrEqual(from.distance(to: to), speed * elapsed + 1.0)
+        }
+        XCTAssertEqual(arrival.distance(to: departure) + departure.distance(to: completed),
+                       arrival.distance(to: completed), accuracy: 0.1)
+        confirmStop()
+        XCTAssertTrue(app.buttons["session.stop"].waitForNonExistence(timeout: 10))
+        openLibrary()
+        let history = app.buttons["library.tripHistory"]
+        if !history.waitForExistence(timeout: 3) { app.buttons["library.category.routes"].tap() }
+        XCTAssertTrue(history.waitForExistence(timeout: 8))
+        history.tap()
+        let clear = app.buttons["Clear trip history"]
+        XCTAssertTrue(clear.waitForExistence(timeout: 8))
+        XCTAssertFalse(app.descendants(matching: .any)["tripHistory.empty"].firstMatch.exists)
+        capture("history-completed-with-stop")
+        clear.tap()
+        let confirm = app.alerts["Delete trip summary?"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        confirm.buttons["Delete"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["tripHistory.empty"].firstMatch.waitForExistence(timeout: 8))
+        XCTAssertFalse(clear.exists)
+        app.navigationBars["Trip history"].buttons.firstMatch.tap()
+        XCTAssertTrue(trip.waitForExistence(timeout: 8), "Deleting a summary must preserve the saved route.")
+    }
+
+    func testEndingSavedRouteReleasesLibraryDelete() {
+        launch("route-pace", narrow: false, cellular: false)
+        openLibrary()
+        let trip = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Test straight drive")).firstMatch
+        XCTAssertTrue(trip.waitForExistence(timeout: 10))
+        trip.tap()
+        XCTAssertTrue(app.navigationBars["Plan a route"].waitForExistence(timeout: 10))
+        app.buttons["Show route"].tap()
+        let start = app.buttons["Start route"]
+        XCTAssertTrue(start.waitForExistence(timeout: 10))
+        start.tap()
+
+        let routeMenu = app.buttons["Route controls and shortcuts"]
+        XCTAssertTrue(routeMenu.waitForExistence(timeout: 10))
+        routeMenu.tap()
+        let endRoute = app.buttons["End route and hold location"]
+        XCTAssertTrue(endRoute.waitForExistence(timeout: 5))
+        endRoute.tap()
+        XCTAssertTrue(routeMenu.waitForNonExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["session.stop"].exists)
+
+        openLibrary()
+        let options = app.buttons["Options for Test straight drive"]
+        XCTAssertTrue(options.waitForExistence(timeout: 10))
+        options.tap()
+        let deleteRoute = app.buttons["Delete route"]
+        XCTAssertTrue(deleteRoute.waitForExistence(timeout: 5))
+        XCTAssertTrue(deleteRoute.isEnabled)
+    }
+
+    func testCellularStopFromMovingRouteKeepsThenClearsSession() {
+        launch("moving", narrow: false, cellular: true)
+        keepThenStopCellularSession(activeStatus: "Following route")
+    }
+
+    func testCellularStopFromHeldPinKeepsThenClearsSession() {
+        launch("held-location", narrow: false, cellular: true)
+        let teleport = app.buttons["Teleport"]
+        XCTAssertTrue(teleport.waitForExistence(timeout: 10))
+        teleport.tap()
+        let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow"]
+        if allow.waitForExistence(timeout: 3) { allow.tap() }
+        keepThenStopCellularSession(activeStatus: "Holding location")
+    }
+
+    private func keepThenStopCellularSession(activeStatus: String) {
+        let active = app.staticTexts[activeStatus]
+        XCTAssertTrue(active.waitForExistence(timeout: 10))
+        let stop = app.buttons["session.stop"]
+        XCTAssertTrue(stop.isHittable)
+        stop.tap()
+
+        let confirmation = app.alerts["Stop spoofing?"]
+        XCTAssertTrue(confirmation.waitForExistence(timeout: 5))
+        XCTAssertTrue(confirmation.staticTexts["You’re on cellular. Starting again requires Wi-Fi or a hotspot."].exists)
+        XCTAssertEqual(confirmation.frame.midX, app.frame.midX, accuracy: app.frame.width * 0.1)
+        XCTAssertEqual(confirmation.frame.midY, app.frame.midY, accuracy: app.frame.height * 0.1)
+        capture("cellular-stop-confirmation-" + activeStatus)
+        confirmation.buttons["Cancel"].tap()
+        XCTAssertTrue(confirmation.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(active.exists)
+        XCTAssertTrue(stop.isHittable)
+
+        stop.tap()
+        XCTAssertTrue(confirmation.waitForExistence(timeout: 5))
+        confirmation.buttons["Stop spoofing"].tap()
+        XCTAssertTrue(confirmation.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(stop.waitForNonExistence(timeout: 10))
+        XCTAssertFalse(active.exists)
+        capture("cellular-session-stopped-" + activeStatus)
+    }
+
+    func testCellularStopConfirmationDoesNotFollowReplacementRoute() {
+        launch("route-search-replacement", narrow: false, cellular: true)
+        let following = app.staticTexts["Following route"]
+        XCTAssertTrue(following.waitForExistence(timeout: 10))
+        let stop = app.buttons["session.stop"]
+        stop.tap()
+        let confirmation = app.alerts["Stop spoofing?"]
+        XCTAssertTrue(confirmation.waitForExistence(timeout: 5))
+
+        let request = CFNotificationName(rawValue: "com.n3mostudio.elsepin.validation.replace-route" as CFString)
+        CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), request, nil, nil, true)
+
+        XCTAssertTrue(confirmation.waitForNonExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Test replacement destination"].waitForExistence(timeout: 10))
+        XCTAssertTrue(following.waitForExistence(timeout: 10))
+        XCTAssertTrue(stop.isHittable)
+        capture("cellular-replacement-route-still-active")
+    }
+
+    func testSavedRouteStartsFromPreviewAndReconnectsPaused() {
+        launch("route-reconnect", narrow: false)
+        openLibrary()
+        let trip = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Test park loop")).firstMatch
+        XCTAssertTrue(trip.waitForExistence(timeout: 10))
+        XCTAssertTrue(trip.isHittable)
+        trip.tap()
+
+        let planner = app.navigationBars["Plan a route"]
+        XCTAssertTrue(planner.waitForExistence(timeout: 10))
+        let showRoute = app.buttons["Show route"]
+        XCTAssertTrue(showRoute.waitForExistence(timeout: 10))
+        showRoute.tap()
+
+        let start = app.buttons["Start route"]
+        XCTAssertTrue(start.waitForExistence(timeout: 10))
+        XCTAssertTrue(start.isHittable && start.isEnabled)
+        XCTAssertFalse(app.buttons["session.stop"].exists)
+        capture("saved-route-preview-before-start")
+        start.tap()
+
+        let status = app.buttons["map.connectionStatus"]
+        // Wait for the recovery UI to exist before querying the live map.
+        // Early label queries can block on a cold MapKit accessibility snapshot.
+        let retry = app.buttons["Retry connection"]
+        XCTAssertTrue(retry.waitForExistence(timeout: 35))
+        XCTAssertTrue(status.exists)
+        XCTAssertEqual(status.label, "Connection lost")
+        XCTAssertFalse(app.alerts["Session needs attention"].exists)
+        reachable("session.stop")
+        capture("saved-route-connection-lost")
+        retry.tap()
+        let review = app.alerts["Reconnect here?"]
+        XCTAssertTrue(review.waitForExistence(timeout: 5))
+        capture("saved-route-review-before-send")
+        review.buttons["Cancel"].tap()
+        XCTAssertTrue(retry.waitForExistence(timeout: 5))
+        XCTAssertEqual(status.label, "Connection lost")
+        retry.tap()
+        XCTAssertTrue(review.waitForExistence(timeout: 5))
+        review.buttons["Send location"].tap()
+
+        let resume = app.buttons.matching(NSPredicate(format: "identifier == 'session.pause' AND label == 'Resume'")).firstMatch
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == true AND enabled == true"), object: resume)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 15), .completed)
+        let following = app.staticTexts["Following route"]
+        XCTAssertFalse(following.exists)
+        XCTAssertFalse(retry.exists)
+        capture("saved-route-reconnected-and-paused")
+
+        resume.tap()
+        XCTAssertTrue(following.waitForExistence(timeout: 10))
+        confirmStop()
+        XCTAssertTrue(app.buttons["map.whereTo"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["session.stop"].waitForNonExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["session.pause"].exists)
+        capture("saved-route-stopped-after-reconnect")
+    }
+
+    func testDrawnRouteAndCustomLegSurviveRelaunch() throws {
+        launch("drawn-route", narrow: false)
+        let draw = app.buttons["Draw a route"]
+        XCTAssertTrue(draw.waitForExistence(timeout: 10))
+        draw.tap()
+        XCTAssertTrue(app.staticTexts["Tap for exact points. Two fingers move or zoom the map."].waitForExistence(timeout: 15))
+        let review = app.buttons["Review route"]
+        XCTAssertFalse(review.isEnabled)
+        for point in [CGVector(dx: 0.35, dy: 0.35), CGVector(dx: 0.55, dy: 0.44), CGVector(dx: 0.65, dy: 0.53)] {
+            app.coordinate(withNormalizedOffset: point).tap()
+        }
+        XCTAssertTrue(review.isEnabled)
+        capture("new-route-map-drawing")
+        review.tap()
+
+        let planner = app.navigationBars["Plan a route"]
+        let movement = app.buttons["Movement to Path end"]
+        XCTAssertTrue(planner.waitForExistence(timeout: 10))
+        routeControl(movement).tap()
+        app.buttons["Drive"].tap()
+        XCTAssertTrue(routeControl(app.buttons["New directions"]).isSelected)
+        routeControl(app.buttons["Keep path"]).tap()
+        setDriveSpeedToMaximum()
+        app.buttons["Done"].tap()
+
+        routeControl(app.buttons["Save route"]).tap()
+        let save = app.alerts["Save trip"]
+        XCTAssertTrue(save.waitForExistence(timeout: 10))
+        save.buttons["Save"].tap()
+        XCTAssertTrue(app.staticTexts["Trip saved with its place names and stops."].waitForExistence(timeout: 10))
+        capture("new-drawn-route-saved")
+        planner.buttons["Cancel"].tap()
+        XCTAssertTrue(planner.waitForNonExistence(timeout: 10))
+
+        relaunchWithEverydayData()
+        openLibrary()
+        let favorites = app.buttons["Favorites"].firstMatch
+        XCTAssertTrue(favorites.waitForExistence(timeout: 10))
+        favorites.tap()
+        let saved = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Drawn path")).firstMatch
+        XCTAssertTrue(saved.waitForExistence(timeout: 10))
+        XCTAssertTrue(saved.isHittable)
+        saved.tap()
+        XCTAssertTrue(planner.waitForExistence(timeout: 10))
+        routeControl(movement).tap()
+        let driveSpeed = routeControl(app.sliders["Drive speed in miles per hour"])
+        let value = try XCTUnwrap(driveSpeed.value as? String)
+        let persistedSpeed = try XCTUnwrap(Double(value.components(separatedBy: " ")[0]))
+        XCTAssertEqual(persistedSpeed, 90)
+        XCTAssertFalse(app.buttons["session.stop"].exists)
+        capture("new-route-custom-leg-after-relaunch")
+    }
+
+    func testRouteCameraStartsAtTheRouteAndRestoresDetailAfterFit() throws {
+        launch("route-camera", narrow: false)
+        let startRoute = app.buttons["validation.startCameraRoute"]
+        XCTAssertTrue(startRoute.waitForExistence(timeout: 10))
+        let camera = app.staticTexts["validation.routeCamera"]
+        func cameraValues(_ reading: String) -> [Double] { reading.split(separator: ",").compactMap { Double($0) } }
+        func northAligned(_ heading: Double) -> Bool {
+            let wrapped = (heading + 180).truncatingRemainder(dividingBy: 360)
+            return abs((wrapped < 0 ? wrapped + 360 : wrapped) - 180) < 1
+        }
+        func waitForCamera(_ checkpoint: String, _ predicate: @escaping (Double, Double, Double) -> Bool) {
+            func matches(_ reading: String) -> Bool {
+                let values = cameraValues(reading)
+                return values.count == 3 && predicate(values[0], values[1], values[2])
+            }
+            let expectation = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                matches(camera.label)
+            }, object: camera)
+            let result = XCTWaiter.wait(for: [expectation], timeout: 12)
+            guard result != .completed else { return }
+            // The settled camera can reach accessibility between the final
+            // predicate poll and the diagnostic snapshot.
+            let reading = camera.label
+            XCTAssertTrue(result == .timedOut && matches(reading),
+                          "\(checkpoint): \(result), observed offset, distance, heading: \(reading)")
+        }
+
+        let follow = app.buttons["map.follow"]
+        let feedback = app.staticTexts["map.orientationFeedback"]
+        let feedbackHistory = app.staticTexts["validation.routeCameraFeedback"]
+        func waitForFeedback(_ title: String, sequence: Int) throws {
+            // Native MapKit can keep XCTest inside tap() until a short-lived
+            // overlay is gone. The fixture records the actual Text across its lifecycle.
+            let shown = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", "\(title)@"),
+                                                 object: feedbackHistory)
+            XCTAssertEqual(XCTWaiter.wait(for: [shown], timeout: 10), .completed, feedbackHistory.label)
+            let events = feedbackHistory.label.split(separator: ";")
+            XCTAssertEqual(events.count, sequence)
+            let event = try XCTUnwrap(events.last).split(separator: "@")
+            XCTAssertEqual(event.count, 2)
+            XCTAssertEqual(event.first.map(String.init), title)
+            let duration = try XCTUnwrap(event.last.flatMap { Double($0) })
+            XCTAssertGreaterThanOrEqual(duration, 1.5, "\(title) disappeared before it could be read")
+            XCTAssertLessThan(duration, 6, "\(title) should disappear automatically")
+            XCTAssertTrue(feedback.waitForNonExistence(timeout: 4), "\(title) should be removed from the live accessibility tree")
+        }
+        follow.tap()
+        waitForCamera("Follow the previously held location") { offset, _, _ in offset > 1_000_000 }
+        startRoute.tap()
+        waitForCamera("Center on the route before its first write") { offset, _, _ in offset < 250 }
+        let location = app.staticTexts["validation.routeCameraLocation"]
+        XCTAssertEqual(location.label, "Previous location held")
+        let initialCamera = cameraValues(camera.label)
+        guard initialCamera.count == 3 else { return XCTFail("Incomplete camera report") }
+        let detailDistance = initialCamera[1]
+        XCTAssertTrue(northAligned(initialCamera[2]), "Route starts north-up: \(initialCamera[2])")
+        XCTAssertFalse(feedback.exists, "Starting a route should not announce an explicit orientation change")
+        XCTAssertEqual(feedbackHistory.label, "No orientation feedback")
+        XCTAssertEqual(follow.label, "Face direction of travel")
+
+        let releaseWrite = app.buttons["validation.releaseRouteCameraWrite"]
+        XCTAssertTrue(releaseWrite.waitForExistence(timeout: 5))
+        releaseWrite.tap()
+        let accepted = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "Route location accepted"),
+                                                 object: location)
+        XCTAssertEqual(XCTWaiter.wait(for: [accepted], timeout: 5), .completed)
+        follow.tap()
+        try waitForFeedback("Facing travel", sequence: 1)
+        XCTAssertEqual(follow.label, "Face north")
+        waitForCamera("Rotate to face the route direction") { offset, _, heading in
+            offset < 250 && heading > 20 && heading < 85
+        }
+        follow.tap()
+        try waitForFeedback("North up", sequence: 2)
+        XCTAssertEqual(follow.label, "Face direction of travel")
+        waitForCamera("Rotate back to face north") { offset, _, heading in offset < 250 && northAligned(heading) }
+
+        let overview = app.buttons["Route overview"]
+        XCTAssertTrue(overview.waitForExistence(timeout: 5))
+        reachable("Route overview")
+        reachable("map.follow")
+        XCTAssertGreaterThanOrEqual(overview.frame.width, 44)
+        XCTAssertGreaterThanOrEqual(follow.frame.width, 44)
+        XCTAssertEqual(overview.frame.midY, follow.frame.midY, accuracy: 1)
+        XCTAssertEqual(overview.frame.maxX, follow.frame.minX, accuracy: 1)
+        overview.tap()
+        let returnToDetail = app.buttons["Return to route detail"]
+        XCTAssertTrue(returnToDetail.waitForExistence(timeout: 5))
+        waitForCamera("Fit the full route in the overview") { offset, distance, _ in
+            offset > 400 && distance > detailDistance
+        }
+        returnToDetail.tap()
+        XCTAssertTrue(overview.waitForExistence(timeout: 5))
+        waitForCamera("Restore the route detail camera") { offset, distance, _ in
+            offset < 250 && abs(distance - detailDistance) < detailDistance * 0.1
+        }
+        capture("route-camera-fit-round-trip")
+    }
+
+    func testRouteSearchUpdatesSavedIdentityAndMetadata() throws {
+        try exerciseRouteSearchSave(scenario: "route-identity-saved", expectedCount: 1, saved: true)
+    }
+
+    func testRouteSearchUpdatesSavedIdentityAtLibraryLimit() throws {
+        try exerciseRouteSearchSave(scenario: "route-identity-full", expectedCount: 50, saved: true)
+    }
+
+    func testRouteSearchSavesUnsavedRouteAsOneNewTrip() throws {
+        try exerciseRouteSearchSave(scenario: "route-identity-unsaved", expectedCount: 1, saved: false)
+    }
+
+    private func routeLibrarySnapshot() throws -> [[String: Any]] {
+        app.buttons["validation.readRouteLibrary"].tap()
+        let text = app.staticTexts["validation.routeLibrarySnapshot"].label
+        return try XCTUnwrap(JSONSerialization.jsonObject(with: Data(text.utf8)) as? [[String: Any]])
+    }
+
+    private func openAddStopConfirmation() -> XCUIElement {
+        app.buttons["validation.routeBrowser"].tap()
+        let expand = app.buttons["routeSearch.fullMap"]
+        XCTAssertTrue(expand.waitForExistence(timeout: 10)); expand.tap()
+        let center = app.buttons["Map center"]
+        XCTAssertTrue(center.waitForExistence(timeout: 10)); center.tap()
+        app.buttons["Choose action"].tap()
+        let add = app.buttons["routeSearch.addStop"].firstMatch
+        XCTAssertTrue(add.waitForExistence(timeout: 10)); add.tap()
+        let confirm = app.buttons["Hold location and add stop"].firstMatch
+        XCTAssertTrue(confirm.waitForExistence(timeout: 10))
+        return confirm
+    }
+
+    private func exerciseRouteSearchSave(scenario: String, expectedCount: Int, saved: Bool) throws {
+        launch(scenario, narrow: false, routeBrowserFixture: true)
+        XCTAssertTrue(app.buttons["session.pause"].waitForExistence(timeout: 15))
+        let before = try routeLibrarySnapshot()
+        XCTAssertEqual(before.count, expectedCount)
+        let original = try XCTUnwrap(before.first { ($0["folder"] as? String) == "Route QA" })
+        let originalID = try XCTUnwrap(original["id"] as? String)
+        XCTAssertEqual(original["favorite"] as? Bool, true)
+        openAddStopConfirmation().tap()
+        XCTAssertTrue(app.navigationBars["Plan a route"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.staticTexts["Dropped pin"].waitForExistence(timeout: 20))
+        routeControl(app.buttons[saved ? "Save changes" : "Save route"]).tap()
+        XCTAssertTrue(app.alerts["Save trip"].waitForExistence(timeout: 5))
+        app.alerts["Save trip"].buttons["Save"].tap()
+        XCTAssertTrue(app.staticTexts["Trip saved with its place names and stops."].waitForExistence(timeout: 10))
+        capture("40-" + scenario + "-saved")
+        app.navigationBars.buttons["Cancel"].tap()
+        XCTAssertTrue(app.buttons["validation.readRouteLibrary"].waitForExistence(timeout: 10))
+        let after = try routeLibrarySnapshot() // Fresh TripLibrary reads the persisted file.
+        XCTAssertEqual(after.count, expectedCount + (saved ? 0 : 1))
+        for previous in before {
+            let id = try XCTUnwrap(previous["id"] as? String)
+            let current = try XCTUnwrap(after.first { $0["id"] as? String == id })
+            if saved && id == originalID {
+                XCTAssertEqual(current["favorite"] as? Bool, true)
+                XCTAssertEqual(current["folder"] as? String, "Route QA")
+                XCTAssertEqual(current["name"] as? String, original["name"] as? String)
+                let stops = try XCTUnwrap(current["stops"] as? [[String: Any]])
+                XCTAssertEqual(stops.count, 1, "The original saved record must contain the added stop")
+                XCTAssertEqual(stops.first?["name"] as? String, "Dropped pin")
+            } else {
+                XCTAssertTrue(NSDictionary(dictionary: previous).isEqual(to: current),
+                              "Unrelated saved trips must remain unchanged")
+            }
+        }
+        if !saved {
+            let newTrips = after.filter { current in !before.contains { $0["id"] as? String == current["id"] as? String } }
+            XCTAssertEqual(newTrips.count, 1)
+            XCTAssertEqual((newTrips.first?["stops"] as? [[String: Any]])?.count, 1)
+        }
+        XCTAssertFalse(app.buttons["session.pause"].exists, "Saving must not restart travel")
+    }
+
+    func testRouteSearchDismissesAddStopAfterRouteReplacement() {
+        launch("route-search-replacement", narrow: false, routeBrowserFixture: true)
+        let following = app.staticTexts["Following route"]
+        XCTAssertTrue(following.waitForExistence(timeout: 15))
+        let confirm = openAddStopConfirmation()
+
+        let request = CFNotificationName(rawValue: "com.n3mostudio.elsepin.validation.replace-route" as CFString)
+        CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), request, nil, nil, true)
+
+        XCTAssertTrue(confirm.waitForNonExistence(timeout: 10), "The original route's confirmation must be dismissed")
+        XCTAssertTrue(app.staticTexts["Test replacement destination"].waitForExistence(timeout: 10))
+        XCTAssertTrue(following.waitForExistence(timeout: 10), "The replacement route must keep moving")
+        XCTAssertTrue(app.buttons["session.pause"].exists)
+        XCTAssertFalse(app.navigationBars["Plan a route"].exists)
+        capture("41-route-search-replacement-stays-active")
+    }
+
+    func testRouteSearchCoversStartMiddleAndDestination() {
+        launch("route-search-coverage", narrow: false, routeBrowserFixture: true)
+        // Hold the progress cursor so a second search submits identical required regions.
+        let pause = app.buttons["session.pause"]
+        XCTAssertTrue(pause.waitForExistence(timeout: 10))
+        pause.tap()
+        let resume = app.buttons.matching(NSPredicate(format: "identifier == 'session.pause' AND label CONTAINS 'Resume'")).firstMatch
+        XCTAssertTrue(resume.waitForExistence(timeout: 10))
+        let search = app.buttons["validation.routeBrowser"]
+        XCTAssertTrue(search.waitForExistence(timeout: 10))
+        search.tap()
+        let category = app.buttons["Coffee"]
+        XCTAssertTrue(category.waitForExistence(timeout: 10))
+        category.tap()
+
+        let rows = app.buttons.matching(identifier: "routeSearch.result")
+        let count = XCTNSPredicateExpectation(predicate: NSPredicate(format: "count == 3"), object: rows)
+        XCTAssertEqual(XCTWaiter.wait(for: [count], timeout: 10), .completed, app.debugDescription)
+        XCTAssertTrue(app.staticTexts["Searching places…"].waitForNonExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["routeSearch.resultsHeader"].exists)
+        let labels = rows.allElementsBoundByIndex.map(\.label)
+        XCTAssertEqual(labels.count, 3, "Off-route and duplicate provider results must be excluded")
+        for (label, name) in zip(labels, ["Start cafe", "Middle cafe", "Destination cafe"]) {
+            XCTAssertTrue(label.contains(name), "Expected \(name) in itinerary order, found \(label)")
+        }
+        capture("route-search-start-middle-destination")
+
+        let field = app.textFields["route.searchField"]
+        let empty = app.staticTexts["routeSearch.empty"]
+        func probe() -> [String] {
+            app.buttons["Clear search"].tap()
+            field.tap()
+            field.typeText("cache probe\n")
+            let first = rows.matching(NSPredicate(format: "label CONTAINS 'Cache probe provider call'")).firstMatch
+            XCTAssertTrue(first.waitForExistence(timeout: 10))
+            XCTAssertTrue(app.buttons["Cancel"].waitForNonExistence(timeout: 10))
+            return rows.allElementsBoundByIndex.map(\.label)
+        }
+        let initial = probe()
+        XCTAssertGreaterThan(initial.count, 1, "The provider was asked about several route windows")
+        XCTAssertEqual(probe(), initial, "Every repeated window must reuse its original provider response")
+        print("ROUTE_SEARCH_CACHE reused provider ordinals: \(initial)")
+        app.buttons["Clear search"].tap()
+        field.tap()
+        field.typeText("Parks\n")
+        XCTAssertTrue(empty.waitForExistence(timeout: 10))
+        XCTAssertTrue(["No matches along the remaining route", "No matches along the route"].contains(empty.label))
+        XCTAssertFalse(app.buttons["Search everywhere"].exists)
+        XCTAssertFalse(app.buttons["Choose map area"].exists)
+        XCTAssertEqual(field.value as? String, "Parks")
+
+        app.buttons["Clear search"].tap()
+        field.tap()
+        field.typeText("Many places\n")
+        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Searching places…"].waitForNonExistence(timeout: 10))
+        let more = app.buttons["routeSearch.moreResults"]
+        for _ in 0..<12 where !more.isHittable {
+            let bottom = app.coordinate(withNormalizedOffset: CGVector(dx: 0.96, dy: 0.84))
+            let top = app.coordinate(withNormalizedOffset: CGVector(dx: 0.96, dy: 0.32))
+            bottom.press(forDuration: 0.05, thenDragTo: top)
+        }
+        XCTAssertTrue(more.isHittable, app.debugDescription)
+        more.tap()
+        XCTAssertTrue(more.waitForNonExistence(timeout: 5), "The remaining markets fit on the second page")
+
+        app.buttons["Done"].tap()
+        XCTAssertTrue(app.buttons["session.pause"].waitForExistence(timeout: 5), "Browsing places must keep the route active")
+    }
+
+    func testRouteSearchSeparatesAddStopFromSavePin() {
+        launch("moving", routeBrowserFixture: true)
+        let search = app.buttons["validation.routeBrowser"]
+        XCTAssertTrue(search.waitForExistence(timeout: 10))
+        search.tap()
+        let expand = app.buttons["routeSearch.fullMap"]
+        XCTAssertTrue(expand.waitForExistence(timeout: 10))
+        XCTAssertEqual(expand.label, "Choose stop on full-screen map")
+        expand.tap()
+        let center = app.buttons["Map center"]
+        XCTAssertTrue(center.waitForExistence(timeout: 10))
+        center.tap()
+        app.buttons["Choose action"].tap()
+        XCTAssertTrue(app.buttons["routeSearch.addStop"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["routeSearch.savePin"].exists)
+        capture("38-route-search-place-actions")
+        app.buttons["Close place actions"].tap()
+        XCTAssertTrue(app.buttons["routeSearch.addStop"].waitForNonExistence(timeout: 5),
+                      "Closing the place actions must cancel its pending choice")
+        XCTAssertTrue(app.navigationBars["Along your route"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["session.stop"].exists, "Cancelling the place action must keep the active route")
+
+        expand.tap()
+        XCTAssertTrue(center.waitForExistence(timeout: 10))
+        center.tap()
+        app.buttons["Choose action"].tap()
+        app.buttons["routeSearch.addStop"].firstMatch.tap()
+        let confirm = app.buttons["Hold location and add stop"].firstMatch
+        XCTAssertTrue(confirm.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["session.stop"].exists, "The live route must remain active until explicit confirmation")
+        // Dismiss the final confirmation too, then open and close a fresh search.
+        // The abandoned stop must not make the old confirmation appear again.
+        if app.buttons["Cancel"].exists { app.buttons["Cancel"].tap() }
+        else { search.tap() }
+        XCTAssertTrue(confirm.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["session.pause"].exists)
+        search.tap()
+        XCTAssertTrue(app.navigationBars["Along your route"].waitForExistence(timeout: 10))
+        app.buttons["Done"].tap()
+        XCTAssertTrue(app.navigationBars["Along your route"].waitForNonExistence(timeout: 5))
+        XCTAssertFalse(confirm.waitForExistence(timeout: 2), "A new search must not reuse the cancelled stop")
+        XCTAssertTrue(app.buttons["session.pause"].exists)
+        search.tap()
+        XCTAssertTrue(expand.waitForExistence(timeout: 10))
+        expand.tap()
+        XCTAssertTrue(center.waitForExistence(timeout: 10))
+        center.tap()
+        app.buttons["Choose action"].tap()
+        app.buttons["routeSearch.addStop"].firstMatch.tap()
+        XCTAssertTrue(confirm.waitForExistence(timeout: 10))
+        confirm.tap()
+        XCTAssertTrue(app.navigationBars["Plan a route"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.staticTexts["Dropped pin"].waitForExistence(timeout: 20),
+                      "The confirmed place must appear in the planner draft")
+        capture("39-route-search-added-stop")
+        XCTAssertFalse(app.buttons["session.pause"].exists, "Opening the planner must not automatically resume movement")
+        app.buttons["Cancel"].tap()
+        XCTAssertTrue(app.buttons["map.whereTo"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["session.pause"].exists, "Cancelling the planner must leave movement stopped")
+    }
+    func testLargestTextRouteJumpWithoutMapGesture() {
+        launch("paused", large: true)
+        let choose = app.buttons["map.chooseRouteJump"]
+        let position = app.sliders["map.routeJumpPosition"]
+        let confirm = app.buttons["map.confirmRouteJump"]
+        let undo = app.buttons["Undo last route jump"]
+        XCTAssertTrue(choose.waitForExistence(timeout: 10))
+        XCTAssertTrue(choose.isHittable)
+        choose.tap()
+        XCTAssertTrue(position.waitForExistence(timeout: 5))
+        XCTAssertEqual(position.label, "Position along route")
+        let initialDistance = position.value as? String
+        position.adjust(toNormalizedSliderPosition: 0.5)
+        XCTAssertNotEqual(position.value as? String, initialDistance)
+        app.buttons["map.cancelRouteJump"].tap()
+        XCTAssertTrue(position.waitForNonExistence(timeout: 5))
+        XCTAssertFalse(undo.exists, "Choosing and cancelling must not move the route")
+
+        choose.tap()
+        XCTAssertTrue(position.waitForExistence(timeout: 5))
+        position.adjust(toNormalizedSliderPosition: 0.5)
+        XCTAssertTrue(confirm.isHittable)
+        confirm.tap()
+        XCTAssertTrue(position.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(undo.waitForExistence(timeout: 10), "The existing movement path should confirm the jump")
+        reachable("session.stop")
+    }
+
+    func testRouteJumpHintDismissesAfterPlacingMarker() throws {
+        launch("paused", narrow: false)
+        let resume = app.buttons.matching(NSPredicate(format: "identifier == 'session.pause' AND label CONTAINS 'Resume'")).firstMatch
+        XCTAssertTrue(resume.waitForExistence(timeout: 10))
+        let hint = app.staticTexts["map.routeJumpHint"]
+        XCTAssertTrue(hint.waitForExistence(timeout: 5))
+        let location = app.descendants(matching: .any)["map.movingLocationMarker"].firstMatch
+        XCTAssertTrue(location.waitForExistence(timeout: 10))
+        let trayHeader = app.buttons["Collapse route details"]
+        XCTAssertTrue(trayHeader.waitForExistence(timeout: 5))
+        let projection = app.staticTexts["validation.routeHoldPoints"]
+        XCTAssertTrue(projection.waitForExistence(timeout: 10), "Wait for the route camera to settle")
+        func visibleRoutePoint() -> CGPoint? {
+            // Re-read the exposed area while the camera and tray finish settling.
+            let window = app.windows.firstMatch.frame.insetBy(dx: 24, dy: 24)
+            let top = hint.frame.maxY + 12
+            let bottom = trayHeader.frame.minY - 20
+            guard bottom > top else { return nil }
+            let visibleMap = CGRect(x: window.minX, y: top, width: window.width, height: bottom - top)
+            let annotation = location.frame.insetBy(dx: -16, dy: -16)
+            return projection.label.split(separator: ";").compactMap { entry -> CGPoint? in
+                let values = entry.split(separator: ",").compactMap { Double($0) }
+                guard values.count == 2 else { return nil }
+                return CGPoint(x: values[0], y: values[1])
+            }.first { visibleMap.contains($0) && !annotation.contains($0) }
+        }
+        var selectedPoint: CGPoint?
+        let projectedTarget = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            selectedPoint = visibleRoutePoint()
+            return selectedPoint != nil
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [projectedTarget], timeout: 20), .completed,
+                       "Expected a clear route point after camera settling. Points: \(projection.label); annotation: \(location.frame)")
+        let point = try XCTUnwrap(selectedPoint)
+        let target = app.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: point.x - app.frame.minX, dy: point.y - app.frame.minY))
+        let teleport = app.buttons["Teleport to selected route point"]
+        let undo = app.buttons["Undo last route jump"]
+        XCTAssertFalse(teleport.exists, "A jump requires selecting a point first")
+        target.press(forDuration: 0.8)
+        XCTAssertTrue(teleport.waitForExistence(timeout: 5), "Holding the visible route line at \(point) should offer the jump")
+        XCTAssertFalse(hint.exists)
+        XCTAssertFalse(undo.exists, "Holding the route line should only prepare the jump")
+        teleport.tap()
+        XCTAssertTrue(undo.waitForExistence(timeout: 10))
+        XCTAssertTrue(teleport.waitForNonExistence(timeout: 5))
+        XCTAssertFalse(hint.exists, "The tip should stay out of the way after a successful jump")
+        reachable("session.stop")
+        capture("route-jump-after-native-hold")
+    }
+
+    func testLargestTextLongRouteAndWrappedControls() {
+        launch("moving", large: true)
+        reachable("session.pause"); reachable("session.stop")
+        assertDirectionsOnly(); reachable("map.follow")
+        let instruction = app.buttons["map.routeInstruction"]
+        XCTAssertTrue(instruction.isHittable)
+        _ = visibleRouteRemainingDistance()
+        capture("04-largest-text-long-route")
+        let destination = "Test botanical garden walking route beside the riverside observatory and community orchard"
+        XCTAssertEqual(instruction.label, destination)
+        let destinationLabel = NSPredicate(format: "label == %@", destination)
+        XCTAssertEqual(app.staticTexts.matching(destinationLabel).count,
+                       instruction.staticTexts.matching(destinationLabel).count,
+                       "The summary should be the only place showing the destination")
+        XCTAssertFalse(app.staticTexts["map.routeJumpHint"].exists,
+                       "There is a dedicated route jump control at this text size")
+        instruction.tap()
+        XCTAssertTrue(app.navigationBars["Route details"].waitForExistence(timeout: 5),
+                      "A route without an instruction should open a clearly labeled summary")
+        let fullText = app.staticTexts["map.fullRouteInstruction"]
+        XCTAssertTrue(fullText.waitForExistence(timeout: 5))
+        XCTAssertEqual(fullText.label, destination)
+        let summaryDistance = app.staticTexts["map.fullRouteInstructionDistance"]
+        XCTAssertTrue(summaryDistance.exists)
+        XCTAssertTrue(summaryDistance.label.hasSuffix("remaining"), summaryDistance.label)
+        XCTAssertFalse(summaryDistance.label.contains("this step"), summaryDistance.label)
+        capture("full-directions-large-text")
+        app.buttons["map.closeRouteInstruction"].tap()
+        XCTAssertTrue(instruction.waitForExistence(timeout: 5))
+        let details = app.scrollViews["route.detailsScroll"]
+        if details.exists {
+            XCTAssertGreaterThanOrEqual(details.frame.height, 44, "Route details need a usable scrolling viewport")
+            details.swipeUp()
+        }
+        reachable("session.pause"); reachable("session.stop")
+        _ = visibleRouteRemainingDistance()
+        capture("04b-largest-text-details-scrolled")
+        app.buttons["session.pause"].tap()
+        reachable("session.stop")
+        capture("05-largest-text-paused")
+    }
+    func testTurnByTurnPreviewAndStepDistanceAtLargestText() {
+        launch("route-directions-step", large: true)
+        let instruction = app.buttons["map.routeInstruction"]
+        XCTAssertTrue(instruction.waitForExistence(timeout: 10))
+        XCTAssertTrue(instruction.isHittable)
+        XCTAssertEqual(instruction.label, "Turn left onto Riverside Walk")
+        captureRouteDemo("demo-route-turn-largest-text")
+        reachable("session.pause"); reachable("session.stop")
+        let routeDistance = visibleRouteRemainingDistance()
+        assertDirectionsOnly(); reachable("map.follow"); reachable("map.chooseRouteJump")
+        let stepDistance = instruction.value as? String ?? ""
+        XCTAssertTrue(stepDistance.hasSuffix("left in this step"), stepDistance)
+        XCTAssertNotEqual(stepDistance.replacingOccurrences(of: " left in this step", with: ""),
+                          routeDistance.replacingOccurrences(of: " remaining", with: ""))
+
+        instruction.tap()
+        XCTAssertTrue(app.navigationBars["Directions"].waitForExistence(timeout: 5))
+        capture("demo-route-instruction-largest-text")
+        let fullInstruction = app.staticTexts["map.fullRouteInstruction"]
+        XCTAssertEqual(fullInstruction.label, "Turn left onto Riverside Walk")
+        XCTAssertGreaterThanOrEqual(fullInstruction.frame.height, 60, "The reading sheet should use the map's accessibility text size")
+        let fullDistance = app.staticTexts["map.fullRouteInstructionDistance"]
+        XCTAssertTrue(fullDistance.exists)
+        XCTAssertTrue(fullDistance.label.hasSuffix("left in this step"), fullDistance.label)
+        app.buttons["map.closeRouteInstruction"].tap()
+        reachable("session.pause"); reachable("session.stop")
+        captureLayout("turn-by-turn-step-largest-text", app.screenshot())
+    }
+    func testReviewAndJumpBeforeUpcomingTurn() {
+        launch("route-directions-step", narrow: false)
+        let instruction = app.buttons["map.routeInstruction"]
+        XCTAssertTrue(instruction.waitForExistence(timeout: 10))
+        app.buttons["session.pause"].tap()
+        instruction.tap()
+        let future = app.buttons["directions.step.2"]
+        XCTAssertTrue(future.waitForExistence(timeout: 5))
+        captureLayout("turn-list", app.screenshot())
+        let next = app.buttons["directions.step.1"]
+        next.tap()
+        let picker = app.segmentedControls["directions.approach"]
+        XCTAssertTrue(picker.waitForExistence(timeout: 6))
+        XCTAssertTrue(picker.buttons["Auto"].isSelected)
+        captureLayout("turn-auto", app.screenshot())
+        picker.buttons["Closer"].tap()
+        XCTAssertTrue(picker.buttons["Closer"].isSelected)
+        captureLayout("turn-closer", app.screenshot())
+        picker.buttons["Farther back"].tap()
+        XCTAssertTrue(picker.buttons["Farther back"].isSelected)
+        captureLayout("turn-farther", app.screenshot())
+        // A floating iOS sheet starts inside the screen. Start inside its
+        // navigation controller, away from the segmented control and the map.
+        let bar = app.navigationBars["Review turn"]
+        let edge = bar.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: 5, dy: picker.frame.minY - bar.frame.minY - 60))
+        edge.press(forDuration: 0.05, thenDragTo: edge.withOffset(CGVector(dx: bar.frame.width * 0.8, dy: 0)),
+                   withVelocity: .fast, thenHoldForDuration: 0)
+        XCTAssertTrue(future.waitForExistence(timeout: 5))
+        XCTAssertFalse(picker.exists)
+        future.tap()
+        XCTAssertTrue(picker.waitForExistence(timeout: 5))
+        XCTAssertTrue(picker.buttons["Auto"].isSelected)
+        let confirm = app.buttons["directions.confirmJump"]
+        let enabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: confirm)
+        XCTAssertEqual(XCTWaiter.wait(for: [enabled], timeout: 5), .completed)
+        XCTAssertEqual(confirm.label, "Jump before arrival")
+        confirm.tap()
+        XCTAssertTrue(instruction.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Undo last route jump"].waitForExistence(timeout: 8))
+        XCTAssertEqual(instruction.label, "Turn right onto Observatory Path")
+        instruction.tap()
+        let earlier = app.buttons["map.fullRouteInstruction"]
+        XCTAssertTrue(earlier.waitForExistence(timeout: 5))
+        XCTAssertEqual(earlier.label, "Turn right onto Observatory Path")
+        captureLayout("turn-list-after-jump", app.screenshot())
+        earlier.tap()
+        XCTAssertTrue(app.staticTexts["Earlier on the route"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["directions.jumpPosition"].exists)
+        app.navigationBars["Review turn"].buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(earlier.waitForExistence(timeout: 5))
+        XCTAssertEqual(earlier.label, "Turn right onto Observatory Path")
+        earlier.tap()
+        XCTAssertEqual(XCTWaiter.wait(for: [
+            XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: confirm)
+        ], timeout: 5), .completed)
+        confirm.tap()
+        XCTAssertTrue(instruction.waitForExistence(timeout: 10))
+        XCTAssertEqual(instruction.label, "Turn left onto Riverside Walk")
+    }
+
+    func testDarkAccessibilityFallbackPaused() {
+        checkDarkAccessibilityFallback(large: false)
+    }
+
+    func testDarkAccessibilityFallbackPausedAtLargestText() {
+        checkDarkAccessibilityFallback(large: true)
+    }
+
+    private func checkDarkAccessibilityFallback(large: Bool) {
+        restoreAccessibility = true
+        configureAccessibility(true)
+        launch("paused", large: large, dark: true, fallback: true)
+        reachable("session.stop"); reachable("session.pause")
+        reachable("Route overview")
+        reachable("map.follow")
+        XCTAssertTrue(app.tabBars.buttons["Library"].isHittable, "Native navigation should remain reachable")
+        XCTAssertLessThan(app.buttons["session.pause"].frame.height, 85, "Resume should fit on one line")
+        captureLayout("route-dark-accessibility-overrides", app.screenshot())
+    }
+    private func configureAccessibility(_ enabled: Bool) {
+        let settings = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
+        settings.launch()
+        func backButton() -> XCUIElement {
+            let explicit = settings.buttons["BackButton"]
+            return explicit.exists ? explicit : settings.navigationBars.buttons.firstMatch
+        }
+        for _ in 0..<6 {
+            if settings.navigationBars["Settings"].exists { break }
+            let back = backButton()
+            if back.exists { back.tap() } else { break }
+        }
+        func open(_ label: String) {
+            let text = settings.staticTexts.matching(identifier: label).firstMatch
+            for _ in 0..<7 {
+                if text.exists && text.isHittable { break }
+                settings.swipeUp()
+            }
+            XCTAssertTrue(text.waitForExistence(timeout: 5), "Settings: \(label)")
+            text.tap()
+        }
+        func setSwitch(_ label: String, on page: String) {
+            let control = settings.switches.matching(identifier: label).firstMatch
+            func state() -> Bool? {
+                guard control.exists else { return nil }
+                switch control.value {
+                case let value as String where ["1", "On"].contains(value): return true
+                case let value as String where ["0", "Off"].contains(value): return false
+                case let value as NSNumber where value.doubleValue == 1 || value.doubleValue == 0:
+                    return value.boolValue
+                default: return nil
+                }
+            }
+
+            for attempt in 0..<2 {
+                for _ in 0..<4 {
+                    if control.exists && control.isHittable { break }
+                    settings.swipeUp()
+                }
+                let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                    control.exists && control.isHittable && control.isEnabled && state() != nil
+                }, object: nil)
+                guard XCTWaiter.wait(for: [ready], timeout: 6) == .completed, let current = state() else {
+                    XCTFail("Settings: \(label) switch was unavailable or did not report a readable state")
+                    return
+                }
+                if current == enabled { return }
+
+                // Preferences can expose the native switch or its entire row.
+                let width = control.frame.width
+                if width > 100 && attempt == 0 {
+                    control.coordinate(withNormalizedOffset: CGVector(dx: (width - 26) / width, dy: 0.5)).tap()
+                } else {
+                    control.tap()
+                }
+                let applied = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                    state() == enabled
+                }, object: nil)
+                if XCTWaiter.wait(for: [applied], timeout: 7) == .completed { return }
+                if attempt == 0 {
+                    // Re-read the setting on a freshly opened page before any
+                    // retry. A delayed first tap must not be toggled back off.
+                    backButton().tap()
+                    open(page)
+                }
+            }
+            XCTAssertEqual(state(), enabled, "Settings: \(label) did not reach the requested state")
+        }
+        open("Accessibility")
+        let display = "Display & Text Size"
+        open(display)
+        setSwitch("Reduce Transparency", on: display)
+        setSwitch("Increase Contrast", on: display)
+        backButton().tap()
+        open("Motion")
+        setSwitch("Reduce Motion", on: "Motion")
+        let shot = XCTAttachment(screenshot: settings.screenshot())
+        shot.name = enabled ? "accessibility-settings-enabled" : "accessibility-settings-reset"
+        shot.lifetime = .keepAlways; add(shot)
+        settings.terminate()
+    }
+    func testConnectingIsNotPresentedAsMoving() {
+        launch("connecting")
+        XCTAssertTrue(app.staticTexts["Starting route…"].waitForExistence(timeout: 10))
+        capture("07-connecting-test-only")
+        reachable("session.stop")
+    }
+    func testFailedStateOffersRecovery() {
+        launch("failed", cellular: true)
+        if app.alerts.firstMatch.waitForExistence(timeout: 5) { app.alerts.buttons["OK"].tap() }
+        XCTAssertTrue(app.buttons["Retry connection"].waitForExistence(timeout: 10))
+        reachable("session.stop")
+        capture("08-failed-test-only")
+        let connection = app.buttons["map.connectionStatus"]
+        XCTAssertEqual(connection.label, "Connection lost")
+        connection.tap()
+        let details = app.navigationBars["Connection details"]
+        XCTAssertTrue(details.waitForExistence(timeout: 5))
+        let status = app.descendants(matching: .any)["connection.status"].firstMatch
+        XCTAssertTrue(status.waitForExistence(timeout: 5))
+        XCTAssertTrue([status.label, status.value as? String ?? ""].joined(separator: " ").contains("Connection lost"))
+        XCTAssertFalse(app.descendants(matching: .any)["connection.lastUpdate"].firstMatch.exists)
+        capture("simulated-connection-loss-details")
+        details.buttons["Done"].tap()
+        XCTAssertTrue(details.waitForNonExistence(timeout: 5))
+        let clear = app.buttons["session.stop"]
+        XCTAssertEqual(clear.label, "Stop spoofing")
+        confirmStop()
+        XCTAssertTrue(clear.waitForNonExistence(timeout: 10))
+        XCTAssertFalse(app.alerts["Stop spoofing?"].exists)
+    }
+
+    func testFirstLaunchCanDeferSetupAndSaveASearchedPin() {
+        exerciseFirstLaunchAndPinSearch(large: false)
+    }
+
+    func testFirstLaunchCanDeferSetupAndSaveASearchedPinAtLargestText() {
+        exerciseFirstLaunchAndPinSearch(large: true)
+    }
+
+    private func exerciseFirstLaunchAndPinSearch(large: Bool) {
+        launch("first-launch", large: large, narrow: false)
+        answerWelcomeQuestions(goal: "strictParents", priority: "ease")
+        openMapFromComparison(resumeSetup: !large)
+        openMapSearch()
+        let field = app.textFields["route.searchField"]
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        field.tap()
+        if !app.keyboards.firstMatch.waitForExistence(timeout: 3) { field.tap() }
+        field.typeText("cafe\n")
+
+        let name = "Test cafe result for cafe"
+        let result = app.staticTexts[name]
+        XCTAssertTrue(result.waitForExistence(timeout: 10))
+        XCTAssertTrue(result.isHittable)
+        result.tap()
+        let savePin = app.buttons["Save pin"].firstMatch
+        XCTAssertTrue(savePin.waitForExistence(timeout: 10))
+        savePin.tap()
+
+        let editor = app.descendants(matching: .any)["pin.quickEditor"].firstMatch
+        XCTAssertTrue(editor.waitForExistence(timeout: 10))
+        XCTAssertEqual(app.textFields["Pin name"].value as? String, name)
+        XCTAssertFalse(app.buttons["Search for a location"].exists)
+        XCTAssertFalse(app.buttons["Expand map"].exists)
+        let favorite = app.buttons["pin.favorite"]
+        XCTAssertTrue(favorite.isHittable)
+        favorite.tap()
+        XCTAssertEqual(favorite.value as? String, "1")
+        capture("first-launch-save-searched-pin")
+        editor.buttons["Save"].tap()
+
+        XCTAssertTrue(editor.waitForNonExistence(timeout: 10))
+        // Search now closes before showing the compact pin editor. Saving
+        // should return to the map without requiring another dismissal.
+        XCTAssertTrue(app.buttons["map.whereTo"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.navigationBars["Where to?"].exists)
+        XCTAssertTrue(app.tabBars.buttons["Map"].isSelected)
+        XCTAssertFalse(app.buttons["session.stop"].exists)
+        openLibrary()
+        let savedFavorite = app.buttons[name]
+        XCTAssertTrue(savedFavorite.waitForExistence(timeout: 10))
+        XCTAssertEqual(savedFavorite.value as? String, "Favorite")
+        capture("first-launch-saved-pin-in-library")
+        app.buttons[name].tap()
+        XCTAssertTrue(app.buttons["Teleport"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["session.stop"].exists)
+
+        relaunchWithEverydayData()
+        XCTAssertTrue(app.tabBars.buttons["Library"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["welcome.begin"].exists)
+        openLibrary()
+        XCTAssertTrue(savedFavorite.waitForExistence(timeout: 10))
+        XCTAssertEqual(savedFavorite.value as? String, "Favorite")
+        capture("first-launch-saved-pin-after-relaunch")
+        if !large {
+            app.tabBars.buttons["Settings"].tap()
+            revealLayoutElement(app.buttons["settings.connection"]).tap()
+            XCTAssertTrue(app.navigationBars["Connection"].waitForExistence(timeout: 5))
+            XCTAssertTrue(revealLayoutElement(app.buttons["connection.pairOnDevice"]).isHittable)
+            XCTAssertTrue(revealLayoutElement(app.buttons["connection.importPairing"]).isHittable)
+            capture("first-launch-deferred-pairing-settings")
+            revealLayoutElement(app.buttons["Review setup checklist"]).tap()
+            let close = app.buttons["Close checklist"]
+            XCTAssertTrue(close.waitForExistence(timeout: 10))
+            XCTAssertFalse(app.buttons["welcome.begin"].exists)
+            inspectInitialPairingOptions()
+            close.tap()
+            XCTAssertTrue(app.navigationBars["Connection"].waitForExistence(timeout: 10))
+        }
+    }
+
+    private func answerWelcomeQuestions(goal: String, priority: String) {
+        let next = app.buttons["welcome.continue"]
+        func choose(_ identifier: String) {
+            let row = app.buttons[identifier]
+            let page = app.scrollViews.firstMatch
+            for _ in 0..<5 {
+                if row.isHittable && row.frame.midY < next.frame.minY { break }
+                page.swipeUp()
+            }
+            row.tap()
+            XCTAssertTrue(row.isSelected)
+            XCTAssertTrue(next.isEnabled)
+            next.tap()
+        }
+        assertWelcomePage("intro")
+        app.buttons["welcome.begin"].tap()
+        assertWelcomePage("goal")
+        choose("welcome.goal." + goal)
+        assertWelcomePage("priority")
+        choose("welcome.priority." + priority)
+        assertWelcomePage("map")
+        choose("welcome.map.advanced")
+        assertWelcomePage("comparison")
+    }
+
+    private func openMapFromComparison(resumeSetup: Bool = false) {
+        let setup = app.buttons["welcome.open"]
+        XCTAssertEqual(setup.label, "Continue")
+        XCTAssertTrue(setup.isHittable)
+        setup.tap()
+        let accept = app.buttons["safety.continue"]
+        XCTAssertTrue(accept.waitForExistence(timeout: 5))
+        XCTAssertFalse(accept.isEnabled)
+        app.buttons["safety.acknowledge"].tap()
+        XCTAssertTrue(accept.isEnabled)
+        accept.tap()
+        let later = app.buttons["Set up later"]
+        XCTAssertTrue(later.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Connect your iPhone"].exists)
+        XCTAssertFalse(app.tabBars.buttons["Map"].exists)
+        if resumeSetup {
+            relaunchWithEverydayData()
+            XCTAssertTrue(later.waitForExistence(timeout: 10))
+            XCTAssertFalse(app.buttons["welcome.begin"].exists)
+        }
+        XCTAssertTrue(later.isHittable)
+        captureLayout("first-launch-iphone-setup", app.screenshot())
+        later.tap()
+        let map = app.tabBars.buttons["Map"]
+        XCTAssertTrue(map.waitForExistence(timeout: 10))
+        XCTAssertTrue(map.isSelected)
+        XCTAssertTrue(app.buttons["map.whereTo"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["session.stop"].exists)
+    }
+
+    private func openMapSearch() {
+        app.tabBars.buttons["Map"].tap()
+        let search = app.buttons["map.whereTo"]
+        XCTAssertTrue(search.waitForExistence(timeout: 10))
+        search.tap()
+    }
+
+    private func inspectInitialPairingOptions() {
+        let wifi = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "Wi-Fi")).firstMatch
+        let vpn = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "LocalDevVPN")).firstMatch
+        let notPaired = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Not paired")).firstMatch
+        XCTAssertTrue(wifi.waitForExistence(timeout: 10))
+        XCTAssertTrue(vpn.exists)
+        XCTAssertTrue(notPaired.exists)
+
+        let checklist = app.scrollViews.firstMatch
+        let options = checklist.buttons["Pairing options"]
+        if !options.isHittable { checklist.swipeUp() }
+        XCTAssertTrue(options.isHittable)
+        options.tap()
+
+        let importPairing = checklist.buttons["Import pairing file"].firstMatch
+        XCTAssertTrue(checklist.buttons["Paste pairing file"].waitForExistence(timeout: 10))
+        if !importPairing.isHittable { checklist.swipeUp() }
+        XCTAssertTrue(importPairing.isHittable)
+        capture("first-launch-pairing-options")
+        importPairing.tap()
+
+        let cancelFiles = app.navigationBars["FullDocumentManagerViewControllerNavigationBar"].buttons["Cancel"]
+        XCTAssertTrue(cancelFiles.waitForExistence(timeout: 25))
+        capture("first-launch-pairing-file-picker")
+        cancelFiles.tap()
+
+        XCTAssertTrue(cancelFiles.waitForNonExistence(timeout: 10))
+        XCTAssertTrue(options.waitForExistence(timeout: 10))
+        XCTAssertTrue(notPaired.exists)
+        XCTAssertFalse(app.buttons["Open map"].exists)
+    }
+
+    private func relaunchWithEverydayData() {
+        app.terminate()
+        app.launchArguments.append("--preserve-everyday-test-data")
+        app.launch()
+        XCTAssertTrue(app.staticTexts["validation.banner"].waitForExistence(timeout: 20))
+    }
+
+    func testSearchSubmitFailureAndRetry() {
+        launch("search")
+        let field = app.textFields["route.searchField"]
+        XCTAssertTrue(field.waitForExistence(timeout: 10)); field.tap(); field.typeText("retry\n")
+        XCTAssertTrue(app.staticTexts["You’re offline. Reconnect to search the map."].waitForExistence(timeout: 10))
+        capture("09-search-failed")
+        app.buttons["Search for “retry”"].tap()
+        XCTAssertTrue(app.staticTexts["Test cafe result for retry"].waitForExistence(timeout: 10))
+        capture("10-search-retried")
+    }
+
+    func testRepeatedPlaceSearchReusesProviderResponse() {
+        launch("search-cache", narrow: false)
+        let field = app.textFields["route.searchField"]
+        func enter(_ text: String) {
+            if app.buttons["Clear search"].exists { app.buttons["Clear search"].tap() }
+            field.tap()
+            field.typeText(text)
+        }
+        func expectResult(_ call: Int) {
+            let result = app.buttons["placeSearch.result"].firstMatch
+            XCTAssertTrue(result.waitForExistence(timeout: 10))
+            XCTAssertTrue(result.label.contains("Cache probe provider call \(call)"), result.label)
+        }
+        enter("cache probe\n")
+        expectResult(1)
+        enter("different\n")
+        XCTAssertTrue(app.staticTexts["Test cafe result for different"].waitForExistence(timeout: 10))
+        enter("CACHE PROBE\n")
+        expectResult(1)
+
+        for _ in 0..<2 {
+            enter("cache hint")
+            let suggestion = app.buttons["placeSearch.suggestion"].firstMatch
+            XCTAssertTrue(suggestion.waitForExistence(timeout: 10))
+            suggestion.tap()
+            let close = app.buttons["Close place actions"]
+            XCTAssertTrue(close.waitForExistence(timeout: 10))
+            let title = app.staticTexts["Cache probe provider call 2"]
+            XCTAssertTrue(title.exists, app.debugDescription)
+            close.tap()
+            XCTAssertTrue(close.waitForNonExistence(timeout: 5))
+        }
+        app.buttons["Read search count"].tap()
+        let calls = app.staticTexts["validation.searchProviderCount"]
+        XCTAssertEqual(calls.label, "2", app.debugDescription)
+        print("PLACE_SEARCH_CACHE counted_provider_starts=\(calls.label) submitted_selections=2 suggestion_selections=2")
+        XCTAssertFalse(app.buttons["session.stop"].exists)
+    }
+
+    func testSuggestionResolutionKeepsRowsInPlace() {
+        launch("first-launch", narrow: false)
+        answerWelcomeQuestions(goal: "strictParents", priority: "ease")
+        openMapFromComparison()
+        openMapSearch()
+        let field = app.textFields["route.searchField"]
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        field.tap()
+        field.typeText("suggested")
+        let rows = app.buttons.matching(identifier: "placeSearch.suggestion")
+        let slow = rows.element(boundBy: 0)
+        let cafe = rows.element(boundBy: 1)
+        XCTAssertTrue(cafe.waitForExistence(timeout: 5))
+        let before = cafe.frame
+        slow.tap()
+        XCTAssertTrue(app.buttons["Cancel search"].waitForExistence(timeout: 5))
+        XCTAssertEqual(cafe.frame.midY, before.midY, accuracy: 2)
+        cafe.tap()
+        XCTAssertTrue(app.buttons["placeSearch.showPin"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["placeSearch.planRoute"].exists)
+        XCTAssertTrue(app.buttons["placeSearch.savePin"].exists)
+        app.buttons["placeSearch.showPin"].tap()
+        XCTAssertTrue(app.buttons["Teleport"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["session.stop"].exists)
+    }
+    func testSearchCancellationRejectsLateResults() {
+        launch("search")
+        let field = app.textFields["route.searchField"]
+        XCTAssertTrue(field.waitForExistence(timeout: 10)); field.tap(); field.typeText("slow\n")
+        XCTAssertTrue(app.buttons["Cancel search"].waitForExistence(timeout: 5))
+        app.buttons["Cancel search"].tap()
+        app.buttons["Clear search"].tap(); field.tap(); field.typeText("cafe\n")
+        XCTAssertTrue(app.staticTexts["Test cafe result for cafe"].waitForExistence(timeout: 10))
+        let obsolete = app.staticTexts["OBSOLETE TEST RESULT"]
+        XCTAssertFalse(obsolete.waitForExistence(timeout: 4))
+        capture("11-search-cancelled-late-response-discarded")
+    }
+    func testSearchDismissalAndForegroundInterruption() {
+        launch("search")
+        let field = app.textFields["route.searchField"]
+        XCTAssertTrue(field.waitForExistence(timeout: 10)); field.tap(); field.typeText("slow\n")
+        app.buttons["Cancel"].tap()
+        XCTAssertFalse(field.exists)
+        XCUIDevice.shared.press(.home); app.activate()
+        XCTAssertTrue(app.staticTexts["validation.banner"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.staticTexts["OBSOLETE TEST RESULT"].waitForExistence(timeout: 4))
+        capture("12-search-dismissed-and-resumed")
+    }
+    func testSearchInterruptedWhilePendingThenReplaced() {
+        launch("search")
+        let field = app.textFields["route.searchField"]
+        XCTAssertTrue(field.waitForExistence(timeout: 10)); field.tap(); field.typeText("slow\n")
+        XCTAssertTrue(app.buttons["Cancel search"].waitForExistence(timeout: 5))
+        XCUIDevice.shared.press(.home); app.activate()
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        app.buttons["Clear search"].tap(); field.tap(); field.typeText("cafe\n")
+        XCTAssertTrue(app.staticTexts["Test cafe result for cafe"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.staticTexts["OBSOLETE TEST RESULT"].waitForExistence(timeout: 4))
+        capture("15-search-background-interruption-replaced")
+    }
+    func testLibraryEmptyState() {
+        launch("empty")
+        openLibrary()
+        assertEmptyFavorites()
+        capture("13-library-empty")
+
+        let add = app.buttons["library.add.favorites"]
+        add.tap()
+        let addPin = app.buttons["Add favorite pin"]
+        XCTAssertTrue(addPin.waitForExistence(timeout: 5))
+        addPin.tap()
+        let pinEditor = app.navigationBars["Save pin"]
+        XCTAssertTrue(pinEditor.waitForExistence(timeout: 10))
+        XCTAssertEqual(app.switches["Add to Favorites"].value as? String, "1")
+        pinEditor.buttons["Cancel"].tap()
+        XCTAssertTrue(pinEditor.waitForNonExistence(timeout: 5))
+
+        add.tap()
+        app.buttons["Create a route"].tap()
+        let planner = app.navigationBars["Plan a route"]
+        XCTAssertTrue(planner.waitForExistence(timeout: 10))
+        planner.buttons["Cancel"].tap()
+        XCTAssertTrue(planner.waitForNonExistence(timeout: 5))
+    }
+    func testLibraryLongNamesLargeDark() {
+        launch("idle", large: true, dark: true, fallback: true)
+        openLibrary()
+        let longItem = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Test botanical garden'")).firstMatch
+        XCTAssertTrue(longItem.waitForExistence(timeout: 10))
+        XCTAssertGreaterThan(longItem.frame.width, 180)
+        capture("14-library-long-names-largest-text")
+        app.descendants(matching: .any).matching(identifier: "library.category").firstMatch.tap()
+        app.buttons["Routes"].tap()
+        XCTAssertTrue(longItem.waitForExistence(timeout: 10))
+        XCTAssertGreaterThan(longItem.frame.width, 180)
+        // The Create route row can fill the initial viewport at maximum text.
+        // Bring the saved route itself into view before accepting its screenshot.
+        for _ in 0..<4 {
+            if longItem.isHittable && longItem.frame.minY < 300 { break }
+            app.collectionViews.firstMatch.swipeUp()
+        }
+        XCTAssertTrue(longItem.isHittable)
+        capture("14b-library-long-route-largest-text")
+    }
+    private func openLibrary() {
+        app.tabBars.buttons["Library"].tap()
+    }
+}
+
+extension ElsepinFlowUITests {
+    func testMinimizeSwitchComesBeforePresetAndAppearanceCardOpensAtOuterEdge() {
+        launch("home-solid-pin-layout", narrow: false)
+        app.tabBars.buttons["Settings"].tap()
+        let card = revealLayoutElement(app.buttons["settings.appearance"], towardTop: true)
+        let appearance = app.navigationBars["Appearance"]
+        XCTAssertGreaterThanOrEqual(card.frame.height, 44)
+        XCTAssertFalse(app.buttons["settings.minimize.toggle"].exists)
+        card.coordinate(withNormalizedOffset: CGVector(dx: 0.94, dy: 0.5)).tap()
+        XCTAssertTrue(appearance.waitForExistence(timeout: 5))
+        appearance.buttons.firstMatch.tap()
+
+        let row = revealLayoutElement(app.buttons["settings.minimize"])
+        XCTAssertEqual(row.value as? String, "Off")
+        let enabled = openMinimizeSettings()
+        let preset = app.buttons["mapInterface.preset"]
+        XCTAssertTrue(preset.isHittable)
+        XCTAssertLessThanOrEqual(enabled.frame.maxY, preset.frame.minY + 1)
+        setMinimizeEnabled(true, using: enabled)
+        app.navigationBars["Minimize UI"].buttons.firstMatch.tap()
+        XCTAssertEqual(revealLayoutElement(row).value as? String, "On")
+
+        setMinimizeEnabled(false, using: openMinimizeSettings())
+        app.navigationBars["Minimize UI"].buttons.firstMatch.tap()
+        XCTAssertEqual(revealLayoutElement(row).value as? String, "Off")
+    }
+
+    func testPanelShortcutsReorderAndRemoveWithoutPersistentDeleteButtons() {
+        launch("home-solid", narrow: false)
+        app.tabBars.buttons["Settings"].tap()
+        revealLayoutElement(app.buttons["Panel shortcuts"]).tap()
+        let navigation = app.navigationBars["Panel shortcuts"]
+        XCTAssertTrue(navigation.waitForExistence(timeout: 5))
+
+        XCTAssertFalse(app.descendants(matching: .any)["panelShortcuts.current.saved"].firstMatch.exists)
+        app.buttons["Speed"].tap()
+        let speed = app.descendants(matching: .any)["panelShortcuts.current.speed"].firstMatch
+        let joystick = app.descendants(matching: .any)["panelShortcuts.current.joystick"].firstMatch
+        func assertNoDeleteControls() {
+            let deletes = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@ OR label BEGINSWITH %@",
+                                                            "Delete", "Remove"))
+            XCTAssertFalse(deletes.firstMatch.exists)
+        }
+        XCTAssertTrue(speed.isHittable)
+        XCTAssertTrue(joystick.isHittable)
+        XCTAssertLessThan(joystick.frame.midY, speed.frame.midY)
+        assertNoDeleteControls()
+
+        navigation.buttons["Edit"].tap()
+        XCTAssertTrue(navigation.buttons["Done"].waitForExistence(timeout: 5))
+        assertNoDeleteControls()
+        let reorder = app.buttons.matching(NSPredicate(format: "label BEGINSWITH[c] %@ AND label CONTAINS[c] %@",
+                                                        "Reorder", "Joystick")).firstMatch
+        XCTAssertTrue(reorder.waitForExistence(timeout: 5))
+        let belowSpeed = speed.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.95))
+        reorder.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            .press(forDuration: 0.3, thenDragTo: belowSpeed)
+        navigation.buttons["Done"].tap()
+        XCTAssertLessThan(speed.frame.midY, joystick.frame.midY)
+
+        speed.swipeLeft()
+        let remove = app.buttons["Remove"]
+        if remove.exists { remove.tap() }
+        XCTAssertTrue(speed.waitForNonExistence(timeout: 5))
+        joystick.swipeLeft()
+        XCTAssertFalse(remove.exists)
+        XCTAssertTrue(joystick.isHittable)
+    }
+
+    @discardableResult
+    private func openMinimizeSettings() -> XCUIElement {
+        let navigation = app.navigationBars["Minimize UI"]
+        if !navigation.exists { revealLayoutElement(app.buttons["settings.minimize"]).tap() }
+        XCTAssertTrue(navigation.waitForExistence(timeout: 5))
+        return revealLayoutElement(app.switches["mapInterface.enabled"], towardTop: true)
+    }
+
+    private func setMinimizeEnabled(_ enabled: Bool, using toggle: XCUIElement) {
+        let value = enabled ? "1" : "0"
+        if toggle.value as? String != value {
+            toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+        }
+        XCTAssertEqual(toggle.value as? String, value)
+    }
+
+    func testMinimalMapRetainsActiveRouteStatusPauseAndStopAndRestoresTools() {
+        launch("moving", narrow: false, cellular: false)
+        let map = app.tabBars.buttons["Map"]
+        let following = app.staticTexts["Following route"]
+        let directions = app.buttons["map.routeInstruction"]
+        let options = app.buttons["Map options"]
+        let follow = app.buttons["map.follow"]
+        let status = app.descendants(matching: .any).matching(identifier: "map.connectionStatus").firstMatch
+        XCTAssertTrue(following.waitForExistence(timeout: 10))
+        XCTAssertTrue(directions.isHittable)
+        XCTAssertTrue(options.isHittable)
+        XCTAssertTrue(follow.isHittable)
+
+        app.tabBars.buttons["Settings"].tap()
+        setMinimizeEnabled(true, using: openMinimizeSettings())
+        map.tap()
+        XCTAssertTrue(directions.waitForNonExistence(timeout: 5))
+        XCTAssertFalse(options.exists)
+        XCTAssertFalse(follow.exists)
+        let connected = NSPredicate(format: "label == %@", "Location update sent")
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: connected, object: status)],
+                                      timeout: 5), .completed)
+        XCTAssertTrue(status.isHittable)
+        reachable("session.pause")
+        reachable("session.stop")
+        capture("minimal-map-active-route")
+
+        app.buttons["session.pause"].tap()
+        let resume = app.buttons.matching(NSPredicate(format: "identifier == 'session.pause' AND label CONTAINS 'Resume'")).firstMatch
+        XCTAssertTrue(resume.waitForExistence(timeout: 10))
+        resume.tap()
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier == 'session.pause' AND label CONTAINS 'Pause'"))
+            .firstMatch.waitForExistence(timeout: 10))
+
+        app.tabBars.buttons["Settings"].tap()
+        let enabled = openMinimizeSettings()
+        XCTAssertEqual(enabled.value as? String, "1")
+        setMinimizeEnabled(false, using: enabled)
+        map.tap()
+        XCTAssertTrue(directions.waitForExistence(timeout: 5))
+        XCTAssertTrue(options.isHittable)
+        XCTAssertTrue(follow.isHittable)
+
+        app.tabBars.buttons["Settings"].tap()
+        setMinimizeEnabled(true, using: openMinimizeSettings())
+        map.tap()
+        XCTAssertTrue(directions.waitForNonExistence(timeout: 5))
+        confirmStop()
+        XCTAssertTrue(app.buttons["session.stop"].waitForNonExistence(timeout: 10))
+    }
+
+    func testSimpleMapPreviewDismissAndAdvancedToolsStayOutOfTheWay() {
+        launch("home-solid-pin-layout", narrow: true)
+        openInterfaceScale()
+        let viewPicker = app.segmentedControls["appearance.mapView"]
+        XCTAssertTrue(revealLayoutElement(viewPicker, towardTop: true).waitForExistence(timeout: 5))
+        XCTAssertTrue(viewPicker.buttons["Advanced"].isSelected, "Advanced stays the conservative default")
+        viewPicker.buttons["Simple"].tap()
+        XCTAssertTrue(viewPicker.buttons["Simple"].isSelected)
+        captureLayout("simple-map-appearance-picker", app.screenshot())
+
+        let map = app.tabBars.buttons["Map"]
+        map.tap()
+        XCTAssertTrue(app.staticTexts["Tap the map to choose a place."].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["map.whereTo"].isHittable)
+        XCTAssertTrue(app.buttons["map.follow"].isHittable)
+        XCTAssertFalse(app.buttons["Map options"].exists, "Simple must not expose the advanced tool rail")
+        XCTAssertFalse(app.buttons["map.favorite"].exists)
+        captureLayout("simple-map-idle", app.screenshot())
+
+        // This validation control uses the same explicit pin-selection path as
+        // a map tap. Selection must preview only: no movement command.
+        app.buttons["Select short address"].tap()
+        let card = app.descendants(matching: .any)["simple.placeCard"].firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["simple.teleport"].isHittable)
+        XCTAssertTrue(app.buttons["simple.route"].isHittable)
+        XCTAssertFalse(app.buttons["session.stop"].exists)
+        XCTAssertFalse(app.buttons["Teleport"].exists, "The advanced tray action must not duplicate the card")
+        XCTAssertFalse(app.staticTexts["simple.coordinates"].exists)
+        XCTAssertLessThan(app.buttons["simple.route"].frame.midX, app.buttons["simple.teleport"].frame.midX)
+        captureLayout("simple-map-place-card", app.screenshot())
+
+        app.buttons["simple.dismiss"].tap()
+        XCTAssertTrue(card.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Tap the map to choose a place."].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["session.stop"].exists)
+
+        // Search reaches the same card, not the advanced action panel. The
+        // validation banner covers the button's center, so tap its lower edge.
+        let searchButton = app.buttons["map.whereTo"]
+        XCTAssertTrue(searchButton.waitForExistence(timeout: 5))
+        searchButton.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.9)).tap()
+        let query = app.textFields["route.searchField"]
+        XCTAssertTrue(query.waitForExistence(timeout: 5))
+        query.tap()
+        query.typeText("cafe\n")
+        let result = app.staticTexts["Test cafe result for cafe"]
+        XCTAssertTrue(result.waitForExistence(timeout: 10))
+        result.tap()
+        XCTAssertTrue(card.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["Show pin"].exists)
+        XCTAssertFalse(app.buttons["session.stop"].exists)
+        captureLayout("simple-map-search-card", app.screenshot())
+
+        // Save pin opens the compact naming card without losing the preview.
+        app.buttons["simple.save"].tap()
+        let quickEditor = app.descendants(matching: .any)["pin.quickEditor"].firstMatch
+        XCTAssertTrue(quickEditor.waitForExistence(timeout: 5))
+        XCTAssertTrue((app.textFields["Pin name"].value as? String)?.isEmpty == false)
+        XCTAssertTrue(app.buttons["pin.save"].isEnabled)
+        app.buttons["pin.cancel"].tap()
+        XCTAssertTrue(quickEditor.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(card.waitForExistence(timeout: 5), "Cancel keeps the selected place")
+
+        // This fixture has no device fix or held origin. A silent return is a failure.
+        app.buttons["simple.route"].tap()
+        XCTAssertTrue(app.navigationBars["Plan a route"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.descendants(matching: .any)["simple.routePreview"].firstMatch.exists)
+        captureLayout("simple-map-missing-origin", app.screenshot())
+        XCTAssertFalse(app.buttons["session.stop"].exists, "Route here must not start movement")
+
+        // The view choice persists. Existing saved presets stay untouched
+        // (covered by the portable preference tests).
+        app.terminate()
+        app.launchArguments.append("--preserve-map-interface")
+        app.launch()
+        XCTAssertTrue(app.staticTexts["validation.banner"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.staticTexts["Tap the map to choose a place."].waitForExistence(timeout: 10))
+        openInterfaceScale()
+        XCTAssertTrue(app.segmentedControls["appearance.mapView"].buttons["Simple"].isSelected)
+        // Leave the shared simulator in the default Advanced view for later tests.
+        app.segmentedControls["appearance.mapView"].buttons["Advanced"].tap()
+    }
+
+    private func selectSimpleView() {
+        openInterfaceScale()
+        let picker = revealLayoutElement(app.segmentedControls["appearance.mapView"], towardTop: true)
+        picker.buttons["Simple"].tap()
+        app.tabBars.buttons["Map"].tap()
+        XCTAssertTrue(app.staticTexts["Tap the map to choose a place."].waitForExistence(timeout: 5))
+    }
+
+    func testSimplePreviewRejectsLateDirectionsAndKeepsStop() {
+        launch("home-simple-preview", dark: true, narrow: false, cellular: false)
+        selectSimpleView()
+        app.buttons["Origin"].tap()
+        app.buttons["simple.teleport"].tap()
+        let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons["Allow"]
+        if allow.waitForExistence(timeout: 3) { allow.tap() }
+        let holding = app.descendants(matching: .any)["simple.holdingCard"].firstMatch
+        XCTAssertTrue(holding.waitForExistence(timeout: 10))
+        let preview = app.descendants(matching: .any)["simple.routePreview"].firstMatch
+        let route = app.buttons["simple.route"]
+        let finish = app.buttons["Return route"]
+        func begin() {
+            app.buttons["Point A"].tap()
+            XCTAssertTrue(route.waitForExistence(timeout: 5))
+            route.tap()
+            XCTAssertTrue(finish.waitForExistence(timeout: 5))
+        }
+        begin()
+        app.buttons["simple.dismiss"].tap()
+        finish.tap()
+        XCTAssertTrue(holding.waitForExistence(timeout: 5))
+        XCTAssertFalse(preview.exists)
+
+        begin()
+        app.buttons["Point B"].tap()
+        app.buttons["Fail route"].tap()
+        XCTAssertTrue(finish.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(route.isHittable)
+        XCTAssertFalse(app.navigationBars["Plan a route"].exists)
+
+        route.tap()
+        XCTAssertTrue(finish.waitForExistence(timeout: 5))
+        finish.tap()
+        XCTAssertTrue(preview.waitForExistence(timeout: 10))
+        XCTAssertEqual(app.buttons["route.preparedName"].label, "Point B")
+        XCTAssertTrue(app.buttons["Start route"].isHittable)
+        XCTAssertTrue(app.buttons["Discard route preview"].isHittable)
+        reachable("session.stop")
+        XCTAssertFalse(app.buttons["session.pause"].exists)
+        captureLayout("simple-map-held-route-preview", app.screenshot())
+        confirmStop()
+        XCTAssertTrue(app.buttons["session.stop"].waitForNonExistence(timeout: 10))
+    }
+
+    private func saveAndReadPin(_ name: String, coordinates: String, evidence: String) {
+        let editor = app.descendants(matching: .any)["pin.quickEditor"].firstMatch
+        XCTAssertTrue(editor.waitForExistence(timeout: 10))
+        XCTAssertEqual(app.textFields["Pin name"].value as? String, name)
+        XCTAssertFalse(app.staticTexts[coordinates].exists)
+        XCTAssertFalse(app.staticTexts["name.limit"].exists)
+        captureLayout(evidence, app.screenshot())
+        app.buttons["pin.save"].tap()
+        XCTAssertTrue(editor.waitForNonExistence(timeout: 5))
+    }
+
+    private func verifyPinOnDisk(_ expected: String) {
+        app.terminate()
+        app.launchArguments.append("--read-saved-pins")
+        app.launch()
+        let stored = app.staticTexts["validation.storedPins"]
+        XCTAssertTrue(stored.waitForExistence(timeout: 10))
+        XCTAssertEqual(stored.label, expected)
+    }
+
+    func testCoordinatesRequireExplicitOptIn() {
+        launch("home-solid-pin-layout", narrow: false)
+        openInterfaceScale()
+        let picker = revealLayoutElement(app.segmentedControls["appearance.mapView"], towardTop: true)
+        picker.buttons["Simple"].tap()
+        let toggle = revealLayoutElement(app.switches["appearance.showCoordinates"])
+        XCTAssertEqual(toggle.value as? String, "0")
+        toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+        XCTAssertEqual(toggle.value as? String, "1")
+        app.tabBars.buttons["Map"].tap()
+        app.buttons["Select short address"].tap()
+        XCTAssertTrue(app.staticTexts["simple.coordinates"].waitForExistence(timeout: 5))
+        app.buttons["simple.save"].tap()
+        XCTAssertTrue(app.staticTexts["pin.coordinates"].waitForExistence(timeout: 5))
+        captureLayout("pin-opt-in-coordinates", app.screenshot())
+        app.buttons["pin.cancel"].tap()
+    }
+
+    func testSimpleMapSavesPinAtSelectedLocation() {
+        launch("home-solid-pin-layout", narrow: false)
+        selectSimpleView()
+        app.buttons["Select short address"].tap()
+        app.buttons["simple.save"].tap()
+        saveAndReadPin("Oak entrance", coordinates: "40.76800, -73.98100", evidence: "simple-save-pin")
+        XCTAssertFalse(app.buttons["session.stop"].exists)
+        verifyPinOnDisk("Oak entrance 40.76800, -73.98100")
+    }
+
+    func testAlongRouteSavePinPreservesRouteAndLocation() {
+        launch("route-search-coverage", narrow: false, routeBrowserFixture: true)
+        let pause = app.buttons["session.pause"]
+        XCTAssertTrue(pause.waitForExistence(timeout: 10))
+        pause.tap()
+        app.buttons["validation.routeBrowser"].tap()
+        app.buttons["Coffee"].tap()
+        let result = app.buttons.matching(identifier: "routeSearch.result")
+            .matching(NSPredicate(format: "label CONTAINS 'Middle cafe'")).firstMatch
+        XCTAssertTrue(result.waitForExistence(timeout: 10))
+        result.tap()
+        app.buttons["routeSearch.savePin"].firstMatch.tap()
+        saveAndReadPin("Middle cafe", coordinates: "40.76200, -73.79100", evidence: "along-route-save-pin")
+        XCTAssertTrue(pause.waitForExistence(timeout: 5))
+        XCTAssertTrue(pause.label.contains("Resume"))
+        XCTAssertFalse(app.buttons["Hold location and add stop"].exists)
+        confirmStop()
+        XCTAssertTrue(app.buttons["session.stop"].waitForNonExistence(timeout: 10))
+        verifyPinOnDisk("Middle cafe 40.76200, -73.79100")
+    }
+
+    func testCompactPhoneSavePinKeepsFieldsAndActionsAboveKeyboard() {
+        launch("home-solid-pin-layout", narrow: true)
+        app.buttons["Select short address"].tap()
+        let star = app.buttons["simple.save"]
+        XCTAssertTrue(star.waitForExistence(timeout: 10))
+        star.tap()
+        let editor = app.descendants(matching: .any)["pin.quickEditor"].firstMatch
+        XCTAssertTrue(editor.waitForExistence(timeout: 5))
+        let window = app.windows.firstMatch
+        let card = app.descendants(matching: .any)["pin.card"].firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: 5), "Save pin must present a compact card")
+        XCTAssertLessThanOrEqual(card.frame.height, window.frame.height * 0.35,
+            "Save pin must stay about a quarter of the screen")
+        XCTAssertGreaterThan(card.frame.minY, window.frame.height * 0.2,
+            "The map must remain visible above the card")
+        XCTAssertTrue(app.buttons["pin.save"].isHittable)
+        XCTAssertTrue(app.buttons["pin.cancel"].isHittable)
+        let pinName = app.textFields["Pin name"]
+        XCTAssertEqual(pinName.value as? String, "Oak entrance")
+        pinName.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(pinName.isHittable)
+        XCTAssertTrue(app.buttons["pin.favorite"].isHittable)
+        XCTAssertTrue(app.buttons["pin.save"].isHittable && app.buttons["pin.save"].isEnabled)
+        captureLayout("compact-save-pin-keyboard", app.screenshot())
+        app.buttons["pin.cancel"].tap()
+        XCTAssertTrue(editor.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["session.stop"].waitForNonExistence(timeout: 2))
+        XCTAssertTrue(star.isHittable)
+        star.tap()
+        XCTAssertTrue(card.waitForExistence(timeout: 5))
+        let handle = card.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.03))
+        let partial = handle.withOffset(CGVector(dx: 0, dy: card.frame.height * 0.28))
+        handle.press(forDuration: 0.15, thenDragTo: partial, withVelocity: .slow, thenHoldForDuration: 0.3)
+        XCTAssertTrue(editor.exists)
+        XCTAssertEqual(pinName.value as? String, "Oak entrance")
+        handle.press(forDuration: 0.1, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.99)))
+        XCTAssertTrue(editor.waitForNonExistence(timeout: 5))
+        expectFavoriteValue("Not favorited", on: star)
+    }
+
+    func testSimpleMapKeepsPausedRoutePauseAndStopThroughViewSwitches() {
+        launch("paused", narrow: false, cellular: false)
+        openInterfaceScale()
+        let viewPicker = revealLayoutElement(app.segmentedControls["appearance.mapView"], towardTop: true)
+        viewPicker.buttons["Simple"].tap()
+        let map = app.tabBars.buttons["Map"]
+        map.tap()
+
+        let pause = app.buttons["session.pause"]
+        XCTAssertTrue(pause.waitForExistence(timeout: 10))
+        reachable("session.pause")
+        reachable("session.stop")
+        assertDirectionsOnly()
+        XCTAssertFalse(app.buttons["route.targetSpeed"].exists)
+        reachable("route.actions")
+        XCTAssertTrue(app.buttons["route.destinationName"].isHittable)
+        captureLayout("simple-map-active-route", app.screenshot())
+
+        // Switch to Advanced and back without ending the route.
+        openInterfaceScale()
+        app.segmentedControls["appearance.mapView"].buttons["Advanced"].tap()
+        map.tap()
+        XCTAssertTrue(app.buttons["map.follow"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["route.targetSpeed"].isHittable)
+        reachable("route.actions")
+        reachable("session.pause")
+        reachable("session.stop")
+        XCTAssertFalse(app.descendants(matching: .any)["simple.placeCard"].firstMatch.exists)
+
+        openInterfaceScale()
+        app.segmentedControls["appearance.mapView"].buttons["Simple"].tap()
+        map.tap()
+        reachable("session.pause")
+        reachable("session.stop")
+
+        confirmStop()
+        XCTAssertTrue(app.buttons["session.stop"].waitForNonExistence(timeout: 10))
+    }
+
+    func testCompactRouteDestinationNameIsOneLineAndOpensFullDetails() {
+        launch("moving", narrow: false, cellular: false)
+        let name = app.buttons["route.destinationName"]
+        XCTAssertTrue(name.waitForExistence(timeout: 15))
+        let full = name.label
+        XCTAssertFalse(full.isEmpty)
+        XCTAssertLessThanOrEqual(name.frame.height, 30,
+            "A compact destination label keeps the card's usual one-line height")
+        XCTAssertGreaterThan(name.frame.width, 60, "The label keeps its neighboring buttons")
+        XCTAssertTrue(app.buttons["session.pause"].exists)
+        XCTAssertTrue(app.buttons["session.stop"].exists)
+        captureLayout("compact-route-name-one-line", app.screenshot())
+
+        name.tap()
+        XCTAssertTrue(app.navigationBars["Your route"].waitForExistence(timeout: 10),
+                      "Tapping the name opens details without starting, editing or stopping the route")
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", full)).firstMatch.exists,
+                      "The full unabridged name remains available in details")
+        captureLayout("compact-route-name-details", app.screenshot())
+    }
+
+    func testCustomMinimizedMapPresetRetainsSelectedMapOptionsAfterRelaunch() {
+        launch("home-solid-pin-layout", narrow: false)
+        app.tabBars.buttons["Settings"].tap()
+        revealLayoutElement(app.buttons["settings.minimize"]).tap()
+        let name = "Map options only"
+        revealLayoutElement(app.buttons["mapInterface.newPreset"], towardTop: true).tap()
+        let alert = app.alerts["New preset"]
+        XCTAssertTrue(alert.waitForExistence(timeout: 5))
+        XCTAssertEqual(alert.textFields.count, 1)
+        let nameField = alert.textFields.firstMatch
+        XCTAssertTrue(nameField.isHittable)
+        nameField.tap()
+        nameField.typeText(name)
+        alert.buttons["Create"].tap()
+        XCTAssertTrue(alert.waitForNonExistence(timeout: 5))
+        let group = app.descendants(matching: .any).matching(identifier: "mapInterface.group.tools").firstMatch
+        revealLayoutElement(group).tap()
+        let layers = revealLayoutElement(app.switches["mapInterface.option.layers"])
+        XCTAssertEqual(layers.value as? String, "0")
+        layers.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+        XCTAssertEqual(layers.value as? String, "1")
+        let enabled = revealLayoutElement(app.switches["mapInterface.enabled"], towardTop: true)
+        XCTAssertEqual(enabled.value as? String, "0")
+        enabled.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+
+        let map = app.tabBars.buttons["Map"]
+        func assertOnlyMapOptions() {
+            XCTAssertTrue(map.waitForExistence(timeout: 10))
+            if !map.isSelected { map.tap() }
+            reachable("Map options")
+            XCTAssertFalse(app.buttons["map.follow"].exists)
+            XCTAssertFalse(app.buttons["map.whereTo"].exists)
+            app.buttons["Map options"].tap()
+            let standard = app.buttons["Standard"]
+            XCTAssertTrue(standard.waitForExistence(timeout: 5))
+            standard.tap()
+            XCTAssertTrue(app.buttons["Map options"].isHittable)
+        }
+        assertOnlyMapOptions()
+
+        app.terminate()
+        app.launchArguments.append("--preserve-map-interface")
+        app.launch()
+        XCTAssertTrue(app.staticTexts["validation.banner"].waitForExistence(timeout: 20))
+        assertOnlyMapOptions()
+        app.tabBars.buttons["Settings"].tap()
+        revealLayoutElement(app.buttons["settings.minimize"]).tap()
+        let preset = revealLayoutElement(app.buttons["mapInterface.preset"], towardTop: true)
+        XCTAssertTrue(preset.label.contains(name) || (preset.value as? String) == name)
+    }
+
+    func testMinimizeHelpIsSeparateAndOverviewOnlyWorksOnPreparedRoute() {
+        launch("route-reconnect", narrow: false)
+        app.tabBars.buttons["Settings"].tap()
+        setMinimizeEnabled(true, using: openMinimizeSettings())
+        let camera = app.descendants(matching: .any)["mapInterface.group.camera"].firstMatch
+        revealLayoutElement(camera).tap()
+        let overview = revealLayoutElement(app.switches["mapInterface.option.overview"])
+        let overviewHelp = revealLayoutElement(app.buttons["mapInterface.help.overview"])
+        XCTAssertEqual(overview.value as? String, "0")
+        XCTAssertGreaterThanOrEqual(overviewHelp.frame.width, 44)
+        XCTAssertGreaterThanOrEqual(overviewHelp.frame.height, 44)
+        XCTAssertFalse(overviewHelp.frame.intersects(overview.frame))
+        overviewHelp.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+        let explanation = app.alerts["Route overview"]
+        XCTAssertTrue(explanation.waitForExistence(timeout: 5))
+        explanation.buttons["OK"].tap()
+        XCTAssertEqual(overview.value as? String, "0")
+        overview.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+        XCTAssertEqual(overview.value as? String, "1")
+
+        let jumps = app.descendants(matching: .any)["mapInterface.group.jumps"].firstMatch
+        revealLayoutElement(jumps).tap()
+        let jump = revealLayoutElement(app.switches["mapInterface.option.jump"])
+        revealLayoutElement(app.buttons["mapInterface.help.jump"]).tap()
+        let jumpHelp = app.alerts["Jump and undo"]
+        XCTAssertTrue(jumpHelp.waitForExistence(timeout: 5))
+        let window = jumpHelp.staticTexts.matching(NSPredicate(
+            format: "label CONTAINS[c] %@ OR label CONTAINS[c] %@", "10 seconds", "ten seconds"
+        )).firstMatch
+        XCTAssertTrue(window.exists)
+        jumpHelp.buttons["OK"].tap()
+        XCTAssertEqual(jump.value as? String, "0")
+
+        XCTAssertFalse(app.buttons["mapInterface.previewState"].exists)
+        XCTAssertFalse(app.descendants(matching: .any)["mapInterface.preview"].firstMatch.exists)
+
+        openLibrary()
+        let trip = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Test park loop")).firstMatch
+        XCTAssertTrue(trip.waitForExistence(timeout: 10))
+        trip.tap()
+        let show = app.buttons["Show route"]
+        XCTAssertTrue(show.waitForExistence(timeout: 10))
+        show.tap()
+        let start = app.buttons["Start route"]
+        XCTAssertTrue(start.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["map.follow"].exists)
+        let liveOverview = app.buttons["Route overview"]
+        let detail = app.buttons["Return to route detail"]
+        let overviewReady = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            (liveOverview.exists && liveOverview.isHittable && liveOverview.isEnabled)
+                || (detail.exists && detail.isHittable && detail.isEnabled)
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [overviewReady], timeout: 10), .completed)
+        if detail.exists { detail.tap() }
+        XCTAssertTrue(liveOverview.waitForExistence(timeout: 5))
+        liveOverview.tap()
+        XCTAssertTrue(detail.waitForExistence(timeout: 5))
+        detail.tap()
+        XCTAssertTrue(liveOverview.waitForExistence(timeout: 5))
+        XCTAssertTrue(start.exists)
+        XCTAssertFalse(app.buttons["session.stop"].exists)
+    }
+
+    func testWhereToSearchTextFollowsInterfaceSize() throws {
+        launch("home-solid", narrow: false)
+
+        func searchResultHeight() throws -> Double {
+            let search = app.buttons["map.whereTo"]
+            XCTAssertTrue(search.waitForExistence(timeout: 10))
+            XCTAssertGreaterThanOrEqual(search.frame.height, 44)
+            search.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+            let bar = app.navigationBars["Where to?"]
+            let field = app.textFields["route.searchField"]
+            XCTAssertTrue(field.waitForExistence(timeout: 5))
+            field.tap()
+            field.typeText("cafe\n")
+            let result = app.buttons.matching(identifier: "placeSearch.result").firstMatch
+            XCTAssertTrue(result.waitForExistence(timeout: 10))
+            XCTAssertTrue(result.label.contains("Test cafe result for cafe"))
+            let measured = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                (Double(result.value as? String ?? "") ?? 0) > 0
+            }, object: nil)
+            XCTAssertEqual(XCTWaiter.wait(for: [measured], timeout: 5), .completed)
+            let height = try XCTUnwrap(Double(result.value as? String ?? ""))
+            XCTAssertGreaterThanOrEqual(result.frame.height, 44)
+            XCTAssertTrue(bar.buttons["Cancel"].isHittable)
+            result.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+            let close = app.buttons["Close place actions"]
+            XCTAssertTrue(close.waitForExistence(timeout: 5))
+            XCTAssertTrue(app.buttons["Choose action"].exists)
+            XCTAssertFalse(app.buttons["session.stop"].exists)
+            close.tap()
+            XCTAssertTrue(close.waitForNonExistence(timeout: 5))
+            bar.buttons["Cancel"].tap()
+            XCTAssertTrue(bar.waitForNonExistence(timeout: 5))
+            return height
+        }
+
+        openInterfaceScale()
+        resetInterfaceScaleToStandard()
+        app.tabBars.buttons["Map"].tap()
+        let standard = try searchResultHeight()
+        openInterfaceScale()
+        selectSmallInterfaceScale(towardTop: true)
+        app.tabBars.buttons["Map"].tap()
+        let small = try searchResultHeight()
+        XCTAssertLessThan(small, standard, "Search result text heights: Small \(small) pt, Standard \(standard) pt")
+    }
+
+    func testExtraAndUltraCompactReducePreviewSpacing() {
+        launch("home-professional-demo", narrow: false)
+        openInterfaceScale()
+        let decrease = app.buttons["Decrease interface size"]
+        let title = app.staticTexts["appearance.previewTitle"]
+        let detail = app.staticTexts["appearance.previewDetail"]
+        func previewGap() -> CGFloat {
+            let titleBottom = revealLayoutElement(title).frame.maxY
+            return detail.frame.minY - titleBottom
+        }
+
+        resetInterfaceScaleToStandard()
+        revealLayoutElement(decrease, towardTop: true).tap()
+        expectInterfaceScale("Small", towardTop: true)
+        revealLayoutElement(decrease, towardTop: true).tap()
+        expectInterfaceScale("Compact", towardTop: true)
+        let compactGap = previewGap()
+        revealLayoutElement(decrease, towardTop: true).tap()
+        expectInterfaceScale("Extra compact", towardTop: true)
+        let extraGap = previewGap()
+        revealLayoutElement(decrease, towardTop: true).tap()
+        expectInterfaceScale("Ultra compact", towardTop: true)
+        XCTAssertLessThan(extraGap, compactGap)
+        XCTAssertLessThan(previewGap(), extraGap)
+        _ = revealLayoutElement(decrease, towardTop: true)
+        XCTAssertFalse(decrease.isEnabled)
+        XCTAssertGreaterThanOrEqual(decrease.frame.height, 44)
+    }
+
+    func testInterfaceScaleUpdatesLayoutAcrossTabsAndPersists() {
+        launch("home-professional-demo", narrow: false, retainedLibraryItem: true)
+        let map = app.tabBars.buttons["Map"]
+        let library = app.tabBars.buttons["Library"]
+        let settings = app.tabBars.buttons["Settings"]
+        let mapTitle = app.staticTexts["Where to next?"]
+        openInterfaceScale()
+        resetInterfaceScaleToStandard()
+        map.tap()
+        XCTAssertTrue(mapTitle.waitForExistence(timeout: 5))
+        let standardMapHeight = mapTitle.frame.height
+
+        library.tap()
+        XCTAssertTrue(app.navigationBars["Library"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Riverside Park"].isHittable)
+        revealLayoutElement(app.buttons["library.recentlyDeleted"]).tap()
+        let deleted = app.navigationBars["Recently Deleted"]
+        XCTAssertTrue(deleted.waitForExistence(timeout: 5))
+
+        openInterfaceScale()
+        expectInterfaceScale("Standard", towardTop: true)
+        let previewTitle = app.staticTexts["appearance.previewTitle"]
+        let previewDetail = app.staticTexts["appearance.previewDetail"]
+        revealLayoutElement(previewTitle, towardTop: true)
+        XCTAssertTrue(previewDetail.isHittable)
+        let standardPreviewHeight = previewTitle.frame.height
+        let standardGap = previewDetail.frame.minY - previewTitle.frame.maxY
+
+        selectSmallInterfaceScale()
+        XCTAssertTrue(settings.isSelected)
+        XCTAssertTrue(app.navigationBars["Appearance"].exists)
+        XCTAssertLessThan(previewTitle.frame.height, standardPreviewHeight)
+        XCTAssertGreaterThan(previewDetail.frame.minY - previewTitle.frame.maxY, standardGap)
+        capture("interface-scale-small-preview")
+
+        map.tap()
+        XCTAssertTrue(mapTitle.waitForExistence(timeout: 5))
+        XCTAssertTrue(map.isSelected)
+        XCTAssertLessThan(mapTitle.frame.height, standardMapHeight)
+        XCTAssertFalse(app.buttons["Saved"].exists)
+        reachable("Joystick")
+
+        library.tap()
+        XCTAssertTrue(deleted.waitForExistence(timeout: 5))
+        XCTAssertTrue(library.isSelected)
+        deleted.buttons.firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["Library"].waitForExistence(timeout: 5))
+        _ = revealLayoutElement(app.buttons["Riverside Park"], towardTop: true)
+
+        settings.tap()
+        XCTAssertTrue(app.navigationBars["Appearance"].waitForExistence(timeout: 5))
+        expectInterfaceScale("Small")
+        app.terminate()
+        app.launchArguments.append("--preserve-interface-scale")
+        app.launch()
+
+        openInterfaceScale()
+        expectInterfaceScale("Small")
+        XCTAssertLessThan(previewTitle.frame.height, standardPreviewHeight)
+        revealLayoutElement(app.buttons["appearance.resetScale"]).tap()
+        expectInterfaceScale("Standard", towardTop: true)
+        XCTAssertEqual(revealLayoutElement(previewTitle).frame.height, standardPreviewHeight, accuracy: 1)
+    }
+
+    func testInterfaceScalePreservesAccessibilityTextAndControls() {
+        launch("home-appearance-accessibility", large: true, narrow: false)
+        let currentSize = app.staticTexts["appearance.scaleTitle"]
+        resetInterfaceScaleToStandard()
+        let title = app.staticTexts["appearance.previewTitle"]
+        let detail = app.staticTexts["appearance.previewDetail"]
+        let originalHeight = revealLayoutElement(title, towardTop: true).frame.height
+        let originalGap = detail.frame.minY - title.frame.maxY
+        XCTAssertGreaterThanOrEqual(originalHeight, 44, "The preview should use the largest accessibility text size")
+
+        let decrease = revealLayoutElement(app.buttons["Decrease interface size"])
+        XCTAssertGreaterThanOrEqual(decrease.frame.height, 44)
+        decrease.tap()
+        XCTAssertEqual(revealLayoutElement(currentSize, towardTop: true).label, "Small")
+        let smallHeight = revealLayoutElement(title).frame.height
+        XCTAssertEqual(smallHeight, originalHeight, accuracy: 1)
+        XCTAssertGreaterThan(detail.frame.minY - title.frame.maxY, originalGap)
+
+        let reset = revealLayoutElement(app.buttons["appearance.resetScale"])
+        XCTAssertTrue(reset.isEnabled)
+        XCTAssertGreaterThanOrEqual(reset.frame.height, 44)
+        reset.tap()
+        XCTAssertEqual(revealLayoutElement(currentSize, towardTop: true).label, "Standard")
+        XCTAssertEqual(revealLayoutElement(title, towardTop: true).frame.height, originalHeight, accuracy: 1)
+    }
+
+    // Retain the test identifier used by the closeout workflow.
+    func testSolidAndGlassChangeRenderedMapControlPreview() {
+        launch("home-solid-pin-layout", narrow: false)
+        openInterfaceScale()
+        XCTAssertFalse(app.buttons["appearance.surfacePicker"].exists)
+        XCTAssertFalse(app.descendants(matching: .any)["appearance.surfacePreview"].exists)
+        let materials = app.segmentedControls["appearance.material"]
+        let frosted = revealLayoutElement(materials.buttons["Solid"])
+        let glass = materials.buttons["Liquid Glass"]
+        frosted.tap()
+        XCTAssertTrue(frosted.isSelected)
+        app.tabBars.buttons["Map"].tap()
+        XCTAssertTrue(app.buttons["map.follow"].waitForExistence(timeout: 10))
+        captureLayout("home-map-frosted", app.screenshot())
+        app.tabBars.buttons["Settings"].tap()
+        XCTAssertTrue(app.navigationBars["Appearance"].waitForExistence(timeout: 5))
+        glass.tap()
+        XCTAssertTrue(app.navigationBars["Appearance"].waitForExistence(timeout: 5))
+        XCTAssertTrue(glass.isSelected)
+        XCTAssertFalse(frosted.isSelected)
+        capturePinVisibilitySettingsIfVisible()
+        app.tabBars.buttons["Map"].tap()
+        XCTAssertTrue(app.buttons["map.follow"].waitForExistence(timeout: 10))
+        captureLayout("home-map-legacy-appearance", app.screenshot())
+    }
+
+    private func capturePinVisibilitySettingsIfVisible() {
+        let range = app.sliders["Map pin size"]
+        let list = app.collectionViews.firstMatch
+        guard list.exists, list.isHittable else { return }
+        for _ in 0..<2 where !range.isHittable {
+            list.swipeUp()
+        }
+        if range.isHittable {
+            captureLayout("saved-pin-visibility-settings", app.screenshot())
+        }
+    }
+
+    private func openInterfaceScale() {
+        let settings = app.tabBars.buttons["Settings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 10))
+        if !settings.isSelected { settings.tap() }
+        let appearance = app.navigationBars["Appearance"]
+        if !appearance.exists {
+            XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
+            revealLayoutElement(app.buttons["settings.appearance"]).tap()
+        }
+        XCTAssertTrue(appearance.waitForExistence(timeout: 5))
+    }
+
+    private func expectInterfaceScale(_ title: String, towardTop: Bool = false) {
+        let currentSize = revealLayoutElement(app.staticTexts["appearance.scaleTitle"], towardTop: towardTop)
+        let updated = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", title), object: currentSize)
+        XCTAssertEqual(XCTWaiter.wait(for: [updated], timeout: 5), .completed,
+                       "Expected \(title), Interface size shows \(currentSize.label)")
+    }
+
+    private func resetInterfaceScaleToStandard() {
+        let reset = revealLayoutElement(app.buttons["appearance.resetScale"])
+        XCTAssertTrue(reset.isEnabled)
+        reset.tap()
+        expectInterfaceScale("Standard", towardTop: true)
+    }
+
+    private func selectSmallInterfaceScale(towardTop: Bool = false) {
+        let decrease = revealLayoutElement(app.buttons["Decrease interface size"], towardTop: towardTop)
+        XCTAssertTrue(decrease.isEnabled)
+        decrease.tap()
+        expectInterfaceScale("Small", towardTop: towardTop)
+    }
+
+    private func revealLayoutElement(_ element: XCUIElement, towardTop: Bool = false) -> XCUIElement {
+        for _ in 0..<4 {
+            if element.exists && element.isHittable { return element }
+            let list = app.collectionViews.firstMatch
+            if towardTop { list.swipeDown() } else { list.swipeUp() }
+        }
+        XCTAssertTrue(element.exists && element.isHittable, "Unreachable layout element: \(element)")
+        return element
+    }
+
+    func testDroppedPinAddressSpacingAtStandardTextSize() {
+        launch("home-solid-pin-layout", narrow: true)
+        let toggle = app.buttons["map.pinAddressToggle"]
+        let teleport = app.buttons["Teleport"]
+        let card = app.descendants(matching: .any)["simple.placeCard"].firstMatch
+        var collapsedHeight: CGFloat?
+        for size in ["short", "long"] {
+            app.buttons["Select " + size + " address"].tap()
+            XCTAssertTrue(toggle.waitForExistence(timeout: 10))
+            let address = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@",
+                size == "short" ? "12 Oak Street" : "1842 North Observatory")).firstMatch
+            XCTAssertFalse(address.exists)
+            if let collapsedHeight { XCTAssertEqual(card.frame.height, collapsedHeight, accuracy: 2) }
+            else { collapsedHeight = card.frame.height }
+            toggle.tap()
+            XCTAssertTrue(address.waitForExistence(timeout: 5))
+            XCTAssertTrue(teleport.isHittable)
+            XCTAssertTrue(app.buttons["simple.route"].isHittable)
+            XCTAssertLessThanOrEqual(address.frame.maxY, teleport.frame.minY)
+            toggle.tap()
+            XCTAssertTrue(address.waitForNonExistence(timeout: 5))
+        }
+    }
+
+    func testDroppedPinAddressSpacingAtLargestTextSize() {
+        checkDroppedPinAddressSpacing(large: true)
+        checkAddressOnlyPinScrolls()
+    }
+
+    private func checkDroppedPinAddressSpacing(large: Bool) {
+        launch("home-solid-pin-layout", large: large, narrow: !large)
+        let title = app.staticTexts["Oak entrance"]
+        let teleport = app.buttons["Teleport"]
+        let mapTab = app.tabBars.buttons["Map"]
+        let shortAddress = app.staticTexts["12 Oak Street"]
+        let longLabel = "1842 North Observatory Promenade, Riverside Botanical Garden, West Conservatory Entrance, Lower Hudson River Waterfront, New York, NY 10019"
+        let longAddress = app.staticTexts.matching(NSPredicate(format: "label == %@", longLabel)).firstMatch
+
+        app.buttons["Select short address"].tap()
+        XCTAssertTrue(shortAddress.waitForExistence(timeout: 10))
+        XCTAssertTrue(title.exists)
+        let shortGap = shortAddress.frame.minY - title.frame.maxY
+        let oneLineHeight = shortAddress.frame.height
+        XCTAssertLessThanOrEqual(shortGap, 4)
+        XCTAssertGreaterThan(oneLineHeight, 0)
+        XCTAssertTrue(teleport.isHittable)
+        let shortActionGap = teleport.frame.minY - shortAddress.frame.maxY
+        capture("dropped-pin-short-address")
+
+        app.buttons["Select long address"].tap()
+        XCTAssertTrue(longAddress.waitForExistence(timeout: 10))
+        let addressFrame = longAddress.frame
+        XCTAssertGreaterThan(addressFrame.minY - title.frame.maxY, shortGap + 2)
+        XCTAssertGreaterThan(addressFrame.height, oneLineHeight * (large ? 4 : 2))
+        XCTAssertGreaterThanOrEqual(addressFrame.minY, app.frame.minY)
+        XCTAssertTrue(teleport.isHittable)
+        if large {
+            let viewport = app.scrollViews["map.pinAddressDetails"]
+            XCTAssertTrue(viewport.exists)
+            verifyAddressBottomReachable(longAddress, in: viewport, above: teleport)
+        } else {
+            XCTAssertGreaterThanOrEqual(teleport.frame.minY - addressFrame.maxY, shortActionGap + 8)
+        }
+        XCTAssertTrue(mapTab.isHittable)
+        XCTAssertLessThan(teleport.frame.maxY, mapTab.frame.minY)
+        capture("dropped-pin-wrapped-address")
+    }
+
+    private func checkAddressOnlyPinScrolls() {
+        let address = "940 North Observatory Promenade, Riverside Botanical Garden, Lower Hudson Waterfront, Reservoir Service Trail, North Arboretum Conservatory, Garden Education Annex, North River Research Campus, Manhattan Waterfront District, New York, NY 10019, Wren Gate"
+        let details = app.scrollViews["map.pinAddressDetails"]
+        let exactAddress = NSPredicate(format: "label == %@", address)
+        let title = details.staticTexts.matching(exactAddress).firstMatch
+        let teleport = app.buttons["Teleport"]
+
+        app.buttons["Select address only"].tap()
+        XCTAssertTrue(details.waitForExistence(timeout: 10))
+        XCTAssertTrue(title.waitForExistence(timeout: 5))
+        XCTAssertEqual(app.staticTexts.matching(exactAddress).count, 1)
+        let initialBottom = title.frame.maxY
+        XCTAssertGreaterThan(initialBottom, details.frame.maxY + 12, "Wren Gate should start below the viewport")
+        XCTAssertTrue(teleport.isHittable)
+        capture("dropped-pin-address-only-top")
+
+        verifyAddressBottomReachable(title, in: details, above: teleport)
+        XCTAssertLessThan(title.frame.maxY, initialBottom - 12)
+        capture("dropped-pin-address-only-wren-gate")
+    }
+
+    private func verifyAddressBottomReachable(_ text: XCUIElement, in viewport: XCUIElement, above action: XCUIElement) {
+        let viewportFrame = viewport.frame
+        XCTAssertLessThanOrEqual(viewportFrame.maxY, action.frame.minY)
+        let swipes = Int(ceil(text.frame.height / max(1, viewportFrame.height * 0.5))) + 2
+        for _ in 0..<min(50, swipes) {
+            if text.frame.maxY <= viewportFrame.maxY + 1 { break }
+            viewport.swipeUp(velocity: .fast)
+            XCTAssertTrue(action.isHittable)
+        }
+        XCTAssertLessThanOrEqual(text.frame.maxY, viewportFrame.maxY + 1, "The last line must scroll into view")
+        XCTAssertGreaterThan(text.frame.maxY, viewportFrame.minY)
+    }
+}

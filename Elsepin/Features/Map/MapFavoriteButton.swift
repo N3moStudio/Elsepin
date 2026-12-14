@@ -1,0 +1,75 @@
+import SwiftUI
+import CoreLocation
+
+/// The selected coordinate stays fixed for the lifetime of a naming sheet.
+struct MapFavoriteButton: View {
+    @EnvironmentObject private var session: SpoofSession
+    @EnvironmentObject private var planner: RoutePlanner
+    @EnvironmentObject private var library: TripLibrary
+    @State private var pinDraft: PinDraft?
+    @State private var saveChoice = false
+    @State private var pendingRouteID: UUID?
+
+    private var route: PlannedRoute? { session.activeRoute ?? planner.preparedRoute?.route }
+    private var coordinate: CLLocationCoordinate2D? { session.pinIsPreview ? session.pin : session.simulated ?? session.pin }
+    private var savedRoute: SavedTrip? {
+        let id = session.activeRoute == nil ? (planner.preparedRoute?.editingTripID ?? planner.preparedRoute?.historyID) : session.activeSavedTripID
+        return library.trips.first { $0.id == id }
+    }
+    private var isFavorite: Bool {
+        if route != nil { return savedRoute?.isFavorite == true }
+        return coordinate.flatMap { session.savedPin(at: $0) }?.isFavorite == true
+    }
+    var body: some View {
+        if route != nil || coordinate != nil {
+            Button(action: toggle) {
+                Image(systemName: isFavorite ? "bookmark.fill" : "bookmark")
+                    .font(.system(size: 20))
+                    .foregroundStyle(isFavorite ? ElsepinTheme.accent : Color.primary).frame(width: 44, height: 44).contentShape(Rectangle())
+            }.buttonStyle(.plain)
+                .accessibilityLabel((isFavorite ? "Unfavorite " : "Favorite ") + (route == nil ? "pin" : "route"))
+                .accessibilityIdentifier("map.favorite")
+                .accessibilityValue(isFavorite ? "Favorited" : "Not favorited")
+                // The editor owns the compact naming-card detent.
+                .sheet(item: $pinDraft) { draft in
+                    PinEditor.presented(draft)
+                }
+                .confirmationDialog("Save this route", isPresented: $saveChoice, titleVisibility: .visible) {
+                    Button("Save to Library") { saveRoute(favorite: false) }
+                    Button("Save & Favorite") { saveRoute(favorite: true) }
+                    Button("Cancel", role: .cancel) { pendingRouteID = nil }
+                }
+        }
+    }
+    private func toggle() {
+        if let route {
+            if let savedRoute { library.toggleFavorite(savedRoute); return }
+            pendingRouteID = route.id
+            saveChoice = true
+        } else if let coordinate {
+            let saved = session.savedPin(at: coordinate)
+            if let saved, !SpoofSession.isGenericFavoriteName(saved.name) {
+                session.togglePinFavorite(saved)
+                return
+            }
+            let draft = PinDraft(place: saved, center: coordinate, selectedCoordinate: coordinate)
+            draft.name = saved?.name ?? NameLimit.pin.suggestion(session.placeName(at: coordinate) ?? "")
+            draft.favorite = true
+            pinDraft = draft
+        }
+    }
+    private func saveRoute(favorite: Bool) {
+        defer { pendingRouteID = nil }
+        if let route, route.id == pendingRouteID {
+            let active = session.activeRoute != nil
+            let mode = active ? session.travelMode : planner.preparedRoute?.mode ?? .walk
+            guard library.save(route: route, name: route.name, mode: mode,
+                speed: active ? session.speedMPH(for: mode) : planner.preparedRoute?.speedMPH ?? 3,
+                smooth: active ? session.currentSmoothMovement : planner.preparedRoute?.smoothMovement ?? false,
+                arrival: active ? session.arrivalChoice : planner.preparedRoute?.arrival ?? .stay, favorite: favorite),
+                let id = library.lastSavedID else { session.lastError = library.error; return }
+            if active { session.rememberSavedTrip(id, routeID: route.id) }
+            else { planner.rememberSavedTrip(id, routeID: route.id) }
+        }
+    }
+}

@@ -1,0 +1,184 @@
+import SwiftUI
+
+/// An explicit visit checks setup once. Active, interrupted and uncleared
+/// sessions show existing evidence and retain their own manual controls.
+struct ConnectionDoctorView: View {
+    @EnvironmentObject private var session: SpoofSession
+    @EnvironmentObject private var pairing: PairingStore
+    @Environment(\.scenePhase) private var scenePhase
+    @StateObject private var connection = SetupConnectionModel()
+    @State private var inspected = false
+    @State private var visible = false
+    @State private var installedExtensions: Set<String> = []
+    private var widgetInstalled: Bool { installedExtensions.contains("com.apple.widgetkit-extension") }
+    private var shareInstalled: Bool { installedExtensions.contains("com.apple.share-services") }
+
+    private var evidence: ConnectionDoctor.Session {
+        ConnectionDoctor.session(phase: session.effectivePhase, hasSession: session.hasSession,
+            busy: session.isBusy, interrupted: session.reopenedWithoutConnection || session.restoredRouteAwaitingConnection,
+            stopping: session.isStopping, needsClear: session.clearUnconfirmed,
+            acceptedClear: session.clearWasAccepted, postClear: session.postClearFix)
+    }
+    private var enabled: Bool { visible && scenePhase == .active }
+    private var verified: Bool {
+        if case .verified = connection.lifecycle.state { return true }
+        return false
+    }
+    private var provider: DevelopmentProvider { TunnelConfig.provider }
+    private var providerStatus: String {
+        if verified && evidence.canProbe { return "Reached" }
+        if provider == .directWiFi { return connection.directWiFiReady ? "Available" : "Check setup" }
+        return connection.tunnelDetected ? "Tunnel detected" : "Not detected"
+    }
+    private var serviceStatus: String {
+        guard evidence.canProbe else { return "Skipped" }
+        switch connection.lifecycle.state {
+        case .checking: return connection.didRetry ? "Retrying…" : "Checking…"
+        case .verified: return "Verified"
+        case .failed: return "Unverified"
+        case .idle: return "Unchecked"
+        }
+    }
+
+    var body: some View {
+        List {
+            if evidence != .readyToCheck { history }
+            if evidence.canProbe { check }
+            Section {
+                LabeledContent("Wi-Fi", value: connection.wifiAvailable.map { $0 ? "Connected" : "Unavailable" } ?? "Checking…")
+                LabeledContent(provider.rawValue, value: providerStatus)
+                LabeledContent("iPhone pairing", value: pairingStatus)
+                LabeledContent("Developer service", value: serviceStatus)
+                    .accessibilityIdentifier("doctor.service")
+            } header: {
+                Text("Connection")
+            } footer: {
+                Text(evidence.canProbe ? "A detected tunnel alone cannot verify pairing."
+                     : "A new service check is skipped while a session may still need attention.")
+            }.elsepinSettingsRows()
+
+            Section {
+                LabeledContent("Widget extension", value: widgetInstalled ? "Installed" : "Missing")
+                LabeledContent("Maps sharing", value: shareInstalled ? "Installed" : "Missing")
+                LabeledContent("Shared App Group", value: HomeWidgetPublisher.available ? "Accessible" : "Unavailable")
+                    .accessibilityIdentifier("doctor.group")
+            } header: {
+                Text("Extensions & signing")
+            } footer: {
+                Text(widgetInstalled && shareInstalled && HomeWidgetPublisher.available
+                     ? "Elsepin can access shared storage. Try a widget or share a map link to check each extension."
+                     : "Keep both extensions and the same App Group when signing. You can still use the map and paste links in the planner.")
+            }.elsepinSettingsRows()
+
+            if !pairing.hasPairingFile || connection.issue == .pairingRejected {
+                ConnectionPairingSection()
+            }
+            Section {
+                NavigationLink("Development tunnel") { DevelopmentTunnelSettingsView() }
+                NavigationLink("Home Screen widgets") { HomeWidgetsSettingsView() }
+            }.elsepinSettingsRows()
+        }
+        .elsepinSettingsScreen().loggedNavigationTitle("Connection Doctor").navigationBarTitleDisplayMode(.inline)
+        .onAppear {
+            visible = true
+            installedExtensions = Self.extensionPoints
+            if scenePhase == .active { start() }
+        }
+        .onDisappear { visible = false; connection.leftForeground() }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active && visible { start() } else { connection.leftForeground() }
+        }
+        .onChange(of: connection.wifiAvailable) { _, _ in inspectIfReady() }
+        .onChange(of: pairing.revision) { _, _ in connection.pairingDidChange() }
+        .onChange(of: evidence.canProbe) { _, canProbe in
+            if !canProbe { connection.transportDidChange() }
+        }
+        .task(id: connection.lifecycle.state) {
+            guard case .verified(let date) = connection.lifecycle.state else { return }
+            let seconds = max(0, SetupReadiness.verificationLifetime - Date().timeIntervalSince(date))
+            do { try await Task.sleep(for: .seconds(seconds)) } catch { return }
+            connection.expireVerification(date)
+        }
+    }
+
+    private var pairingStatus: String {
+        if !pairing.hasPairingFile { return "Missing" }
+        if connection.issue == .pairingRejected { return "Rejected" }
+        return verified && evidence.canProbe ? "Verified" : "File present"
+    }
+
+    private var history: some View {
+        Section {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(evidence.title).font(.headline).accessibilityIdentifier("doctor.session")
+                Text(evidence.detail).elsepinSupportingText()
+            }
+            if let date = session.lastConfirmedAt {
+                LabeledContent("Last accepted update", value: date.formatted(date: .abbreviated, time: .standard))
+                    .accessibilityIdentifier("doctor.lastAccepted")
+            }
+            if evidence == .needsClear {
+                Button("Retry clear") { session.retryClear(pairing: pairing) }
+                    .elsepinRowAction().disabled(!enabled || session.isBusy)
+            } else if session.hasSession {
+                if session.restoredRouteAwaitingConnection {
+                    Text("Open the map and tap Resume route to review the trip.").elsepinSupportingText(.footnote)
+                }
+                StopSpoofingButton { Text(session.stopButtonTitle).frame(minHeight: 44) }
+                    .disabled(!enabled || session.isStopping)
+            }
+        }.elsepinSettingsRows()
+    }
+
+    private var check: some View {
+        Section {
+            VStack(alignment: .leading, spacing: 6) {
+                if connection.checking {
+                    ProgressView(connection.didRetry ? "Retrying once…" : "Checking the connection…")
+                } else if verified {
+                    Label("Developer service reached", systemImage: "checkmark.circle.fill")
+                        .font(.headline).foregroundStyle(ElsepinTheme.statusGood)
+                } else if let issue = connection.issue {
+                    Text(issue.title).font(.headline).accessibilityIdentifier("doctor.issue")
+                    Text(issue.detail).elsepinSupportingText()
+                }
+                if connection.didRetry && !connection.checking {
+                    Text("Retried once. No location was sent or cleared.")
+                        .elsepinSupportingText(.footnote).accessibilityIdentifier("doctor.retried")
+                } else {
+                    Text("This check never sends or clears a location.").elsepinSupportingText(.footnote)
+                }
+            }
+            if connection.checking {
+                Button("Cancel check") { connection.cancelCheck() }.elsepinRowAction()
+            } else {
+                Button("Check again") {
+                    connection.startDoctorCheck(pairing: pairing, session: session)
+                }.elsepinRowAction()
+                    .disabled(!enabled || connection.nativeCheckOutstanding || connection.wifiAvailable == nil)
+                    .accessibilityIdentifier("doctor.check")
+            }
+        }.elsepinSettingsRows()
+    }
+
+    private func start() {
+        connection.startMonitoring(refreshPeriodically: false)
+        inspectIfReady()
+    }
+
+    private func inspectIfReady() {
+        guard enabled, !inspected, connection.wifiAvailable != nil else { return }
+        inspected = true
+        if evidence.canProbe { connection.startDoctorCheck(pairing: pairing, session: session) }
+    }
+
+    private static var extensionPoints: Set<String> {
+        guard let directory = Bundle.main.builtInPlugInsURL,
+              let paths = try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil) else { return [] }
+        return Set(paths.compactMap { url in
+            guard url.pathExtension == "appex",
+                  let attributes = Bundle(url: url)?.object(forInfoDictionaryKey: "NSExtension") as? [String: Any] else { return nil }
+            return attributes["NSExtensionPointIdentifier"] as? String
+        })
+    }
+}

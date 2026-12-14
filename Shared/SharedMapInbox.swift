@@ -1,0 +1,128 @@
+import Foundation
+
+enum ElsepinSharedGroup {
+    static let group = "group.com.n3mostudio.shift"
+    /// Sideloaders may append a team identifier to the group. Read only our own
+    /// embedded profile, then let the OS enforce access to each candidate.
+    static func groups(in profile: Data) -> [String] {
+        guard profile.count <= 2_000_000,
+              let start = profile.range(of: Data("<?xml".utf8)),
+              let end = profile.range(of: Data("</plist>".utf8), in: start.lowerBound..<profile.endIndex),
+              let plist = try? PropertyListSerialization.propertyList(from: profile[start.lowerBound..<end.upperBound], format: nil) as? [String: Any],
+              let entitlements = plist["Entitlements"] as? [String: Any],
+              let groups = entitlements["com.apple.security.application-groups"] as? [String] else { return [] }
+        return groups.filter { $0 == group || $0.hasPrefix(group + ".") }.sorted()
+    }
+    #if os(iOS)
+    static let containerURL: URL? = {
+        var candidates: [String] = []
+        if let profile = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision"),
+           let data = try? Data(contentsOf: profile, options: .mappedIfSafe) {
+            candidates = groups(in: data)
+        }
+        for name in candidates + [group] {
+            if let url = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: name) { return url }
+        }
+        return nil
+    }()
+    #endif
+}
+
+/// The share extension handles this type only. It never resolves a URL, sends a
+/// location, receives pairing information, or opens the containing app.
+struct SharedMapLink: Identifiable, Codable, Equatable, Sendable {
+    let id: UUID
+    let url: URL
+    let createdAt: Date
+    static let maxBytes = 8192
+    private static let google = ["maps.app.goo.gl", "goo.gl", "google.com", "maps.google.com", "www.google.com",
+                                 "www.google.ca", "www.google.co.uk", "www.google.com.au", "www.google.de", "www.google.fr"]
+    var isApple: Bool { Self.apple(url) }
+    var provider: String { isApple ? "Apple Maps" : "Google Maps" }
+
+    static func apple(_ url: URL) -> Bool {
+        ["maps.apple", "maps.apple.com"].contains(url.host?.lowercased() ?? "")
+    }
+
+    init?(_ text: String, date: Date = Date()) {
+        guard text.utf8.count <= Self.maxBytes else { return nil }
+        let tokens = text.split(whereSeparator: \.isWhitespace).filter { $0.contains("://") }
+        guard tokens.count == 1, let token = tokens.first, !token.contains("\\"),
+              let url = URL(string: String(token)), Self.validated(url) != nil else { return nil }
+        self.url = url
+        createdAt = date
+        id = UUID()
+    }
+
+    static func validated(_ url: URL) -> URLComponents? {
+        guard url.absoluteString.utf8.count <= maxBytes,
+              let parts = URLComponents(url: url, resolvingAgainstBaseURL: true),
+              parts.scheme?.lowercased() == "https", parts.user == nil, parts.password == nil,
+              parts.port == nil, let host = parts.host?.lowercased(),
+              host == parts.percentEncodedHost?.lowercased(), host == url.host?.lowercased(),
+              google.contains(host) || apple(url) else { return nil }
+        let path = parts.percentEncodedPath
+        switch host {
+        case "maps.apple": guard path.hasPrefix("/p/") else { return nil }
+        case "maps.apple.com": guard ["", "/", "/place", "/place/", "/directions", "/directions/", "/search", "/search/"].contains(path) else { return nil }
+        case "maps.app.goo.gl", "goo.gl": break
+        case "maps.google.com" where path == "/" || path.isEmpty: break
+        default: guard path == "/maps" || path.hasPrefix("/maps/") else { return nil }
+        }
+        return parts
+    }
+}
+
+/// Each share has a unique file. Completing an older review can never delete
+/// a concurrent handoff. Names and URLs never appear in logs or notifications.
+struct SharedMapInbox {
+    let directory: URL
+    init(container: URL) { directory = container.appendingPathComponent("MapInbox", isDirectory: true) }
+    #if os(iOS)
+    static var current: Self? { ElsepinSharedGroup.containerURL.map { Self(container: $0) } }
+    #endif
+    private var files: [URL] {
+        (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.fileSizeKey, .isRegularFileKey, .isSymbolicLinkKey])) ?? []
+    }
+    private func file(_ id: UUID) -> URL { directory.appendingPathComponent(id.uuidString).appendingPathExtension("json") }
+
+    enum Problem: Error { case full, invalid }
+    func save(_ item: SharedMapLink) throws {
+        guard SharedMapLink.validated(item.url) != nil else { throw Problem.invalid }
+        guard pending().count < 8 else { throw Problem.full }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        #if os(iOS)
+        var folder = directory
+        var flags = URLResourceValues()
+        flags.isExcludedFromBackup = true
+        try folder.setResourceValues(flags)
+        let options: Data.WritingOptions = [.atomic, .completeFileProtection]
+        #else
+        let options: Data.WritingOptions = [.atomic]
+        #endif
+        try JSONEncoder().encode(item).write(to: file(item.id), options: options)
+    }
+
+    func pending(now: Date = Date()) -> [SharedMapLink] {
+        files.compactMap { path -> SharedMapLink? in
+            guard path.pathExtension == "json",
+                  let id = UUID(uuidString: path.deletingPathExtension().lastPathComponent),
+                  let info = try? path.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey, .isSymbolicLinkKey]),
+                  info.isSymbolicLink == false, info.isRegularFile == true, let size = info.fileSize else { return nil }
+            guard size <= 16_384 else { try? remove(id); return nil }
+            guard let data = try? Data(contentsOf: path) else { return nil }
+            guard let link = try? JSONDecoder().decode(SharedMapLink.self, from: data),
+                  link.id == id, SharedMapLink.validated(link.url) != nil,
+                  (-60...86_400).contains(now.timeIntervalSince(link.createdAt)) else {
+                try? remove(id)
+                return nil
+            }
+            return link
+        }.sorted { $0.createdAt < $1.createdAt }
+    }
+
+    func remove(_ id: UUID) throws { try FileManager.default.removeItem(at: file(id)) }
+    func clear() throws {
+        if FileManager.default.fileExists(atPath: directory.path) { try FileManager.default.removeItem(at: directory) }
+    }
+}

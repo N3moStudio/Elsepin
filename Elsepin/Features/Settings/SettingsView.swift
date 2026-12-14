@@ -1,0 +1,1290 @@
+import CryptoKit
+import SwiftUI
+import UniformTypeIdentifiers
+
+struct SettingsView: View {
+    @Environment(\.interfaceScale) private var scale
+    var isRoot = false
+    var guide: Binding<SpotlightStep?>? = nil
+    private var currentStep: SpotlightStep? { guide?.wrappedValue }
+    private var focus: SettingsDestination? { currentStep?.destination }
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @EnvironmentObject private var preferences: SessionPreferences
+    @EnvironmentObject private var updates: AppUpdateController
+    @State private var search = ""
+    @State private var selectedShortcut: SettingsDestination?
+    @ObservedObject private var demo = DevModeController.shared
+
+    var body: some View {
+        NavigationStack {
+            ScrollViewReader { scroll in
+                directory
+                    .safeAreaInset(edge: .bottom) { spotlight(directory: true) }
+                    .task(id: focus) {
+                        guard let focus else { return }
+                        // Wait for the tab or preceding destination to finish its transition.
+                        do { try await Task.sleep(for: .milliseconds(380)) } catch { return }
+                        scroll.scrollTo(focus, anchor: .center)
+                    }
+            }
+            .navigationDestination(item: $selectedShortcut) { destination in
+                if destination == .appearance && focus == .appearance {
+                    ScrollViewReader { scroll in
+                        destinationWithGuide(destination)
+                            .task {
+                                // Reveal the selector above the tour card after navigation.
+                                do { try await Task.sleep(for: .milliseconds(380)) } catch { return }
+                                scroll.scrollTo("appearance.mapView", anchor: .center)
+                            }
+                    }
+                } else {
+                    destinationWithGuide(destination)
+                }
+            }
+        }
+    }
+
+    private func destinationWithGuide(_ item: SettingsDestination) -> some View {
+        destination(for: item)
+            .safeAreaInset(edge: .bottom) {
+                if item == focus { spotlight(directory: false) }
+            }
+    }
+
+    private var directory: some View {
+            List {
+                if search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    if let release = updates.notice {
+                        Section { AppUpdateNotice(release: release) { updates.dismiss(release) } }
+                            .elsepinSettingsRows()
+                    }
+                    settingsIdentity
+                        .id(SettingsDestination.appearance)
+                    directorySection("Safety & guidance") {
+                        safetyLink
+                        setting(.safetyNotice)
+                        replayTutorial
+                    }
+                    Section {
+                        let layout = typeSize >= .xxxLarge
+                            ? AnyLayout(VStackLayout(spacing: 8))
+                            : AnyLayout(HStackLayout(alignment: .top, spacing: 0))
+                        layout {
+                            shortcut(.minimizeMap, value: preferences.mapInterface.isMinimized ? "On" : "Off")
+                            if typeSize < .xxxLarge {
+                                Divider().padding(.vertical, 12).accessibilityHidden(true)
+                            }
+                            shortcut(.speeds, value: preferences.speedUnit.symbol)
+                        }
+                        .listRowInsets(EdgeInsets())
+                        setting(.shortcuts)
+                        TeleportUndoSetting().id(AppDataWorkspace.shared.context.generation)
+                        setting(.recovery)
+                        LowPowerModeStatus()
+                    } header: {
+                        directoryHeading("Map & movement")
+                    }.elsepinSettingsRows()
+                    directorySection("Widgets & alerts") {
+                        setting(.widgets)
+                        setting(.activity)
+                        setting(.notifications)
+                    }
+                    directorySection("Data & privacy") {
+                        setting(.privacy)
+                        setting(.backup)
+                    }
+                    directorySection("Device connections") {
+                        Button { selectedShortcut = .connection } label: {
+                            HStack {
+                                SettingsConnectionSummary()
+                                Image(systemName: "chevron.right").font(.footnote.bold()).foregroundStyle(.tertiary)
+                            }.contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("settings.connection")
+                        .listRowBackground(highlight(.connection))
+                        .id(SettingsDestination.connection)
+                        #if ELSEPIN_TUNNEL_SIGNING_CHECK
+                        developmentVPNLink
+                        #endif
+                        setting(.remoteFindMy)
+                    }
+                    directorySection("Troubleshooting") {
+                        setting(.report)
+                        setting(.diagnostics)
+                        if demo.enabled {
+                            NavigationLink { ExperimentalFeaturesView() } label: {
+                                Label("Dev Mode · Demo data", systemImage: "hammer")
+                            }
+                        }
+                        setting(.experimental)
+                    }
+                    directorySection("App information") {
+                        setting(.updates)
+                        setting(.about)
+                    }
+                } else {
+                    let matches = SettingsDestination.results(for: search)
+                    let undoMatches = MovementSettingSearch.undo(search)
+                    let powerMatches = MovementSettingSearch.power(search)
+                    #if ELSEPIN_TUNNEL_SIGNING_CHECK
+                    let vpnMatches = "Development VPN (Experimental) LocalDevVPN tunnel".localizedCaseInsensitiveContains(
+                        search.trimmingCharacters(in: .whitespacesAndNewlines))
+                    #else
+                    let vpnMatches = false
+                    #endif
+                    if matches.isEmpty && !vpnMatches && !undoMatches && !powerMatches { ContentUnavailableView.search(text: search).listRowBackground(Color.clear) }
+                    else {
+                        directorySection("Results") {
+                            if undoMatches { TeleportUndoSetting().id(AppDataWorkspace.shared.context.generation) }
+                            if powerMatches { LowPowerModeStatus() }
+                            #if ELSEPIN_TUNNEL_SIGNING_CHECK
+                            if vpnMatches { developmentVPNLink }
+                            #endif
+                            ForEach(matches) { item in
+                                if item == .tutorial { replayTutorial }
+                                else if item == .sessionSafety { safetyLink }
+                                else { setting(item) }
+                            }
+                        }
+                    }
+                }
+            }
+            .elsepinSettingsScreen().loggedNavigationTitle("Settings")
+            .navigationBarTitleDisplayMode(isRoot ? .large : .inline)
+            .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .automatic), prompt: "Find a setting")
+            .contentMargins(.top, 8, for: .scrollContent)
+            .toolbar {
+                if !isRoot { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            }
+    }
+
+    @ViewBuilder private func highlight(_ item: SettingsDestination) -> some View {
+        ElsepinPalette.surface.overlay {
+            if focus == item {
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .fill(ElsepinTheme.accent.opacity(0.1))
+                    .strokeBorder(ElsepinTheme.accent, lineWidth: 2)
+                    .padding(3)
+            }
+        }
+    }
+
+    private var safetyLink: some View {
+        Button { selectedShortcut = .sessionSafety } label: {
+            HStack(spacing: 14) {
+                SettingsDirectoryIcon(symbol: SettingsDestination.sessionSafety.symbol)
+                Text("Session safety")
+                Spacer()
+                Image(systemName: "chevron.right").font(.footnote.bold()).foregroundStyle(.tertiary)
+            }.frame(minHeight: 44).contentShape(Rectangle())
+        }.buttonStyle(.plain).accessibilityIdentifier("settings.sessionSafety")
+            .listRowBackground(highlight(.sessionSafety))
+            .id(SettingsDestination.sessionSafety)
+    }
+
+    private var replayTutorial: some View {
+        Button {
+            search = ""
+            if let guide { guide.wrappedValue = .search }
+        } label: {
+            HStack(spacing: 14) {
+                SettingsDirectoryIcon(symbol: SettingsDestination.tutorial.symbol)
+                Text("Replay tutorial")
+                Spacer()
+                Image(systemName: "chevron.right").font(.footnote.bold()).foregroundStyle(.tertiary)
+            }.frame(minHeight: 44).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(guide == nil)
+        .accessibilityHint("Replay the tour without changing your session.")
+        .accessibilityIdentifier("settings.replayTour")
+    }
+
+    @ViewBuilder private func spotlight(directory: Bool) -> some View {
+        if let step = currentStep, let item = step.destination {
+            SettingsSpotlight(step: step, directory: directory, skip: {
+                selectedShortcut = nil
+                guide?.wrappedValue = nil
+            }, advance: {
+                if directory {
+                    search = ""
+                    selectedShortcut = item
+                } else {
+                    selectedShortcut = nil
+                    guide?.wrappedValue = SpotlightStep(rawValue: step.rawValue + 1)
+                }
+            })
+        }
+    }
+
+    private func directorySection<Rows: View>(_ title: LocalizedStringKey,
+                                              @ViewBuilder rows: () -> Rows) -> some View {
+        Section {
+            rows()
+        } header: {
+            directoryHeading(title)
+        }
+        .elsepinSettingsRows()
+    }
+
+    private func directoryHeading(_ title: LocalizedStringKey) -> some View {
+        Text(title)
+            .font(.headline.weight(.semibold))
+            .foregroundStyle(.primary)
+            .textCase(nil)
+    }
+
+    #if ELSEPIN_TUNNEL_SIGNING_CHECK
+    private var developmentVPNLink: some View {
+        NavigationLink { DevelopmentTunnelSettingsView() } label: {
+            HStack(spacing: 12) {
+                SettingsDirectoryIcon(symbol: "lock.shield")
+                Text("Development VPN (Experimental)").foregroundStyle(.primary)
+            }.frame(minHeight: 44)
+        }.accessibilityIdentifier("settings.vpn")
+    }
+    #endif
+
+    private var settingsIdentity: some View {
+        Section {
+            Button { selectedShortcut = .appearance } label: {
+                HStack(spacing: 15) {
+                    if !typeSize.isAccessibilitySize {
+                        SettingsThemeSample(style: preferences.visualStyle, icon: preferences.iconSelection)
+                    }
+                    VStack(alignment: .leading, spacing: 5 + scale.extraTextSpacing) {
+                        Text("Appearance").elsepinTitle(.title2).foregroundStyle(.primary)
+                        Text("\(preferences.visualStyle.title) · \(preferences.iconSelection.title)")
+                            .elsepinSupportingText()
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.right")
+                        .font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
+                }
+                .padding(20)
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(ElsepinActionStyle(kind: .row))
+            .accessibilityLabel("Appearance")
+            .accessibilityValue("\(preferences.visualStyle.title) theme, \(preferences.iconSelection.title) icon")
+            .accessibilityIdentifier("settings.appearance")
+            .listRowBackground(highlight(.appearance))
+            .listRowInsets(EdgeInsets())
+        }.elsepinSettingsRows()
+    }
+
+    private func shortcut(_ item: SettingsDestination, value: String) -> some View {
+        Button { selectedShortcut = item } label: {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Image(systemName: item.symbol)
+                        .font(.title3.weight(.semibold))
+                        .foregroundStyle(ElsepinTheme.accent)
+                    Spacer(minLength: 8)
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                }.accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 3 + scale.extraTextSpacing) {
+                    Text(item.title).font(.headline).foregroundStyle(.primary)
+                    Text(value).elsepinSupportingText()
+                }.fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(16)
+            .multilineTextAlignment(.leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(ElsepinActionStyle(kind: .row))
+        .accessibilityLabel(item.title)
+        .accessibilityValue(value)
+        .accessibilityIdentifier(item == .minimizeMap ? "settings.minimize" : "settings.speeds")
+    }
+
+    private func currentValue(for item: SettingsDestination) -> String? {
+        switch item {
+        case .appearance: return preferences.visualStyle.title
+        case .minimizeMap: return preferences.mapInterface.isMinimized ? "On" : "Off"
+        case .activity: return preferences.liveActivities ? "On" : "Off"
+        case .speeds: return preferences.speedUnit.symbol
+        case .updates: return updates.availableUpdate == nil ? nil : "New"
+        default: return nil
+        }
+    }
+
+    @ViewBuilder private func setting(_ item: SettingsDestination) -> some View {
+        let value = currentValue(for: item)
+        let link = NavigationLink { destination(for: item) } label: {
+            HStack(spacing: 14) {
+                SettingsDirectoryIcon(symbol: item.symbol)
+                VStack(alignment: .leading, spacing: 4 + scale.extraTextSpacing) {
+                    Text(item.title).foregroundStyle(.primary)
+                    if item == .report {
+                        Text("Automatic details omit locations").elsepinSupportingText()
+                    } else if item == .diagnostics {
+                        Text("Developer logs include exact locations").elsepinSupportingText()
+                    }
+                    if typeSize.isAccessibilitySize, let value {
+                        Text(value).font(.subheadline).foregroundStyle(.secondary)
+                    }
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.vertical, 4)
+                Spacer(minLength: 4)
+                if !typeSize.isAccessibilitySize, let value {
+                    Text(value).font(.subheadline).foregroundStyle(.secondary)
+                }
+            }.frame(minHeight: 44)
+        }
+        if let value {
+            let valued = link.accessibilityLabel(item.title).accessibilityValue(value)
+            if item == .minimizeMap { valued.accessibilityIdentifier("settings.minimize") }
+            else { valued }
+        } else {
+            link
+        }
+    }
+
+    @ViewBuilder private func destination(for item: SettingsDestination) -> some View {
+        switch item {
+        case .sessionSafety: SessionSafetyView()
+        case .safetyNotice: SafetyNoticeView()
+        case .tutorial: replayTutorial
+        case .minimizeMap: MapInterfaceSettingsView()
+        case .updates:
+            List { AppUpdateStatusSection() }.elsepinSettingsScreen().loggedNavigationTitle("Software updates").navigationBarTitleDisplayMode(.inline)
+        case .connection: ConnectionSettingsView()
+        case .appearance: AppearanceSettingsView()
+        case .activity, .notifications:
+            List { SessionSettingsSections(category: item == .activity ? .activity : .warnings) }
+                .elsepinSettingsScreen().loggedNavigationTitle(item.title).navigationBarTitleDisplayMode(.inline)
+        case .privacy: PrivacySettingsView()
+        case .speeds: UsualSpeedsSettingsView()
+        case .shortcuts: PanelShortcutsView()
+        case .widgets: HomeWidgetsSettingsView()
+        case .recovery: TripRecoveryView()
+        case .experimental: ExperimentalFeaturesView()
+        case .remoteFindMy: FindMyChecksView()
+        case .report: ProblemReportView()
+        case .diagnostics:
+            List { DeveloperLogExportSection() }.elsepinSettingsScreen()
+                .loggedNavigationTitle("Diagnostics").navigationBarTitleDisplayMode(.inline)
+        case .about: ElsepinAboutSettingsView()
+        case .backup: LibraryBackupView()
+        }
+    }
+
+}
+
+private struct LowPowerModeStatus: View {
+    @EnvironmentObject private var session: SpoofSession
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 14) {
+            SettingsDirectoryIcon(symbol: "battery.50percent")
+            VStack(alignment: .leading, spacing: 4) {
+                LabeledContent("Low Power Mode", value: session.lowPower ? "On" : "Off")
+                Text("When your iPhone uses Low Power Mode, the map recenters less often. Route speed and safety checks stay the same.")
+                    .elsepinSupportingText()
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(.vertical, 4)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("settings.lowPowerMode")
+    }
+}
+
+private struct SettingsDirectoryIcon: View {
+    @Environment(\.elsepinVisualStyle) private var style
+    let symbol: String
+
+    var body: some View {
+        Image(systemName: symbol)
+            .font(.body.weight(.medium))
+            .foregroundStyle(ElsepinPalette.color(.secondary, style: style))
+            .frame(width: 28)
+            .accessibilityHidden(true)
+    }
+}
+
+/// The active icon sits on two print swatches from the selected theme.
+private struct SettingsThemeSample: View {
+    let style: ElsepinVisualStyle
+    let icon: ElsepinIconSelection
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 13, style: .continuous)
+        ZStack {
+            shape.fill(ElsepinPalette.color(.secondary, style: style).opacity(0.40))
+                .rotationEffect(.degrees(-15))
+                .offset(x: -8, y: 1)
+            shape.fill(ElsepinPalette.color(.accent, style: style))
+                .rotationEffect(.degrees(-7))
+                .offset(x: -3)
+            ElsepinAppIconPreview(selection: icon, size: 54)
+                .offset(x: 3, y: -1)
+        }
+        .frame(width: 54, height: 54)
+        .padding(.leading, 10).padding(.vertical, 5)
+        .accessibilityHidden(true)
+    }
+}
+
+private struct SettingsConnectionSummary: View {
+    @Environment(\.interfaceScale) private var scale
+    @EnvironmentObject private var pairing: PairingStore
+    @EnvironmentObject private var session: SpoofSession
+    var body: some View {
+        ForegroundTimeline(enabled: session.hasSession) { _ in
+            HStack(spacing: 14) {
+                SettingsDirectoryIcon(symbol: SettingsDestination.connection.symbol)
+                VStack(alignment: .leading, spacing: 4 + scale.extraTextSpacing) {
+                    Text("Connection").font(.body).foregroundStyle(.primary)
+                    let needsPairing = !pairing.hasPairingFile && !session.hasSession
+                    Text(needsPairing ? "Pair your iPhone" : session.statusTitle)
+                        .font(.subheadline)
+                        .foregroundStyle(needsPairing || session.showsClosedSessionNotice ? Color.secondary : session.effectivePhase.color)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }.frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+        }
+    }
+}
+
+/// Details stay available without filling the screen before someone needs them.
+struct SettingsHelp: View {
+    var title = "How it works"
+    let lines: [String]
+    var body: some View {
+        DisclosureGroup {
+            ForEach(lines.indices, id: \.self) { index in
+                Text(lines[index]).font(.footnote).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading).fixedSize(horizontal: false, vertical: true)
+                    .padding(.vertical, 3)
+            }
+        } label: {
+            Label(title, systemImage: "questionmark.circle")
+                .font(.subheadline).foregroundStyle(.secondary)
+                .padding(.vertical, 3)
+        }
+    }
+}
+
+struct ConnectionSettingsView: View {
+    @EnvironmentObject private var pairing: PairingStore
+    @EnvironmentObject private var session: SpoofSession
+    @EnvironmentObject private var preferences: SessionPreferences
+    @State private var showSetupChecklist = false
+
+    var body: some View {
+        List {
+            SessionSettingsSections(category: .connection)
+            ConnectionPairingSection()
+            Section {
+                Button("Review setup checklist", systemImage: "checklist") { showSetupChecklist = true }
+                    .frame(minHeight: 44)
+                    .disabled(session.hasSession || session.isBusy)
+                NavigationLink("Development tunnel") { DevelopmentTunnelSettingsView() }
+                    .frame(minHeight: 44)
+                    .accessibilityIdentifier("settings.developmentTunnel")
+            }.elsepinSettingsRows()
+            Section("Connection checks") {
+                Stepper(value: $preferences.connectionCheckSeconds, in: 3...15) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Check interval")
+                        Text("\(preferences.connectionCheckSeconds) seconds").elsepinSupportingText()
+                    }
+                }.frame(minHeight: 44)
+            }.elsepinSettingsRows()
+        }
+        .elsepinSettingsScreen().loggedNavigationTitle("Connection").navigationBarTitleDisplayMode(.inline)
+        .sheet(isPresented: $showSetupChecklist) {
+            SetupFlowView(initialStep: SetupGate.initialStep(hasPairingFile: pairing.hasPairingFile), isReview: true, onFinished: {
+                SetupGate.markComplete(); showSetupChecklist = false
+            }, onSkip: { showSetupChecklist = false })
+        }
+    }
+}
+
+struct ConnectionPairingSection: View {
+    @EnvironmentObject private var pairing: PairingStore
+    @EnvironmentObject private var session: SpoofSession
+    @State private var showImporter = false
+    @State private var showPairOnDevice = false
+    @State private var confirmRemovePairing = false
+    @State private var pairingError: String?
+    private var pairingChangeBlocked: Bool { session.hasSession || session.isBusy }
+    private var supportsOnDevicePairing: Bool {
+        if #available(iOS 27.0, *) { return true }
+        return false
+    }
+
+    var body: some View {
+        Section {
+            Label(pairing.hasPairingFile ? "Pairing file ready" : "Pairing needed",
+                  systemImage: pairing.hasPairingFile ? "checkmark.circle" : "exclamationmark.circle")
+                .foregroundStyle(pairing.hasPairingFile ? ElsepinTheme.statusGood : ElsepinTheme.statusWarn)
+                .accessibilityIdentifier("connection.pairingStatus")
+            if let pairingError {
+                Text(pairingError).font(.footnote).foregroundStyle(ElsepinTheme.statusWarn)
+            }
+            if pairing.hasPairingFile {
+                DisclosureGroup("Manage pairing") {
+                    if supportsOnDevicePairing { pairOnDevice }
+                    importFile
+                    pasteFile
+                    Button("Remove pairing file", role: .destructive) { confirmRemovePairing = true }
+                        .elsepinRowAction(destructive: true)
+                    Text("Use an RPPairing file from idevice_pair. SideStore files are separate.")
+                        .elsepinSupportingText(.footnote)
+                }.disabled(pairingChangeBlocked)
+            } else {
+                if supportsOnDevicePairing {
+                    pairOnDevice.disabled(pairingChangeBlocked)
+                }
+                importFile.disabled(pairingChangeBlocked)
+                DisclosureGroup("More pairing options") {
+                    pasteFile
+                    Text("Use an RPPairing file from idevice_pair. SideStore files are separate.")
+                        .elsepinSupportingText(.footnote)
+                }.disabled(pairingChangeBlocked)
+            }
+        } header: {
+            Text("iPhone pairing")
+        } footer: {
+            if session.hasSession {
+                Text("Stop spoofing before changing this iPhone’s pairing.")
+            } else if !pairing.hasPairingFile && !supportsOnDevicePairing {
+                Text("Create an RPPairing file with idevice_pair on a computer.")
+            }
+        }
+        .elsepinSettingsRows()
+        .sheet(isPresented: $showImporter) {
+            PairingDocumentPicker(onPick: { url in
+                showImporter = false
+                guard canReplacePairing() else { return }
+                do { try pairing.importPairing(from: url) }
+                catch { pairingError = error.localizedDescription }
+            }, onCancel: { showImporter = false }).ignoresSafeArea()
+        }
+        .loggedConfirmationDialog("Remove this iPhone’s pairing?", isPresented: $confirmRemovePairing, titleVisibility: .visible) {
+            Button("Remove pairing", role: .destructive) {
+                guard canReplacePairing() else { return }
+                do { try pairing.removePairing(); pairingError = nil }
+                catch { pairingError = error.localizedDescription }
+            }
+        } message: { Text("You’ll need to pair this iPhone again before sending another location. Saved places and routes stay here.") }
+        .sheet(isPresented: $showPairOnDevice) { PairOnDeviceView().environmentObject(pairing) }
+        .onChange(of: pairingChangeBlocked) { _, blocked in
+            if blocked { showPairOnDevice = false }
+        }
+    }
+
+    private var pairOnDevice: some View {
+        Button("Pair on this iPhone", systemImage: "key") {
+            pairingError = nil
+            showPairOnDevice = true
+        }
+            .buttonStyle(ElsepinActionStyle(kind: pairing.hasPairingFile ? .secondary : .primary,
+                                         immediatePress: true, compact: true, fullWidth: true))
+            .accessibilityIdentifier("connection.pairOnDevice")
+    }
+
+    private var importFile: some View {
+        Button("Import pairing file", systemImage: "square.and.arrow.down") {
+            pairingError = nil
+            showImporter = true
+        }
+            .buttonStyle(ElsepinActionStyle(kind: !pairing.hasPairingFile && !supportsOnDevicePairing ? .primary : .secondary,
+                                         immediatePress: true, compact: true, fullWidth: true))
+            .accessibilityIdentifier("connection.importPairing")
+    }
+
+    private var pasteFile: some View {
+        Button("Paste pairing file", systemImage: "document.on.clipboard") {
+            guard canReplacePairing() else { return }
+            do { try pairing.importPairingFromClipboard(); pairingError = nil }
+            catch { pairingError = error.localizedDescription }
+        }.elsepinRowAction()
+    }
+
+    private func canReplacePairing() -> Bool {
+        guard !pairingChangeBlocked else {
+            pairingError = "Stop spoofing before changing this iPhone’s pairing."
+            return false
+        }
+        return true
+    }
+}
+
+struct DevelopmentTunnelSettingsView: View {
+    @EnvironmentObject private var session: SpoofSession
+    #if ELSEPIN_TUNNEL_SIGNING_CHECK
+    @EnvironmentObject private var preferences: SessionPreferences
+    #endif
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var tunnelIP = TunnelConfig.externalIP
+    @State private var showWireGuard = false
+    @AppStorage(DevelopmentProvider.selectionKey) private var provider = DevelopmentProvider.localDevVPN.rawValue
+    @StateObject private var connection = SetupConnectionModel()
+    #if ELSEPIN_TUNNEL_SIGNING_CHECK
+    @ObservedObject private var builtIn = DevelopmentTunnelController.shared
+    @StateObject private var localConnection = SetupConnectionModel()
+    #endif
+
+    var body: some View {
+        List {
+            PairedDeveloperConnectionSection(connection: connection)
+            #if ELSEPIN_TUNNEL_SIGNING_CHECK
+            Section {
+                Toggle("Show VPN icon on map", isOn: $preferences.showVPNShortcut)
+                    .accessibilityIdentifier("developmentTunnel.showMapShortcut")
+                NavigationLink("WireGuard and LocalDevVPN") {
+                    List { externalConnectionSettings }
+                        .elsepinSettingsScreen().navigationTitle("VPN options").navigationBarTitleDisplayMode(.inline)
+                        .onAppear { connection.startMonitoring() }
+                        .onDisappear { connection.leftForeground() }
+                }.accessibilityIdentifier("developmentTunnel.externalSettings")
+                    .disabled(connection.nativeCheckOutstanding)
+                NavigationLink("Built-in VPN") {
+                    DevelopmentTunnelSigningSection(canStart: {
+                        !session.hasSession && session.canChangeTunnelAddress
+                    }, controller: builtIn, connection: localConnection)
+                    .elsepinSettingsScreen().navigationTitle("Built-in VPN").navigationBarTitleDisplayMode(.inline)
+                }.accessibilityIdentifier("developmentTunnel.startupTest")
+                    .disabled(connection.nativeCheckOutstanding)
+            }.elsepinSettingsRows()
+            #else
+            externalConnectionSettings
+            #endif
+        }
+        .elsepinSettingsScreen().loggedNavigationTitle("Development tunnel").navigationBarTitleDisplayMode(.inline)
+        .sheet(isPresented: $showWireGuard, onDismiss: {
+            tunnelIP = TunnelConfig.externalIP
+            connection.refreshTunnel()
+        }) { WireGuardSetupView { connection.transportDidChange() } }
+        .onAppear { if scenePhase == .active { connection.startMonitoring() } }
+        .onDisappear { connection.leftForeground() }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { connection.startMonitoring() }
+            else { connection.leftForeground() }
+        }
+        .onChange(of: provider) { _, _ in
+            tunnelIP = TunnelConfig.externalIP
+            connection.refreshTunnel()
+        }
+    }
+
+    @ViewBuilder private var externalConnectionSettings: some View {
+        Section {
+            if provider != DevelopmentProvider.directWiFi.rawValue {
+                LabeledContent("Provider", value: provider)
+                    .accessibilityIdentifier("developmentTunnel.provider")
+                LabeledContent("VPN tunnel", value: connection.tunnelDetected ? "Detected" : "Not detected")
+                    .accessibilityIdentifier("developmentTunnel.interface")
+            }
+            Button("Set up WireGuard") { showWireGuard = true }
+                .elsepinRowAction()
+                .disabled(!session.canChangeTunnelAddress || session.hasSession)
+            LocalDevVPNControlRow()
+        } header: {
+            Text("VPN options")
+        } footer: {
+            if provider != DevelopmentProvider.directWiFi.rawValue {
+                Text("Run Check connection to verify pairing and reach the iPhone’s developer service.")
+            }
+        }.elsepinSettingsRows()
+            .disabled(connection.nativeCheckOutstanding)
+            #if ELSEPIN_TUNNEL_SIGNING_CHECK
+            .disabled(builtIn.isInUse)
+            #endif
+        if provider == DevelopmentProvider.localDevVPN.rawValue {
+            Section {
+                DisclosureGroup("Advanced connection settings") {
+                    Group {
+                        TextField("Device tunnel IP", text: $tunnelIP)
+                            .textInputAutocapitalization(.never).autocorrectionDisabled()
+                            .onSubmit(saveTunnelAddress)
+                        Button("Save tunnel IP", action: saveTunnelAddress).elsepinRowAction()
+                    }.disabled(!session.canChangeTunnelAddress)
+                    if !session.canChangeTunnelAddress {
+                        Text("Stop spoofing to change the tunnel IP.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
+                    Text("Default is \(TunnelConfig.defaultIP). Use the destination shown by your helper. You can paste an address ending in /32.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+            }.elsepinSettingsRows()
+                .disabled(connection.nativeCheckOutstanding)
+        }
+    }
+
+    private func saveTunnelAddress() {
+        guard session.canChangeTunnelAddress, !connection.nativeCheckOutstanding else { return }
+        TunnelConfig.setTargetIP(tunnelIP)
+        tunnelIP = TunnelConfig.externalIP
+        connection.refreshTunnel()
+    }
+}
+
+struct LocalDevVPNControlRow: View {
+    @EnvironmentObject private var session: SpoofSession
+    @AppStorage(DevelopmentProvider.selectionKey) private var provider = DevelopmentProvider.localDevVPN.rawValue
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var installed = LocalDevVPN.isInstalled
+
+    var body: some View {
+        Button(installed ? "Open LocalDevVPN" : "LocalDevVPN unavailable") {
+            guard installed else { return }
+            if provider != DevelopmentProvider.localDevVPN.rawValue {
+                guard !session.hasSession, session.canChangeTunnelAddress else { return }
+                provider = DevelopmentProvider.localDevVPN.rawValue
+                PhoneLink.disconnect()
+            }
+            LocalDevVPN.openInstalled()
+        }
+        .disabled(!installed || (provider != DevelopmentProvider.localDevVPN.rawValue && (session.hasSession || !session.canChangeTunnelAddress)))
+            .elsepinRowAction()
+            .accessibilityIdentifier("localDevVPN.openOrInstall")
+            .accessibilityHint(installed ? "Opens LocalDevVPN." : "Requires an existing installation.")
+            .onAppear { installed = LocalDevVPN.isInstalled }
+            .onChange(of: scenePhase) { _, phase in if phase == .active { installed = LocalDevVPN.isInstalled } }
+    }
+}
+
+private struct ElsepinAboutSettingsView: View {
+    @ScaledMetric(relativeTo: .largeTitle) private var titleSize = 48.0
+    private var appVersion: String {
+        let short = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "—"
+        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? ""
+        return build.isEmpty ? short : "\(short) (\(build))"
+    }
+    var body: some View {
+        List {
+            Section {
+                VStack(alignment: .leading, spacing: 18) {
+                    ElsepinAppMark().foregroundStyle(ElsepinTheme.accent.gradient).frame(width: 72, height: 72).accessibilityHidden(true)
+                    Text("Elsepin").font(.system(size: titleSize, weight: .bold)).tracking(-2)
+                    ElsepinSignature()
+                }.padding(.vertical, 24).frame(maxWidth: .infinity, alignment: .leading)
+                    .listRowBackground(Color.clear)
+            }.elsepinSettingsRows()
+            Section {
+                LabeledContent("Version", value: appVersion)
+                LabeledContent("Engine", value: "idevice DVT location simulation")
+            }.elsepinSettingsRows()
+            Section("Built on open source") {
+                NavigationLink { ElsepinAcknowledgmentsView() } label: { Label("Licenses & acknowledgments", systemImage: "text.document") }
+            }.elsepinSettingsRows()
+        }.elsepinSettingsScreen().loggedNavigationTitle("About Elsepin").navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+struct PlacesView: View {
+    @Environment(\.interfaceScale) private var scale
+    @Environment(\.elsepinVisualStyle) private var style
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var session: SpoofSession
+    @EnvironmentObject private var library: TripLibrary
+    @ObservedObject private var bin = RecentlyDeletedStore.shared
+
+    var isRoot = false
+    var onTrip: (SavedTrip, PlannedRoute) -> Void = { _, _ in }
+    var onPlace: (SavedPlace) -> Void = { _ in }
+    var onCreateRoute: (() -> Void)? = nil
+
+    private enum Category: String, CaseIterable {
+        case favorites = "Favorites", pins = "Pins", routes = "Routes", areas = "Areas"
+
+        var symbol: String {
+            switch self {
+            case .pins: "mappin"
+            case .routes: "point.topleft.down.to.point.bottomright.curvepath"
+            case .areas: "square.dashed"
+            case .favorites: "star"
+            }
+        }
+
+        var id: String { rawValue.lowercased() }
+    }
+
+    @State private var category = Category.favorites
+    @AppStorage(FavoriteOrder.key, store: AppDataWorkspace.defaults) private var favoriteOrder: Data = Data()
+    @State private var editingOrder = false
+
+    private var groupedEntries: [FavoriteEntry] {
+        let pins = session.favorites.map(FavoriteEntry.pin)
+        let trips = library.trips.filter(\.isFavorite).map(FavoriteEntry.trip)
+        let areas = session.namedAreas.filter { $0.favorite == true }.map(FavoriteEntry.area)
+        return pins + trips + areas
+    }
+
+    private var orderedIDs: [String] {
+        (try? JSONDecoder().decode([String].self, from: favoriteOrder)) ?? []
+    }
+    @Namespace private var categorySelection
+    @State private var pinEditor: PinDraft?
+    @State private var areaEditor: NamedAreaDraft?
+    @State private var deletingPlace: SavedPlace?
+
+    private var favoriteCount: Int {
+        session.favorites.count + library.trips.lazy.filter(\.isFavorite).count + session.namedAreas.lazy.filter { $0.favorite == true }.count
+    }
+    private var canCreateRoute: Bool {
+        onCreateRoute != nil && library.isReady && session.journey == nil && !session.isBusy
+    }
+
+    var body: some View {
+        NavigationStack {
+            content
+                .listStyle(.insetGrouped)
+                .scrollContentBackground(.hidden)
+                .background { ElsepinCanvas() }
+                .listRowSpacing(0)
+                .listSectionSpacing(16 + scale.extraTextSpacing)
+                .safeAreaInset(edge: .top, spacing: 0) { libraryHeader }
+                .safeAreaInset(edge: .bottom, spacing: 0) { addControl }
+                .loggedNavigationTitle("Library")
+                .onChange(of: category) { _, _ in library.cancelSelection() }
+                .onDisappear { library.cancelSelection() }
+                .navigationBarTitleDisplayMode(isRoot ? .large : .inline)
+                .sheet(isPresented: $editingOrder) {
+                    FavoriteOrderEditor(grouped: groupedEntries, order: orderedIDs) { ids in
+                        favoriteOrder = (try? JSONEncoder().encode(ids)) ?? Data()
+                    }
+                }
+                .toolbar {
+                    if category == .favorites && library.isReady && favoriteCount > 1 {
+                        ToolbarItem(placement: .topBarTrailing) {
+                            Button("Edit order") { editingOrder = true }
+                                .accessibilityIdentifier("favorites.order")
+                        }
+                    }
+                    if !isRoot {
+                        ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
+                    }
+                }
+                .fullScreenCover(item: $pinEditor) { draft in PinEditor(draft: draft) }
+                .fullScreenCover(item: $areaEditor) { draft in
+                    NamedAreaEditor(draft: draft) { area in
+                        session.replaceNamedAreas(session.namedAreas.filter { $0.id != area.id } + [area])
+                    }
+                }
+                .loggedAlert("Delete pin?", isPresented: Binding(get: { deletingPlace != nil }, set: { if !$0 { deletingPlace = nil } })) {
+                    Button("Cancel", role: .cancel) { deletingPlace = nil }
+                    if let place = deletingPlace {
+                        Button("Delete pin", role: .destructive) {
+                            session.removeFavorite(place)
+                            deletingPlace = nil
+                        }
+                    }
+                } message: {
+                    Text("\(deletingPlace?.displayName ?? "This pin") will move to Recently Deleted.")
+                }
+        }
+    }
+
+    private var content: some View {
+        List {
+            if (category == .favorites || category == .pins) && session.savedPinRecoveryCount > 0 {
+                Section {
+                    NavigationLink { SavedPlaceRecoveryView() } label: {
+                        Label("Some saved-place data couldn't be read. Review recovery copies.", systemImage: "exclamationmark.triangle")
+                            .font(.subheadline)
+                    }
+                }.elsepinSettingsRows()
+            }
+            switch category {
+            case .pins:
+                pins
+            case .routes:
+                Section { SavedTripsSection(onChoose: onTrip, favoritesOnly: false) }.elsepinSettingsRows()
+            case .areas:
+                Section { NamedAreasSection(onEdit: editArea) }.elsepinSettingsRows()
+            case .favorites:
+                favorites
+            }
+            if bin.items.contains(where: { $0.isRetained(at: Date()) }) {
+                Section {
+                    NavigationLink { RecentlyDeletedView() } label: {
+                        Label("Recently Deleted", systemImage: "trash")
+                            .font(.subheadline.weight(.semibold))
+                            .frame(minHeight: 44)
+                    }
+                    .accessibilityIdentifier("library.recentlyDeleted")
+                }.elsepinSettingsRows()
+            } else if let error = bin.error {
+                Section {
+                    Text(error).elsepinSupportingText().foregroundStyle(ElsepinTheme.statusWarn)
+                }.elsepinSettingsRows()
+            }
+        }
+    }
+
+    private var libraryHeader: some View {
+        categoryNavigation
+            .padding(.horizontal, 16)
+            .padding(.bottom, 8)
+            .background(ElsepinPalette.color(.canvas, style: style), ignoresSafeAreaEdges: [])
+    }
+
+    @ViewBuilder private var categoryNavigation: some View {
+        if typeSize.isAccessibilitySize {
+            categoryMenu
+        } else {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 0) {
+                    ForEach(Category.allCases, id: \.self) { categoryCell($0) }
+                }
+                .padding(3)
+                .background(.regularMaterial, in: Capsule())
+                .animation(reduceMotion ? nil : .spring(duration: 0.3, bounce: 0), value: category)
+
+                categoryMenu
+            }
+        }
+    }
+
+    private func categoryCell(_ item: Category) -> some View {
+        let selected = item == category
+        let count = itemCount(item)
+        return Button {
+            category = item
+        } label: {
+            Text(item.rawValue)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(selected ? ElsepinTheme.accent : Color.primary)
+                .fixedSize(horizontal: true, vertical: false)
+                .padding(.horizontal, 6)
+                .frame(minWidth: 44, maxWidth: .infinity, minHeight: 44)
+                .background {
+                    if selected {
+                        Capsule()
+                            .fill(colorScheme == .dark ? Color.black.opacity(0.36) : Color.white.opacity(0.85))
+                            .matchedGeometryEffect(id: "selection", in: categorySelection)
+                            .allowsHitTesting(false)
+                    }
+                }
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(ElsepinActionStyle(kind: .row))
+        .accessibilityValue(count.map { $0 == 1 ? "1 item" : "\($0) items" } ?? "")
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityIdentifier("library.category." + item.id)
+    }
+
+    private var categoryMenu: some View {
+        Menu {
+            Picker("Library category", selection: $category) {
+                ForEach(Category.allCases, id: \.self) { item in
+                    Label(item.rawValue, systemImage: item.symbol).tag(item)
+                }
+            }
+        } label: {
+            HStack(spacing: 12) {
+                Label(category.rawValue, systemImage: category.symbol)
+                    .font(.subheadline.weight(.semibold))
+                Spacer(minLength: 4)
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.caption.weight(.semibold))
+                    .accessibilityHidden(true)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 5)
+            .frame(minHeight: 48)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .elsepinGlass(.regular, allowInLowPower: false, in: Capsule())
+        .accessibilityLabel("Library category")
+        .accessibilityValue(category.rawValue)
+        .accessibilityIdentifier("library.category")
+    }
+
+    private func itemCount(_ category: Category) -> Int? {
+        switch category {
+        case .pins: session.savedPins.count
+        case .routes: library.isReady ? library.trips.count : nil
+        case .areas: session.namedAreas.count
+        case .favorites: library.isReady ? favoriteCount : nil
+        }
+    }
+
+    private var addControl: some View {
+        Group {
+            if category == .favorites {
+                Menu {
+                    Button("Add favorite pin", systemImage: "mappin") { addPin(favorite: true) }
+                        .disabled(session.savedPins.count >= 1000)
+                    if let onCreateRoute {
+                        Button("Create a route", systemImage: Category.routes.symbol, action: onCreateRoute)
+                            .disabled(!canCreateRoute)
+                    }
+                } label: {
+                    addIcon
+                }
+                .accessibilityLabel("Add to Library")
+            } else {
+                Button {
+                    switch category {
+                    case .pins: addPin()
+                    case .routes: onCreateRoute?()
+                    case .areas: editArea(nil)
+                    case .favorites: break
+                    }
+                } label: {
+                    addIcon
+                }
+                .disabled(addDisabled)
+                .accessibilityLabel(addTitle)
+            }
+        }
+        .buttonStyle(ElsepinActionStyle(kind: .row))
+        .frame(width: 48, height: 48)
+        .accessibilityIdentifier("library.add." + category.id)
+        .padding(.trailing, 20)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity, alignment: .trailing)
+    }
+
+    private var addIcon: some View {
+        Image(systemName: "plus")
+            .font(.body.weight(.semibold))
+            .foregroundStyle(ElsepinTheme.accent)
+            .frame(width: 48, height: 48)
+            .elsepinGlass(.interactive, allowInLowPower: false, in: Circle())
+    }
+
+    private var addTitle: String {
+        switch category {
+        case .pins: "Add pin"
+        case .routes: "Create a route"
+        case .areas: "Draw a named area"
+        case .favorites: "Add to Library"
+        }
+    }
+
+    private var addDisabled: Bool {
+        switch category {
+        case .pins: session.savedPins.count >= 1000
+        case .routes: !canCreateRoute
+        case .areas: session.namedAreas.count >= 100
+        case .favorites: false
+        }
+    }
+
+    private func addPin(favorite: Bool = false) {
+        let draft = PinDraft(place: nil, center: session.pin ?? session.simulated ?? session.realCoordinate)
+        draft.favorite = favorite
+        pinEditor = draft
+    }
+
+    private func editArea(_ area: NamedArea?) {
+        areaEditor = NamedAreaDraft(area: area, center: session.pin ?? session.simulated ?? session.realCoordinate)
+    }
+
+    @ViewBuilder private var pins: some View {
+        Section {
+            if session.savedPins.isEmpty { Text("No pins").elsepinSupportingText() }
+            ForEach(session.savedPins) { pinRow($0) }
+        }.elsepinSettingsRows()
+    }
+
+    private var favorites: some View {
+        Section {
+            if library.isReady && favoriteCount == 0 { Text("No favorites yet").elsepinSupportingText() }
+            let order = orderedIDs
+            if order.isEmpty || !library.isReady {
+                ForEach(session.favorites) { pinRow($0) }
+                SavedTripsSection(onChoose: onTrip, favoritesOnly: true)
+                NamedAreasSection(onEdit: editArea, favoritesOnly: true)
+            } else {
+                ForEach(FavoriteOrder.applying(order, to: groupedEntries)) { entry in
+                    switch entry {
+                    case .pin(let pin): pinRow(pin)
+                    case .trip(let trip): SavedTripsSection(onChoose: onTrip, favoritesOnly: true, onlyTrip: trip)
+                    case .area(let area): NamedAreasSection(onEdit: editArea, favoritesOnly: true, onlyArea: area)
+                    }
+                }
+                if let error = library.error { Text(error).font(.caption).foregroundStyle(ElsepinTheme.statusWarn) }
+                if session.journey != nil && library.trips.contains(where: \.isFavorite) {
+                    Text("Stop your current route before opening another.").elsepinSupportingText()
+                }
+            }
+        }.elsepinSettingsRows()
+    }
+
+    private func pinRow(_ place: SavedPlace) -> some View {
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
+            : AnyLayout(HStackLayout(spacing: 6))
+        return layout {
+            Button { onPlace(place); if !isRoot { dismiss() } } label: {
+                HStack(spacing: 10) {
+                    if !typeSize.isAccessibilitySize {
+                        LibraryItemIcon(kind: .pin)
+                    }
+                    VStack(alignment: .leading, spacing: 3 + scale.extraTextSpacing) {
+                        Text(place.displayName).elsepinTitle(.body, fallbackWeight: .semibold)
+                        Text(place.address.map { "Pin · " + $0 } ?? "Pin")
+                            .elsepinSupportingText(.subheadline).lineLimit(2)
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                    .foregroundStyle(.primary)
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .padding(.vertical, 5)
+                .frame(minHeight: 48)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(ElsepinActionStyle(kind: .row))
+            .accessibilityLabel(place.displayName)
+            .accessibilityValue(place.isFavorite ? "Favorite" : "Saved")
+            .accessibilityHint("Shows this pin on the map.")
+
+            HStack(spacing: 4) {
+                Menu {
+                    Button(place.isFavorite ? "Unfavorite" : "Favorite", systemImage: "star") {
+                        session.togglePinFavorite(place)
+                    }
+                    Button("Edit pin", systemImage: "pencil") { pinEditor = PinDraft(place: place, center: place.coordinate) }
+                    Button("Delete pin", systemImage: "trash", role: .destructive) { deletingPlace = place }
+                } label: {
+                    pinActionIcon("ellipsis", color: ElsepinTheme.accent)
+                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel("Options for \(place.displayName)")
+            }
+        }
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+            Button("Delete", systemImage: "trash") { deletingPlace = place }.tint(.red)
+            Button(place.isFavorite ? "Unfavorite" : "Favorite", systemImage: place.isFavorite ? "star.slash" : "star") {
+                session.togglePinFavorite(place)
+            }.tint(.orange)
+        }
+    }
+
+    private func pinActionIcon(_ symbol: String, color: Color) -> some View {
+        Image(systemName: symbol)
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(color)
+            .frame(width: 34, height: 34)
+            .frame(width: 44, height: 44)
+            .contentShape(Rectangle())
+    }
+}
+
+struct LibraryItemIcon: View {
+    enum Kind { case pin, route, area }
+    let kind: Kind
+    var body: some View {
+        let symbol: String
+        let tint: Color
+        switch kind {
+        case .pin: (symbol, tint) = ("mappin", Color(red: 0.80, green: 0.69, blue: 0.97))
+        case .route: (symbol, tint) = ("point.topleft.down.to.point.bottomright.curvepath", Color(red: 0.50, green: 0.83, blue: 0.75))
+        case .area: (symbol, tint) = ("square.dashed", Color(red: 0.91, green: 0.74, blue: 0.45))
+        }
+        return Image(systemName: symbol)
+            .font(.system(size: 14, weight: .semibold))
+            .foregroundStyle(tint)
+            .frame(width: 29, height: 29)
+            .background(tint.opacity(0.19), in: Circle())
+            .accessibilityHidden(true)
+    }
+}
+
+private enum FavoriteEntry: Identifiable {
+    case pin(SavedPlace), trip(SavedTrip), area(NamedArea)
+
+    var id: String {
+        switch self {
+        case .pin(let pin):
+            // SavedPlace.id is a coordinate pair. Keep raw coordinates out of defaults.
+            return "pin:" + Data(SHA256.hash(data: Data(pin.id.utf8))).base64EncodedString()
+        case .trip(let trip): return "route:" + trip.id.uuidString
+        case .area(let area): return "area:" + area.id.uuidString
+        }
+    }
+
+    var label: Label<Text, Image> {
+        switch self {
+        case .pin(let pin): Label(pin.displayName, systemImage: "mappin")
+        case .trip(let trip): Label(trip.name, systemImage: "point.topleft.down.to.point.bottomright.curvepath")
+        case .area(let area): Label(area.name, systemImage: "square.dashed")
+        }
+    }
+}
+
+private struct FavoriteOrderEditor: View {
+    @Environment(\.dismiss) private var dismiss
+    let grouped: [FavoriteEntry]
+    let save: ([String]) -> Void
+    @State private var entries: [FavoriteEntry]
+    @State private var custom: Bool
+
+    init(grouped: [FavoriteEntry], order: [String], save: @escaping ([String]) -> Void) {
+        self.grouped = grouped
+        self.save = save
+        _entries = State(initialValue: FavoriteOrder.applying(order, to: grouped))
+        _custom = State(initialValue: !order.isEmpty)
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    ForEach(entries) { entry in entry.label.lineLimit(1) }
+                        .onMove { offsets, destination in
+                            entries.move(fromOffsets: offsets, toOffset: destination)
+                            custom = true
+                        }
+                } footer: { Text("Drag to mix pins, routes and areas. New favorites appear at the end of a custom order.") }
+                .elsepinSettingsRows()
+                Section {
+                    Button("Reset to grouped order") { entries = grouped; custom = false }
+                        .disabled(!custom)
+                        .accessibilityIdentifier("favorites.resetOrder")
+                }.elsepinSettingsRows()
+            }
+            .environment(\.editMode, .constant(.active))
+            .elsepinSettingsScreen()
+            .navigationTitle("Favorite order")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") {
+                        save(custom ? entries.map(\.id) : [])
+                        dismiss()
+                    }
+                }
+            }
+        }
+    }
+}
+
+private struct TeleportUndoSetting: View {
+    @AppStorage(TeleportUndo.key, store: AppDataWorkspace.defaults) private var seconds = 10
+    var body: some View {
+        Picker(selection: Binding(get: { TeleportUndo.seconds(seconds) }, set: { seconds = $0 })) {
+            ForEach(TeleportUndo.choices, id: \.self) { duration in
+                Text("\(duration) seconds").tag(duration)
+            }
+        } label: {
+            Label("Teleport undo", systemImage: "arrow.uturn.backward")
+        }
+        .accessibilityHint("How long the Undo button stays on the map after a second teleport.")
+        .accessibilityIdentifier("settings.teleportUndo")
+    }
+}

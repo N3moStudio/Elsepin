@@ -1,0 +1,33 @@
+#if ELSEPIN_UI_TESTING
+import Foundation
+
+enum ValidationDriveLimits {
+    /// The disposable steady drive runs due north along -73.981. Fill its
+    /// eighteen cells with one 25 mph record each using the legacy cache path.
+    /// The regular app reads and matches the bytes just as for imported maps.
+    static func seed() {
+        let workspace = AppDataWorkspace.shared.context
+        let cache = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+        let url = cache.appendingPathComponent("Elsepin-Roads-\(workspace.id?.uuidString ?? "personal").elspeeds")
+        var data = Data("ELSPRD01".utf8)
+        func word(_ value: Int) {
+            withUnsafeBytes(of: UInt32(value).littleEndian) { data.append(contentsOf: $0) }
+        }
+        word(20261212)
+        word(18)
+        for row in 0..<18 {
+            word((26_154 + row) * 72_000 + 21_203)
+            word(row)
+        }
+        for _ in 0..<18 {
+            for value: UInt16 in [4_000, 0, 4_000, 5_000, 4_023, 0] {
+                withUnsafeBytes(of: value.littleEndian) { data.append(contentsOf: $0) }
+            }
+        }
+        do {
+            try RoadLimitFiles(workspace: workspace).clear()
+            try data.write(to: url, options: .atomic)
+        } catch { preconditionFailure("Could not seed the disposable speed fixture: \(error)") }
+    }
+}
+#endif

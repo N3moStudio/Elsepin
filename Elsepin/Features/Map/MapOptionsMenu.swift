@@ -1,0 +1,50 @@
+import MapKit
+import SwiftUI
+
+struct MapOptionsMenu: View {
+    @Binding var mapStyle: Int
+
+    var body: some View {
+        Menu {
+            Picker("Map style", selection: $mapStyle) {
+                Text("Standard").tag(0)
+                Text("Satellite").tag(2)
+                Text("Satellite + names").tag(1)
+            }.pickerStyle(.inline)
+        } label: {
+            Image(systemName: "square.3.layers.3d")
+                .font(.system(size: 20))
+                .frame(width: 44, height: 44).contentShape(Rectangle())
+        }
+        .accessibilityLabel("Map options")
+    }
+}
+
+struct LocationMarkerBadge: View {
+    let icon: String
+    let style: ElsepinVisualStyle
+    var isLastKnown = false
+
+    var body: some View {
+        Image(systemName: icon)
+            .font(.headline)
+            .foregroundStyle(isLastKnown ? Color.white : ElsepinPalette.color(.onAccent, style: style))
+            .frame(width: 38, height: 38)
+            .background(isLastKnown ? Color(uiColor: .darkGray) : ElsepinPalette.color(.accent, style: style), in: Circle())
+            .overlay(Circle().stroke(.white, lineWidth: 3))
+            .shadow(radius: 3)
+    }
+}
+
+/// Build polygon geometry only when the saved area list changes, not on route ticks.
+/// Let MapKit render the cached overlays in the visible map region.
+struct SavedMapArea: Identifiable {
+    let id: UUID
+    let polygon: MKPolygon
+
+    init(_ area: NamedArea) {
+        id = area.id
+        let coordinates = area.points.map(\.coordinate)
+        polygon = MKPolygon(coordinates: coordinates, count: coordinates.count)
+    }
+}
