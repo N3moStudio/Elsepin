@@ -56,6 +56,9 @@ final class RouteReminderStore: ObservableObject {
         guard current() else { return "The route changed. Reopen it to set a reminder." }
         guard reminder.date > Date() else { return "Choose a time in the future." }
         saving = id
+        #if targetEnvironment(simulator)
+        var operation = "authorization"
+        #endif
         defer { saving = nil }
         do {
             let settings = await center.notificationSettings()
@@ -82,6 +85,9 @@ final class RouteReminderStore: ObservableObject {
             content.sound = .default
             let trigger = UNCalendarNotificationTrigger(dateMatching: reminder.triggerComponents, repeats: false)
             guard trigger.nextTriggerDate() != nil else { return "Choose a later time." }
+            #if targetEnvironment(simulator)
+            operation = "registration"
+            #endif
             try await center.add(UNNotificationRequest(identifier: reminder.identifier, content: content, trigger: trigger))
             guard current() else {
                 center.removePendingNotificationRequests(withIdentifiers: [reminder.identifier])
@@ -92,7 +98,13 @@ final class RouteReminderStore: ObservableObject {
             pendingReminders[id] = reminder
             return nil
         } catch {
+            #if targetEnvironment(simulator)
+            // Report only the failing stage and error code in test captures.
+            let reason = error as NSError
+            return "Reminder \(operation) failed (\(reason.domain) \(reason.code))."
+            #else
             return "iOS couldn’t schedule this reminder. Try again."
+            #endif
         }
     }
 

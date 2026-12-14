@@ -5681,7 +5681,6 @@ extension ElsepinFlowUITests {
         let reset = revealLayoutElement(app.buttons["appearance.resetScale"])
         XCTAssertTrue(reset.isEnabled)
         XCTAssertGreaterThanOrEqual(reset.frame.height, 44)
-        capture("speed-reset-compact")
         reset.tap()
         XCTAssertEqual(revealLayoutElement(currentSize, towardTop: true).label, "Standard")
         XCTAssertEqual(revealLayoutElement(title, towardTop: true).frame.height, originalHeight, accuracy: 1)
