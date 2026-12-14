@@ -31,26 +31,59 @@ final class DriveModeUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Plan a route"].waitForExistence(timeout: 10))
     }
 
-    func testSimulatedTrafficBeforeStarting() {
-        openDrive()
-        defer { app.terminate() }
-        let control = app.buttons["Heavy"].firstMatch
+    private func chooseHeavyTraffic() -> XCUIElement {
+        let control = app.descendants(matching: .any)["route.simulatedTraffic"].firstMatch
         for _ in 0..<6 {
             if control.exists && control.isHittable { break }
             app.swipeUp()
         }
         XCTAssertTrue(control.isHittable)
-        let heavy = control
+        control.tap()
+        let heavy = app.buttons["Heavy"].firstMatch
         XCTAssertTrue(heavy.waitForExistence(timeout: 5))
         capture("traffic-01-choices")
         heavy.tap()
         XCTAssertTrue(app.staticTexts["Speed varies. No simulated stops on this drive."].waitForExistence(timeout: 6))
         capture("traffic-02-selected")
         XCTAssertFalse(app.buttons["session.stop"].exists)
+        return control
+    }
+
+    func testSimulatedTrafficBeforeStarting() {
+        openDrive()
+        defer { app.terminate() }
+        let control = chooseHeavyTraffic()
+        control.tap()
         let off = app.buttons["Off"].firstMatch
         XCTAssertTrue(off.waitForExistence(timeout: 5))
         off.tap()
         XCTAssertTrue(app.staticTexts["Speed varies. No simulated stops on this drive."].waitForNonExistence(timeout: 5))
+    }
+
+    func testTurnOffTrafficDuringDrive() {
+        openDrive()
+        defer { app.terminate() }
+        _ = chooseHeavyTraffic()
+        app.buttons["Show route"].tap()
+        let start = app.buttons["Start route"]
+        XCTAssertTrue(start.waitForExistence(timeout: 10))
+        start.tap()
+        let speed = app.buttons["route.gapSpeed"]
+        XCTAssertTrue(speed.waitForExistence(timeout: 15))
+        speed.tap()
+        let off = app.buttons["Turn off simulated traffic"].firstMatch
+        XCTAssertTrue(off.waitForExistence(timeout: 8))
+        if !off.isHittable { app.swipeUp() }
+        capture("traffic-03-active")
+        off.tap()
+        XCTAssertTrue(off.waitForNonExistence(timeout: 6))
+        XCTAssertTrue(app.staticTexts["movement.targetSpeed"].exists)
+        app.navigationBars["Mode & speed"].buttons["Done"].tap()
+        XCTAssertTrue(speed.waitForExistence(timeout: 8))
+        speed.tap()
+        XCTAssertTrue(app.staticTexts["movement.targetSpeed"].waitForExistence(timeout: 6))
+        XCTAssertFalse(off.exists)
+        capture("traffic-04-disabled")
     }
 
     func testManualSpeedAndReturnToLimits() {

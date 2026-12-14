@@ -45,8 +45,12 @@ struct TripCheckpoint: Codable, Equatable {
             guard manualDriveMPH.isFinite, TravelMode.drive.speedRangeMPH.contains(manualDriveMPH),
                   roadLimits?.zones.isEmpty == false else { return false }
         }
-        if let traffic, !traffic.valid(length: length, planned: trip.stops) { return false }
-        return stops.isValid(for: traffic?.combined(with: trip.stops) ?? trip.stops, at: metres) && (roadLimits?.zones.isEmpty != false || roadLimits?.isValid(length: length) == true)
+        if let traffic {
+            guard DriveTraffic.supports(mode: trip.mode, sections: trip.travelSections ?? []),
+                  traffic.valid(length: length, planned: trip.stops) else { return false }
+        }
+        return stops.isValid(for: traffic?.combined(with: trip.stops) ?? trip.stops, at: metres)
+            && (roadLimits?.zones.isEmpty != false || roadLimits?.isValid(length: length) == true)
     }
 
     /// One route per recovery store. Repeated snapshots share immutable array

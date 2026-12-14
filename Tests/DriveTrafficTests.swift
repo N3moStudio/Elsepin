@@ -19,6 +19,28 @@ final class DriveTrafficTests: XCTestCase {
             instructions: steps, planned: stops, sections: [], limits: limits, fallback: mode, speedMPH: speed)
     }
 
+    func testMakingRoomForPlannedStopsKeepsOtherDelayIDsAndTiming() throws {
+        var traffic = plan()
+        let delay = try XCTUnwrap(traffic.delays.first)
+        let rest = Array(traffic.delays.dropFirst())
+        let added = RouteStop(name: "Lunch", metres: delay.metres + 40, waitSeconds: 300)
+        XCTAssertFalse(traffic.valid(length: track.length, planned: [added]))
+        traffic.reserve([added])
+        XCTAssertTrue(traffic.valid(length: track.length, planned: [added]))
+        XCTAssertEqual(traffic.delays, rest)
+        XCTAssertEqual(traffic.combined(with: [added]).first, added)
+    }
+
+    func testMixedLegsAndOtherModesCannotCarryTraffic() {
+        let drive = RouteTravelSection(id: UUID(), startMetres: 0, endMetres: 500, mode: .drive, speedMPH: 25)
+        let walk = RouteTravelSection(id: UUID(), startMetres: 500, endMetres: 750, mode: .walk, speedMPH: 3)
+        XCTAssertTrue(DriveTraffic.supports(mode: .drive, sections: []))
+        XCTAssertTrue(DriveTraffic.supports(mode: .drive, sections: [drive]))
+        XCTAssertFalse(DriveTraffic.supports(mode: .drive, sections: [drive, walk]))
+        XCTAssertFalse(DriveTraffic.supports(mode: .walk, sections: []))
+        XCTAssertFalse(DriveTraffic.supports(mode: .cycle, sections: [drive]))
+    }
+
     func testPaceIsStableBoundedAndVariesByDistance() {
         let pace = plan().pace
         let values = (0..<20).map { pace.speed(at: Double($0 * 180), cruise: 40, limit: 12) }

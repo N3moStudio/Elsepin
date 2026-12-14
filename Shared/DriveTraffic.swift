@@ -53,7 +53,7 @@ struct DriveTraffic: Codable, Equatable {
 
     static let fastThreshold = SpeedConversion.metresPerSecond(mph: 50)
     let pace: Pace
-    let delays: [RouteStop]
+    private(set) var delays: [RouteStop]
     private static let signalName = "Simulated red light"
     private static let queueName = "Simulated traffic stop"
 
@@ -90,6 +90,17 @@ struct DriveTraffic: Codable, Equatable {
         delays = waits
     }
 
+    static func supports(mode: TravelMode, sections: [RouteTravelSection]) -> Bool {
+        mode == .drive && sections.allSatisfy { $0.mode == .drive }
+    }
+
+    /// Editing a plan should never move or redraw the other simulated waits.
+    mutating func reserve(_ stops: [RouteStop]) {
+        delays.removeAll { delay in
+            stops.contains { abs($0.metres - delay.metres) < 90 }
+        }
+    }
+
     func combined(with stops: [RouteStop]) -> [RouteStop] {
         guard !delays.isEmpty else { return stops }
         return (stops + delays).sorted { $0.metres < $1.metres }
@@ -101,6 +112,7 @@ struct DriveTraffic: Codable, Equatable {
         var previous = -200.0
         for stop in delays {
             guard ids.insert(stop.id).inserted, stop.isValid(length: length),
+                  !planned.contains(where: { abs($0.metres - stop.metres) < 90 }),
                   stop.name == Self.queueName || stop.name == Self.signalName,
                   stop.metres >= 100, stop.metres < length - 65, stop.metres - previous >= 200,
                   stop.waitSeconds >= 4, stop.waitSeconds <= Double(pace.level.maxWait) else { return false }
