@@ -58,16 +58,18 @@ struct ConnectionDoctorView: View {
             }.elsepinSettingsRows()
 
             Section {
-                LabeledContent("Widget extension", value: widgetInstalled ? "Installed" : "Missing")
-                LabeledContent("Maps sharing", value: shareInstalled ? "Installed" : "Missing")
-                LabeledContent("Shared App Group", value: HomeWidgetPublisher.available ? "Accessible" : "Unavailable")
-                    .accessibilityIdentifier("doctor.group")
-            } header: {
-                Text("Extensions & signing")
-            } footer: {
-                Text(widgetInstalled && shareInstalled && HomeWidgetPublisher.available
-                     ? "Elsepin can access shared storage. Try a widget or share a map link to check each extension."
-                     : "Keep both extensions and the same App Group when signing. You can still use the map and paste links in the planner.")
+                DisclosureGroup("Extensions & signing") {
+                    LabeledContent("Widget extension", value: widgetInstalled ? "Installed" : "Missing")
+                    LabeledContent("Maps sharing", value: shareInstalled ? "Installed" : "Missing")
+                    LabeledContent("Shared App Group", value: HomeWidgetPublisher.available ? "Accessible" : "Unavailable")
+                        .accessibilityIdentifier("doctor.group")
+                    Text("Keep both extensions and the same App Group when signing.")
+                        .elsepinSupportingText(.footnote)
+                }
+                if !widgetInstalled || !shareInstalled || !HomeWidgetPublisher.available {
+                    Text("Widgets or sharing may be unavailable. You can still paste links in the planner.")
+                        .elsepinSupportingText(.footnote)
+                }
             }.elsepinSettingsRows()
 
             if !pairing.hasPairingFile || connection.issue == .pairingRejected {
@@ -152,9 +154,11 @@ struct ConnectionDoctorView: View {
             if connection.checking {
                 Button("Cancel check") { connection.cancelCheck() }.elsepinRowAction()
             } else {
-                Button("Check again") {
+                Button {
                     connection.startDoctorCheck(pairing: pairing, session: session)
-                }.elsepinRowAction()
+                } label: {
+                    Label("Check again", systemImage: "arrow.clockwise").frame(maxWidth: .infinity)
+                }.buttonStyle(ElsepinActionStyle(kind: .primary))
                     .disabled(!enabled || connection.nativeCheckOutstanding || connection.wifiAvailable == nil)
                     .accessibilityIdentifier("doctor.check")
             }

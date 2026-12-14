@@ -47,10 +47,8 @@ struct RouteReminderEditor: View {
                     if arriveBy {
                         arrivalControls
                     } else {
-                        DatePicker("Day", selection: $date, displayedComponents: .date)
-                        DatePicker("Time", selection: $date, displayedComponents: .hourAndMinute)
-                            .datePickerStyle(.wheel).labelsHidden()
-                            .frame(maxWidth: .infinity)
+                        DatePicker("When", selection: $date, displayedComponents: [.date, .hourAndMinute])
+                            .datePickerStyle(.compact)
                         HStack(spacing: 10) {
                             preset(15, "In 15 min")
                             preset(60, "In 1 hour")
@@ -58,8 +56,8 @@ struct RouteReminderEditor: View {
                     }
                 } footer: {
                     Text(arriveBy
-                         ? "The estimate uses saved speeds and stop times. If you change the route, update this reminder. You start the route yourself."
-                         : "One reminder on this iPhone. Open it to check your connection and review the route. You choose when to start.")
+                         ? "Based on saved speeds and waits. Update after route edits. Start manually."
+                         : "One reminder on this iPhone. You start the route yourself.")
                 }.elsepinSettingsRows()
 
                 if reminders.denied {

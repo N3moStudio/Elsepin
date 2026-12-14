@@ -45,8 +45,8 @@ struct RoadLimitsView: View {
                                 Text("Mapped for the entire route").font(.footnote).foregroundStyle(.secondary)
                             }
                         } else {
-                            Text("Choose your speed").font(.headline)
-                            Text("No mapped limits yet. Set a target or add a road map.")
+                            Label("No speed limit data", systemImage: "road.lanes").font(.headline)
+                            Text("Set a speed below or check a road map.")
                                 .font(.subheadline).foregroundStyle(.secondary)
                                 .accessibilityIdentifier("roadLimits.noData")
                         }
@@ -94,9 +94,14 @@ struct RoadLimitsView: View {
                         ProgressView("Matching roads…")
                     } else {
                         if cachedCount > 0, profile == nil {
-                            Button(cachedCount == 1 ? "Use saved road map" : "Use \(cachedCount) saved road maps") {
+                            Button {
                                 request = Request(sources: nil)
-                            }.accessibilityIdentifier("roadLimits.useSaved")
+                            } label: {
+                                Label(cachedCount == 1 ? "Use saved road map" : "Use \(cachedCount) saved road maps", systemImage: "map")
+                                    .frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(ElsepinActionStyle(kind: .primary))
+                            .accessibilityIdentifier("roadLimits.useSaved")
                         } else if cachedCount == 0 {
                             Button("Choose road map") { showFiles = true }
                                 .accessibilityIdentifier("roadLimits.choose")
@@ -136,7 +141,7 @@ struct RoadLimitsView: View {
                         }
                     }
                 } header: {
-                    Text("Road maps")
+                    Text("Map coverage")
                 } footer: {
                     VStack(alignment: .leading, spacing: 4) {
                         if cachedCount == 0 { Text("Choose an .elspeeds file from Files.") }

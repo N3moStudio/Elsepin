@@ -37,11 +37,12 @@ final class PlannerPolishUITests: XCTestCase {
         XCTAssertNotEqual(speed.label, initial)
         XCTAssertFalse(app.buttons["session.stop"].exists)
         capture("planner-01-motion")
-        let graph = app.descendants(matching: .any)["route.preview.details"].firstMatch
+        let graph = app.buttons["Speed details"].firstMatch
         XCTAssertTrue(graph.waitForExistence(timeout: 5))
         if !graph.isHittable { app.swipeUp() }
         graph.tap()
         XCTAssertTrue(app.staticTexts["The line shows speed by distance. Orange marks your position."].waitForExistence(timeout: 6))
+        app.swipeUp()
         capture("planner-01-speed-details")
         app.navigationBars["Route preview"].buttons["Done"].tap()
         let reorder = app.buttons["route.reorder"]

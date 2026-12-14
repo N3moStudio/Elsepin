@@ -48,10 +48,14 @@ final class DoctorUITests: XCTestCase {
         let all = app.descendants(matching: .any)
         XCTAssertTrue(all["doctor.retried"].firstMatch.waitForExistence(timeout: 12))
         XCTAssertTrue(all["doctor.issue"].firstMatch.exists)
-        XCTAssertTrue(all["doctor.group"].firstMatch.exists)
         XCTAssertTrue(app.buttons["doctor.check"].isEnabled)
         XCTAssertFalse(app.buttons["session.stop"].exists)
         capture("doctor-01-setup")
+        let details = app.buttons["Extensions & signing"].firstMatch
+        XCTAssertTrue(details.waitForExistence(timeout: 5))
+        if !details.isHittable { app.swipeUp() }
+        details.tap()
+        XCTAssertTrue(all["doctor.group"].firstMatch.waitForExistence(timeout: 5))
     }
 
     func testDoctorShowsLastAcceptedUpdateOnRelaunch() {

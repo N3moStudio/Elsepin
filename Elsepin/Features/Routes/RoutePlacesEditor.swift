@@ -28,16 +28,21 @@ struct RoutePlacesEditor: View {
     var body: some View {
         List {
             Section {
-                ForEach(stops) { stop in
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(stop.name).font(.headline).lineLimit(2)
-                        HStack(spacing: 6) {
-                            if let detail = legDetails[stop.id] {
-                                Text(detail)
-                                Text("·")
-                            }
-                            Text(stop.waitSeconds == 0 ? "Pass through" : "Wait \(StopDuration.label(stop.waitSeconds))")
-                        }.font(.footnote).foregroundStyle(.secondary)
+                ForEach(Array(stops.enumerated()), id: \.element.id) { index, stop in
+                    HStack(spacing: 14) {
+                        Text(String(index + 1)).font(.subheadline.weight(.semibold).monospacedDigit())
+                            .frame(width: 30, height: 30)
+                            .background(ElsepinTheme.accent.opacity(0.10), in: Circle())
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(stop.name).font(.headline).lineLimit(2)
+                            HStack(spacing: 6) {
+                                if let detail = legDetails[stop.id] {
+                                    Text(detail)
+                                    Text("·")
+                                }
+                                Text(stop.waitSeconds == 0 ? "Pass through" : "Wait \(StopDuration.label(stop.waitSeconds))")
+                            }.font(.footnote).foregroundStyle(.secondary)
+                        }
                     }.frame(minHeight: 48)
                         .accessibilityElement(children: .combine)
                 }
@@ -48,8 +53,8 @@ struct RoutePlacesEditor: View {
                 VStack(alignment: .leading, spacing: 16) {
                     Label(finish, systemImage: "flag.checkered").lineLimit(2)
                     Text(stops == original
-                         ? "Drag a handle to move a stop with its speed and wait."
-                         : "Tap Apply to update directions.")
+                         ? "Drag to reorder. Speed and wait stay with each stop."
+                         : "Order changed. Tap Apply for new directions.")
                 }
             }
             .elsepinSettingsRows()

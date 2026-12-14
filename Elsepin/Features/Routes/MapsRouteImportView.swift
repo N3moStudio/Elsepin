@@ -48,17 +48,17 @@ struct MapsRouteImportView: View {
                     }
                     Button(action: startReview) {
                         HStack {
-                            Label("Review stops", systemImage: "list.number")
-                            Spacer()
                             if request != nil { ProgressView() }
-                        }.frame(minHeight: 44)
-                    }.disabled(request != nil || text.isEmpty)
+                            Label("Review stops", systemImage: "list.number")
+                        }.frame(maxWidth: .infinity)
+                    }.buttonStyle(ElsepinActionStyle(kind: .primary))
+                        .disabled(request != nil || text.isEmpty)
                         .accessibilityIdentifier("maps.review")
                     if let error { Text(error).foregroundStyle(.secondary) }
                 } header: {
                     Text(incoming == nil ? "Paste a place or directions from Google Maps or Apple Maps." : "Check your link")
                 } footer: {
-                    Text("Review stops expands short links with the sender’s map service. Full links are read on this phone. Apple Maps supplies directions.")
+                    Text("Full links stay on this phone. Short links open with the map provider. Apple Maps supplies directions.")
                 }.elsepinSettingsRows()
             }
             if let accept {
@@ -175,12 +175,12 @@ struct MapsRouteImportView: View {
         let next = indices.first { selected[$0] == nil }
         let replacing = planner.destination != nil || !planner.waypoints.isEmpty
         Section {
-            if !separateLegs {
+            if !separateLegs && next == nil {
                 Picker("Mode", selection: $mode) {
                     ForEach([TravelMode.drive, .walk, .cycle]) { item in Text(item.title).tag(item) }
                 }.pickerStyle(.segmented)
             }
-            if indices.count > 2 {
+            if indices.count > 2 && next == nil {
                 Toggle("Mode & speed per leg", isOn: $separateLegs)
                     .accessibilityIdentifier("maps.separateLegs")
             }
@@ -193,7 +193,7 @@ struct MapsRouteImportView: View {
                     }
                 }
                 .id(places.map { RoutePoint($0.coordinate) }.flatMap { [$0.latitude, $0.longitude] })
-                .frame(height: 156).clipShape(RoundedRectangle(cornerRadius: 16))
+                .frame(height: ready ? 160 : 210).clipShape(RoundedRectangle(cornerRadius: 16))
             }
             ForEach(indices, id: \.self) { i in
                 let title = role(i, in: link)
@@ -203,20 +203,25 @@ struct MapsRouteImportView: View {
                         selected[i] = place
                     }.environment(\.elsepinEditorEmbedded, true)
                 } label: {
-                    VStack(alignment: .leading, spacing: 4) {
-                        if i == next {
-                            Label(i == 0 ? "Choose a start" : "Choose \(title.lowercased())",
-                                  systemImage: "magnifyingglass")
-                                .font(.body.weight(.semibold)).foregroundStyle(ElsepinTheme.accent)
+                    if i == next {
+                        VStack(alignment: .leading, spacing: 5) {
+                            Label(i == 0 ? "Choose a start" : "Choose \(title.lowercased())", systemImage: "magnifyingglass")
+                                .font(.body.weight(.semibold))
                             if !search.isEmpty { Text(search).font(.subheadline).lineLimit(2) }
-                        } else {
+                        }
+                        .foregroundStyle(ElsepinTheme.accent)
+                        .padding(.horizontal, 14).padding(.vertical, 13)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(ElsepinTheme.accent.opacity(0.11), in: RoundedRectangle(cornerRadius: 14))
+                    } else {
+                        VStack(alignment: .leading, spacing: 4) {
                             Text(title).font(.caption).foregroundStyle(.secondary)
                             Text(locationLabel(i, link: link)).lineLimit(2)
                             if selected[i] == nil {
                                 Text("Choose a match").font(.subheadline).foregroundStyle(ElsepinTheme.accent)
                             }
-                        }
-                    }.frame(minHeight: 44)
+                        }.frame(minHeight: 44)
+                    }
                 }.accessibilityIdentifier("maps.place.\(i)")
                 if separateLegs && i > 0 {
                     leg(to: i, in: link)
@@ -249,9 +254,7 @@ struct MapsRouteImportView: View {
             if incoming == nil { Button("Use another link") { review = nil; selected = [:] } }
         } footer: {
             if ready {
-                Text("Review before starting. Apple Maps may change the roads or omit options like Avoid tolls.")
-            } else if link.isSinglePlace {
-                Text("Choose a start for directions or preview just the pin.")
+                Text("Apple Maps may change roads or toll options. You’ll review before starting.")
             }
         }.elsepinSettingsRows()
     }

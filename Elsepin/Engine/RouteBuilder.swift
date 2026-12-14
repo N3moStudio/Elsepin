@@ -47,6 +47,9 @@ struct PlannedRoute: Identifiable {
     var storedMode: TravelMode? = nil
     var travelSections: [RouteTravelSection] = [] {
         didSet {
+            if traffic != nil, travelSections.contains(where: { $0.mode != .drive }) {
+                traffic = nil
+            }
             if let manual = manualDrive {
                 manualDrive = ManualDriveSpeed(mph: manual.mph, sections: travelSections)
             }

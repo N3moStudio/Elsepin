@@ -34,21 +34,19 @@ final class DriveModeUITests: XCTestCase {
     func testSimulatedTrafficBeforeStarting() {
         openDrive()
         defer { app.terminate() }
-        let control = app.descendants(matching: .any)["route.simulatedTraffic"].firstMatch
+        let control = app.buttons["Heavy"].firstMatch
         for _ in 0..<6 {
             if control.exists && control.isHittable { break }
             app.swipeUp()
         }
         XCTAssertTrue(control.isHittable)
-        control.tap()
-        let heavy = app.buttons["Heavy"].firstMatch
+        let heavy = control
         XCTAssertTrue(heavy.waitForExistence(timeout: 5))
         capture("traffic-01-choices")
         heavy.tap()
         XCTAssertTrue(app.staticTexts["Speed varies. No simulated stops on this drive."].waitForExistence(timeout: 6))
         capture("traffic-02-selected")
         XCTAssertFalse(app.buttons["session.stop"].exists)
-        control.tap()
         let off = app.buttons["Off"].firstMatch
         XCTAssertTrue(off.waitForExistence(timeout: 5))
         off.tap()

@@ -124,17 +124,20 @@ struct MovementSpeedControl: View {
                     .font(.footnote).foregroundStyle(.secondary)
                     .accessibilityIdentifier("movement.driveSpeedStatus")
             }
-            Button {
-                changeTarget(session.usualSpeedMPH(for: mode))
-            } label: {
-                Label("Reset speed · \(usualSpeed)", systemImage: "arrow.counterclockwise")
-                    .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading).contentShape(Rectangle())
+            HStack {
+                Button {
+                    changeTarget(session.usualSpeedMPH(for: mode))
+                } label: {
+                    Label("Reset to \(usualSpeed)", systemImage: "arrow.counterclockwise")
+                        .font(.subheadline.weight(.medium)).frame(minHeight: 44)
+                }
+                .buttonStyle(.borderless)
+                .disabled(!session.canEditRouteMovement)
+                .accessibilityLabel("Reset speed")
+                .accessibilityValue(usualSpeed)
+                .accessibilityIdentifier("movement.resetSpeed")
+                Spacer()
             }
-            .buttonStyle(ElsepinActionStyle(kind: .secondary, immediatePress: true, compact: true))
-            .disabled(!session.canEditRouteMovement)
-            .accessibilityLabel("Reset speed")
-            .accessibilityValue(usualSpeed)
-            .accessibilityIdentifier("movement.resetSpeed")
             if session.journey != nil {
                 if let traffic = session.activeRoute?.traffic {
                     HStack {
@@ -161,7 +164,8 @@ struct MovementSpeedControl: View {
                         RecentRouteSpeedLabel(showTitle: true)
                     }.font(.footnote).padding(.top, 6)
                 }.font(.subheadline).frame(minHeight: 44)
-            } else if session.joystickActive {
+            }
+            if session.joystickActive {
                 Text("Push farther for more speed, up to your target. Release to stop moving.")
                     .font(.caption).foregroundStyle(.secondary)
             }
@@ -180,7 +184,7 @@ struct MovementControlsSheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section { HStack { Text("Travel mode"); Spacer(); RouteModeMenu() }; MovementSpeedControl() }.elsepinSettingsRows()
+                Section { MovementSpeedControl() }.elsepinSettingsRows()
                 if session.routeRerouting {
                     Section {
                         ProgressView("Finding your new route…")
@@ -190,7 +194,10 @@ struct MovementControlsSheet: View {
             }
             .elsepinScreen().loggedNavigationTitle("Mode & speed")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) { RouteModeMenu() }
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+            }
         }
         .presentationDetents([.medium, .large])
     }

@@ -46,10 +46,6 @@ struct RoutePracticeSheet: View {
         ElsepinEditorContainer {
             ScrollView {
             VStack(spacing: 16) {
-                Label("Preview only · Your location stays unchanged.", systemImage: "eye")
-                    .font(.subheadline)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal)
                 PreparedRouteMap(route: route) { line in
                     Map(initialPosition: .automatic, interactionModes: [.pan, .zoom]) {
                         if let line { MapPolyline(line).stroke(ElsepinTheme.accent, lineWidth: 5) }
@@ -66,7 +62,7 @@ struct RoutePracticeSheet: View {
                     }
                 }
                 .mapStyle(.standard(elevation: .flat)).mapControlVisibility(.hidden)
-                .frame(height: typeSize.isAccessibilitySize ? 220 : 304)
+                .frame(height: typeSize.isAccessibilitySize ? 220 : 356)
                 .clipShape(RoundedRectangle(cornerRadius: 18)).padding(.horizontal)
                 .accessibilityLabel("Route preview with an orange dot")
                 if let curve { controls(curve).padding(.horizontal) }
@@ -170,33 +166,33 @@ struct RoutePracticeSheet: View {
                 }
                 .accessibilityLabel("Preview speed")
                 .accessibilityValue("\(Int(preview.rate)) times")
-                Button {
-                    let rate = preview.rate
-                    preview.reset()
-                    preview.rate = rate
-                } label: {
-                    Image(systemName: "arrow.counterclockwise").frame(width: 44, height: 44)
-                }.accessibilityLabel("Reset")
-            }
-            if !route.stops.isEmpty {
                 Menu {
-                    ForEach(route.stops) { stop in
-                        Button("\(stop.name) · \(StopDuration.label(stop.waitSeconds))") {
-                            preview.seek(to: stop.metres, length: route.track.length, stops: route.stops)
+                    Button("Reset", systemImage: "arrow.counterclockwise") {
+                        let rate = preview.rate
+                        preview.reset()
+                        preview.rate = rate
+                    }
+                    if !route.stops.isEmpty {
+                        Section("Jump to a stop") {
+                            ForEach(route.stops) { stop in
+                                Button("\(stop.name) · \(StopDuration.label(stop.waitSeconds))") {
+                                    preview.seek(to: stop.metres, length: route.track.length, stops: route.playbackStops)
+                                }
+                            }
                         }
                     }
                 } label: {
-                    Label("Jump to a stop", systemImage: "mappin.and.ellipse")
-                        .frame(minHeight: 44)
-                }
-                .accessibilityHint("Pauses the preview at the selected stop")
+                    Image(systemName: "ellipsis.circle").frame(width: 44, height: 44)
+                }.accessibilityLabel("Preview options")
             }
+            Label("Preview only. Your location stays unchanged.", systemImage: "eye")
+                .elsepinSupportingText(.footnote)
             Divider()
             DisclosureGroup("Speed details", isExpanded: $showDetails) {
                 if showDetails { speedDetails(curve).padding(.top, 8) }
             }
             .frame(minHeight: 44)
-            .accessibilityIdentifier("route.preview.details")
+
         }
     }
 

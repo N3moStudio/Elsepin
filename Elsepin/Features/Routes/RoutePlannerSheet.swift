@@ -1019,6 +1019,7 @@ struct RoutePlannerSheet: View {
             }.padding(.vertical, 5)
             if !hasJourney, !nextRouteMode, displayMode == .drive,
                route.travelSections.allSatisfy({ $0.mode == .drive }) {
+                Text("Simulated traffic").font(.subheadline.weight(.semibold))
                 Picker("Simulated traffic", selection: Binding<DriveTraffic.Level?>(
                     get: { route.traffic?.pace.level },
                     set: { planner.setTraffic($0, routeID: route.id) })) {
@@ -1027,7 +1028,7 @@ struct RoutePlannerSheet: View {
                         Text(level.title).tag(Optional(level))
                     }
                 }
-                .pickerStyle(.menu)
+                .pickerStyle(.segmented)
                 .disabled(planner.isLoading)
                 .accessibilityIdentifier("route.simulatedTraffic")
                 if let traffic = route.traffic {

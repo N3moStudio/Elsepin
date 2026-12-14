@@ -235,6 +235,10 @@ final class RoutePlanner: ObservableObject {
         guard !isLoading, selectedID == routeID,
               let index = alternatives.firstIndex(where: { $0.id == routeID }) else { return }
         let route = alternatives[index]
+        guard draftMode == .drive, route.travelSections.allSatisfy({ $0.mode == .drive }) else {
+            alternatives[index].traffic = nil
+            return
+        }
         let traffic = level.map { level in
             DriveTraffic(level: level, seed: seed ?? route.traffic?.pace.seed ?? .random(in: .min ... .max),
                          track: route.track, source: route.source, instructions: route.instructions,
@@ -260,7 +264,8 @@ final class RoutePlanner: ObservableObject {
     }
     @discardableResult
     func prepareSelectedRoute(mode: TravelMode, speedMPH: Double, smoothMovement: Bool) -> Bool {
-        guard !isLoading, let route = selectedRoute, route.supports(mode) else { return false }
+        guard !isLoading, var route = selectedRoute, route.supports(mode) else { return false }
+        if mode != .drive { route.traffic = nil }
         if let next = draftNextRoute, !next.begins(at: route) {
             error = "The destination changed. Edit or remove the next route before continuing."
             return false
@@ -745,6 +750,12 @@ final class RoutePlanner: ObservableObject {
         updated.stops.append(stop)
         pathAlternative = nil
         updated.stops.sort { $0.metres < $1.metres }
+        // A planned stop takes priority over any nearby generated wait.
+        if let traffic = updated.traffic, traffic.delays.contains(where: { abs($0.metres - stop.metres) < 90 }) {
+            updated.traffic = DriveTraffic(level: traffic.pace.level, seed: traffic.pace.seed,
+                track: updated.track, source: updated.source, instructions: updated.instructions, planned: updated.stops,
+                sections: updated.travelSections, limits: updated.roadLimits, fallback: draftMode, speedMPH: draftSpeedMPH)
+        }
         alternatives = [updated]
         selectedID = updated.id
         usesStoredPath = true
