@@ -20,9 +20,7 @@ The external parent is
 | `02-review-pack` | Historical pre-fix pack, not an integration source |
 
 The CI clone omits documentation, website material and other files; it is not a
-complete replacement for the original repository. Its public repository is
-`HonorableLordFishy/elsepin-ci-validation`. The primary
-`HonorableLordFishy/Elsepin` repository was verified private before integration.
+complete replacement for the original repository. The separate CI validation repository was public. The main source repository was private at integration time.
 No public-source push is part of this integration.
 
 Local evidence: `.build/integration-20261121/source-catalog.json` and

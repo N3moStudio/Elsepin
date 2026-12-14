@@ -6,9 +6,9 @@ The packaged baseline is Elsepin 2.6.1 build 107 from `b26d359959ce7f2adda745277
 
 ## Build 108 candidate verification
 
-Source `34a1333` separates full-cadence location evidence from app-wide status updates. The simulator's real compact joystick and map passed all three full-stick holds at 3, 85 and 200 mph, each with at least twelve adapter confirmations and its original pace tolerance. The test retains the exact accepted coordinates and monotonic timestamps. The isolated test transport cannot verify an iPhone GPS command or energy use. The full candidate must pass production and simulator verification before encrypted pickup. [Joystick and route verification](https://github.com/HonorableLordFishy/Elsepin/actions/runs/47286704677).
+Source `34a1333` separates full-cadence location evidence from app-wide status updates. The simulator's real compact joystick and map passed all three full-stick holds at 3, 85 and 200 mph, each with at least twelve adapter confirmations and its original pace tolerance. The test retains the exact accepted coordinates and monotonic timestamps. The isolated test transport cannot verify an iPhone GPS command or energy use. The full candidate must pass production and simulator verification before encrypted pickup. [Joystick and route verification](history/runs-2026-12.md#run-47286704677).
 
-The previous full source `d4afdcb` passed 36/39 UI methods, including the marker journeys and all three first/repeat zoom workloads. A texture sample qualified on the 80,000-point route after 6.65 s on the first attempt and 3.50 s on repeat. The updated fixture extends the steady Drive route, preserves the 12 s arrival deadline, and verifies actual iOS accessibility switches across page transitions. [Full candidate history](https://github.com/HonorableLordFishy/Elsepin/actions/runs/47274934273).
+The previous full source `d4afdcb` passed 36/39 UI methods, including the marker journeys and all three first/repeat zoom workloads. A texture sample qualified on the 80,000-point route after 6.65 s on the first attempt and 3.50 s on repeat. The updated fixture extends the steady Drive route, preserves the 12 s arrival deadline, and verifies actual iOS accessibility switches across page transitions. [Full candidate history](history/runs-2026-12.md#run-47274934273).
 
 ## Earlier build 108 native checkpoint
 
@@ -19,7 +19,7 @@ real Rust adapter checks. It passed 34 of 37 UI methods, including all 12
 session-and-map methods. The two moving-marker journeys failed waiting for
 picker readiness. The combined map-zoom method reached all three workloads'
 app checks, then exceeded the per-test allowance during final teardown.
-[Native run 47264128853](https://github.com/HonorableLordFishy/Elsepin/actions/runs/47264128853).
+[Native run 47264128853](history/runs-2026-12.md#run-47264128853).
 
 `20bcafc` timestamps writes at acknowledgement before UI work resumes.
 In the focused timing diagnostic, the 200 mph joystick fixture measured

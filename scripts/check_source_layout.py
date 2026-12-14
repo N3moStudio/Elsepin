@@ -19,7 +19,47 @@ class Assets(HTMLParser):
                 self.links.append(value)
 
 
+def check_history():
+    """Keep historical runs reachable without the former repository."""
+    history = ROOT / "docs/history"
+    pages = [*ROOT.glob("*.md"), *(ROOT / "docs").rglob("*.md"),
+             *(ROOT / "screenshots").rglob("*.md")]
+    anchors = {}
+    for target in history.rglob("*.md"):
+        headings = re.findall(r"^#{1,6} (.+)$", target.read_text(encoding="utf-8"), re.M)
+        anchors[target] = {re.sub(r"[^\w -]", "", h.lower()).replace(" ", "-")
+                           for h in headings}
+    count = 0
+    for page in pages:
+        body = page.read_text(encoding="utf-8").split("\n````", 1)[0]
+        for link in re.findall(r"\]\(([^)\n]+)\)", body):
+            url = urlsplit(link)
+            if url.scheme or url.netloc:
+                continue
+            target = (page.parent / url.path).resolve() if url.path else page
+            if history not in page.parents and history not in target.parents:
+                continue
+            if not target.is_relative_to(ROOT) or not target.exists():
+                raise ValueError(f"Broken history link in {page.name}: {link}")
+            if url.fragment and history in target.parents:
+                if url.fragment not in anchors.get(target, set()):
+                    raise ValueError(f"Missing history section in {page.name}: {link}")
+            count += 1
+
+    archive = json.loads((history / "actions.json").read_text(encoding="utf-8"))
+    runs = archive["runs"]
+    ids = {run["id"] for run in runs}
+    if len(runs) != 434 or len(ids) != len(runs):
+        raise ValueError("The December 2026 archive must retain all 434 distinct runs")
+    for run in runs:
+        month = history / f"runs-{run['created_at'][:7]}.md"
+        if f"run-{run['id']}" not in anchors.get(month, set()):
+            raise ValueError(f"Missing workflow run {run['id']} in {month.name}")
+    print(f"Checked {count} history links and {len(ids)} archived workflow runs.")
+
+
 def main():
+    check_history()
     paths = Assets()
     body = (ROOT / "README.md").read_text(encoding="utf-8")
     paths.feed(body)

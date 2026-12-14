@@ -15,38 +15,38 @@ describe the software and test results at the time of each build.
 
 ## Build 106 – verified device package, 1 December 2026
 
-The packaged app and Live Activity extension both report **2.6.1 (106)**. The [device package job](https://github.com/HonorableLordFishy/Elsepin/actions/runs/46778504726) built [the verified app revision](https://github.com/HonorableLordFishy/Elsepin/commit/2a430e9540ea4d2fddd0a40c615afb956141a283), checked the archive and produced 19,807,583 bytes. Its SHA-256 digest is `e56172333d190a0f3ada791ad3c79c43210e9b4a15a85a069eb1837755b1ea8b`. The build uses ad-hoc signatures and needs signing for the receiving iPhone. A live pickup was offered to the owner. The public repository contains no IPA artifact.
+The packaged app and Live Activity extension both report **2.6.1 (106)**. The [device package job](history/runs-2026-12.md#run-46778504726) built [the verified app revision](history/commits-2026-12.md#revision-2a430e9540ea), checked the archive and produced 19,807,583 bytes. Its SHA-256 digest is `e56172333d190a0f3ada791ad3c79c43210e9b4a15a85a069eb1837755b1ea8b`. The build uses ad-hoc signatures and needs signing for the receiving iPhone. A live pickup was offered to the owner. The public repository contains no IPA artifact.
 
-The interface size slider, preview, tab navigation, relaunch and maximum accessibility text size passed the [focused iPhone 17 simulator checks on iOS 26.5](https://github.com/HonorableLordFishy/Elsepin/actions/runs/46772663238), together with 37 settings and backup checks.
+The interface size slider, preview, tab navigation, relaunch and maximum accessibility text size passed the [focused iPhone 17 simulator checks on iOS 26.5](history/runs-2026-12.md#run-46772663238), together with 37 settings and backup checks.
 
 ## Build 105 – verified device package, 1 December 2026
 
-The app and Live Activity extension both report **2.6.1 (105)**. Xcode 27.1 packaged [source bb063fdb](https://github.com/HonorableLordFishy/Elsepin/commit/bb063fdb0b05c983650c9d03beac37cd46790df3). The [package job](https://github.com/HonorableLordFishy/Elsepin/actions/runs/46741922758) verified archive integrity, both bundled helpers and 13 icon choices. The suite passed 697 Swift tests, 27 repository tests, 21 Windows-helper tests and 107 cloud-helper tests. The IPA measured 19,780,976 bytes.
+The app and Live Activity extension both report **2.6.1 (105)**. Xcode 27.1 packaged [source bb063fdb](history/commits-2026-12.md#revision-bb063fdb0b05). The [package job](history/runs-2026-12.md#run-46741922758) verified archive integrity, both bundled helpers and 13 icon choices. The suite passed 697 Swift tests, 27 repository tests, 21 Windows-helper tests and 107 cloud-helper tests. The IPA measured 19,780,976 bytes.
 
 ```
 020421925de3554b180982e56ef8c340392b96c87078d3a69cb82d0b1e8b7f20
 ```
 
-- **Map and navigation.** On the iPhone 17 simulator running iOS 26.5, [six map scenarios](https://github.com/HonorableLordFishy/Elsepin/actions/runs/46734803101) passed, including the real route-line hold, native tabs, moving and paused markers, and controls at the largest text size. The remaining camera scenario caught a race between two XCTest reads of a 2.5-second message. The [single-test recheck](https://github.com/HonorableLordFishy/Elsepin/actions/runs/46739360280) passed after matching the text and identifier in one read. App sources were identical for those two runs. On the 320-point test layout, Pause and Stop each measured 125 × 48 points and cleared the tab bar by 38 points.
-- **Files, search and settings.** [Eight scenarios](https://github.com/HonorableLordFishy/Elsepin/actions/runs/46718478712) passed on iPhone 17 with iOS 27.2. They exercised a bad GPX through native Files, backup export when saved routes cannot be read, search failure and retry, finding places along a route, Recently Deleted, joystick speeds, recalculating a saved route, and returning to a tab’s nested screen with dark mode and Reduce Motion.
+- **Map and navigation.** On the iPhone 17 simulator running iOS 26.5, [six map scenarios](history/runs-2026-12.md#run-46734803101) passed, including the real route-line hold, native tabs, moving and paused markers, and controls at the largest text size. The remaining camera scenario caught a race between two XCTest reads of a 2.5-second message. The [single-test recheck](history/runs-2026-12.md#run-46739360280) passed after matching the text and identifier in one read. App sources were identical for those two runs. On the 320-point test layout, Pause and Stop each measured 125 × 48 points and cleared the tab bar by 38 points.
+- **Files, search and settings.** [Eight scenarios](history/runs-2026-12.md#run-46718478712) passed on iPhone 17 with iOS 27.2. They exercised a bad GPX through native Files, backup export when saved routes cannot be read, search failure and retry, finding places along a route, Recently Deleted, joystick speeds, recalculating a saved route, and returning to a tab’s nested screen with dark mode and Reduce Motion.
 - **Delivery.** The runner removed the verified IPA after calculating its digest. Build 105 was never uploaded to GitHub or Filebin and was not copied to Windows. The last verified Windows delivery is build 104. Pairing, signing and location restoration on a physical iPhone remain open.
 
 ## Build 104 – delivered private test IPA
 
-Version 2.6.1 (104), package source [2931dace](https://github.com/HonorableLordFishy/Elsepin/commit/2931dace575db23b7ba5b3f1226ae7c9fadae38d). The delivered IPA was 19,664,418 bytes. Its SHA-256 matched the [delivery build](https://github.com/HonorableLordFishy/Elsepin/actions/runs/46695564983) after decryption on Windows.
+Version 2.6.1 (104), package source [2931dace](history/commits-2026-12.md#revision-2931dace575d). The delivered IPA was 19,664,418 bytes. Its SHA-256 matched the [delivery build](history/runs-2026-12.md#run-46695564983) after decryption on Windows.
 
 ```
 0c5572816bedca6806fdf81196b9fc8c3f1a711eac757f78d3322b1ace99cee3
 ```
 
-[Six navigation tests](https://github.com/HonorableLordFishy/Elsepin/actions/runs/46688071769) passed on an iPhone 17 simulator running iOS 27.2. Both the app and Live Activity extension passed [package validation](https://github.com/HonorableLordFishy/Elsepin/actions/runs/46692201119). Physical location restoration, connection recovery, VoiceOver traversal and external Files providers remain device checks.
+[Six navigation tests](history/runs-2026-12.md#run-46688071769) passed on an iPhone 17 simulator running iOS 27.2. Both the app and Live Activity extension passed [package validation](history/runs-2026-12.md#run-46692201119). Physical location restoration, connection recovery, VoiceOver traversal and external Files providers remain device checks.
 
 
 ## Build 96 - 24 November 2026
 
-The [IPA build](https://github.com/HonorableLordFishy/Elsepin/actions/runs/45472841623) packaged revision `35308addd7372bfe0f08eb17feb1b5fa8f5622cd`. The app and Live Activity extension both report 2.6.1 (96). The verified IPA is 19,510,413 bytes. SHA-256 is `c8857b12bb794f78f08c64b91ffee6dd1ed793f1ac5801c4736d78c9d6b303ae`. Both helper archives matched their source files and the package has all 13 icon choices.
+The [IPA build](history/runs-2026-11.md#run-45472841623) packaged revision `35308addd7372bfe0f08eb17feb1b5fa8f5622cd`. The app and Live Activity extension both report 2.6.1 (96). The verified IPA is 19,510,413 bytes. SHA-256 is `c8857b12bb794f78f08c64b91ffee6dd1ed793f1ac5801c4736d78c9d6b303ae`. Both helper archives matched their source files and the package has all 13 icon choices.
 
-The [full native run](https://github.com/HonorableLordFishy/Elsepin/actions/runs/45456329877) passed 665 Swift tests, the production compile, helper and resource checks, and 44 of 45 distinct simulator scenarios. Native Files exported and reopened real JSON and GPX documents. JSON selection persisted after relaunch, and the GPX import created a new route draft. One UI query passed on retry. The last scenario stopped at a subpixel rounding difference between adjacent accessibility rows. The [focused recheck](https://github.com/HonorableLordFishy/Elsepin/actions/runs/45470647933) passed the complete scenario, including mode changes and Back. Only test and CI files changed between validation revisions. All 45 scenarios passed across the two runs on the packaged app code.
+The [full native run](history/runs-2026-11.md#run-45456329877) passed 665 Swift tests, the production compile, helper and resource checks, and 44 of 45 distinct simulator scenarios. Native Files exported and reopened real JSON and GPX documents. JSON selection persisted after relaunch, and the GPX import created a new route draft. One UI query passed on retry. The last scenario stopped at a subpixel rounding difference between adjacent accessibility rows. The [focused recheck](history/runs-2026-11.md#run-45470647933) passed the complete scenario, including mode changes and Back. Only test and CI files changed between validation revisions. All 45 scenarios passed across the two runs on the packaged app code.
 
 The Downloads and Desktop IPA copies matched the artifact digest. The Downloads folder also contains the single-loop and two-section GPX examples. Physical iPhone checks remain for the signing setup, icon switching, live device movement and the user's Files provider.
 
@@ -54,9 +54,9 @@ The Downloads and Desktop IPA copies matched the artifact digest. The Downloads 
 
 **2.6.1 (95)** was built from `de76461562523a5aee1b8b6317df446025372e72`. Independent higher-model review led to rechecking the saved-trip file at export time and checking the session generation throughout a route edit. The first native run exposed a nondeterministic test that used the new log recorder to create an old-format fixture. The passing revision seeds the historical record directly.
 
-[Native validation](https://github.com/HonorableLordFishy/Elsepin/actions/runs/45310693979) passed 654 Swift tests, 27 packaging/resource tests, 107 cloud tests and 20 Companion tests with one additional platform-specific skip. The production app and extension compiled. All 10 selected UI tests passed on iPhone 17 with iOS 27.2, with zero failures, skips or reported runtime warnings. Screenshots cover the blocked backup, the validated recovery preview and continued playback on the replacement route.
+[Native validation](history/runs-2026-11.md#run-45310693979) passed 654 Swift tests, 27 packaging/resource tests, 107 cloud tests and 20 Companion tests with one additional platform-specific skip. The production app and extension compiled. All 10 selected UI tests passed on iPhone 17 with iOS 27.2, with zero failures, skips or reported runtime warnings. Screenshots cover the blocked backup, the validated recovery preview and continued playback on the replacement route.
 
-[IPA packaging](https://github.com/HonorableLordFishy/Elsepin/actions/runs/45314684389) produced artifact `14885431128`, 19,431,334 bytes, SHA-256 `f8523323c87becd975afb8f6e09906a7f85c7658ed15820cdff0da5feda29183`. The delivered file matched that digest. Its app and extension both report 2.6.1 (95), both embedded helpers matched their source archives byte for byte, and all 13 icon choices passed the package check. If iOS suspends Elsepin, removal of a delivered pairing alert can wait until its next opportunity to run.
+[IPA packaging](history/runs-2026-11.md#run-45314684389) produced artifact `14885431128`, 19,431,334 bytes, SHA-256 `f8523323c87becd975afb8f6e09906a7f85c7658ed15820cdff0da5feda29183`. The delivered file matched that digest. Its app and extension both report 2.6.1 (95), both embedded helpers matched their source archives byte for byte, and all 13 icon choices passed the package check. If iOS suspends Elsepin, removal of a delivered pairing alert can wait until its next opportunity to run.
 
 ## Private build 94 delivered - 22 November 2026
 
@@ -461,7 +461,7 @@ Owner requested another GitHub build without interrupting the Codemagic fallback
 `N3moStudio/Elsepin` remained private; push access and Actions were enabled.
 Fast-forwarded `origin/codex/pins-search-69` through `bdbc5da` (build 75 code and
 handoff); no force push or main change. Manual
-[run 42448203209](https://github.com/N3moStudio/Elsepin/actions/runs/42448203209)
+[run 42448203209](history/runs-2026-11.md#run-42448203209)
 failed before any step ran. Job/check `128631552031` reported failed recent account
 payments or a spending limit needing increase. This is an account restriction,
 not a compiler/test failure or evidence of the exact remaining minutes.
@@ -491,7 +491,7 @@ GitHub workflow runs were deleted after archiving their metadata, annotations
 and complete logs locally (`.build/action-cleanup/archive-index.json`). Historical
 run links below no longer resolve; their recorded evidence and local artifacts
 remain. A verified empty Actions history was followed by fresh run
-[41972757451](https://github.com/N3moStudio/Elsepin/actions/runs/41972757451), source
+[41972757451](history/references.md#run-41972757451), source
 `b4de4ff8`. It was rejected before any job started with the same failed-payment
 or spending-limit annotation. Deleting history did not resolve the billing block.
 No new IPA or release resulted.
@@ -650,7 +650,7 @@ public release, release assets or deployments were created. Source remains on
 
 ## Earlier build 69 GitHub attempts — blocked, 4 November 2026
 
-Private run [41970102369](https://github.com/N3moStudio/Elsepin/actions/runs/41970102369)
+Private run [41970102369](history/references.md#run-41970102369)
 for `1d12f675bfbfae72a6a94539587da79ffe9e842f` did not start any job. GitHub's
 annotation says recent account payments failed or the spending limit needs to
 be increased. No Swift tests, native build, package or IPA resulted. Subsequent
@@ -664,7 +664,7 @@ This entry does not replace the successful build 68 evidence below. No public
 release, release asset, helper deployment or website deployment was changed.
 
 A fresh owner-requested dispatch,
-[41971922423](https://github.com/N3moStudio/Elsepin/actions/runs/41971922423),
+[41971922423](history/references.md#run-41971922423),
 at final app source `9d188fb3` received the same billing rejection before any
 steps ran. Full annotation JSON and original logs are under
 `.build/artifacts/41971922423/`. Main stays at `be810d7`; select
@@ -673,7 +673,7 @@ steps ran. Full annotation JSON and original logs are under
 ## Previous native build and private delivery: 2.6.1 (68) — 2 November 2026
 
 Native build 68 **passed** on attempt 3 of
-[run 41526208045](https://github.com/N3moStudio/Elsepin/actions/runs/41526208045),
+[run 41526208045](history/references.md#run-41526208045),
 at source `3c53deefbd8cbd44fd081bf64bbecc58bfb1ea8b`. All **600 tests** passed
 (461 Swift, 104 cloud, 19 Companion, 16 packaging/icon). Native app and Live Activity
 extension compilation passed with **zero compiler warnings/errors**. Both bundles
@@ -698,7 +698,7 @@ Physical recovery/collapse/gesture/provider acceptance remains pending.
 
 ## Earlier native build and private delivery: 2.6.1 (67) — 2 November 2026
 
-[Run 41518500417](https://github.com/N3moStudio/Elsepin/actions/runs/41518500417)
+[Run 41518500417](history/references.md#run-41518500417)
 passed at `776d1915f742874e3e1ef4a968d7769ca6ddadf5`: 586 tests (447 Swift,
 104 cloud, 19 Companion, 16 packaging/icon), native app/extension compilation and
 IPA validation, zero compiler warnings/errors. SDK 27.1, both bundles 2.6.1 (67).
@@ -709,7 +709,7 @@ build 68 changes or physical-phone behavior.
 
 ## Earlier native validation and private delivery: 2.6.1 (66) — 1 November 2026
 
-[Native run 41396515177](https://github.com/N3moStudio/Elsepin/actions/runs/41396515177)
+[Native run 41396515177](history/references.md#run-41396515177)
 passed at source `7bdf1a5f8051ccc94d38420fb45ee3d24236c6d9`: **582 tests**
 (443 Swift, 104 cloud, 19 Companion, 16 packaging/icon), native Release arm64 app
 and extension compilation, ad-hoc signing and package validation. The complete
@@ -730,7 +730,7 @@ remain unverified. Public 2.6.0, its assets and the website are unchanged;
 
 ## Earlier native validation: 2.6.1 (65) — 31 October 2026
 
-[Native run 41213887689](https://github.com/N3moStudio/Elsepin/actions/runs/41213887689) passed at
+[Native run 41213887689](history/references.md#run-41213887689) passed at
 `ed1c03d85e4606cded44b842836d7fea513edc53`: **565 tests**, native app/extension compilation,
 ad-hoc signature and IPA validation, with **zero compiler warnings/errors**.
 The complete retained log contains no warning/error diagnostics. Both bundles
@@ -746,7 +746,7 @@ The release remains an unpublished draft with zero assets; public 2.6.0 is uncha
 
 ## Earlier private test build: 2.6.1 (64) — 30 October 2026
 
-[Native run 41176847512](https://github.com/N3moStudio/Elsepin/actions/runs/41176847512) passed at source
+[Native run 41176847512](history/references.md#run-41176847512) passed at source
 `39e232a971dc15e77b936a50f6321651ab17b900`: **565 tests** (436 Swift, 14 packaging/icon,
 19 Companion, 96 cloud), app/extension compilation, ad-hoc signature and IPA
 validation. Both bundles are 2.6.1 (64), built with SDK 27.1; thirteen icons,
@@ -762,7 +762,7 @@ speed still need acceptance. Native compilation is not a phone-crash reproductio
 
 ## Earlier private test build: 2.6.1 (63) — 30 October 2026
 
-[Run 41174566247](https://github.com/N3moStudio/Elsepin/actions/runs/41174566247) passed at
+[Run 41174566247](history/references.md#run-41174566247) passed at
 source `f1ed08d91efbf7bfaf506d88b8fcc5bf358b4dd3`: 431 Swift tests, 14 packaging/icon tests,
 19 Companion tests and 96 cloud-helper tests (560 total), native app/extension
 compilation, signing and package checks. Both bundles are 2.6.1 (63), SDK 27.1.
@@ -784,7 +784,7 @@ limit in the final run; these failures were not device-crash reproductions.
 
 ## Earlier private test build: 2.6.1 (62) — 30 October 2026
 
-[Run 41126221099](https://github.com/N3moStudio/Elsepin/actions/runs/41126221099) passed
+[Run 41126221099](history/references.md#run-41126221099) passed
 at source `a213d8b37a87759b0db719a9caa2ba571427330e`. This adds the three-step pairing
 guide without Pairing help, themed pairing surfaces/actions and all five visible
 draft travel modes. All 551 tests passed (422 Swift, 14 packaging/icon, 19 Companion,
@@ -802,7 +802,7 @@ still an unpublished draft without assets. No website deployment or Drive upload
 
 ## Earlier private test build: 2.6.1 (61) — 30 October 2026
 
-User authorized an IPA in Downloads for pairing/UI testing, with release publication explicitly excluded. [Run 41103527856](https://github.com/N3moStudio/Elsepin/actions/runs/41103527856) succeeded at source `e7065f27ac863199b5d9a26ddcebe596a8154cc6`. All 551 tests passed: 422 Swift model, 14 packaging/icon, 19 Companion and 96 cloud-helper tests. Native app/extension compilation, ad-hoc signature checks and packaging passed.
+User authorized an IPA in Downloads for pairing/UI testing, with release publication explicitly excluded. [Run 41103527856](history/references.md#run-41103527856) succeeded at source `e7065f27ac863199b5d9a26ddcebe596a8154cc6`. All 551 tests passed: 422 Swift model, 14 packaging/icon, 19 Companion and 96 cloud-helper tests. Native app/extension compilation, ad-hoc signature checks and packaging passed.
 
 Artifact `13000346208`: 18,258,461 bytes; both bundles 2.6.1 (61), SDK 27.1; 13 icons verified. Exact GitHub digest matches the copy at `C:/Users/naith/Downloads/Elsepin 2.6.1 build 61.ipa`:
 `59031619b950c09b915b9b70ca7a29501dbef3cf2df321356f7098740fe91cbc`.

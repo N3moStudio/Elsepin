@@ -20,7 +20,7 @@ The renderer places each capture within a graphite device frame and exports a tr
 
 ## Verified capture
 
-[GitHub Actions run 48684802655](https://github.com/HonorableLordFishy/Elsepin/actions/runs/48684802655) captured Elsepin 2.6.1 (116) on an iPhone 17 simulator running iOS 27.2, from commit `40086a2a244327e12919a6330f092adf99592da6`. Favorites is the first Library tab. The active route uses short sample place names. Original capture SHA-256 values follow.
+[GitHub Actions run 48684802655](../docs/history/runs-2026-12.md#run-48684802655) captured Elsepin 2.6.1 (116) on an iPhone 17 simulator running iOS 27.2, from commit `40086a2a244327e12919a6330f092adf99592da6`. Favorites is the first Library tab. The active route uses short sample place names. Original capture SHA-256 values follow.
 
 - `guided-10-library-saved.png` · `db88feed70f8afba44c6b5ff1c8dd1f8e4299a9ae93c4831ddf20a1caafbab76`
 - `guided-11-active-route.png` · `f115327a6586fd98fe9ce02e6b111ec124279d478eea907a8c1e1480fbdaf56d`
@@ -35,6 +35,6 @@ the [brand terms](../NEW-ADDITIONS-LICENSE.md). The screenshots use
 sample destinations. Keep map attribution visible.
 
 The three full-size posters and the wide preview are preserved here.
-The original [poster tool](https://github.com/HonorableLordFishy/Elsepin/blob/b5632fc567b81ab9197844804a3640827df6fae8/scripts/compose_store_screenshots.cjs)
+The original [poster tool](../docs/history/source/b5632fc567b8-compose_store_screenshots.cjs.md)
 uses assets in the historical website tree. The app repository does not
 include the gallery archive or website implementation.

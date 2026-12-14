@@ -27,4 +27,4 @@ LocalDevVPN continues to carry the paired developer connection. A matching netwo
 3. Record the iOS status and whether the extension answered. Disconnect in Elsepin. Reconnect, leave the app or lock the phone for over one minute, then check the status again. Test a force-quit and reopen separately. Confirm ordinary browsing and DNS throughout. Repeat on Wi-Fi and cellular.
 4. Remove the test configuration. Check that the specific Elsepin entry disappears in iOS Settings and that LocalDevVPN is still available. Keep profiles and keys private.
 
-The earlier one-shot provider probe compiled on Xcode 27.2. The iPhone 17 simulator passed two Settings and recovery tests on iOS 26.2. That version ended startup after writing a launch receipt. [Previous native results](https://github.com/HonorableLordFishy/Elsepin/actions/runs/47300075527).
+The earlier one-shot provider probe compiled on Xcode 27.2. The iPhone 17 simulator passed two Settings and recovery tests on iOS 26.2. That version ended startup after writing a launch receipt. [Previous native results](history/runs-2026-12.md#run-47300075527).

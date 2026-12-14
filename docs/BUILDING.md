@@ -32,7 +32,7 @@ uses an isolated, ad-hoc signed simulator host for shared storage. See
 ## Historical builds 108 and 107
 
 Source b26d359959ce7f2adda74527772d6568a53241ad passed
-[native run 47190522031](https://github.com/HonorableLordFishy/Elsepin/actions/runs/47190522031):
+[native run 47190522031](history/runs-2026-12.md#run-47190522031):
 production app/Live Activity extension, portable checks, Rust host/simulator checks,
 and all 16 UI cases. See [verification and measurements](RUST-APP-VERIFICATION-107.md).
 The previous packaged app and extension are 2.6.1 (107). Package run 47231181809 passed, local receipt was

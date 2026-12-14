@@ -1,6 +1,6 @@
 # Maps paste / import · separate proposal
 
-**Update, 12 December 2026.** The planner now [imports shared Google Maps directions](DRIVE-ACCURACY.md#google-maps-directions). This older proposal concerns separate single-place and Apple Maps search flows. Those remain proposals. The directions importer never treats a map camera as a destination.
+**Update, 12 December 2026.** The planner now [imports shared Google Maps directions](DRIVE-ACCURACY.md#google-maps-and-apple-maps). This older proposal concerns separate single-place and Apple Maps search flows. Those remain proposals. The directions importer never treats a map camera as a destination.
 
 ## Current behavior to keep
 

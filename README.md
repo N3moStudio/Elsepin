@@ -48,12 +48,14 @@
 
 Find the latest public build under [Releases](https://github.com/N3moStudio/Elsepin-Releases/releases/latest) and read the [changelog](CHANGELOG.md). The main branch includes work still in testing. Remove addresses and pairing details before sharing a report.
 
+[Current GitHub Actions](https://github.com/N3moStudio/Elsepin-Releases/actions) · [Previous checks and revisions](docs/history/README.md)
+
 ## License and credits
 
 **You can edit Elsepin and share your fork for free.** Keep the license notices and credit **Elsepin by N3mo Studio** in your README or app credits. You don’t need to ask first.
 
 The [Elsepin Source License](LICENSE) prohibits selling new code covered by it, including in paid apps, forks, bundles or subscriptions. [Earlier MIT code](LICENSE-MIT) still permits commercial use and sales. Third-party licenses and the [website and brand terms](NEW-ADDITIONS-LICENSE.md) stay separate.
 
-Elsepin builds on Shift, [Locus](https://github.com/ChrisMack32/Locus) and [idevice](https://github.com/jkcoxson/idevice). Read the [credits](NOTICE.md), [component licenses](Elsepin/Resources/OpenSourceNotices.txt) and [original development history](https://github.com/HonorableLordFishy/Elsepin/commits/main/).
+Elsepin builds on Shift, [Locus](https://github.com/ChrisMack32/Locus) and [idevice](https://github.com/jkcoxson/idevice). Read the [credits](NOTICE.md), [component licenses](Elsepin/Resources/OpenSourceNotices.txt) and [development history](docs/history/README.md).
 
 <p align="center"><sub><a href="screenshots/README.md">Screenshot sources</a> &nbsp; · &nbsp; <a href="https://elsepin.onrender.com/">Elsepin by N3mo Studio</a></sub></p>

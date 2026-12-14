@@ -41,10 +41,10 @@ If you choose to test a location change, use your own device in a safe setting. 
 
 ## What GitHub can check
 
-The [app screen tests](https://github.com/HonorableLordFishy/Elsepin/actions/runs/49036016602)
-use simulated phone responses. The [separate simulator check](https://github.com/HonorableLordFishy/Elsepin/actions/runs/49037121809)
+The [app screen tests](history/runs-2026-12.md#run-49036016602)
+use simulated phone responses. The [separate simulator check](history/runs-2026-12.md#run-49037121809)
 uses the real provider in a minimal app. Both iOS 27.2 and
-[iOS 26.2](https://github.com/HonorableLordFishy/Elsepin/actions/runs/49037756920)
+[iOS 26.2](history/runs-2026-12.md#run-49037756920)
 stopped at the first VPN settings read with `NEVPNErrorDomain (5)`.
 The extension was present. Neither simulator saved a configuration or started the provider.
 

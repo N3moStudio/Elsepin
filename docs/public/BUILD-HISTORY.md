@@ -2,7 +2,7 @@
 
 **Public release:** [2.6.1 (89)](https://github.com/N3moStudio/Elsepin-Releases/releases/tag/v2.6.1), 16 November 2026.
 
-[Feature-by-feature changes](CHANGES-SINCE-2.6.0.md) · [Complete chronological update log](../CHANGELOG.md)
+[Feature-by-feature changes](../CHANGES-SINCE-2.6.0.md) · [Complete chronological update log](../../CHANGELOG.md)
 
 ## 2.6.1 build register
 
@@ -92,13 +92,13 @@ Change Ledger and artifact verification notes. Missing dates or runs are not inv
 | 2.4.4 / 47 | 15 Oct 2026 | Preserved release notes; no run ID recorded here | Icon/packaging follow-up and native notifications. A successful GitHub build and maintainer iPhone smoke test were recorded. |
 
 Earlier feature milestones, including diagnostic builds 42–43 and versions before
-2.4.4, remain in the [complete changelog](../CHANGELOG.md). Some were internal
+2.4.4, remain in the [complete changelog](../../CHANGELOG.md). Some were internal
 iterations; their entries do not imply a public release or a separately verified
 build. Dates are omitted when no reliable release record exists.
 
 
 ## Earlier Locus/Shift milestones
 
-The [complete changelog](../CHANGELOG.md) retains each recorded milestone from the upstream Locus starting point through builds 9–46, including paired build entries 11–12 and diagnostic builds 42–43. Early versions without a recorded build number remain named by version; no missing number or release date is invented.
+The [complete changelog](../../CHANGELOG.md) retains each recorded milestone from the upstream Locus starting point through builds 9–46, including paired build entries 11–12 and diagnostic builds 42–43. Early versions without a recorded build number remain named by version; no missing number or release date is invented.
 
 The source repository is private. This public register summarizes preserved build evidence without exposing local files, credentials or private CI links. Historical releases keep their original names; they are not newly published Elsepin downloads.

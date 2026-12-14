@@ -172,15 +172,15 @@ The Elsepin reference is `Validation/UITests/ElsepinBackupUITests.swift`. Use it
 ## Evidence and limits
 
 - The Elsepin pairing UI scenario in `Validation/UITests/ElsepinFlowUITests.swift` opens and cancels the UIKit picker from setup and confirms the app stays unpaired. Positive pairing-file validation belongs to the parser/vendor-decoder path and real-device testing.
-- The historical Elsepin native validation run [45563634593](https://github.com/HonorableLordFishy/Elsepin/actions/runs/45563634593) ran the GPX and JSON journeys against the real **On My iPhone** provider in an iPhone 17 simulator. Tests exercised GPX export and reimport, JSON selective restore and relaunch, malformed files, a GPX without an extension reported as generic data, and cancel/reopen. A 90,000-point GPX was the largest Files import measured and reopened after relaunch.
+- The historical Elsepin native validation run [45563634593](history/runs-2026-11.md#run-45563634593) ran the GPX and JSON journeys against the real **On My iPhone** provider in an iPhone 17 simulator. Tests exercised GPX export and reimport, JSON selective restore and relaunch, malformed files, a GPX without an extension reported as generic data, and cancel/reopen. A 90,000-point GPX was the largest Files import measured and reopened after relaunch.
 - The reusable Swift snippet is adapted from the source and has no separate native build result. The documented simulator evidence covers local Files storage and the tested app revisions. Test iCloud Drive and third-party providers separately.
 
 ## Original code at the tested revision
 
-- [Full UIKit picker](https://github.com/HonorableLordFishy/Elsepin/blob/984685245be4d2ae6f0862890bf3a7465275a7f9/Locus/Support/PairingDocumentPicker.swift)
-- [Setup presentation and callbacks](https://github.com/HonorableLordFishy/Elsepin/blob/984685245be4d2ae6f0862890bf3a7465275a7f9/Locus/Features/Setup/SetupFlowView.swift)
-- [Pairing type list and import](https://github.com/HonorableLordFishy/Elsepin/blob/984685245be4d2ae6f0862890bf3a7465275a7f9/Locus/Engine/PairingStore.swift)
-- [Validate and replace a pairing file](https://github.com/HonorableLordFishy/Elsepin/blob/984685245be4d2ae6f0862890bf3a7465275a7f9/Shared/PairingFileImport.swift)
-- [Type filters for GPX and backups](https://github.com/HonorableLordFishy/Elsepin/blob/984685245be4d2ae6f0862890bf3a7465275a7f9/Locus/Support/ImportFileTypes.swift)
-- [Native Files XCTest helpers and journeys](https://github.com/HonorableLordFishy/Elsepin/blob/984685245be4d2ae6f0862890bf3a7465275a7f9/Validation/UITests/ElsepinBackupUITests.swift)
-- [Simulator provider warmup](https://github.com/HonorableLordFishy/Elsepin/blob/984685245be4d2ae6f0862890bf3a7465275a7f9/.github/workflows/validate-native.yml)
+- [Full UIKit picker](history/source/984685245be4-PairingDocumentPicker.swift.md)
+- [Setup presentation and callbacks](history/source/984685245be4-SetupFlowView.swift.md)
+- [Pairing type list and import](history/source/984685245be4-PairingStore.swift.md)
+- [Validate and replace a pairing file](history/source/984685245be4-PairingFileImport.swift.md)
+- [Type filters for GPX and backups](history/source/984685245be4-ImportFileTypes.swift.md)
+- [Native Files XCTest helpers and journeys](history/source/984685245be4-ElsepinBackupUITests.swift.md)
+- [Simulator provider warmup](history/source/984685245be4-validate-native.yml.md)

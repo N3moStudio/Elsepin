@@ -650,7 +650,7 @@ before the successful rebuild. No release or deployment; phone crash acceptance 
 
 ## 2.6.1 (62) — private UI test build — 30 October 2026
 
-Delivered privately to Downloads. [Native run 41126221099](https://github.com/N3moStudio/Elsepin/actions/runs/41126221099)
+Delivered privately to Downloads. [Native run 41126221099](docs/history/references.md#run-41126221099)
 passed at source `a213d8b37a87759b0db719a9caa2ba571427330e`: 422 Swift, 14 packaging/icon,
 19 Companion and 96 cloud tests (551 total), native app/extension compilation and
 signature/package checks. Both bundles are 2.6.1 (62), SDK 27.1. Download integrity,
@@ -706,7 +706,7 @@ warnings remain; no new UI diagnostics. The release remains an unpublished draft
 - Add a responsive static website with nine interactive theme previews, thirteen icon choices, setup/privacy pages and no tracking or keep-alive requirement. Build assets from an explicit allowlist and reject stale unexpected output.
 - Establish private Elsepin development and a public Elsepin-Releases download/help endpoint. Preserve inherited notices and accurately scope restrictions to identified new original files. Catalog dependencies and compatibility traps in the Product Atlas.
 - Branding follow-up: remove the old product name from the incomplete-backup message and exported diagnostic-log description. Keep old backup formats, storage keys and notification IDs compatible. The public update endpoint returns no official release until one is published. Follow-up validation: 32 backup-import and diagnostic-log tests passed on WSL; no native rebuild or IPA. The first test invocation had a shell-quoting error; rerunning the existing compiled tests with direct argument passing passed.
-- Validation: [private Mac run 40442493014](https://github.com/N3moStudio/Elsepin/actions/runs/40442493014) passed 533 automated tests (404 shared Swift, 14 packaging/icon, 19 Windows-helper, 96 cloud-helper) and native app/extension compilation at b5f5b24. Website phone-frame checks at 320/375/430/768 pixels showed no horizontal overflow; all preview images loaded. The static website is live at https://elsepin.onrender.com. Device appearance, provider, battery and accessibility acceptance remain pending. No new IPA or GitHub release.
+- Validation: [private Mac run 40442493014](docs/history/references.md#run-40442493014) passed 533 automated tests (404 shared Swift, 14 packaging/icon, 19 Windows-helper, 96 cloud-helper) and native app/extension compilation at b5f5b24. Website phone-frame checks at 320/375/430/768 pixels showed no horizontal overflow; all preview images loaded. The static website is live at https://elsepin.onrender.com. Device appearance, provider, battery and accessibility acceptance remain pending. No new IPA or GitHub release.
 
 
 ### Documentation, workflow and build-record follow-up — 26 October 2026
@@ -732,7 +732,7 @@ warnings remain; no new UI diagnostics. The release remains an unpublished draft
 - Package the full 2.5.8 development work and the additional themes/icons for the requested iPhone test. Build both targets as 58 with stable update-channel metadata so the exact tested artifact can become official after acceptance.
 - Include all six additional light/dark themes, four optional icons, the compact cloud/Nearby setup and website, opt-in place alerts, interruption-safe tray/joystick behavior, reset options and Recently Deleted bulk selection described below.
 - Draft the complete release notes while native CI runs. Keep the public release unpublished until the maintainer reports successful device testing; no helper deployment is part of this build.
-- Validation: [Mac run 40414605689](https://github.com/N3moStudio/Shift/actions/runs/40414605689) passed all 526 tests, native app/extension compilation and IPA packaging in 4m 9s. The downloaded build-58 IPA passed independent integrity/identity/resource checks and matches the Actions checksum. Exact evidence is in the Shift Change Ledger. Find My People remains unavailable; real provider and physical-device acceptance are pending.
+- Validation: [Mac run 40414605689](docs/history/references.md#run-40414605689) passed all 526 tests, native app/extension compilation and IPA packaging in 4m 9s. The downloaded build-58 IPA passed independent integrity/identity/resource checks and matches the Actions checksum. Exact evidence is in the Shift Change Ledger. Find My People remains unavailable; real provider and physical-device acceptance are pending.
 
 ## Unreleased — additional themes and icons — 26 October 2026
 
@@ -748,7 +748,7 @@ warnings remain; no new UI diagnostics. The release remains an unpublished draft
 - Keep the app as the full Shift edition with its existing names, identity, routes, driving, saved library, import/export and widgets. No branding changes or plan restrictions are part of this merge.
 - Point current app/website setup links and hosting instructions to `main`, and regenerate the matching source-only helper archive so deleting the old branches does not break the guide.
 - Preserve unfinished Find My People protocol research and unrelated prototypes in verified local recovery snapshots; they are not included in the app or public merge.
-- Validation: Mac run [40398031406](https://github.com/N3moStudio/Shift/actions/runs/40398031406) passed all 524 tests and native app/extension compilation on source `6e0244a`; packaging and upload were disabled. Device/provider and battery acceptance remain separate.
+- Validation: Mac run [40398031406](docs/history/references.md#run-40398031406) passed all 524 tests and native app/extension compilation on source `6e0244a`; packaging and upload were disabled. Device/provider and battery acceptance remain separate.
 - Retire the old development/test branches after verification. Keep version 2.5.8 (57) and the prerelease channel in source; no release, tag, IPA distribution or hosted deployment is created. Published v2.5.7 remains unchanged.
 
 ## 2.5.8 (57) — requested test build — 25 October 2026

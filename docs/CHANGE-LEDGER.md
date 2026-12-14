@@ -16,11 +16,11 @@
 - [LocalDevVPN](PHONE-131.md) checks the route to the configured peer, keeps
   the legacy address fallback when route selection is unavailable and accepts
   valid IPv4 CIDR input. Wi-Fi, pairing and a developer service check still
-  determine the verified state. See [the validation run](https://github.com/HonorableLordFishy/Elsepin/actions/runs/49344451978)
+  determine the verified state. See [the validation run](history/runs-2026-12.md#run-49344451978)
   for this connection patch.
 - The app repository includes the Swift and Rust source, tests, required
   assets, helper packages and credits. The website and archive stay in
-  their own folder outside the app targets. Earlier commits remain in the [original history](https://github.com/HonorableLordFishy/Elsepin).
+  their own folder outside the app targets. Earlier commits remain in the [original history](history/README.md).
 - Six route tests exercise current and legacy addressing, non-VPN routes,
   custom hosts, malformed input and real socket selection on loopback.
   A physical LocalDevVPN session still needs an iPhone.
@@ -29,7 +29,7 @@
 
 | Private test IPA | Source | Bytes | SHA-256 |
 |---|---|---:|---|
-| [2.7.3 (130)](https://github.com/HonorableLordFishy/Elsepin/actions/runs/49234561720) | [`a2adc3e`](https://github.com/HonorableLordFishy/Elsepin/commit/a2adc3ed6f45f531eb42f8d0a66a61608b215b75) | 24,009,323 | `37fea6dd09853f47b01d74eedbebad94413543333acfb17ee869286b2ef1d54a` |
+| [2.7.3 (130)](history/runs-2026-12.md#run-49234561720) | [`a2adc3e`](history/commits-2026-12.md#revision-a2adc3ed6f45) | 24,009,323 | `37fea6dd09853f47b01d74eedbebad94413543333acfb17ee869286b2ef1d54a` |
 
 [Phone walkthrough](PHONE-130.md) · [Widget backup rules](BACKUPS.md) · [Energy test](ENERGY-REVIEW.md)
 
@@ -57,13 +57,13 @@
 
 ### Validation
 
-- The [first simulator pass](https://github.com/HonorableLordFishy/Elsepin/actions/runs/49226446706)
+- The [first simulator pass](history/runs-2026-12.md#run-49226446706)
   passed 27 of 30 cases, including the widget layouts, saved-route reconnect,
   arrival planning and trip history. A timed-stop case required a retry.
-  The [four-case follow-up](https://github.com/HonorableLordFishy/Elsepin/actions/runs/49228576700)
+  The [four-case follow-up](history/runs-2026-12.md#run-49228576700)
   passed three, including an import that required a retry. The Undo picker
   still needed a check against its updated label.
-- The [final validation](https://github.com/HonorableLordFishy/Elsepin/actions/runs/49231993175)
+- The [final validation](history/runs-2026-12.md#run-49231993175)
   passed the three outstanding UI cases on their first attempt on the iPhone 17
   simulator with iOS 26.2. They cover the picker, a two-mode Maps import and
   the Retry clear action in Connection details. The runner verified the Share
@@ -83,19 +83,19 @@
 
 | Private test IPA | Source | Bytes | SHA-256 |
 |---|---|---:|---|
-| [2.7.2 (129)](https://github.com/HonorableLordFishy/Elsepin/actions/runs/49168589727) | `3d11f7f` | 23,788,959 | `706fcda88b7fe8dd8f846aaace69b70e606e778d0f8cffc1b42e1d3705ac86a2` |
+| [2.7.2 (129)](history/runs-2026-12.md#run-49168589727) | `3d11f7f` | 23,788,959 | `706fcda88b7fe8dd8f846aaace69b70e606e778d0f8cffc1b42e1d3705ac86a2` |
 
 - [My widgets](WIDGETS-AND-AREAS.md) adds named medium and large layouts alongside
   the existing Home Screen and Lock Screen widgets. Layouts store ordered
   references to up to four saved destinations. A missing destination keeps
   its slot. Duplicating a layout assigns a separate ID. The app and extension
   share the drawing code and hit areas.
-- [The initial nine widget checks](https://github.com/HonorableLordFishy/Elsepin/actions/runs/49165443875)
+- [The initial nine widget checks](history/runs-2026-12.md#run-49165443875)
   passed. Screenshot review caught a missing **Review route** action in the
   large single-route layout. The fix includes checks for both sizes.
-  [A separate system gallery run](https://github.com/HonorableLordFishy/Elsepin/actions/runs/49165998909)
+  [A separate system gallery run](history/runs-2026-12.md#run-49165998909)
   added My widget and confirmed its kind with WidgetCenter.
-- [The production build](https://github.com/HonorableLordFishy/Elsepin/actions/runs/49167848338)
+- [The production build](history/runs-2026-12.md#run-49167848338)
   passed 900 Swift tests and 161 resource tests. The widget cases cover 30
   pin/route sequences across 58 layout combinations, 578 position operations
   and 7,722 snapshot round trips by order and color. The packaging workflow
@@ -110,7 +110,7 @@
   session. It captured medium and large previews for 58 combinations and
   compared a fixed three-tile layout under all 13 color choices. The 7,722
   checks cover storage and order. Installation is tested separately.
-- [The full iOS setup test](https://github.com/HonorableLordFishy/Elsepin/actions/runs/49170188511)
+- [The full iOS setup test](history/runs-2026-12.md#run-49170188511)
   used the same app and extension code as the package. The earlier test
   tapped the inert label. The corrected test in `469af37` tapped **Choose**,
   selected **Weekend**, found **Cedar Point** on the Home Screen and verified
@@ -121,24 +121,24 @@
 
 | Private package | Source | Bytes | SHA-256 |
 |---|---|---:|---|
-| [2.7.1 (128)](https://github.com/HonorableLordFishy/Elsepin/actions/runs/49155141536) | `2cdb629` | 23,500,237 | `e8695cbc4aa122b0592a6d093de8441adebf84e5c2c9d6d326a1ba4bba0121c5` |
-| [2.7.0 (127), withdrawn](https://github.com/HonorableLordFishy/Elsepin/actions/runs/49151810819) | `6a2b5ca` | 23,494,636 | `ec0b166678df45ec15768462f06431be13ee5e009b4352ef055a529d672e246a` |
+| [2.7.1 (128)](history/runs-2026-12.md#run-49155141536) | `2cdb629` | 23,500,237 | `e8695cbc4aa122b0592a6d093de8441adebf84e5c2c9d6d326a1ba4bba0121c5` |
+| [2.7.0 (127), withdrawn](history/runs-2026-12.md#run-49151810819) | `6a2b5ca` | 23,494,636 | `ec0b166678df45ec15768462f06431be13ee5e009b4352ef055a529d672e246a` |
 
-- The first [eight UI checks](https://github.com/HonorableLordFishy/Elsepin/actions/runs/49148814876) included a preloaded Maps inbox.
-  [Testing the share card directly](https://github.com/HonorableLordFishy/Elsepin/actions/runs/49151257534) caught an unsupported
+- The first [eight UI checks](history/runs-2026-12.md#run-49148814876) included a preloaded Maps inbox.
+  [Testing the share card directly](history/runs-2026-12.md#run-49151257534) caught an unsupported
   iOS URL representation. We withheld Build 127 and added typed URL and text
-  loading with explicit tests. [Build 128's first device compile](https://github.com/HonorableLordFishy/Elsepin/actions/runs/49153727705)
+  loading with explicit tests. [Build 128's first device compile](history/runs-2026-12.md#run-49153727705)
   succeeded. A duplicate local in the planner test blocked the simulator build.
   The correction changed only the UI test.
-- [All 13 feature tests](https://github.com/HonorableLordFishy/Elsepin/actions/runs/49154349300) cover both link types, a simultaneous
+- [All 13 feature tests](history/runs-2026-12.md#run-49154349300) cover both link types, a simultaneous
   reminder and link, one-time scheduling, the doctor, interruption status,
   speed mode changes, stop reordering, motion previews, Lock Screen previews,
   widget handoffs and the installed extension configuration. All 13 passed
   without retries on an iPhone 17 simulator running iOS 26.2. The app build
   passed 896 Swift tests, 161 resource tests, 21 Companion tests and 107
   CloudFindMy tests. The local WireGuard interoperability checks use test peers.
-- [The seven existing UI regressions](https://github.com/HonorableLordFishy/Elsepin/actions/runs/49149710804) passed with one
-  retry while obtaining a map accessibility snapshot. The [signed rerun](https://github.com/HonorableLordFishy/Elsepin/actions/runs/49152065212)
+- [The seven existing UI regressions](history/runs-2026-12.md#run-49149710804) passed with one
+  retry while obtaining a map accessibility snapshot. The [signed rerun](history/runs-2026-12.md#run-49152065212)
   passed all seven on the first attempt after waiting for the Retry control.
   It covers the same app and widget source shipped in 128. Only the Share
   extension, version metadata and test harness changed afterward.
@@ -152,8 +152,8 @@
 
 | Private test IPA | Source | Bytes | SHA-256 |
 |---|---|---:|---|
-| [2.6.7 (126)](https://github.com/HonorableLordFishy/Elsepin/actions/runs/49090684226) | `a0b0591` | 23,052,098 | `36e307da2d73a522e9a514b12a22075d67b9d940aa401bf61bf4fbe07dd66e06` |
-| [2.6.6 (125)](https://github.com/HonorableLordFishy/Elsepin/actions/runs/49087184421) | `1aad77a` | 22,914,192 | `8ec133b5bbce068545bf7a4fbd2787cb9210da800f45f86ff91f0e35d5f99884` |
+| [2.6.7 (126)](history/runs-2026-12.md#run-49090684226) | `a0b0591` | 23,052,098 | `36e307da2d73a522e9a514b12a22075d67b9d940aa401bf61bf4fbe07dd66e06` |
+| [2.6.6 (125)](history/runs-2026-12.md#run-49087184421) | `1aad77a` | 22,914,192 | `8ec133b5bbce068545bf7a4fbd2787cb9210da800f45f86ff91f0e35d5f99884` |
 
 Both packages preserve the app and Live Activity/widget extension identities.
 Both matched the build hashes after decryption. The temporary encrypted pickups
@@ -163,9 +163,9 @@ were removed after verification. No release or production website change.
   accelerated road matching. See [driving and data sources](DRIVE-ACCURACY.md).
 - 126 includes these changes, improves target legibility and adds independent
   [widget colors, shortcut layouts and route actions](WIDGETS-AND-AREAS.md).
-- On iOS 26.2, [four widget checks](https://github.com/HonorableLordFishy/Elsepin/actions/runs/49090557099)
-  and [nine drive checks](https://github.com/HonorableLordFishy/Elsepin/actions/runs/49090559559)
-  passed. The separate [Home Screen test](https://github.com/HonorableLordFishy/Elsepin/actions/runs/49092172381)
+- On iOS 26.2, [four widget checks](history/runs-2026-12.md#run-49090557099)
+  and [nine drive checks](history/runs-2026-12.md#run-49090559559)
+  passed. The separate [Home Screen test](history/runs-2026-12.md#run-49092172381)
   confirmed installation with WidgetCenter after a test-only correction in
   `9b95e8e`. Phone signing, App Group access and real device timing remain to verify.
 
@@ -178,15 +178,15 @@ native helper symbols, icons, glass shader, bundled audio and helper resources.
 
 | Package | Contents | Bytes | SHA-256 |
 |---|---|---:|---|
-| [2.6.5 (124)](https://github.com/HonorableLordFishy/Elsepin/actions/runs/49036183964) | App, Live Activity, Elsepin VPN | 22,826,783 | `67777100668e45a74dea3453dc99c6020f56571945e243f10f7f7f605ce2dd54` |
-| [2.6.4 (123)](https://github.com/HonorableLordFishy/Elsepin/actions/runs/49036173545) | App and Live Activity | 22,693,583 | `70b12fc98833bcbd50f015ed87d57c56e37b240b843e38f281bca062ec536bd3` |
+| [2.6.5 (124)](history/runs-2026-12.md#run-49036183964) | App, Live Activity, Elsepin VPN | 22,826,783 | `67777100668e45a74dea3453dc99c6020f56571945e243f10f7f7f605ce2dd54` |
+| [2.6.4 (123)](history/runs-2026-12.md#run-49036173545) | App and Live Activity | 22,693,583 | `70b12fc98833bcbd50f015ed87d57c56e37b240b843e38f281bca062ec536bd3` |
 
 Build 124 requests the packet tunnel in both host and provider. Build 123
 does not request it. Both require re-signing for installation. Neither
 contains a personal provisioning profile.
 
 The Mac packaging job passed 818 Swift, 155 script, 21 Companion and 107
-CloudFindMy tests. [Native validation](https://github.com/HonorableLordFishy/Elsepin/actions/runs/49036016602)
+CloudFindMy tests. [Native validation](history/runs-2026-12.md#run-49036016602)
 compiled for iPhone, passed 11 Rust tests and exercised 48 encrypted 32 KiB exchanges with
 wireguard-go using loopback, including restarts, UDP port changes and stale
 profile rejection. The external WireGuard iPhone app was not run.
@@ -194,17 +194,17 @@ profile rejection. The external WireGuard iPhone app was not run.
 Three focused tests passed on the iPhone 17 simulator, iOS 27.2. The app
 showed the correct consent prompts, kept the previous connection after three
 different failures and used the selected connection for simulated Teleport
-and Stop. These tests use a simulated device adapter. An [earlier test run](https://github.com/HonorableLordFishy/Elsepin/actions/runs/49035567375)
+and Stop. These tests use a simulated device adapter. An [earlier test run](history/runs-2026-12.md#run-49035567375)
 on `edd86c8` terminated in Settings before reaching the confirmation. All
 three cases passed on the packaged revision without a test retry.
 
-A [separate activation attempt](https://github.com/HonorableLordFishy/Elsepin/actions/runs/49037121809)
+A [separate activation attempt](history/runs-2026-12.md#run-49037121809)
 used the real extension and a dedicated test host on a fresh simulator.
 Both binaries requested the packet tunnel in their simulator sections.
 Their ad hoc signatures had empty entitlement dictionaries. The app found
 the provider, then `NETunnelProviderManager.loadAllFromPreferences()` returned
 `NEVPNErrorDomain (5)` before save, approval, launch or any network traffic.
-An [iOS 26.2 comparison](https://github.com/HonorableLordFishy/Elsepin/actions/runs/49037756920)
+An [iOS 26.2 comparison](history/runs-2026-12.md#run-49037756920)
 on Xcode 26.3 returned the same error at the same point as iOS 27.2.
 Both diagnostics recorded the block and completed. Neither started a VPN.
 
@@ -218,7 +218,7 @@ clear. No physical device, signed phone profile or pairing secret was used by CI
 
 ## Build 122 · 12 December 2026
 
-The [private test package](https://github.com/HonorableLordFishy/Elsepin/actions/runs/49031191553)
+The [private test package](history/runs-2026-12.md#run-49031191553)
 was built from `4cfedced1005bd29a5b3818eb125c7934862b174`. Both the app and
 Live Activity extension report 2.6.3 (122), SDK 27.2. The downloaded IPA is
 22,663,421 bytes. Its SHA-256 matched the packaging job after decryption
@@ -228,14 +228,14 @@ CloudFindMy tests and verified the ad-hoc signatures. The extracted package
 passed checks for bundle identities, all 13 icon choices, bundled speech,
 helper downloads, notices, native symbols and glass shader.
 
-- The [device regression run](https://github.com/HonorableLordFishy/Elsepin/actions/runs/49030623293)
+- The [device regression run](history/runs-2026-12.md#run-49030623293)
   at `34ef027` compiled the iPhone app and extension and passed the local
   WireGuard profile test. The three onboarding questions now move one screen
   width over 340 ms. All three simulator cases passed, including forward
   and reverse navigation, preserved selections, fixed control frames,
   confirmation of the restricted answer and the full welcome gallery.
   The simulator recording also shows the direction change on Back.
-- The [Settings retake](https://github.com/HonorableLordFishy/Elsepin/actions/runs/49030784905)
+- The [Settings retake](history/runs-2026-12.md#run-49030784905)
   at `4cfedce` passed. This test-only change scrolled the rows clear of
   the floating tab bar before capturing Connection and Restore presets.
   The review gallery combines 87 original simulator screens from builds
@@ -246,7 +246,7 @@ helper downloads, notices, native symbols and glass shader.
 
 ## Build 121 · 12 December 2026
 
-[Private package](https://github.com/HonorableLordFishy/Elsepin/actions/runs/49029493260)
+[Private package](history/runs-2026-12.md#run-49029493260)
 `781db99b3d2e553c3ae989dfe498fc0bc752ffe5` produced 2.6.2 (121), an intermediate
 candidate for the phone review. The app and Live Activity extension both link
 SDK 27.2. The 22,646,340-byte decrypted IPA matched the runner hash
@@ -255,27 +255,27 @@ Verified the updated voice resource, both bundle identities,
 signatures, symbols, appearance assets and shader. The
 packaging job passed 811 Swift, 143 script, 21 Companion and 107 CloudFindMy tests.
 
-- [First simulator run](https://github.com/HonorableLordFishy/Elsepin/actions/runs/49026675677)
+- [First simulator run](history/runs-2026-12.md#run-49026675677)
   at `26f5ff8` passed five onboarding and nine safety and tutorial cases,
   including both map modes. Four of five map cases passed after retries.
   The default confirmation worked. In the simulator-only alternate popover
   comparison, XCTest matched a map control with the same label.
-- [Device build and Sand](https://github.com/HonorableLordFishy/Elsepin/actions/runs/49027633254)
+- [Device build and Sand](history/runs-2026-12.md#run-49027633254)
   at `14b03fe` passed the production device build, local WireGuard profile test
   and all four UI cases for Sand and pin selection. All product source for 121
   was unchanged from this revision through packaging.
-- [Phone review](https://github.com/HonorableLordFishy/Elsepin/actions/runs/49028273074)
+- [Phone review](history/runs-2026-12.md#run-49028273074)
   passed six cases including Favorites reorder, persistence and reset, themed
   Settings, pin editing, and stopping over cellular. An earlier simulator shut
   down during permission setup. The workflow now retries that preparation.
-- The [isolated Stop recheck](https://github.com/HonorableLordFishy/Elsepin/actions/runs/49029345520)
+- The [isolated Stop recheck](history/runs-2026-12.md#run-49029345520)
   targeted the popover button, dismissed outside it, then reopened and confirmed
   the stop. It passed, bringing the total to 27 distinct passing UI cases across
   these revisions. Both map modes in the IPA use the alert with a Cancel button.
 
 ## Build 120 · 12 December 2026
 
-The [private package workflow](https://github.com/HonorableLordFishy/Elsepin/actions/runs/49022234764)
+The [private package workflow](history/runs-2026-12.md#run-49022234764)
 built 2.6.1 (120) from `ddc4a77e4c001c1bd019d9118925d7e1e539ffd5`.
 Both the app and Live Activity extension report 120 and SDK 27.2. The
 decrypted IPA is 22,560,693 bytes. Its SHA-256 matches the runner result
@@ -284,20 +284,20 @@ The archive, bundles, signatures, 13 icon options, helper resources, Rust
 symbols, notices and glass shader were checked. The package workflow passed
 808 Swift, 143 script, 21 Companion and 107 CloudFindMy tests.
 
-The [native suite](https://github.com/HonorableLordFishy/Elsepin/actions/runs/49015997369)
+The [native suite](history/runs-2026-12.md#run-49015997369)
 at `9ea68d3` passed all four map cases, both tours, welcome and pairing flows,
 and the pending, contradictory and confirmed location cases. Two UI cases
 needed isolated runs. Changes through `d376be5` concern only the disposable
 simulator and its workflow. The production app, extension, Shared and Vendor
 sources are identical through packaging.
 
-- The [WireGuard job](https://github.com/HonorableLordFishy/Elsepin/actions/runs/49015997369/job/150766141258)
+- The [WireGuard job](history/runs-2026-12.md#run-49015997369)
   passed nine Rust tests and 48 synthetic TCP exchanges using four Swift
   profiles and an independent wireguard-go client.
-- The [profile export check](https://github.com/HonorableLordFishy/Elsepin/actions/runs/49020149649)
+- The [profile export check](history/runs-2026-12.md#run-49020149649)
   passed with a simulator-only Keychain group and local signing. It reached
   Files, canceled the export, and checked that selection still required setup.
-- The [isolated check-in and Settings run](https://github.com/HonorableLordFishy/Elsepin/actions/runs/49021091977)
+- The [isolated check-in and Settings run](history/runs-2026-12.md#run-49021091977)
   passed after the single-test selector was corrected. All 16 requested
   standard-size UI cases passed across the initial suite and those two
   focused rechecks. The gallery records the revision for each screenshot.
@@ -310,22 +310,22 @@ Prepared the Development tunnel settings and opt-in provider proof on `codex/dev
 
 ## Loaded map and fixture verification
 
-On `d4afdcb` all three marker methods and all three split zoom workloads passed. Of 39 UI methods, three failed: tapping Pause late on the finite steady-state route, observing Arrived after a timed stop and verifying an iOS accessibility switch. The longer steady-route fixture, timed observation window and fresh Settings read keep the original numerical, dwell and appearance requirements. [Full result](https://github.com/HonorableLordFishy/Elsepin/actions/runs/47274934273).
+On `d4afdcb` all three marker methods and all three split zoom workloads passed. Of 39 UI methods, three failed: tapping Pause late on the finite steady-state route, observing Arrived after a timed stop and verifying an iOS accessibility switch. The longer steady-route fixture, timed observation window and fresh Settings read keep the original numerical, dwell and appearance requirements. [Full result](history/runs-2026-12.md#run-47274934273).
 
-The profiled static map projection and marker-local animation reduced median synchronous marker handling at 3/85/200 mph from 39.38/64.68/35.42 ms to 0.11/0.10/0.17 ms in matched synthetic trials. Source `34a1333` further limits tab-wide redraws while publishing every acknowledgement to the map and diagnostic subscribers. The original twelve-confirmation check then passed at all three speeds. Physical write timing and power use need a signed iPhone. [Previous profile](https://github.com/HonorableLordFishy/Elsepin/actions/runs/47276426083) · [Projection](https://github.com/HonorableLordFishy/Elsepin/actions/runs/47283566001) · [Passing joystick check](https://github.com/HonorableLordFishy/Elsepin/actions/runs/47286704677).
+The profiled static map projection and marker-local animation reduced median synchronous marker handling at 3/85/200 mph from 39.38/64.68/35.42 ms to 0.11/0.10/0.17 ms in matched synthetic trials. Source `34a1333` further limits tab-wide redraws while publishing every acknowledgement to the map and diagnostic subscribers. The original twelve-confirmation check then passed at all three speeds. Physical write timing and power use need a signed iPhone. [Previous profile](history/runs-2026-12.md#run-47276426083) · [Projection](history/runs-2026-12.md#run-47283566001) · [Passing joystick check](history/runs-2026-12.md#run-47286704677).
 
 ## Build 108 marker, joystick and map verification · 3 December 2026
 
 | Source | Change and observed result |
 | --- | --- |
-| `4bffca6` | Production passed. The iOS 26.2 job passed 760 Swift, 134 Python, seven Rust and 34/37 UI methods. All twelve session-and-map methods passed. The combined zoom method ran all three workloads but exceeded its limit during teardown. Two marker methods stopped at a parent-container readiness predicate. [Native run](https://github.com/HonorableLordFishy/Elsepin/actions/runs/47264128853). |
-| `20bcafc` | Native and simulator writers return the monotonic time at which the adapter accepted the coordinate. Route and joystick timing use that instant even when the main thread handles the callback later. The full-stick 200 mph trial moved from 168.56 to 199.72 mph with 11 accepted writes. [Before](https://github.com/HonorableLordFishy/Elsepin/actions/runs/47268902592) · [After](https://github.com/HonorableLordFishy/Elsepin/actions/runs/47271725124). |
-| `4c243fe`, `af9c189` | Marker journeys tap the available native segment and assert unique selection plus its exact preview. The three zoom workloads each retain their own XCTest record and original timing limits. The marker-only branch passed all three journeys and all six native choices with diagnostics off. [Focused run](https://github.com/HonorableLordFishy/Elsepin/actions/runs/47273246446). |
-| `7750f2f`, `d4afdcb` | Removed redundant per-write notifications and diagnostic formatting and bounded scale updates and camera animation in constrained modes. The second loaded-map diagnostic measured 2.996/84.877/198.833 mph. It failed the 12-confirmation requirement at 8/10/11 accepted coordinates. Separate runner instances and one trial per speed are insufficient for a CPU or battery improvement claim. The exact candidate has passed the production build. [Joystick diagnostic](https://github.com/HonorableLordFishy/Elsepin/actions/runs/47274300548) · [Full verification](https://github.com/HonorableLordFishy/Elsepin/actions/runs/47274934273). |
+| `4bffca6` | Production passed. The iOS 26.2 job passed 760 Swift, 134 Python, seven Rust and 34/37 UI methods. All twelve session-and-map methods passed. The combined zoom method ran all three workloads but exceeded its limit during teardown. Two marker methods stopped at a parent-container readiness predicate. [Native run](history/runs-2026-12.md#run-47264128853). |
+| `20bcafc` | Native and simulator writers return the monotonic time at which the adapter accepted the coordinate. Route and joystick timing use that instant even when the main thread handles the callback later. The full-stick 200 mph trial moved from 168.56 to 199.72 mph with 11 accepted writes. [Before](history/runs-2026-12.md#run-47268902592) · [After](history/runs-2026-12.md#run-47271725124). |
+| `4c243fe`, `af9c189` | Marker journeys tap the available native segment and assert unique selection plus its exact preview. The three zoom workloads each retain their own XCTest record and original timing limits. The marker-only branch passed all three journeys and all six native choices with diagnostics off. [Focused run](history/runs-2026-12.md#run-47273246446). |
+| `7750f2f`, `d4afdcb` | Removed redundant per-write notifications and diagnostic formatting and bounded scale updates and camera animation in constrained modes. The second loaded-map diagnostic measured 2.996/84.877/198.833 mph. It failed the 12-confirmation requirement at 8/10/11 accepted coordinates. Separate runner instances and one trial per speed are insufficient for a CPU or battery improvement claim. The exact candidate has passed the production build. [Joystick diagnostic](history/runs-2026-12.md#run-47274300548) · [Full verification](history/runs-2026-12.md#run-47274934273). |
 
 ## Build 108 native checkpoint · 3 December 2026
 
-Source `6ecbcf5be24ff4926ee924714a76041d452cd94c` incorporated projected camera follow, bounded movement interpolation and separate energy counters, timed-stop verification against the real reset, unique compact joystick accessibility, scoped route-card paging, and native-control action acknowledgements. The production app and extension passed compilation and the regenerated project matched. Native startup, large-text options, navigation, saved data, warm launch/tab metrics and selective backup passed. Marker and map-zoom checks failed. A separate iOS 26.2 diagnostic retains bounded control events and the camera measurements. Source `6376644` adds matched photo-comparison captures from existing synthetic journeys. [Full run](https://github.com/HonorableLordFishy/Elsepin/actions/runs/47255364137) · [Focused diagnostic](https://github.com/HonorableLordFishy/Elsepin/actions/runs/47260463219).
+Source `6ecbcf5be24ff4926ee924714a76041d452cd94c` incorporated projected camera follow, bounded movement interpolation and separate energy counters, timed-stop verification against the real reset, unique compact joystick accessibility, scoped route-card paging, and native-control action acknowledgements. The production app and extension passed compilation and the regenerated project matched. Native startup, large-text options, navigation, saved data, warm launch/tab metrics and selective backup passed. Marker and map-zoom checks failed. A separate iOS 26.2 diagnostic retains bounded control events and the camera measurements. Source `6376644` adds matched photo-comparison captures from existing synthetic journeys. [Full run](history/runs-2026-12.md#run-47255364137) · [Focused diagnostic](history/runs-2026-12.md#run-47260463219).
 
 ## Historical checkpoint · Build 108 phone-feedback stages · 3 December 2026
 
@@ -341,10 +341,10 @@ notices have source-level coverage. Signed install remains separate.
 
 | Source | Evidence | Result and limits |
 | --- | --- | --- |
-| `7989811b35222eb8365e8de20a96237a37b47531` | [Native diagnostic 47242770806](https://github.com/HonorableLordFishy/Elsepin/actions/runs/47242770806) | Xcode 27.2 production app and extension passed. Actual 32,140,208-byte executable exposed all three Rust symbols. Xcode 26.3 functional job passed 757 Swift, 131 Python, seven Rust and both Rust adapter checks, and 30/32 UI methods on iPhone 17/iOS 26.2. Two named assertions failed, with zero UI skips. |
-| `cf6472d` | [Native stage 47244902446](https://github.com/HonorableLordFishy/Elsepin/actions/runs/47244902446) | Production passed after removing the collapsed chevron row and projecting the scale against the camera. Functional stage outstanding at this checkpoint. |
-| `14cffcb` / `5094d28` | [Project generation 47245773209](https://github.com/HonorableLordFishy/Elsepin/actions/runs/47245773209) | Generated production project on Mac for the appearance filename rename and imported its output. Production and regeneration drift check passed at the import stage. The functional job was still in progress. [Import-stage native run 47246594128](https://github.com/HonorableLordFishy/Elsepin/actions/runs/47246594128). |
-| `1bb00b56e19a8074c7254d20ed63a6c6cdb8e684` | [Focused map recheck 47251029370](https://github.com/HonorableLordFishy/Elsepin/actions/runs/47251029370) | Five repaired map and tray cases, in progress at this checkpoint. This is a separate recheck branch. |
+| `7989811b35222eb8365e8de20a96237a37b47531` | [Native diagnostic 47242770806](history/runs-2026-12.md#run-47242770806) | Xcode 27.2 production app and extension passed. Actual 32,140,208-byte executable exposed all three Rust symbols. Xcode 26.3 functional job passed 757 Swift, 131 Python, seven Rust and both Rust adapter checks, and 30/32 UI methods on iPhone 17/iOS 26.2. Two named assertions failed, with zero UI skips. |
+| `cf6472d` | [Native stage 47244902446](history/runs-2026-12.md#run-47244902446) | Production passed after removing the collapsed chevron row and projecting the scale against the camera. Functional stage outstanding at this checkpoint. |
+| `14cffcb` / `5094d28` | [Project generation 47245773209](history/runs-2026-12.md#run-47245773209) | Generated production project on Mac for the appearance filename rename and imported its output. Production and regeneration drift check passed at the import stage. The functional job was still in progress. [Import-stage native run 47246594128](history/runs-2026-12.md#run-47246594128). |
+| `1bb00b56e19a8074c7254d20ed63a6c6cdb8e684` | [Focused map recheck 47251029370](history/runs-2026-12.md#run-47251029370) | Five repaired map and tray cases, in progress at this checkpoint. This is a separate recheck branch. |
 
 The cutoff/rotation test at `7989811` timed out at line 817 while waiting for the
 0.85–0.95 mi ground span, before the rotation assertion. The fixture now sets
@@ -453,7 +453,7 @@ The [review record](BUILD-80-REVIEW.md) maps the planner/pin/search fixes and
 bounded adjacent audit. Build number 80 is reserved, not built. User will request
 the next build; no release authorized. Existing backups, demo separation,
 confirmed location writes, widget confirmation and exact saved paths are retained.
-See [changelog](../CHANGELOG.md#build-80---planner-and-pin-regression-fixes-not-built-yet).
+See [changelog](../CHANGELOG.md#build-80---planner-and-pin-regression-fixes-unpublished-test-build).
 
 ## Build 79 - post-78 integration (12 November 2026)
 
@@ -828,7 +828,7 @@ No runtime feature or deployment change; optional tool/dependency approvals rema
 
 ## Route/search follow-up: 2.6.1 (63) — 30 October 2026
 
-[Run 41174566247](https://github.com/N3moStudio/Elsepin/actions/runs/41174566247) passed at
+[Run 41174566247](history/references.md#run-41174566247) passed at
 source `f1ed08d91efbf7bfaf506d88b8fcc5bf358b4dd3`: 431 Swift tests, 14 packaging/icon tests,
 19 Companion tests and 96 cloud-helper tests (560 total), native app/extension
 compilation, signing and package checks. Both bundles are 2.6.1 (63), SDK 27.1.
@@ -897,7 +897,7 @@ Preview feedback: retain Connected steps, remove the Pairing help section entire
 - Add a responsive static website with nine interactive theme previews, thirteen icon choices, setup/privacy pages and no tracking or keep-alive requirement. Build assets from an explicit allowlist and reject stale unexpected output.
 - Establish private Elsepin development and a public Elsepin-Releases download/help endpoint. Preserve inherited notices and accurately scope restrictions to identified new original files. Catalog dependencies and compatibility traps in the Product Atlas.
 - Branding follow-up: remove the old product name from the incomplete-backup message and exported diagnostic-log description. Keep old backup formats, storage keys and notification IDs compatible. The public update endpoint returns no official release until one is published. Follow-up validation: 32 backup-import and diagnostic-log tests passed on WSL; no native rebuild or IPA. The first test invocation had a shell-quoting error; rerunning the existing compiled tests with direct argument passing passed.
-- Validation: [private Mac run 40442493014](https://github.com/N3moStudio/Elsepin/actions/runs/40442493014) passed 533 automated tests (404 shared Swift, 14 packaging/icon, 19 Windows-helper, 96 cloud-helper) and native app/extension compilation at b5f5b24. Website phone-frame checks at 320/375/430/768 pixels showed no horizontal overflow; all preview images loaded. The static website is live at https://elsepin.onrender.com. Device appearance, provider, battery and accessibility acceptance remain pending. No new IPA or GitHub release.
+- Validation: [private Mac run 40442493014](history/references.md#run-40442493014) passed 533 automated tests (404 shared Swift, 14 packaging/icon, 19 Windows-helper, 96 cloud-helper) and native app/extension compilation at b5f5b24. Website phone-frame checks at 320/375/430/768 pixels showed no horizontal overflow; all preview images loaded. The static website is live at https://elsepin.onrender.com. Device appearance, provider, battery and accessibility acceptance remain pending. No new IPA or GitHub release.
 
 
 The release log and source map for this fork. Update this ledger and
@@ -921,10 +921,10 @@ name the behavior changed and the affected area.
 
 The maintainer tested the candidate and reported, "New app works beautifully! Make a full release as well!" This approves official publication of the exact existing build-58 IPA. It is general iPhone acceptance, not a claim that every provider, background, accessibility or battery scenario was tested.
 
-- Reuse the inspected IPA from [Mac run 40414605689](https://github.com/N3moStudio/Shift/actions/runs/40414605689); no rebuild or executable/helper source change. Tested implementation commit: `4136e32e28f04858be41560bb1c7117de7f73732`.
+- Reuse the inspected IPA from [Mac run 40414605689](history/references.md#run-40414605689); no rebuild or executable/helper source change. Tested implementation commit: `4136e32e28f04858be41560bb1c7117de7f73732`.
 - 526 passing tests (397 Swift, 14 packaging/icon, 19 Windows helper, 96 cloud helper), Xcode 27.1, both targets 2.5.8 (58), stable channel. Full artifact checks are recorded in the candidate entry below.
 - Release asset: `Shift.2.5.8.ipa`, 18,140,782 bytes, SHA-256 `62e73269cccfcaf0da9bfa855768038f75145ae9b060ff9860ee58a916e62a08`. The existing draft asset digest and the Downloads copy were reverified before promotion.
-- Publish [v2.5.8](https://github.com/N3moStudio/Shift/releases/tag/v2.5.8) as official Latest, with complete notes. Bring the tested changes into main; the release tag includes documentation-only promotion updates.
+- Publish [v2.5.8](releases/2.5.8.md) as official Latest, with complete notes. Bring the tested changes into main; the release tag includes documentation-only promotion updates.
 - Update README, changelog, release notes and build/update guidance. No hosted service deployment, new plan restriction or Veypax change. Find My People remains unavailable; cloud/Nearby integrations remain experimental.
 
 ## 2.5.8 / build 58 — release candidate (26 October 2026)
@@ -935,7 +935,7 @@ Included: the appearance expansion below and all full-Shift 2.5.8 development ch
 
 Validation — PASS:
 
-- [Mac run 40414605689](https://github.com/N3moStudio/Shift/actions/runs/40414605689), attempt 1, source `4136e32e28f04858be41560bb1c7117de7f73732`; the uploaded source tree exactly matched the prepared local index before dispatch.
+- [Mac run 40414605689](history/references.md#run-40414605689), attempt 1, source `4136e32e28f04858be41560bb1c7117de7f73732`; the uploaded source tree exactly matched the prepared local index before dispatch.
 - 26 October 2026, 3:43–3:47 PM America/Los_Angeles; workflow 4m 9s, job 4m 3s. Xcode 27.1 (27A9275), iPhoneOS 27.1 SDK, arm64 app and widget/Live Activity extension, minimum iOS 18.
 - All 526 tests passed: 397 Swift, 14 packaging/icon, 19 Windows-helper and 96 cloud-helper tests. Native compilation, strict signature/package verification and upload succeeded. No failed attempt or repair build.
 - Artifact `12693729747`, 18,140,782 bytes; saved as `Shift 2.5.8 (58) - Test.ipa` in Downloads, preserving the older build-57 IPA.
@@ -968,7 +968,7 @@ Included: all application/helper improvements in build 57, plus durable `main` g
 
 Before cleanup, the 65 unfinished local files were archived with per-file SHA-256 verification and a full Git-history recovery bundle. The original experimental working folder and private state are preserved locally. Branch deletion removes obsolete branch labels; it does not publish the archived research.
 
-Validation: [Mac run 40398031406](https://github.com/N3moStudio/Shift/actions/runs/40398031406) passed on 26 October 2026 for source `6e0244add7e987242ee144e40ce508fa26f7f225`, using Xcode 27.1. All 524 tests passed (395 Swift, 14 packaging/icon, 19 Windows-helper and 96 cloud-helper tests); identity, appearance and source-only archive checks passed, and the iOS app/extension compiled successfully. IPA packaging and upload were disabled. Only this validation record and its changelog entry changed afterward. Existing certificate-API deprecation and Swift 6 delegate-isolation warnings remain; the workflow also reports the checkout action Node runtime migration warning. Physical iPhone/provider, gesture/accessibility and battery acceptance still require device checks.
+Validation: [Mac run 40398031406](history/references.md#run-40398031406) passed on 26 October 2026 for source `6e0244add7e987242ee144e40ce508fa26f7f225`, using Xcode 27.1. All 524 tests passed (395 Swift, 14 packaging/icon, 19 Windows-helper and 96 cloud-helper tests); identity, appearance and source-only archive checks passed, and the iOS app/extension compiled successfully. IPA packaging and upload were disabled. Only this validation record and its changelog entry changed afterward. Existing certificate-API deprecation and Swift 6 delegate-isolation warnings remain; the workflow also reports the checkout action Node runtime migration warning. Physical iPhone/provider, gesture/accessibility and battery acceptance still require device checks.
 
 Distribution: no new release, tag, downloadable IPA or Render deployment. Source remains 2.5.8 (57) with the prerelease channel. Official Latest remains v2.5.7. Future development uses `main`; a release requires a separate explicit decision.
 
@@ -993,7 +993,7 @@ exactly before the build.
 
 - Source commit: `470aa3163c3e8a4eb91badb9659e725fd2fe64fe`.
 - Source tree: `49005e796691a9e47bb6d62e355e0fe1f2a2378c`.
-- [Mac run 40259930059](https://github.com/N3moStudio/Shift/actions/runs/40259930059),
+- [Mac run 40259930059](history/references.md#run-40259930059),
   attempt 1: success, 25 October 2026, 7:36–7:42 PM America/Los_Angeles.
   Workflow duration 5m 42s; build job 5m 36s. Xcode 27.1, iPhoneOS 27.1 SDK,
   arm64 app and widget/Live Activity extension, minimum iOS 18.
@@ -1180,7 +1180,7 @@ batch. Official 2.5.7 and main remain the released code. See
 | `Shared/DeletedLibraryItem.swift`, `RecentlyDeletedView.swift` | Mixed-type multi-selection, immutable confirmation scope, stale/expiry checks, one atomic save and retryable failure |
 | `AppResetTests.swift`, `DeletedItemsSelectionTests.swift`, `DeveloperLogTests.swift`, `StableReleaseUpdatesTests.swift` | Scope preservation, idle guards, ordered failures, native-worker gate, selection/atomic failure cases, pending writes and late responses |
 
-Validation: [Mac run 40222489196](https://github.com/N3moStudio/Shift/actions/runs/40222489196),
+Validation: [Mac run 40222489196](history/references.md#run-40222489196),
 job 121256869769, tested commit `2c553bc73411f6c905af500b59391f4a036e281a`,
 passed all **474 tests** (379 Swift, 14 packaging/icon, 19 Windows helper, 62 cloud
 helper). Xcode 27.1 (27A9275) compiled the app and widget extension successfully;
@@ -1229,7 +1229,7 @@ appearance and whitespace checks also passed locally.
 
 Release validation:
 - Tested commit: `2cacea4f3ca568312f5e266781decdb9bb2e6371` on `codex/shift-2.5.0`.
-- Mac run [40215371297](https://github.com/N3moStudio/Shift/actions/runs/40215371297),
+- Mac run [40215371297](history/references.md#run-40215371297),
   job `121235253700`, completed successfully in **5m 14s** (job **5m 8s**).
 - **455 tests passed**: 360 Swift, 14 packaging/icon, 19 Windows helper and 62
   cloud helper tests. Xcode **27.1 (27A9275)** compiled the app and widget extension.
@@ -1283,7 +1283,7 @@ and all 9 icon choices passed source checks. Uploaded Swift line endings were
 normalized to the repository policy before the build; the local index matched
 the remote tested tree exactly.
 
-Build 55: [run 40211268590](https://github.com/N3moStudio/Shift/actions/runs/40211268590)
+Build 55: [run 40211268590](history/references.md#run-40211268590)
 tested commit `e3518c5be29bc2bdd5f317b6904462ac98ab0ecb`. **442 tests passed**
 (347 Swift, 14 packaging/icon, 19 Windows-helper, 62 cloud-helper), followed by
 native app + Live Activity extension compilation and IPA packaging with
@@ -1330,7 +1330,7 @@ Local sample validation initially caught an incorrectly encoded route-source enu
 (string instead of the existing keyed Codable representation). The sample was
 corrected before distribution; app decoding rules were unchanged.
 
-Build 54 validation: [run 40208929771](https://github.com/N3moStudio/Shift/actions/runs/40208929771)
+Build 54 validation: [run 40208929771](history/references.md#run-40208929771)
 tested commit `59f490048d7ea77983a13f679eff37f1c3c4d176` and passed **431 tests**
 (336 Swift, 14 packaging/icon, 19 Windows-helper, 62 cloud-helper), native app +
 Live Activity extension compilation, signing/package checks and IPA inspection
@@ -1369,7 +1369,7 @@ off-main-thread coordinated reads, preserved previews and LiveContainer guidance
 
 Validation: local Swift suite passed 335 tests. The first local attempt caught a
 new test fixture assigning an immutable coordinate; replacing the whole point
-fixed the fixture. [Mac run 40167635354](https://github.com/N3moStudio/Shift/actions/runs/40167635354)
+fixed the fixture. [Mac run 40167635354](history/references.md#run-40167635354)
 tested commit `96fb68df7bc8d44396a192f5e858c452fdcab049`: 430 tests passed
 (335 Swift, 14 packaging/icon, 19 Windows-helper and 62 cloud-helper), followed
 by successful native app + Live Activity extension compilation with Xcode 27.1.
@@ -1384,14 +1384,14 @@ acceptance remains pending and is not inferred from automated tests.
 
 | Version / build | Date | Changes | Validation / distribution |
 | --- | --- | --- | --- |
-| 2.5.0 / 48 | 22 Oct 2026 | Seconds-based stops; mph/km/h with exact conversions; separate Shift app/extension IDs and app group; notification routing; pairing validation; logging opt-in; Library empty states and About accessibility | [Run 39913718958](https://github.com/N3moStudio/Shift/actions/runs/39913718958), commit `9525f0916ee7a99d3e85a2eb75c351049404db8b`: 373 tests passed (290 Swift, 14 packaging, 19 Windows, 50 cloud); app + extension + packaged IPA passed. Actions artifact only. |
-| 2.5.1 / 49 | 23 Oct 2026 | Compact active-route controls; numbered planner; wait presets / Apply to all; preview scrubbing / stop jumps; deferred icon preferences and restored tab | [Run 39986538008](https://github.com/N3moStudio/Shift/actions/runs/39986538008), commit `275eb1791ed6d18df049e8f3852eff6370d41bd6`: 377 tests passed (294 Swift, 14 packaging, 19 Windows, 50 cloud); app + extension + packaged IPA passed. User confirmed installation; icon smoothness and full device matrix remain unverified. Actions artifact only. |
-| 2.5.2 / 50 | 23 Oct 2026 | Hours/minutes/seconds up to 24 hours throughout route waits; long-duration display; validation and persistence coverage; maintained source/change map and verification guidance | [Run 40052908812](https://github.com/N3moStudio/Shift/actions/runs/40052908812), commit `b451c9d2362eed965a4f591ece96609d019b74da`: 384 tests passed (301 Swift, 14 packaging, 19 Windows, 50 cloud); Xcode 27.1 app + extension + packaged IPA passed in 3m 23s. Prerelease `v2.5.2-beta.1`; device acceptance pending. |
-| 2.5.3 / 51 | 23 Oct 2026 | Cloud Life360 alongside Find My; one Live Activity with separate service statuses and visibility; clearer cloud recovery; free uptime setup | [Run 40066390461](https://github.com/N3moStudio/Shift/actions/runs/40066390461), commit `fe62fb4e11493fff14fdc663ba0f2bbb1e6da579`: 402 tests passed (307 Swift, 14 packaging/icon, 19 Windows, 62 cloud); Xcode 27.1 app + extension + packaged IPA passed in 2m 33s. Prerelease `v2.5.3-beta.1`; real provider sign-in and device acceptance pending. |
-| 2.5.4 / 52 | 24 Oct 2026 | Official-only daily GitHub update check; dismissible Settings card; exact release links; cached conditional requests and beta-to-stable comparison | [Run 40152801782](https://github.com/N3moStudio/Shift/actions/runs/40152801782), commit `b1abc21a5ac6a1c63b3717b3f39a8a04b8876365`: 420 tests passed (325 Swift, 14 packaging/icon, 19 Windows, 62 cloud); Xcode 27.1 app + extension + packaged IPA passed in 2m 51s (job 2m 45s). Prerelease `v2.5.4-beta.1`; device layout/VoiceOver and energy measurement pending. |
-| 2.5.4 / 53 | 24 Oct 2026 | Official promotion of build 52 feature set; stable embedded update channel; updated release policy and public documentation | [Run 40153593002](https://github.com/N3moStudio/Shift/actions/runs/40153593002), commit `6af7c117af4cd4bb6ef97a6cf158c7d99819aae6`: 420 tests passed (325 Swift, 14 packaging/icon, 19 Windows, 62 cloud); Xcode 27.1 app + extension + IPA passed in 2m 51s (job 2m 47s). Official `v2.5.4`, Latest; no feature-logic changes from beta 52. |
-| 2.5.5 / 54 | 25 Oct 2026 | File/Paste backup import, guarded picker, bounded reads, LiveContainer guidance, detailed sample JSON | [Run 40208929771](https://github.com/N3moStudio/Shift/actions/runs/40208929771), commit `59f490048d7ea77983a13f679eff37f1c3c4d176`: 431 tests, app + extension + IPA passed; Actions artifact only, prerelease channel; no GitHub release. |
-| 2.5.6 / 55 | 25 Oct 2026 | Per-setting before/after review; independent routes/places/areas selection; separate exports and test files; keep-current and confirmation guards | [Run 40211268590](https://github.com/N3moStudio/Shift/actions/runs/40211268590), commit `e3518c5be29bc2bdd5f317b6904462ac98ab0ecb`: 442 tests, app + extension + IPA passed; Actions artifact only, no GitHub release. |
+| 2.5.0 / 48 | 22 Oct 2026 | Seconds-based stops; mph/km/h with exact conversions; separate Shift app/extension IDs and app group; notification routing; pairing validation; logging opt-in; Library empty states and About accessibility | [Run 39913718958](history/references.md#run-39913718958), commit `9525f0916ee7a99d3e85a2eb75c351049404db8b`: 373 tests passed (290 Swift, 14 packaging, 19 Windows, 50 cloud); app + extension + packaged IPA passed. Actions artifact only. |
+| 2.5.1 / 49 | 23 Oct 2026 | Compact active-route controls; numbered planner; wait presets / Apply to all; preview scrubbing / stop jumps; deferred icon preferences and restored tab | [Run 39986538008](history/references.md#run-39986538008), commit `275eb1791ed6d18df049e8f3852eff6370d41bd6`: 377 tests passed (294 Swift, 14 packaging, 19 Windows, 50 cloud); app + extension + packaged IPA passed. User confirmed installation; icon smoothness and full device matrix remain unverified. Actions artifact only. |
+| 2.5.2 / 50 | 23 Oct 2026 | Hours/minutes/seconds up to 24 hours throughout route waits; long-duration display; validation and persistence coverage; maintained source/change map and verification guidance | [Run 40052908812](history/references.md#run-40052908812), commit `b451c9d2362eed965a4f591ece96609d019b74da`: 384 tests passed (301 Swift, 14 packaging, 19 Windows, 50 cloud); Xcode 27.1 app + extension + packaged IPA passed in 3m 23s. Prerelease `v2.5.2-beta.1`; device acceptance pending. |
+| 2.5.3 / 51 | 23 Oct 2026 | Cloud Life360 alongside Find My; one Live Activity with separate service statuses and visibility; clearer cloud recovery; free uptime setup | [Run 40066390461](history/references.md#run-40066390461), commit `fe62fb4e11493fff14fdc663ba0f2bbb1e6da579`: 402 tests passed (307 Swift, 14 packaging/icon, 19 Windows, 62 cloud); Xcode 27.1 app + extension + packaged IPA passed in 2m 33s. Prerelease `v2.5.3-beta.1`; real provider sign-in and device acceptance pending. |
+| 2.5.4 / 52 | 24 Oct 2026 | Official-only daily GitHub update check; dismissible Settings card; exact release links; cached conditional requests and beta-to-stable comparison | [Run 40152801782](history/references.md#run-40152801782), commit `b1abc21a5ac6a1c63b3717b3f39a8a04b8876365`: 420 tests passed (325 Swift, 14 packaging/icon, 19 Windows, 62 cloud); Xcode 27.1 app + extension + packaged IPA passed in 2m 51s (job 2m 45s). Prerelease `v2.5.4-beta.1`; device layout/VoiceOver and energy measurement pending. |
+| 2.5.4 / 53 | 24 Oct 2026 | Official promotion of build 52 feature set; stable embedded update channel; updated release policy and public documentation | [Run 40153593002](history/references.md#run-40153593002), commit `6af7c117af4cd4bb6ef97a6cf158c7d99819aae6`: 420 tests passed (325 Swift, 14 packaging/icon, 19 Windows, 62 cloud); Xcode 27.1 app + extension + IPA passed in 2m 51s (job 2m 47s). Official `v2.5.4`, Latest; no feature-logic changes from beta 52. |
+| 2.5.5 / 54 | 25 Oct 2026 | File/Paste backup import, guarded picker, bounded reads, LiveContainer guidance, detailed sample JSON | [Run 40208929771](history/references.md#run-40208929771), commit `59f490048d7ea77983a13f679eff37f1c3c4d176`: 431 tests, app + extension + IPA passed; Actions artifact only, prerelease channel; no GitHub release. |
+| 2.5.6 / 55 | 25 Oct 2026 | Per-setting before/after review; independent routes/places/areas selection; separate exports and test files; keep-current and confirmation guards | [Run 40211268590](history/references.md#run-40211268590), commit `e3518c5be29bc2bdd5f317b6904462ac98ab0ecb`: 442 tests, app + extension + IPA passed; Actions artifact only, no GitHub release. |
 
 Build 48 IPA SHA256: `48db5d6715a90dc5f31551653f0f09020f3de6ae71948a0948e0f0a876827848`.
 Build 49 IPA SHA256: `e9e6741540732baa2a6def85a9bb3497d8f8f3c48c32f4306e7722a5174be23e`.
@@ -1402,11 +1402,11 @@ the tested commit above.
 
 ### Build 49 attempts
 
-- 09:21 PDT: [run 39986065262](https://github.com/N3moStudio/Shift/actions/runs/39986065262),
+- 09:21 PDT: [run 39986065262](history/references.md#run-39986065262),
   commit `eeec785f480badc5e81d4b3066bc733c9ff2a12c`, succeeded in 2m 44s.
   Initial interface build; IPA SHA256
   `fd400d8842c27ac668fba2b3fa36ed26e14e081ddb6f7b6184b278e020b11470`.
-- 09:24 PDT: [run 39986538008](https://github.com/N3moStudio/Shift/actions/runs/39986538008),
+- 09:24 PDT: [run 39986538008](history/references.md#run-39986538008),
   commit `275eb1791ed6d18df049e8f3852eff6370d41bd6`, succeeded in 2m 58s.
   Follow-up in `RouteEditorViews.swift` and `RoutePlannerSheet.swift`: name the
   orange preview dot accurately for accessibility, direct reordering help to the
@@ -1415,13 +1415,13 @@ the tested commit above.
 
 ### Build 51 attempts
 
-- 22:22 PDT: [run 40066022555](https://github.com/N3moStudio/Shift/actions/runs/40066022555),
+- 22:22 PDT: [run 40066022555](history/references.md#run-40066022555),
   commit `8611c80f80df895688f0365b003debbef003cf7f`, succeeded in 2m 39s.
   Initial cloud/dual-provider activity build: 402 tests passed (307 Swift,
   14 packaging/icon, 19 Windows-helper, 62 cloud-helper), then Xcode 27.1
   compiled the app and extension and packaged the IPA. Artifact: 9,008,015 bytes;
   SHA256 `2f478350807aeada584b34363d6eef6ba8296ab734ec53328e332c69f261d645`.
-- 22:28 PDT: [run 40066390461](https://github.com/N3moStudio/Shift/actions/runs/40066390461),
+- 22:28 PDT: [run 40066390461](history/references.md#run-40066390461),
   commit `fe62fb4e11493fff14fdc663ba0f2bbb1e6da579`, succeeded in 2m 33s.
   The same 402 tests passed; Xcode 27.1 built the app/extension and the final IPA
   passed packaging checks. Downloaded IPA: 9,012,586 bytes; SHA256
@@ -1436,7 +1436,7 @@ the tested commit above.
 
 ### Build 52 attempt
 
-- 24 October 2026, 19:00 PDT: [run 40152801782](https://github.com/N3moStudio/Shift/actions/runs/40152801782),
+- 24 October 2026, 19:00 PDT: [run 40152801782](history/references.md#run-40152801782),
   commit `b1abc21a5ac6a1c63b3717b3f39a8a04b8876365`, succeeded in 2m 51s
   (build job 2m 45s). All 420 tests passed: 325 Swift, 14 packaging/icon,
   19 Windows-helper and 62 cloud-helper. Xcode 27.1 compiled the app and
@@ -1457,7 +1457,7 @@ the tested commit above.
 
 ### Build 53 official promotion
 
-- 24 October 2026, 19:12 PDT: [run 40153593002](https://github.com/N3moStudio/Shift/actions/runs/40153593002),
+- 24 October 2026, 19:12 PDT: [run 40153593002](history/references.md#run-40153593002),
   tested commit `6af7c117af4cd4bb6ef97a6cf158c7d99819aae6`.
   All 420 tests passed (325 Swift, 14 packaging/icon, 19 Windows-helper,
   62 cloud-helper); Xcode 27.1 built both targets and packaged the IPA.

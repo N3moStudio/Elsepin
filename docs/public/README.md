@@ -7,8 +7,8 @@
 
 <p align="center">
   <a href="https://github.com/N3moStudio/Elsepin-Releases/releases/download/v2.6.1/Elsepin-2.6.1.ipa">Download IPA</a> &nbsp; / &nbsp;
-  <a href="SETUP.md">Setup</a> &nbsp; / &nbsp;
-  <a href="CHANGELOG.md">Full update log</a>
+  <a href="../../SETUP.md">Setup</a> &nbsp; / &nbsp;
+  <a href="../../CHANGELOG.md">Full update log</a>
 </p>
 
 <br>
@@ -85,10 +85,10 @@ New routes and mode changes use your Usual speeds, while saved trips keep their 
 <details>
 <summary><strong>Connection requirements</strong></summary>
 
-A compatible iPhone, Wi-Fi, LocalDevVPN and a valid pairing connection are required. Another device's Wi-Fi hotspot can also work. If clearing fails, reconnect Wi-Fi and LocalDevVPN, then retry. Force-quitting does not confirm that the location cleared; check another map app too. [Setup and compatibility](SETUP.md).
+A compatible iPhone, Wi-Fi, LocalDevVPN and a valid pairing connection are required. Another device's Wi-Fi hotspot can also work. If clearing fails, reconnect Wi-Fi and LocalDevVPN, then retry. Force-quitting does not confirm that the location cleared; check another map app too. [Setup and compatibility](../../SETUP.md).
 
 </details>
 
 ---
 
-[Detailed changes](docs/CHANGES-SINCE-2.6.0.md) · [Build history](docs/BUILD-HISTORY.md) · [Report a problem](https://github.com/N3moStudio/Elsepin-Releases/issues) · [Privacy](https://elsepin.onrender.com/privacy.html) · [Credits & licenses](LICENSES.txt)
+[Detailed changes](../CHANGES-SINCE-2.6.0.md) · [Build history](BUILD-HISTORY.md) · [Report a problem](https://github.com/N3moStudio/Elsepin-Releases/issues) · [Privacy](https://elsepin.onrender.com/privacy.html) · [Credits & licenses](../../LICENSES.txt)

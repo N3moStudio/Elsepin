@@ -1,7 +1,7 @@
 # Rust app verification — candidate 107
 
 Verified 3 December 2026 at source `b26d359959ce7f2adda74527772d6568a53241ad`.
-[Native run 47190522031](https://github.com/HonorableLordFishy/Elsepin/actions/runs/47190522031)
+[Native run 47190522031](history/runs-2026-12.md#run-47190522031)
 completed successfully. The app and Live Activity extension remain 2.6.1 (107);
 this source was packaged successfully in run 47231181809 and verified locally.
 

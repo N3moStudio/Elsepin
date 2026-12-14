@@ -41,7 +41,7 @@ Visible download/export filenames and pairing host labels use Elsepin. Existing 
 ## Repository boundaries
 
 - `N3moStudio/Elsepin-Releases` (repository ID 1435164582) contains the app, tests, release notes and approved downloads. The planned rename to `Elsepin` keeps this ID.
-- `HonorableLordFishy/Elsepin` preserves the earlier project history.
+- The [project history](history/README.md) preserves revision and test records from the original project.
 - The website export under `website/` has separate terms. Keep signing keys, private test packages, session state and credentials out of this repository.
 - `N3moStudio/Veypax-Basic-Ultimate`: separate private paid product with its own identity and enforced plan policies.
 

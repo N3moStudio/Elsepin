@@ -14,7 +14,7 @@ The DeepSeek ZIP was reviewed and corrected in an isolated full worktree before 
 
 ## Completed evidence
 
-Run https://github.com/HonorableLordFishy/Elsepin/actions/runs/44386371938 at `15b5bfc` passed:
+[Run 44386371938](history/runs-2026-11.md#run-44386371938) at `15b5bfc` passed:
 - All 625 Swift regression tests, zero failures.
 - All 27 resource/script tests. Same suite also passed locally using the repository's bundled Python.
 - Companion/CloudFindMy helper test job.
@@ -37,6 +37,6 @@ This is focused regression coverage, not a claim that every app feature was rete
 
 ## Final layout follow-up
 
-Run https://github.com/HonorableLordFishy/Elsepin/actions/runs/44392831262 at `25f7a3c` passed the corrected 320-point, accessibility5, dark import test: one pass, zero failures/skips/runtime warnings, one execution. Screenshot inspected: text is genuinely enlarged; list scrolls and both Cancel and Use this path remain reachable. The native picker summary uses an ellipsis at this extreme size; the picker retains full option labels. Reduce Motion/Transparency were not changed by this fixture. All 625 Swift tests also passed again. Only validation fixture/workflow files differ from the production source compiled in run 44386371938, so that production compilation evidence remains applicable.
+[Run 44392831262](history/runs-2026-11.md#run-44392831262) at `25f7a3c` passed the corrected 320-point, accessibility5, dark import test: one pass, zero failures/skips/runtime warnings, one execution. Screenshot inspected: text is genuinely enlarged; list scrolls and both Cancel and Use this path remain reachable. The native picker summary uses an ellipsis at this extreme size; the picker retains full option labels. Reduce Motion/Transparency were not changed by this fixture. All 625 Swift tests also passed again. Only validation fixture/workflow files differ from the production source compiled in run 44386371938, so that production compilation evidence remains applicable.
 
 Together the runs cover five distinct native UI scenarios, with the accessibility scenario rerun under corrected constraints. This is not six different scenarios. No native UI assertion failed; the failed intermediate accessibility run was a fixture compile failure, corrected before final validation.

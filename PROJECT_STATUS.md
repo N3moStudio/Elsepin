@@ -14,15 +14,15 @@ below are historical checkpoints.
 
 ## Active build 108 verification
 
-The candidate uses the native acknowledgement clock and a cached flat map projection for joystick presentation. On the iPhone 17 simulator running iOS 26.2, source `34a1333` passed the separate loaded-map joystick check at 3, 85 and 200 mph with the original acceptance counts and pace tolerances. Build 107 is the verified install while exact-source verification and pickup are pending. [Joystick check](https://github.com/HonorableLordFishy/Elsepin/actions/runs/47286704677) · [Requirements](docs/BUILD-108-CHECKLIST.md).
+The candidate uses the native acknowledgement clock and a cached flat map projection for joystick presentation. On the iPhone 17 simulator running iOS 26.2, source `34a1333` passed the separate loaded-map joystick check at 3, 85 and 200 mph with the original acceptance counts and pace tolerances. Build 107 is the verified install while exact-source verification and pickup are pending. [Joystick check](docs/history/runs-2026-12.md#run-47286704677) · [Requirements](docs/BUILD-108-CHECKLIST.md).
 
 ## Build 108 candidate verification · 3 December 2026
 
-The package available for installation is still 2.6.1 build 107. Source `d4afdcb7079926c0afd0f260e143075b4ac79c99` on `codex/build108-phone-feedback` passed the production app and Live Activity build. Its full simulator run is under way. The focused iOS 26.2 marker check passed startup and all three marker journeys, including six native selections with matching previews. The separate full-stick diagnostic reached 198.83 mph at a 200 mph target and missed its minimum confirmation count. The intended signed-phone transport is the existing LocalDevVPN. [Full verification](https://github.com/HonorableLordFishy/Elsepin/actions/runs/47274934273) · [Marker evidence](https://github.com/HonorableLordFishy/Elsepin/actions/runs/47273246446) · [Joystick evidence](https://github.com/HonorableLordFishy/Elsepin/actions/runs/47274300548).
+The package available for installation is still 2.6.1 build 107. Source `d4afdcb7079926c0afd0f260e143075b4ac79c99` on `codex/build108-phone-feedback` passed the production app and Live Activity build. Its full simulator run is under way. The focused iOS 26.2 marker check passed startup and all three marker journeys, including six native selections with matching previews. The separate full-stick diagnostic reached 198.83 mph at a 200 mph target and missed its minimum confirmation count. The intended signed-phone transport is the existing LocalDevVPN. [Full verification](docs/history/runs-2026-12.md#run-47274934273) · [Marker evidence](docs/history/runs-2026-12.md#run-47273246446) · [Joystick evidence](docs/history/runs-2026-12.md#run-47274300548).
 
 ## Build 108 native checkpoint · 3 December 2026
 
-Build 107 is the latest verified IPA. At source `6ecbcf5be24ff4926ee924714a76041d452cd94c`, both production targets compiled and the 32,243,128-byte app executable passed the three-symbol Rust linkage check. On iPhone 17 simulator with iOS 26.2, the functional gate passed startup, large-text Map options, navigation, saved-data, warm-launch/tab and selective-backup checks. The marker and map-zoom groups failed. Packaging awaits a successful exact-source functional run. The separate marker/zoom diagnostic collects the failing assertion, camera readings and native control events. [Native validation](https://github.com/HonorableLordFishy/Elsepin/actions/runs/47255364137) · [Focused diagnostic](https://github.com/HonorableLordFishy/Elsepin/actions/runs/47260463219).
+Build 107 is the latest verified IPA. At source `6ecbcf5be24ff4926ee924714a76041d452cd94c`, both production targets compiled and the 32,243,128-byte app executable passed the three-symbol Rust linkage check. On iPhone 17 simulator with iOS 26.2, the functional gate passed startup, large-text Map options, navigation, saved-data, warm-launch/tab and selective-backup checks. The marker and map-zoom groups failed. Packaging awaits a successful exact-source functional run. The separate marker/zoom diagnostic collects the failing assertion, camera readings and native control events. [Native validation](docs/history/runs-2026-12.md#run-47255364137) · [Focused diagnostic](docs/history/runs-2026-12.md#run-47260463219).
 
 ## Historical checkpoint · Build 108 development · 3 December 2026
 
@@ -40,7 +40,7 @@ host and simulator adapter checks, and 30 of 32 UI methods on iPhone 17, iOS 26.
 The rotation fixture missed its target width and the fixed-pin test could not
 find the star accessibility element. These were named assertions. The candidate
 adjusts the two paths and preserves their acceptance checks.
-[First native run 47242770806](https://github.com/HonorableLordFishy/Elsepin/actions/runs/47242770806) · [Focused five-case recheck 47251029370 on 1bb00b5](https://github.com/HonorableLordFishy/Elsepin/actions/runs/47251029370).
+[First native run 47242770806](docs/history/runs-2026-12.md#run-47242770806) · [Focused five-case recheck 47251029370 on 1bb00b5](docs/history/runs-2026-12.md#run-47251029370).
 
 Signed iPhone checks still cover pairing and retry, held location and explicit
 Stop across force-quit, cellular continuation/restart, Live Activity expiry,
@@ -61,10 +61,10 @@ commits only update documentation. No official release was published.
 
 | Evidence | Result |
 | --- | --- |
-| [Native run 47190522031](https://github.com/HonorableLordFishy/Elsepin/actions/runs/47190522031) | Production app/extension passed; 747 Swift, 127 Python, 7 Rust tests; host/simulator adapter checks; all 16 UI methods passed, zero failures/skips |
-| [Package run 47231181809](https://github.com/HonorableLordFishy/Elsepin/actions/runs/47231181809) | Passed at delivery controls 895f9f0174e13f3ff2739da09fdc703c0f6dd7ca; exact-source gate, 18 delivery checks, package identity/helper validation and all 3 live Rust exports passed |
+| [Native run 47190522031](docs/history/runs-2026-12.md#run-47190522031) | Production app/extension passed; 747 Swift, 127 Python, 7 Rust tests; host/simulator adapter checks; all 16 UI methods passed, zero failures/skips |
+| [Package run 47231181809](docs/history/runs-2026-12.md#run-47231181809) | Passed at delivery controls 895f9f0174e13f3ff2739da09fdc703c0f6dd7ca; exact-source gate, 18 delivery checks, package identity/helper validation and all 3 live Rust exports passed |
 | Local receipt | Ciphertext archive digest, authenticated decryption, IPA digest/size, both bundle identities/builds and embedded helper bytes all passed |
-| [Cleanup run 47232341199](https://github.com/HonorableLordFishy/Elsepin/actions/runs/47232341199) | Passed; artifact 15786542303 deleted and absence confirmed; artifact list is empty |
+| [Cleanup run 47232341199](docs/history/runs-2026-12.md#run-47232341199) | Passed; artifact 15786542303 deleted and absence confirmed; artifact list is empty |
 
 Verified file: **Elsepin-2.6.1-build-107.ipa**, 20,331,691 bytes.
 SHA-256: `66f56f9c6b3f72e9b69e6549d7ca7cc06eab9b0e7a0d598bffaefa92c01d6560`.
@@ -121,7 +121,7 @@ and Rust provenance checks passed before publication. Windows has no local Swift
 ## Interaction verification and earlier failures
 
 Completed Swift-only baseline ffe9fbfab950dbae2ea4164fcaac3294c9099984 /
-[47182390553](https://github.com/HonorableLordFishy/Elsepin/actions/runs/47182390553):
+[47182390553](docs/history/runs-2026-12.md#run-47182390553):
 production job 144524935563 passed; functional job 144524935878 finished **14/16 UI passed**.
 Large-text Map options, startup, navigation, search, performance and selective backup passed.
 

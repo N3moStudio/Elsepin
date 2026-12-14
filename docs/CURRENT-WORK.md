@@ -1,23 +1,30 @@
 # Current work
 
+## Historical records · 14 December 2026
+
+See [project history](history/README.md) for earlier revisions and test outcomes.
+The index contains 434 workflow runs, 650 revisions, and 176 artifact records. Use the current [Actions runs](https://github.com/N3moStudio/Elsepin-Releases/actions)
+for new checks. The previous IPA stays on its original licensing and update behavior.
+The website and original download tags remain unchanged.
+
 ## Combined source and releases · 14 December 2026
 
 The illustrated README, app, tests and build workflows now live alongside
 the existing releases in N3moStudio/Elsepin-Releases (ID 1435164582). New contributions follow the [Elsepin Source License](../LICENSE).
 Previously published [MIT grants](../LICENSE-MIT) stand. The website and brand keep separate terms.
-The website tree, existing release tags and IPAs are unchanged. [Source history](https://github.com/HonorableLordFishy/Elsepin)
-preserves previous authors, branches and CI runs.
+The website tree, existing release tags and IPAs are unchanged. [Source history](history/README.md)
+records previous branch tips, revisions and workflow results.
 
 The next build uses the stable repository ID for update checks and accepts
 both names. See [update compatibility](UPDATES.md) before the owner renames
 the repository to Elsepin. After the rename, check Render's linked repository
 and the public download. Use a higher build number for the next IPA.
-[Build 131](https://github.com/HonorableLordFishy/Elsepin/actions/runs/49347823225)
+[Build 131](history/runs-2026-12.md#run-49347823225)
 predates this move and remains a private test package.
 
 ## N3mo Studio source · 14 December 2026
 
-This repository starts from [the Build 130 source and documentation](https://github.com/HonorableLordFishy/Elsepin/tree/b5632fc567b81ab9197844804a3640827df6fae8).
+This repository starts from [the Build 130 source and documentation](history/commits-2026-12.md#revision-b5632fc567b8).
 Earlier branches and test runs remain in the original repository. See the
 [change ledger](CHANGE-LEDGER.md) for earlier work and [credits](../NOTICE.md)
 for authors and license terms.
@@ -29,7 +36,7 @@ A source version is not a public release.
 
 ## Build 130 · 2.7.3 · 13 December 2026
 
-The [private test IPA](https://github.com/HonorableLordFishy/Elsepin/actions/runs/49234561720)
+The [private test IPA](history/runs-2026-12.md#run-49234561720)
 uses `a2adc3e` on `codex/recovery-130`. Follow the
 [13 phone checks](PHONE-130.md) to find each new screen. Steps 1–8 work before
 starting a session. Steps 12–13 cover a lost connection and an unconfirmed
@@ -48,7 +55,7 @@ Official downloads and the live website did not change.
 
 ## Build 129 · 2.7.2 · 13 December 2026
 
-The [private test package](https://github.com/HonorableLordFishy/Elsepin/actions/runs/49168589727)
+The [private test package](history/runs-2026-12.md#run-49168589727)
 comes from `3d11f7f` on `codex/my-widgets-129`. To try it, save a pin or route
 and open **Settings → Home Screen widgets → My widgets → New widget**. Each
 layout holds up to four places or routes. Tap two tiles to exchange them.
@@ -63,25 +70,25 @@ for coverage. No merge, public release or website update.
 
 ## Build 128 · 2.7.1 · 13 December 2026
 
-The [private package](https://github.com/HonorableLordFishy/Elsepin/actions/runs/49155141536) comes from `2cdb629` on
+The [private package](history/runs-2026-12.md#run-49155141536) comes from `2cdb629` on
 `codex/phone-polish-127`. Build 127 was
 withdrawn after an iOS item provider test caught an Apple Maps handoff issue.
 The [phone guide](PHONE-128.md) covers installation, Connection Doctor,
 manual speed, reordering stops, motion previews, reminders and shortcuts.
 [Trip-time matching](TRIP-TIMING-RESEARCH.md) remains a separate proposal.
 
-The [new feature tests](https://github.com/HonorableLordFishy/Elsepin/actions/runs/49154349300) and [signed regression checks](https://github.com/HonorableLordFishy/Elsepin/actions/runs/49152065212)
+The [new feature tests](history/runs-2026-12.md#run-49154349300) and [signed regression checks](history/runs-2026-12.md#run-49152065212)
 use a disposable iPhone simulator. See the [change ledger](CHANGE-LEDGER.md) for
 scope and remaining device checks. No public release, website update or merge.
 
 ## 2.6.7 (126) and 2.6.6 (125) · 13 December 2026
 
-Build 126 includes the road and widget changes. The [private test package](https://github.com/HonorableLordFishy/Elsepin/actions/runs/49090684226) was produced from `a0b0591` on `codex/widget-kit-126`. Its SHA-256 is `36e307da2d73a522e9a514b12a22075d67b9d940aa401bf61bf4fbe07dd66e06`. The verified host, widget extension, App Intents configuration, Metal library, Rust exports and helpers are in the IPA. The temporary encrypted pickup was removed after verification. This candidate uses the standard installation with no experimental tunnel extension. No release, main branch or website change.
+Build 126 includes the road and widget changes. The [private test package](history/runs-2026-12.md#run-49090684226) was produced from `a0b0591` on `codex/widget-kit-126`. Its SHA-256 is `36e307da2d73a522e9a514b12a22075d67b9d940aa401bf61bf4fbe07dd66e06`. The verified host, widget extension, App Intents configuration, Metal library, Rust exports and helpers are in the IPA. The temporary encrypted pickup was removed after verification. This candidate uses the standard installation with no experimental tunnel extension. No release, main branch or website change.
 
-- The [widget run](https://github.com/HonorableLordFishy/Elsepin/actions/runs/49090557099) passed 871 Swift tests, the production compile, four UI tests on an iPhone 17 simulator with iOS 26.2 and a check of the installed widget types and Edit Widget parameters. See [Home Screen widgets](WIDGETS-AND-AREAS.md). Re-signing must preserve the extension and shared App Group. Physical device validation remains separate.
-- The [system Home Screen check](https://github.com/HonorableLordFishy/Elsepin/actions/runs/49092172381) from `9b95e8e` changed only the UI test since packaging. The iOS gallery presented four sample screens. SpringBoard installed the medium Saved shortcuts widget with all four fixture links and the Lagoon grid while the app stayed Porcelain. WidgetCenter returned `LocusLibrary`. Editing individual copies on a re-signed phone still needs a phone check.
-- The [Build 126 drive run](https://github.com/HonorableLordFishy/Elsepin/actions/runs/49090559559) passed all nine UI checks and 32 Swift/Rust parity cases. Simulator medians in milliseconds for Swift and Rust were 3.894 and 0.736 on dense input, 7.489 and 5.489 on the long route, and 0.571 and 0.602 on sparse input. The 90 mph test averaged 89.50 mph over 28.28 seconds with no movement during 4.87 seconds of settled pause.
-- [Build 125](https://github.com/HonorableLordFishy/Elsepin/actions/runs/49087184421) used `1aad77a` on `codex/drive-speed-125`. SHA-256 is `8ec133b5bbce068545bf7a4fbd2787cb9210da800f45f86ff91f0e35d5f99884`. The [first drive run](https://github.com/HonorableLordFishy/Elsepin/actions/runs/49086491924) passed seven UI cases. The [focused recheck](https://github.com/HonorableLordFishy/Elsepin/actions/runs/49088780081) passed both remaining cases after correcting assumptions about visibility of the practice button and travel after a timed stop.
+- The [widget run](history/runs-2026-12.md#run-49090557099) passed 871 Swift tests, the production compile, four UI tests on an iPhone 17 simulator with iOS 26.2 and a check of the installed widget types and Edit Widget parameters. See [Home Screen widgets](WIDGETS-AND-AREAS.md). Re-signing must preserve the extension and shared App Group. Physical device validation remains separate.
+- The [system Home Screen check](history/runs-2026-12.md#run-49092172381) from `9b95e8e` changed only the UI test since packaging. The iOS gallery presented four sample screens. SpringBoard installed the medium Saved shortcuts widget with all four fixture links and the Lagoon grid while the app stayed Porcelain. WidgetCenter returned `LocusLibrary`. Editing individual copies on a re-signed phone still needs a phone check.
+- The [Build 126 drive run](history/runs-2026-12.md#run-49090559559) passed all nine UI checks and 32 Swift/Rust parity cases. Simulator medians in milliseconds for Swift and Rust were 3.894 and 0.736 on dense input, 7.489 and 5.489 on the long route, and 0.571 and 0.602 on sparse input. The 90 mph test averaged 89.50 mph over 28.28 seconds with no movement during 4.87 seconds of settled pause.
+- [Build 125](history/runs-2026-12.md#run-49087184421) used `1aad77a` on `codex/drive-speed-125`. SHA-256 is `8ec133b5bbce068545bf7a4fbd2787cb9210da800f45f86ff91f0e35d5f99884`. The [first drive run](history/runs-2026-12.md#run-49086491924) passed seven UI cases. The [focused recheck](history/runs-2026-12.md#run-49088780081) passed both remaining cases after correcting assumptions about visibility of the practice button and travel after a timed stop.
 - [Drive and Google Maps import](DRIVE-ACCURACY.md) now use optional recorded-only road packs. The app keeps missing limits blank, offers a manual target and continues to apply lower mapped limits. The 50 compact files retained 32,608,659 numeric records and removed 40,620,435 missing and 1,702,474 ambiguous records. No datasets are bundled. The 49,189 federal comparison paths had 48.2% of their length matched. Of that matched distance, 82.8% agreed within 1 mph. Results from these samples can differ from actual posted signs.
 
 ## Phone connection trials · 2.6.5 (124) and 2.6.4 (123) · 12 December 2026
@@ -132,7 +139,7 @@ and main branch are unchanged.
 
 ## Floating cards, map status and connection choice · 12 December 2026
 
-[Private test package 2.6.1 (120)](https://github.com/HonorableLordFishy/Elsepin/actions/runs/49022234764)
+[Private test package 2.6.1 (120)](history/runs-2026-12.md#run-49022234764)
 was built from `ddc4a77` on `codex/session-safety-spotlight`. It has ad-hoc
 signatures and needs provisioning on the owner's device. No public release
 was made. The speed controls and provisional duration pickers stay as they were.
@@ -177,17 +184,17 @@ duration menus are pending design review. Do not treat them as approved.
   implement the wall-clock schedule, location write guard, recurring check-ins
   and clear acknowledgement. See [setup](../SETUP.md#session-safety),
   [privacy](PRIVACY.md#emergency-location) and [backup compatibility](BACKUPS.md#session-safety-preferences).
-- [Initial verification](https://github.com/HonorableLordFishy/Elsepin/actions/runs/48952071403)
+- [Initial verification](history/runs-2026-12.md#run-48952071403)
   at `a2384af` passed the unsigned build, 806 Swift tests, 143 script tests and
   six simulator tests. Visual review caught the map mode picker behind the
   Appearance tour card. The follow-up scrolls it into view and checks visibility.
-- [Follow-up verification](https://github.com/HonorableLordFishy/Elsepin/actions/runs/48953908142)
+- [Follow-up verification](history/runs-2026-12.md#run-48953908142)
   at `284b9ab` passed the unsigned build, 806 Swift tests, 143 script tests,
   the helper jobs and 11 of 13 standard-size UI cases. Both tours, pairing
   demo, six map states and safety timer outcomes were captured on iPhone 17
   simulator with iOS 27.2. Two UI tests assumed an old Cancel button after
   saving or a button-only query for the Settings link. Both passed in the
-  [focused recheck](https://github.com/HonorableLordFishy/Elsepin/actions/runs/48956250771)
+  [focused recheck](history/runs-2026-12.md#run-48956250771)
   at `57ecf13`. The recheck changed the tests and workflow only. All 13 focused
   cases passed across these runs with identical app code.
 - The simulator uses a dummy pairing provider and accelerated session boundaries.
@@ -198,7 +205,7 @@ duration menus are pending design review. Do not treat them as approved.
 ## Build 119 map views, names and backup export · 11 December 2026
 
 The changes follow build 119. The feature originated in
-`HonorableLordFishy/Elsepin-post-119` at `91bc09e` on top of `fdc6b21`.
+the post-119 working copy at `91bc09e` on top of `fdc6b21`.
 Integration and validation use the original Elsepin repository. This work
 does not package a new IPA. Use the next available build number when packaging.
 
@@ -222,10 +229,10 @@ A dismissed or replaced request cannot present its result or an error over a new
 The validation simulator provides delayed directions, a held origin and a missing origin.
 Save tests read persisted names and coordinates in a fresh process.
 
-[Map validation](https://github.com/HonorableLordFishy/Elsepin/actions/runs/48931082984)
+[Map validation](history/runs-2026-12.md#run-48931082984)
 at `7b5e1a7` passed all 16 simulator checks, 797 Swift tests, and the unsigned
 app and extension build. All 143 Python tests passed. The generated project
-matches the one checked in here. [Backup validation](https://github.com/HonorableLordFishy/Elsepin/actions/runs/48930742922)
+matches the one checked in here. [Backup validation](history/runs-2026-12.md#run-48930742922)
 at `91bc09e` passed all three file and export tests. No backup code changed after that run.
 
 The native tests use standard iPhone text size. A partial sheet drag followed by
@@ -240,23 +247,23 @@ First run has four use choices and three comparison priorities. The comparison l
 
 ## Website comparison and appearance · 10 December 2026
 
-The website now compares Vanish Mobile, Ghost Me, and Elsepin using their published prices and documented features. Its Appearance studio shares one local icon preference across the landing page, guide, privacy page, and credits. Four native captures show the map, planner, active trip, and Library. The setup guide includes FlareStore installation from iPhone and a desktop signing option. [Website verification](../website/VERIFICATION.md)
+The website now compares Vanish Mobile, Ghost Me, and Elsepin using their published prices and documented features. Its Appearance studio shares one local icon preference across the landing page, guide, privacy page, and credits. Four native captures show the map, planner, active trip, and Library. The setup guide includes FlareStore installation from iPhone and a desktop signing option. [Website verification](history/site/VERIFICATION.md)
 
 ## Private build 115 and live appearance studio · 10 December 2026
 
-Build 115 replaces the first-run explanatory copy with two short questions and a dedicated nine-feature comparison of Vanish Mobile, Elsepin and GeoPort for iOS. The empty Library shows full-width Find a place and Create a route actions. Category dividers sit between the cells. The private iPhone package uses native source `32cbc14`. Both arm64 executables have encryption ID zero. The owner’s private GitHub Actions workflow retains the raw IPA for seven days. [Private IPA](https://github.com/N3moStudio/Elsepin/actions/runs/48661331968/artifacts/16461689928)
+Build 115 replaces the first-run explanatory copy with two short questions and a dedicated nine-feature comparison of Vanish Mobile, Elsepin and GeoPort for iOS. The empty Library shows full-width Find a place and Create a route actions. Category dividers sit between the cells. The private iPhone package uses native source `32cbc14`. Both arm64 executables have encryption ID zero. The original test IPA had a seven-day retention window. [Build reference](history/references.md#run-48661331968)
 
-The iOS 26.5 simulator completed the six guided cases and produced 15 clean screenshots. The save-a-place journey needed one retry while opening the search field. The production device build and all 780 Swift tests passed. [Simulator checks and screenshots](https://github.com/HonorableLordFishy/Elsepin/actions/runs/48661815160) · [Device compilation](https://github.com/HonorableLordFishy/Elsepin/actions/runs/48661271356)
+The iOS 26.5 simulator completed the six guided cases and produced 15 clean screenshots. The save-a-place journey needed one retry while opening the search field. The production device build and all 780 Swift tests passed. [Simulator checks and screenshots](history/runs-2026-12.md#run-48661815160) · [Device compilation](history/runs-2026-12.md#run-48661271356)
 
-The iOS 27.2 suite passed five of the six cases, including the active-route case on retry. The large-text case initially timed out during a diagnostic accessibility query before reaching onboarding. Screenshot validation now checks the actual pixels for the diagnostic banner. The isolated large-text journey passed on the same iOS version. [iOS 27.2 focused rerun](https://github.com/HonorableLordFishy/Elsepin/actions/runs/48669227777)
+The iOS 27.2 suite passed five of the six cases, including the active-route case on retry. The large-text case initially timed out during a diagnostic accessibility query before reaching onboarding. Screenshot validation now checks the actual pixels for the diagnostic banner. The isolated large-text journey passed on the same iOS version. [iOS 27.2 focused rerun](history/runs-2026-12.md#run-48669227777)
 
 The public site includes the ten-row comparison, in-place photo previews and revised studio materials and tab bar. Its export passed 10 Python tests, 51 browser checks and 29 accessibility scans. Final production pages, scripts, images and GitHub artwork matched their verified source files. [Website](https://elsepin.onrender.com/) · [Public website commit](https://github.com/N3moStudio/Elsepin-Releases/commit/55319ac581af899c15195d6d5d75f1159bca6575)
 
 ## Guided welcome and website · 10 December 2026
 
-The build 114 UI candidate on `codex/guided-first-run-114` offers a skippable welcome, two needs questions and a three-app comparison. Settings → Welcome guide lets an existing installation replay it. Native source `8277fe332ce217e4e3ceb1f67cebe04d135e2fdc` passed device compilation, 780 Swift tests and five focused iPhone UI journeys, including a pixel check for the Ready artwork. The build was validated without packaging an IPA. [Native checks and 13 clean screenshots](https://github.com/HonorableLordFishy/Elsepin/actions/runs/48653288146)
+The build 114 UI candidate on `codex/guided-first-run-114` offers a skippable welcome, two needs questions and a three-app comparison. Settings → Welcome guide lets an existing installation replay it. Native source `8277fe332ce217e4e3ceb1f67cebe04d135e2fdc` passed device compilation, 780 Swift tests and five focused iPhone UI journeys, including a pixel check for the Ready artwork. The build was validated without packaging an IPA. [Native checks and 13 clean screenshots](history/runs-2026-12.md#run-48653288146)
 
-The approved public website export is live at [Elsepin](https://elsepin.onrender.com/), from the [website-only production revision](https://github.com/N3moStudio/Elsepin-Releases/commit/c4502616dbc49f56d26c32cc1e47da7edfdb2560). The [public GitHub project](https://github.com/N3moStudio/Elsepin-Releases) links to the site and carries the clean screenshot strip. The optional GitHub Pages workflow is ready for an owner to enable Pages. See [screenshot sources](../website/SCREENSHOTS.md) for future exports.
+The approved public website export is live at [Elsepin](https://elsepin.onrender.com/), from the [website-only production revision](https://github.com/N3moStudio/Elsepin-Releases/commit/c4502616dbc49f56d26c32cc1e47da7edfdb2560). The [public GitHub project](https://github.com/N3moStudio/Elsepin-Releases) links to the site and carries the clean screenshot strip. The optional GitHub Pages workflow is ready for an owner to enable Pages. See [screenshot sources](history/site/SCREENSHOTS.md) for future exports.
 
 ## Private build 112 candidate · 5 December 2026
 
@@ -264,7 +271,7 @@ The codex/build112-session-map branch starts at verified build 111 commit 1abb36
 
 Build 111 on `codex/build111-route-map` integrates the leg editor, acknowledged route jumps, map presets, compact sizes and experimental VPN visibility. New directions is the default across routing families. Restore is a separate choice while the movement mode is stable. In Settings, the circle on Appearance toggles Minimize UI, and Display & alerts contains its presets. Enable the optional shield under Development VPN (Experimental). Speed is available in Panel shortcuts.
 
-The first build 111 simulator pass confirmed the leg, preset and VPN flows. A follow-up fixes the compact-size and reset interaction checks, waits for sheet dismissal before consuming a jump acknowledgement, and uses per-capture XCTest attachments for turn measurements. At high speeds the visible marker can trace short, verified corners between two acknowledged positions. Native write cadence stays independent of this display animation. Verify the close-turn appearance on a signed phone. The build 108 Files-picker restore journey still needs its own verification. [First candidate run](https://github.com/HonorableLordFishy/Elsepin/actions/runs/47437076048).
+The first build 111 simulator pass confirmed the leg, preset and VPN flows. A follow-up fixes the compact-size and reset interaction checks, waits for sheet dismissal before consuming a jump acknowledgement, and uses per-capture XCTest attachments for turn measurements. At high speeds the visible marker can trace short, verified corners between two acknowledged positions. Native write cadence stays independent of this display animation. Verify the close-turn appearance on a signed phone. The build 108 Files-picker restore journey still needs its own verification. [First candidate run](history/runs-2026-12.md#run-47437076048).
 
 Build 110 development adds a **Development VPN** Settings row, compact map shortcut and explicit direct Wi-Fi test. A successful pairing handshake to the iPhone’s own Wi-Fi address enables selecting that path for the real Teleport and Stop commands. Physical verification remains open. The one-minute signing test is a separate option. [Device steps](DEVELOPMENT-TUNNEL.md).
 
@@ -272,7 +279,7 @@ The opt-in VPN now has a one-minute connection test, native iOS status, cancella
 
 ## Earlier provider signing check
 
-The separate tunnel branch has an opt-in, unsigned Release build and passing Settings and recovery UI checks at `72c1d01`. The probe changes no traffic routes. The next check requires iOS VPN consent and a provider execution receipt from the owner’s signing method. [Handoff](DEVELOPMENT-TUNNEL.md) · [Native run](https://github.com/HonorableLordFishy/Elsepin/actions/runs/47300075527).
+The separate tunnel branch has an opt-in, unsigned Release build and passing Settings and recovery UI checks at `72c1d01`. The probe changes no traffic routes. The next check requires iOS VPN consent and a provider execution receipt from the owner’s signing method. [Handoff](DEVELOPMENT-TUNNEL.md) · [Native run](history/runs-2026-12.md#run-47300075527).
 
 ## Development tunnel experiment · 4 December 2026
 
@@ -288,17 +295,17 @@ separate from the Build 108 candidate below.
 
 ## Build 108 pickup candidate
 
-Continue on `codex/build108-phone-feedback`. The loaded-map joystick check passed with all three target speeds on the implementation at `34a1333`. The candidate retains all native coordinate acknowledgements, updates app-wide joystick status at second resolution, and combines visually subpoint motion until the map marker moves a full screen point. Lock screen, network transitions and physical motion remain signed-phone checks. Require production and the full iOS 26.2 suite on the same source before activating the encrypted delivery binding. [Focused evidence](https://github.com/HonorableLordFishy/Elsepin/actions/runs/47286704677) · [Checklist](BUILD-108-CHECKLIST.md).
+Continue on `codex/build108-phone-feedback`. The loaded-map joystick check passed with all three target speeds on the implementation at `34a1333`. The candidate retains all native coordinate acknowledgements, updates app-wide joystick status at second resolution, and combines visually subpoint motion until the map marker moves a full screen point. Lock screen, network transitions and physical motion remain signed-phone checks. Require production and the full iOS 26.2 suite on the same source before activating the encrypted delivery binding. [Focused evidence](history/runs-2026-12.md#run-47286704677) · [Checklist](BUILD-108-CHECKLIST.md).
 
 ## Build 108 verification handoff · 3 December 2026
 
-Continue from `codex/build108-phone-feedback` at `d4afdcb7079926c0afd0f260e143075b4ac79c99`. The previous full candidate passed 34 of 37 UI methods. Its two marker failures came from a readiness check on the native segmented control. Six direct user taps now pass on the marker confirmation branch. An independent XCTest method for each map workload retains the first and repeat results within the original time limit. All three still run in full verification. [Earlier full result](https://github.com/HonorableLordFishy/Elsepin/actions/runs/47264128853) · [Focused result](https://github.com/HonorableLordFishy/Elsepin/actions/runs/47273246446) · [Current full run](https://github.com/HonorableLordFishy/Elsepin/actions/runs/47274934273).
+Continue from `codex/build108-phone-feedback` at `d4afdcb7079926c0afd0f260e143075b4ac79c99`. The previous full candidate passed 34 of 37 UI methods. Its two marker failures came from a readiness check on the native segmented control. Six direct user taps now pass on the marker confirmation branch. An independent XCTest method for each map workload retains the first and repeat results within the original time limit. All three still run in full verification. [Earlier full result](history/runs-2026-12.md#run-47264128853) · [Focused result](history/runs-2026-12.md#run-47273246446) · [Current full run](history/runs-2026-12.md#run-47274934273).
 
-The joystick now uses the native acknowledgement time for elapsed movement and discards timing debt after a stall. With the real map open and a synthetic adapter, the two post-fix 200 mph observations were 199.72 and 198.83 mph. Both recorded 11 updates against a minimum of 12. Preserve this failure in the performance handoff. Signed-iPhone cadence, apparent motion, heat, force-quit and network transitions still require the phone checks. [Timing fix trial](https://github.com/HonorableLordFishy/Elsepin/actions/runs/47271725124) · [Render cleanup trial](https://github.com/HonorableLordFishy/Elsepin/actions/runs/47274300548).
+The joystick now uses the native acknowledgement time for elapsed movement and discards timing debt after a stall. With the real map open and a synthetic adapter, the two post-fix 200 mph observations were 199.72 and 198.83 mph. Both recorded 11 updates against a minimum of 12. Preserve this failure in the performance handoff. Signed-iPhone cadence, apparent motion, heat, force-quit and network transitions still require the phone checks. [Timing fix trial](history/runs-2026-12.md#run-47271725124) · [Render cleanup trial](history/runs-2026-12.md#run-47274300548).
 
 ## Build 108 native checkpoint · 3 December 2026
 
-Continue from `codex/build108-phone-feedback`. Source `6ecbcf5be24ff4926ee924714a76041d452cd94c` passed production verification. Its iOS 26.2 functional job reported marker and map-zoom failures after successful startup. Independently, the launch/tab benchmark and selective settings backup passed. Compare the failing assertions with the passive control-event and zoom diagnostics before changing either control. The local screenshot-coverage commit `6376644` adds synthetic evidence for the held label, width setting, restored route and active map at two zoom levels. The working build 107 IPA and empty encrypted-pickup binding remain available. [Full run](https://github.com/HonorableLordFishy/Elsepin/actions/runs/47255364137) · [Focused diagnostic](https://github.com/HonorableLordFishy/Elsepin/actions/runs/47260463219).
+Continue from `codex/build108-phone-feedback`. Source `6ecbcf5be24ff4926ee924714a76041d452cd94c` passed production verification. Its iOS 26.2 functional job reported marker and map-zoom failures after successful startup. Independently, the launch/tab benchmark and selective settings backup passed. Compare the failing assertions with the passive control-event and zoom diagnostics before changing either control. The local screenshot-coverage commit `6376644` adds synthetic evidence for the held label, width setting, restored route and active map at two zoom levels. The working build 107 IPA and empty encrypted-pickup binding remain available. [Full run](history/runs-2026-12.md#run-47255364137) · [Focused diagnostic](history/runs-2026-12.md#run-47260463219).
 
 ## Historical checkpoint · Build 108 · 3 December 2026
 
@@ -308,13 +315,13 @@ archive checks. The earlier native diagnostic at `7989811` passed production and
 the live Rust-link check, 757 Swift, 131 Python, seven Rust and host/simulator adapter
 checks. On iPhone 17/iOS 26.2, 30 UI methods passed and two named assertions failed.
 See the [change ledger](CHANGE-LEDGER.md) for the failure locations and repairs.
-[Native diagnostic 47242770806](https://github.com/HonorableLordFishy/Elsepin/actions/runs/47242770806).
+[Native diagnostic 47242770806](history/runs-2026-12.md#run-47242770806).
 
 The focused map recheck uses `1bb00b5` on a separate branch. Its status was in
 progress at this checkpoint. Packaging requires both native jobs on the exact
 candidate source. The independent encrypted pickup controls are prepared at
 `31a3d65` with an empty source/run binding. The candidate has no verified IPA.
-[Focused recheck 47251029370](https://github.com/HonorableLordFishy/Elsepin/actions/runs/47251029370).
+[Focused recheck 47251029370](history/runs-2026-12.md#run-47251029370).
 
 Track the remaining native, simulator and signed-phone work in the
 [Build 108 checklist](BUILD-108-CHECKLIST.md). The [map measurement plan](BUILD-108-MAP-VALIDATION.md)

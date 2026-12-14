@@ -45,7 +45,7 @@ battery or performance savings are claimed from line counts or upstream benchmar
 Four motion-policy tests first failed against a deliberately incomplete policy,
 then passed. An inverted Low Power guard caused the expected failures, and was
 restored before the full suite. Logs: `.build/orbs-{red,green,mutation,full}-swift.log`.
-[Native run 41518500417](https://github.com/N3moStudio/Elsepin/actions/runs/41518500417)
+[Native run 41518500417](history/references.md#run-41518500417)
 passed at source `776d1915f742874e3e1ef4a968d7769ca6ddadf5`: **586 tests**
 (447 Swift, 104 cloud, 19 Companion, 16 packaging/icon), native app/extension
 compilation and IPA validation, with **zero compiler warnings/errors**. The
