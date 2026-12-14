@@ -1,9 +1,11 @@
 # Contribute to Elsepin
 
-Ideas, fixes and independent forks are welcome. You do not need permission or
-to notify N3mo Studio before using, changing, showcasing or redistributing the
-MIT-licensed app code. Keep the MIT and applicable third-party notices with
-copies. See the [separate website and brand terms](NEW-ADDITIONS-LICENSE.md).
+Ideas, fixes and independent forks are welcome. You can edit and share the
+app for free with credit. Keep the license notices and include “Based on
+Elsepin by N3mo Studio” in your README or app credits. The
+[Elsepin Source License](LICENSE) prohibits sales of material it covers.
+Earlier [MIT grants](LICENSE-MIT) and third-party terms remain in effect.
+See the [website and brand terms](NEW-ADDITIONS-LICENSE.md).
 
 For a bug, include the Elsepin and iOS versions, installation method, reproduction
 steps and expected result. Share only reviewed, redacted logs; pairing files,
@@ -15,13 +17,10 @@ For a pull request, describe the change and what you tested. Follow
 identify anything still needing an iPhone. If you change helper files, rebuild
 their bundled ZIPs. Preserve compatibility or clearly document migrations.
 
-App contributions are offered under the repository’s MIT license unless explicitly
-identified as a separately licensed third-party component. Retain its notices.
-Only submit material you have the right to contribute. No copyright assignment
-or separate contributor agreement is required. For proposed website or brand
-changes, specify the rights you can grant before submitting material.
+Submit original contributions under the [Elsepin Source License](LICENSE).
+Identify any separately licensed components and include their notices.
+Submit only work you have the right to contribute. No copyright assignment
+is required. For website or brand changes, specify which rights you can grant.
 
-If you distribute a modified fork, clearly identify your version and its author
-so people know who maintains it. Do not imply it is an official N3mo Studio,
-Apple, Locus or idevice release. This does not add a restriction to the MIT
-copyright permissions, and no registered-trademark claim is made here.
+Please identify your fork and its maintainer clearly. Avoid suggesting that
+N3mo Studio, Apple or upstream projects endorse it.

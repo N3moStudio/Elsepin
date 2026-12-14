@@ -3,8 +3,8 @@
 ## Combined source and releases · 14 December 2026
 
 The illustrated README, app, tests and build workflows now live alongside
-the existing releases in N3moStudio/Elsepin-Releases (ID 1435164582). The
-app has an MIT license. The website and brand keep separate terms.
+the existing releases in N3moStudio/Elsepin-Releases (ID 1435164582). New contributions follow the [Elsepin Source License](../LICENSE).
+Previously published [MIT grants](../LICENSE-MIT) stand. The website and brand keep separate terms.
 The website tree, existing release tags and IPAs are unchanged. [Source history](https://github.com/HonorableLordFishy/Elsepin)
 preserves previous authors, branches and CI runs.
 
@@ -41,7 +41,7 @@ on a test iPhone. A simulator cannot confirm real pairing, GPS behavior
 in other apps or battery consumption. This build uses the regular package.
 There is no experimental packet tunnel extension.
 
-The public source now has the [MIT app license](../LICENSE), separate
+At that point the source used the [MIT app license](../LICENSE-MIT), separate
 [website and branding terms](../NEW-ADDITIONS-LICENSE.md) and four
 website screenshots in the README. Build 130 remains on the test branch.
 Official downloads and the live website did not change.

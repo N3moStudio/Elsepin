@@ -14,8 +14,9 @@
 </p>
 
 <p align="center">
-  <strong>Free, open-source location simulation for iPhone.</strong><br>
-  Drop a pin, steer with the joystick, or plan a trip with stops along the way.
+  <strong>Free location simulation for iPhone.</strong><br>
+  Drop a pin, steer with the joystick, or plan a trip with stops along the way.<br>
+  <sub><a href="#license-and-credits">Fork, edit and share for free with credit. No sales of new code.</a></sub>
 </p>
 
 <p align="center">
@@ -49,7 +50,9 @@ Find the latest public build under [Releases](https://github.com/N3moStudio/Else
 
 ## License and credits
 
-N3mo Studio publishes its Elsepin app code under the [MIT License](LICENSE). Keep the required copyright and license notices in copies and forks. Use distinct branding for independent releases. The [website and brand](NEW-ADDITIONS-LICENSE.md) have separate terms.
+**You can edit Elsepin and share your fork for free.** Keep the license notices and credit **Elsepin by N3mo Studio** in your README or app credits. You don’t need to ask first.
+
+The [Elsepin Source License](LICENSE) prohibits selling new code covered by it, including in paid apps, forks, bundles or subscriptions. [Earlier MIT code](LICENSE-MIT) still permits commercial use and sales. Third-party licenses and the [website and brand terms](NEW-ADDITIONS-LICENSE.md) stay separate.
 
 Elsepin builds on Shift, [Locus](https://github.com/ChrisMack32/Locus) and [idevice](https://github.com/jkcoxson/idevice). Read the [credits](NOTICE.md), [component licenses](Elsepin/Resources/OpenSourceNotices.txt) and [original development history](https://github.com/HonorableLordFishy/Elsepin/commits/main/).
 

@@ -4,7 +4,8 @@
 | --- | --- | --- |
 | Original Locus app | 2026 Locus contributors; [ChrisMack32/Locus](https://github.com/ChrisMack32/Locus) | MIT |
 | Shift modifications and original material | 2026 N3mo Studio | MIT |
-| Original Elsepin app code and extensions | 2026 N3mo Studio | [MIT](LICENSE) |
+| Elsepin app code through `0af9e86` | 2026 N3mo Studio | [MIT](LICENSE-MIT) |
+| Subsequent original additions under the new terms | N3mo Studio and contributors | [Elsepin Source License](LICENSE) |
 | Official website and brand identity | N3mo Studio | [Separate terms and prior grants](NEW-ADDITIONS-LICENSE.md) |
 | idevice engine | 2026 Jackson Coxson; [jkcoxson/idevice](https://github.com/jkcoxson/idevice) | [MIT](Vendor/idevice/LICENSE.txt) |
 | Navigation, orbit and arrow icon geometry | Lucide Icons and Contributors | [ISC / included notices](Brand/AppearanceIcons/LICENSE-Lucide.txt) |
@@ -15,7 +16,7 @@ The starting Locus snapshot was commit
 The custom 1.x and Shift 2.x versions in the changelog are this fork’s history,
 not official upstream release numbers.
 
-The root [LICENSE](LICENSE) preserves the Locus MIT notice and includes
+The [prior license](LICENSE-MIT) preserves the Locus MIT notice and includes
 N3mo Studio’s MIT grant. The app distributes the full
 [component notices](Elsepin/Resources/OpenSourceNotices.txt).
 Third-party terms continue to apply to the respective components.

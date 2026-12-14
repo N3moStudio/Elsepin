@@ -13,6 +13,13 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 class HelperArchiveTests(unittest.TestCase):
+    def test_helpers_retain_current_and_prior_license_notices(self):
+        for name in package_helpers.manifests():
+            with zipfile.ZipFile(ROOT / "Elsepin/Resources" / (name + ".zip")) as archive:
+                for license_name in ("LICENSE", "LICENSE-MIT"):
+                    self.assertEqual(archive.read(f"{name}/{license_name}"),
+                                     (ROOT / license_name).read_bytes().replace(b"\r\n", b"\n"))
+
     def test_cloud_export_has_runtime_pin_and_documented_hosting_layout(self):
         name = "Elsepin-FindMy-Cloud"
         archive_path = ROOT / "Elsepin/Resources" / (name + ".zip")

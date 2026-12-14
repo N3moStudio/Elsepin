@@ -4,13 +4,17 @@ Copyright (c) 2026 N3mo Studio
 
 ## App source code
 
-N3mo Studio licenses its original Elsepin app source code under the
-[MIT License](LICENSE). This includes the iOS app, extensions, shared code,
-app-specific build tools and tests, and the previously reserved
-`Shared/AppearancePolicy.swift` and `Elsepin/Support/AppearancePresentation.swift`.
-The latter was formerly named `Locus/Support/AppearancePresentation.swift`.
-This grant replaces the earlier restriction on those app implementations.
-The MIT terms allow commercial use and independent forks.
+N3mo Studio released its app code through revision
+`0af9e869034af7d96fa48f0e0517be3129622fbb` under the
+[MIT License](LICENSE-MIT), including AppearancePolicy and
+AppearancePresentation. These grants continue to allow commercial use
+and sales of the MIT material with the required notices.
+
+Original app additions contributed under the [Elsepin Source License](LICENSE)
+after that revision may be modified and shared for free with credit.
+Selling those additions or charging for access to them is prohibited.
+The license follows the material, including when a file contains both
+older and newer code. Existing third-party licenses remain in effect.
 
 ## Official website
 
@@ -23,7 +27,7 @@ Code and assets with their own terms, including open fonts, retain those terms.
 
 ## Name and artwork
 
-The MIT copyright license grants no trademark rights in the Elsepin or
+Neither app license grants no trademark rights in the Elsepin or
 N3mo Studio names, logos or other marks. It grants no endorsement or right
 to present independent builds as official. You may refer to Elsepin to
 describe the origin of your work. Use distinct branding for independent

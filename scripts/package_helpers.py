@@ -30,6 +30,7 @@ def manifests():
     cloud.update({"Companion/" + name: "Companion/" + name
                   for name in ("companion.py", "identity.py", "reports.py")})
     windows["LICENSE"] = cloud["LICENSE"] = "LICENSE"
+    windows["LICENSE-MIT"] = cloud["LICENSE-MIT"] = "LICENSE-MIT"
     return {"Elsepin-Windows-Helper": windows, "Elsepin-FindMy-Cloud": cloud}
 
 
