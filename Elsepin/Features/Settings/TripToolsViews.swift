@@ -74,10 +74,10 @@ struct TripRecoveryView: View {
             }
         }
         .elsepinSettingsScreen().loggedNavigationTitle("Trip recovery").navigationBarTitleDisplayMode(.inline)
-        .onAppear { connection.startMonitoring() }
+        .onAppear { connection.startMonitoring(refreshPeriodically: false) }
         .onDisappear { connection.stopMonitoring() }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { connection.startMonitoring(); connection.refreshTunnel() }
+            if phase == .active { connection.startMonitoring(refreshPeriodically: false) }
             else { connection.stopMonitoring() }
         }
         .loggedConfirmationDialog("Discard the saved recovery point?", isPresented: $confirmDiscard, titleVisibility: .visible) {

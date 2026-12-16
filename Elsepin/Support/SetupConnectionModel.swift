@@ -10,7 +10,6 @@ final class SetupConnectionModel: ObservableObject {
     var directWiFiBlockReason: String? { directWiFiBlock == .checkingWiFi ? "Checking Wi-Fi…" : directWiFiBlock?.title }
     var directWiFiReady: Bool { directWiFiBlock == nil }
     @Published private(set) var tunnelDetected = false
-    @Published private(set) var vpnInstalled = false
     @Published private(set) var lifecycle = SetupCheckLifecycle() {
         didSet { DeveloperLogStore.shared.record("setup_check_state", ["state": String(describing: lifecycle.state)]) }
     }
@@ -33,7 +32,7 @@ final class SetupConnectionModel: ObservableObject {
 
     func startMonitoring(refreshPeriodically: Bool = true) {
         #if ELSEPIN_UI_TESTING && targetEnvironment(simulator)
-        if ValidationFixture.welcomePairing {
+        if ValidationFixture.welcomePairing || ValidationFixture.localVPNSetup {
             wifiAvailable = true
             refreshTunnel()
             return
@@ -102,9 +101,8 @@ final class SetupConnectionModel: ObservableObject {
 
     func refreshTunnel() {
         #if ELSEPIN_UI_TESTING && targetEnvironment(simulator)
-        if ValidationFixture.welcomePairing {
+        if ValidationFixture.welcomePairing || ValidationFixture.localVPNSetup {
             tunnelDetected = true
-            vpnInstalled = true
             directWiFiBlock = .vpnConflict
             return
         }
@@ -133,9 +131,7 @@ final class SetupConnectionModel: ObservableObject {
             }
         }
         let detected = LocalDevVPN.hasMatchingInterface
-        let installed = LocalDevVPN.isInstalled
         if detected != tunnelDetected { tunnelDetected = detected }
-        if installed != vpnInstalled { vpnInstalled = installed }
         // A missing interface hint must not cancel a real connection check.
     }
 
@@ -263,7 +259,7 @@ final class SetupConnectionModel: ObservableObject {
             }
             @MainActor func sameConfiguration() -> Bool {
                 let candidateMatches = self.configuration(provider: provider, revision: pairing.revision) == candidate
-                guard diagnostic else { return candidateMatches }
+                guard diagnostic || provider == .localDevVPN else { return candidateMatches }
                 return candidateMatches && TunnelConfig.provider == provider &&
                     (provider != .directWiFi || DirectWiFiEndpoint.selectedInterface == candidate.wifiInterface)
             }
@@ -276,7 +272,7 @@ final class SetupConnectionModel: ObservableObject {
             var resultIssue: SetupIssue?
             for attempt in 0...1 {
                 guard stillCurrent() else { return }
-                if diagnostic {
+                if diagnostic || attempt > 0 {
                     guard sameConfiguration() else { self.lifecycle.invalidate(.configurationChanged); return }
                     if let problem = prerequisite() { self.lifecycle.invalidate(problem); return }
                 }
@@ -290,7 +286,10 @@ final class SetupConnectionModel: ObservableObject {
                 let matching = sameConfiguration()
                 let problem = prerequisite()
                 resultIssue = matching ? (issue ?? problem) : .configurationChanged
-                guard diagnostic, ConnectionDoctor.shouldRetry(issue, retries: attempt,
+                // A returned VPN may still be installing its route. Retry just
+                // the transient failure once inside the original deadline.
+                let retrySetup = provider == .localDevVPN && issue == .tunnelUnavailable
+                guard diagnostic || retrySetup, ConnectionDoctor.shouldRetry(issue, retries: attempt,
                     sameConfiguration: matching, prerequisite: problem) else { break }
                 // Share the original deadline and cancellation token. A dismissed
                 // screen or changed session can never schedule another handshake.

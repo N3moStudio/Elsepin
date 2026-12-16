@@ -2,6 +2,23 @@ import XCTest
 @testable import SessionPresentation
 
 final class SetupReadinessTests: XCTestCase {
+    func testLocalVPNWithoutHelperShortcutCanBeSelectedAndVerified() {
+        for canLaunch in [false, true] {
+            XCTAssertEqual(LocalVPNSetup.resolve(selected: false, verified: true, detected: true,
+                canLaunch: canLaunch, paired: true), .select)
+            XCTAssertEqual(LocalVPNSetup.resolve(selected: true, verified: false, detected: true,
+                canLaunch: canLaunch, paired: true), .detected)
+            XCTAssertEqual(LocalVPNSetup.resolve(selected: true, verified: true, detected: false,
+                canLaunch: canLaunch, paired: true), .verified)
+        }
+        XCTAssertEqual(LocalVPNSetup.resolve(selected: true, verified: false, detected: false,
+            canLaunch: false, paired: true), .check)
+        XCTAssertEqual(LocalVPNSetup.resolve(selected: true, verified: false, detected: false,
+            canLaunch: false, paired: false), .instructions)
+        XCTAssertEqual(LocalVPNSetup.resolve(selected: true, verified: false, detected: false,
+            canLaunch: true, paired: false), .launch)
+    }
+
     func testFreshUnpairedInstallCanPreviewBeforeStartingSetup() {
         XCTAssertFalse(SetupReadiness.resumesChecklist(inProgress: false, savedStep: nil,
                                                        hasPairing: false, sessionInUse: false))

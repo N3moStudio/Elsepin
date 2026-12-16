@@ -5,6 +5,7 @@ import Foundation
 import UniformTypeIdentifiers
 
 extension ValidationFixture {
+    static var localVPNSetup: Bool { enabled && scenario == "home-local-vpn-no-url" }
     /// Explicitly opt in only for the synthetic onboarding walkthrough.
     static var welcomePairing: Bool {
         enabled && firstLaunch && ProcessInfo.processInfo.arguments.contains("--welcome-pairing-fixture")
@@ -18,6 +19,13 @@ enum LocationEngine {
     private static let lock = NSLock()
     private static var acceptedWrites = 0
     private static var reconnectFailureSent = false
+    private static var setupAttempts = 0
+    private static func transientSetupReply() -> SetupIssue? {
+        lock.lock()
+        defer { lock.unlock() }
+        setupAttempts += 1
+        return setupAttempts == 1 ? .tunnelUnavailable : nil
+    }
     @MainActor private static let welcomeCheck = RouteWakeSignal()
     @MainActor static func finishWelcomeCheck() { welcomeCheck.signal() }
 
@@ -92,6 +100,10 @@ enum LocationEngine {
     static var setupCheckIsRunning: Bool { false }
     static func checkConnection(pairingPath: String, configuration: SetupConfiguration,
                                 cancellation: SetupConnectionCancellation) async -> SetupIssue? {
+        if ValidationFixture.localVPNSetup {
+            guard configuration.provider == .localDevVPN else { return .configurationChanged }
+            return transientSetupReply()
+        }
         if ValidationFixture.welcomePairing {
             await welcomeCheck.wait(after: 0, timeout: 12)
             return await welcomeCheck.revision > 0 ? nil : .serviceUnavailable

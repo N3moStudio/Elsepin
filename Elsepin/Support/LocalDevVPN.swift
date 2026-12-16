@@ -3,14 +3,16 @@ import Foundation
 import UIKit
 
 enum LocalDevVPN {
-    static let appStoreURL = URL(string: "https://apps.apple.com/us/app/localdevvpn/id6755608044")!
-    static let detectURL = URL(string: "localdevvpn://")!
+    // A sideloaded helper may not register a URL scheme. This only controls
+    // the shortcut for launching it, never availability of the local tunnel.
+    private static let enableURL = URL(string: "localdevvpn://enable?scheme=shift")!
 
-    /// Starts the tunnel, then returns to Elsepin via `shift://`.
-    static let enableURL = URL(string: "localdevvpn://enable?scheme=shift")!
+    @MainActor static var canLaunch: Bool { UIApplication.shared.canOpenURL(enableURL) }
 
-    static var isInstalled: Bool {
-        UIApplication.shared.canOpenURL(detectURL)
+    @MainActor static func open(onFailure: @escaping () -> Void) {
+        UIApplication.shared.open(enableURL, options: [:]) { opened in
+            if !opened { onFailure() }
+        }
     }
 
     /// These are bootstrap prerequisites only. A matching interface is never
@@ -37,23 +39,6 @@ enum LocalDevVPN {
         case .localDevVPN:
             return LocalVPNRoute.matches(peer: TunnelConfig.externalIP,
                                          vpnAddresses: ipv4InterfaceAddresses(includeOtherVPNs: true))
-        }
-    }
-
-    static func openInstalled() {
-        UIApplication.shared.open(enableURL)
-    }
-
-    static func openAppStore() {
-        UIApplication.shared.open(appStoreURL)
-    }
-
-    /// Open LocalDevVPN to connect if installed; otherwise App Store.
-    static func openOrInstall() {
-        if isInstalled {
-            openInstalled()
-        } else {
-            openAppStore()
         }
     }
 

@@ -15,6 +15,8 @@ struct SetupFlowView: View {
     @State private var showImporter = false
     @AppStorage(DevelopmentProvider.selectionKey) private var provider = DevelopmentProvider.localDevVPN.rawValue
     @State private var showWireGuard = false
+    @State private var showVPNHelp = false
+    @State private var canLaunchVPN = LocalDevVPN.canLaunch
     #if ELSEPIN_TUNNEL_SIGNING_CHECK
     @State private var showLocal = false
     @ObservedObject private var localVPN = DevelopmentTunnelController.shared
@@ -62,6 +64,30 @@ struct SetupFlowView: View {
         if verified { return "Verified" }
         if connection.tunnelDetected { return "Tunnel detected" }
         return "Needs connection"
+    }
+
+    private var localVPNRow: LocalVPNSetup {
+        LocalVPNSetup.resolve(selected: provider == DevelopmentProvider.localDevVPN.rawValue,
+            verified: verified, detected: connection.tunnelDetected, canLaunch: canLaunchVPN, paired: !needsPairing)
+    }
+
+    private func useLocalVPN() {
+        guard !changingProviderBlocked, !localVPNBusy else { return }
+        switch localVPNRow {
+        case .select:
+            provider = DevelopmentProvider.localDevVPN.rawValue
+            PhoneLink.disconnect()
+            connection.transportDidChange()
+            connection.refreshTunnel()
+        case .launch:
+            LocalDevVPN.open { canLaunchVPN = false; showVPNHelp = true }
+        case .instructions:
+            showVPNHelp = true
+        case .detected, .check:
+            if !needsPairing { connection.startCheck(pairing: pairing, session: session) }
+            else { showVPNHelp = true }
+        case .verified: break
+        }
     }
 
     private var directStatus: String {
@@ -124,21 +150,14 @@ struct SetupFlowView: View {
                     .accessibilityIdentifier("setup.wireguard")
                     .disabled(changingProviderBlocked || localVPNBusy)
                     rowDivider
-                    Button {
-                        guard connection.vpnInstalled, !changingProviderBlocked else { return }
-                        provider = DevelopmentProvider.localDevVPN.rawValue
-                        PhoneLink.disconnect()
-                        connection.transportDidChange()
-                        LocalDevVPN.openInstalled()
-                    } label: {
-                        connectionRow("LocalDevVPN",
-                            status: provider == DevelopmentProvider.localDevVPN.rawValue && (connection.vpnInstalled || verified)
-                                ? vpnStatus : (connection.vpnInstalled ? "Use installed app" : "Requires an existing install"),
-                            symbol: "lock.shield", complete: verified && provider == DevelopmentProvider.localDevVPN.rawValue,
-                            opensApp: connection.vpnInstalled)
+                    Button(action: useLocalVPN) {
+                        connectionRow("LocalDevVPN", status: localVPNRow.label,
+                                      symbol: "lock.shield", complete: localVPNRow == .verified,
+                                      opensApp: localVPNRow == .launch)
                     }
                     .buttonStyle(ElsepinActionStyle(kind: .row))
-                    .disabled(changingProviderBlocked || !connection.vpnInstalled || localVPNBusy)
+                    .accessibilityIdentifier("setup.localDevVPN")
+                    .disabled(changingProviderBlocked || localVPNBusy || localVPNRow == .verified)
                     rowDivider
                     connectionRow("iPhone pairing", status: pairing.hasPairingFile ? "Saved" : "Not paired",
                                   symbol: "iphone", complete: pairing.hasPairingFile)
@@ -225,9 +244,16 @@ struct SetupFlowView: View {
             if !SetupGate.isComplete { SetupGate.markInProgress() }
             if scenePhase == .active { connection.startMonitoring() }
         }
+        .alert("Use LocalDevVPN", isPresented: $showVPNHelp) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(connection.tunnelDetected
+                 ? "The tunnel is visible. Pair this iPhone, then tap Check connection."
+                 : "Turn on LocalDevVPN on this iPhone. Return to Elsepin, finish pairing and tap Check connection.")
+        }
         .onDisappear { connection.stopMonitoring(); pairingHost.resetToIdle() }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { connection.startMonitoring() }
+            if phase == .active { canLaunchVPN = LocalDevVPN.canLaunch; connection.startMonitoring() }
             else if phase == .background { connection.leftForeground() }
         }
         .onChange(of: pairingHost.phase) { _, phase in

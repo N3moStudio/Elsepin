@@ -737,24 +737,31 @@ struct LocalDevVPNControlRow: View {
     @EnvironmentObject private var session: SpoofSession
     @AppStorage(DevelopmentProvider.selectionKey) private var provider = DevelopmentProvider.localDevVPN.rawValue
     @Environment(\.scenePhase) private var scenePhase
-    @State private var installed = LocalDevVPN.isInstalled
+    @State private var canLaunch = LocalDevVPN.canLaunch
+    @State private var showHelp = false
+    private var selected: Bool { provider == DevelopmentProvider.localDevVPN.rawValue }
 
     var body: some View {
-        Button(installed ? "Open LocalDevVPN" : "LocalDevVPN unavailable") {
-            guard installed else { return }
-            if provider != DevelopmentProvider.localDevVPN.rawValue {
+        Button(selected ? (canLaunch ? "Open LocalDevVPN" : "LocalDevVPN help") : "Use LocalDevVPN") {
+            if !selected {
                 guard !session.hasSession, session.canChangeTunnelAddress else { return }
                 provider = DevelopmentProvider.localDevVPN.rawValue
                 PhoneLink.disconnect()
+            } else if canLaunch {
+                LocalDevVPN.open { canLaunch = false; showHelp = true }
+            } else {
+                showHelp = true
             }
-            LocalDevVPN.openInstalled()
         }
-        .disabled(!installed || (provider != DevelopmentProvider.localDevVPN.rawValue && (session.hasSession || !session.canChangeTunnelAddress)))
-            .elsepinRowAction()
-            .accessibilityIdentifier("localDevVPN.openOrInstall")
-            .accessibilityHint(installed ? "Opens LocalDevVPN." : "Requires an existing installation.")
-            .onAppear { installed = LocalDevVPN.isInstalled }
-            .onChange(of: scenePhase) { _, phase in if phase == .active { installed = LocalDevVPN.isInstalled } }
+        .disabled(!selected && (session.hasSession || !session.canChangeTunnelAddress))
+        .elsepinRowAction()
+        .accessibilityIdentifier("localDevVPN.openOrInstall")
+        .onChange(of: scenePhase) { _, phase in if phase == .active { canLaunch = LocalDevVPN.canLaunch } }
+        .alert("Connect LocalDevVPN", isPresented: $showHelp) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("Turn on the tunnel in LocalDevVPN, then return to Elsepin. If it’s already on, you can check the connection without opening the helper again.")
+        }
     }
 }
 

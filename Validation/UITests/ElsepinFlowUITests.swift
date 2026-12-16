@@ -1661,6 +1661,31 @@ final class ElsepinFlowUITests: XCTestCase {
     }
     #endif
 
+    func testLocalVPNTunnelWithoutURLHandlerCanFinishSetup() {
+        // Simulate a working VPN whose first endpoint check races tunnel startup.
+        launch("home-local-vpn-no-url", narrow: false, guidedCapture: true)
+        let settings = app.tabBars.buttons["Settings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 12))
+        settings.tap()
+        revealLayoutElement(app.buttons["settings.connection"]).tap()
+        XCTAssertTrue(app.navigationBars["Connection"].waitForExistence(timeout: 8))
+        revealLayoutElement(app.buttons["Review setup checklist"]).tap()
+        let row = app.buttons["setup.localDevVPN"]
+        XCTAssertTrue(row.waitForExistence(timeout: 8))
+        XCTAssertTrue(row.isEnabled)
+        XCTAssertTrue(row.label.contains("Tunnel detected"), row.label)
+        XCTAssertFalse(app.buttons["Finish setup"].exists)
+        captureLayout("local-vpn-01-detected", app.screenshot())
+        row.tap()
+        let finish = app.buttons["Finish setup"]
+        XCTAssertTrue(finish.waitForExistence(timeout: 10))
+        XCTAssertTrue(row.label.contains("Verified"), row.label)
+        captureLayout("local-vpn-02-verified", app.screenshot())
+        finish.tap()
+        XCTAssertTrue(finish.waitForNonExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["session.stop"].exists)
+    }
+
     func testDevelopmentTunnelSettingsHasOneProviderActionAndAdvancedAddress() {
         launch("hold-relaunch", narrow: false)
         app.tabBars.buttons["Settings"].tap()
@@ -1677,7 +1702,7 @@ final class ElsepinFlowUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["developmentTunnel.interface"].firstMatch.exists)
         let actions = app.buttons.matching(identifier: "localDevVPN.openOrInstall")
         XCTAssertEqual(actions.count, 1)
-        XCTAssertTrue(["LocalDevVPN unavailable", "Open LocalDevVPN"].contains(actions.firstMatch.label))
+        XCTAssertTrue(["LocalDevVPN help", "Open LocalDevVPN"].contains(actions.firstMatch.label))
         XCTAssertTrue(revealLayoutElement(actions.firstMatch).isHittable)
 
         revealLayoutElement(app.buttons["Advanced connection settings"]).tap()

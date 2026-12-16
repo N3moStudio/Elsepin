@@ -140,6 +140,32 @@ struct SetupConfiguration: Equatable {
     var wifiInterface: String?
 }
 
+/// A URL handler can open a helper. Only a completed paired service check
+/// for the selected provider can mark setup verified.
+enum LocalVPNSetup: Equatable {
+    case select, launch, instructions, detected, check, verified
+
+    static func resolve(selected: Bool, verified: Bool, detected: Bool, canLaunch: Bool,
+                        paired: Bool) -> Self {
+        guard selected else { return .select }
+        if verified { return .verified }
+        if detected { return .detected }
+        if canLaunch { return .launch }
+        return paired ? .check : .instructions
+    }
+
+    var label: String {
+        switch self {
+        case .select: return "Use LocalDevVPN"
+        case .launch: return "Open LocalDevVPN"
+        case .instructions: return "Connect in LocalDevVPN"
+        case .detected: return "Tunnel detected"
+        case .check: return "Tap to check the connection"
+        case .verified: return "Verified"
+        }
+    }
+}
+
 enum SetupReadiness {
     static let verificationLifetime: TimeInterval = 60
 
