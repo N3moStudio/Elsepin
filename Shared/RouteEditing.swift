@@ -184,7 +184,8 @@ struct RouteRehearsal {
             let boundary = min(length, stops.first(where: { !completedStops.contains($0.id) })?.metres ?? length,
                                RouteTravelSection.movementEnd(in: sections, at: metres, length: length),
                                road?.nextChange(after: metres) ?? length)
-            let velocity = min(section?.metresPerSecond ?? speed, road?.limit(at: metres) ?? .infinity)
+            let fallback = section?.metresPerSecond ?? speed
+            let velocity = min(road?.cruise(at: metres, fallback: fallback) ?? fallback, road?.limit(at: metres) ?? .infinity)
             let movement = min(boundary - metres, remainingTime * velocity)
             guard movement > 0 else { return }
             metres += movement

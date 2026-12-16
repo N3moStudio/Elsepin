@@ -170,6 +170,7 @@ final class RoutePlanner: ObservableObject {
         var restored = other.routes
         for index in restored.indices {
             var route = restored[index]
+            route.roadLimits?.clearStretchSpeeds()
             guard route.stops.map(\.id) == current.stops.map(\.id) else { return }
             // Retain names and wait edits while restoring the original metres,
             // waypoints, instructions, geometry and provider provenance.
@@ -229,6 +230,15 @@ final class RoutePlanner: ObservableObject {
         if let traffic = alternatives[index].traffic {
             setTraffic(traffic.pace.level, routeID: routeID, seed: traffic.pace.seed)
         }
+    }
+
+    func setStretchMPH(_ mph: Double?, for stretch: RoadSpeedProfile.Span, routeID: UUID, profileID: UUID) {
+        guard !isLoading, selectedID == routeID, draftMode == .drive,
+              let index = alternatives.firstIndex(where: { $0.id == routeID }),
+              let profile = alternatives[index].appliedRoadLimits, profile.id == profileID,
+              let updated = profile.settingStretchMPH(mph, for: stretch, length: alternatives[index].track.length),
+              updated.id != profile.id else { return }
+        alternatives[index].roadLimits = updated
     }
 
     func setTraffic(_ level: DriveTraffic.Level?, routeID: UUID, seed: UInt32? = nil) {
@@ -445,6 +455,9 @@ final class RoutePlanner: ObservableObject {
         rebuild(mode: mode)
     }
     func choose(_ route: PlannedRoute) {
+        if selectedID != route.id, let index = alternatives.firstIndex(where: { $0.id == selectedID }) {
+            alternatives[index].roadLimits?.clearStretchSpeeds()
+        }
         selectedID = route.id
     }
 

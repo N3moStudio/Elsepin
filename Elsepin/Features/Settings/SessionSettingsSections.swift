@@ -63,10 +63,13 @@ struct SessionSettingsSections: View {
             Section("Status") {
                 ForegroundTimeline(enabled: session.hasSession) { _ in
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(session.statusTitle)
-                            .font(.headline)
-                            .foregroundStyle(session.showsClosedSessionNotice ? Color.secondary : session.effectivePhase.color)
-                            .accessibilityIdentifier("connection.status")
+                        HStack {
+                            if session.isStopping { ProgressView().controlSize(.small) }
+                            Text(session.statusTitle)
+                                .font(.headline)
+                                .foregroundStyle(session.showsClosedSessionNotice ? Color.secondary : session.effectivePhase.color)
+                                .accessibilityIdentifier("connection.status")
+                        }
                         if session.clearWasAccepted && !session.isStopping {
                             Text(session.clearDetail).elsepinSupportingText()
                         }
@@ -84,21 +87,8 @@ struct SessionSettingsSections: View {
                     }
                     .fixedSize(horizontal: false, vertical: true)
                 }
-                if session.clearUnconfirmed {
-                    Button { session.retryClear(pairing: pairing) } label: {
-                        if session.isStopping { ProgressView("Clearing…") }
-                        else { Text("Retry clear") }
-                    }.elsepinRowAction()
-                    .accessibilityIdentifier("connection.retryClear")
-                    .disabled(session.isStopping)
-                } else {
-                    SessionRetryButton().elsepinRowAction()
-                }
+                if !session.isStopping { ConnectionSessionActions(idPrefix: "connection") }
                 if let error = session.lastError { Text(error).font(.footnote).foregroundStyle(ElsepinTheme.statusWarn) }
-                if session.hasSession {
-                    StopSpoofingButton { Text(session.stopButtonTitle).frame(minHeight: 44) }
-                        .disabled(session.isStopping)
-                }
                 NavigationLink("Connection help") {
                     List {
                         Section {
@@ -117,6 +107,38 @@ struct SessionSettingsSections: View {
     }
 
 
+}
+
+/// Doctor and Connection details use the same confirmation flows as the map.
+/// A pending clear takes precedence over any retained point.
+struct ConnectionSessionActions: View {
+    @EnvironmentObject private var session: SpoofSession
+    @EnvironmentObject private var pairing: PairingStore
+    let idPrefix: String
+
+    var body: some View {
+        if session.clearUnconfirmed {
+            Button { session.retryClear(pairing: pairing) } label: {
+                Label("Retry clear", systemImage: "arrow.clockwise")
+                    .frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
+            }
+            .buttonStyle(ElsepinActionStyle(immediatePress: true, compact: true))
+            .disabled(session.isBusy)
+            .accessibilityIdentifier("\(idPrefix).retryClear")
+        } else if session.hasSession {
+            if session.canRetryConnection {
+                SessionRetryButton()
+                    .buttonStyle(ElsepinActionStyle(immediatePress: true, compact: true))
+                    .accessibilityIdentifier("\(idPrefix).retryConnection")
+            }
+            StopSpoofingButton {
+                Label(session.stopButtonTitle, systemImage: "stop.circle")
+                    .frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
+            }
+            .buttonStyle(ElsepinActionStyle(kind: .destructive, immediatePress: true, compact: true))
+            .accessibilityIdentifier("\(idPrefix).stop")
+        }
+    }
 }
 
 struct ActivityAvailabilityRow: View {

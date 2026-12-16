@@ -33,10 +33,10 @@ enum ConnectionDoctor {
             case .readyToCheck: "The connection check sends no location."
             case .busy: "Wait for the current command to finish."
             case .active: "Your iPhone accepted the last location update. Other apps can show older information."
-            case .interrupted: "Elsepin closed during a session. The last location may still be set. Nothing moves until you choose to resume."
-            case .lost: "The phone may still have the last simulated location. Restore your connection before retrying or stopping."
-            case .clearing: "Movement has stopped. Waiting for a response from your iPhone."
-            case .needsClear: "Your location may still be simulated. Reconnect and retry clearing."
+            case .interrupted: "Elsepin closed during a session. The last simulated location may still be set."
+            case .lost: "Check your connection. Your iPhone may still use the last simulated location."
+            case .clearing: "Movement has stopped. Your iPhone hasn’t confirmed the clear request yet."
+            case .needsClear: "Your location may still be simulated. Check your connection and retry."
             case .acceptedClear: "The phone accepted the request. A fresh device reading has yet to confirm the result."
             case .verifiedClear: "A fresh iPhone reading no longer flags simulation. Other apps may take time to refresh."
             }
@@ -54,8 +54,8 @@ enum ConnectionDoctor {
             return .lost
         }
         if busy { return .busy }
-        if postClear == .device { return .verifiedClear }
-        return acceptedClear ? .acceptedClear : .readyToCheck
+        guard acceptedClear else { return .readyToCheck }
+        return postClear == .device ? .verifiedClear : .acceptedClear
     }
 
     /// A single retry is reserved for failures that can plausibly clear on

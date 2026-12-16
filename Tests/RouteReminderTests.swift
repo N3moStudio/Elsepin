@@ -92,10 +92,67 @@ final class RouteReminderTests: XCTestCase {
 
     func testRoomForSessionAlertsStillAllowsEditingAnExistingReminder() {
         let pending = (0..<RouteReminder.pendingBudget).map { _ in RouteReminder.identifier(for: UUID()) }
-        XCTAssertFalse(RouteReminder.canSchedule(id, among: pending))
+        XCTAssertFalse(RouteReminder.canSchedule([RouteReminder.identifier(for: id)], replacing: [], among: pending))
         let fewer = Array(pending.dropLast())
-        XCTAssertTrue(RouteReminder.canSchedule(id, among: fewer + ["locus.session.reminder"]))
-        XCTAssertTrue(RouteReminder.canSchedule(id, among: fewer + [RouteReminder.identifier(for: id)]))
+        XCTAssertTrue(RouteReminder.canSchedule([RouteReminder.identifier(for: id)], replacing: [], among: fewer + ["locus.session.reminder"]))
+        XCTAssertTrue(RouteReminder.canSchedule([RouteReminder.identifier(for: id)], replacing: [], among: fewer + [RouteReminder.identifier(for: id)]))
+    }
+
+    private var utc: Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        return calendar
+    }
+
+    func testRecurringArrivalMovesReminderToPreviousDayAndWrapsSunday() throws {
+        let sunday = try XCTUnwrap(utc.date(from: DateComponents(year: 2027, month: 1, day: 3, hour: 0, minute: 15)))
+        let arrival = try XCTUnwrap(RouteReminder.Arrival(date: sunday, preparationMinutes: 5))
+        let item = try XCTUnwrap(RouteReminder(id: UUID(), routeID: id, arrival: arrival, duration: 1201,
+                                              now: sunday, weekdays: [1, 2], calendar: utc))
+        let times = item.weeklyTriggers.values
+        XCTAssertEqual(Set(times.compactMap(\.weekday)), [7, 1])
+        XCTAssertTrue(times.allSatisfy { $0.hour == 23 && $0.minute == 49 && $0.timeZone == nil })
+        let first = sunday.addingTimeInterval(86400 - 26 * 60)
+        XCTAssertEqual(item.nextDate(after: sunday, calendar: utc), first)
+        XCTAssertEqual(item.nextDate(after: first, calendar: utc), sunday.addingTimeInterval(7 * 86400 - 26 * 60))
+        for key in item.requestIDs { XCTAssertEqual(RouteReminder.routeID(in: key), id) }
+        XCTAssertEqual(try JSONDecoder().decode(RouteReminder.self, from: JSONEncoder().encode(item)), item)
+    }
+
+    func testWeeklyWallClockSurvivesTravelAndInactiveReminderRoundTrip() throws {
+        let target = try XCTUnwrap(utc.date(from: DateComponents(year: 2027, month: 1, day: 1, hour: 9, minute: 30)))
+        let daily = try XCTUnwrap(RouteReminder(id: UUID(), routeID: id, selected: target, now: target,
+                                               weekdays: Set(1...7), calendar: utc))
+        XCTAssertEqual(daily.requestIDs.count, 1)
+        XCTAssertNil(daily.weeklyTriggers.values.first?.weekday)
+        var east = utc
+        east.timeZone = try XCTUnwrap(TimeZone(secondsFromGMT: 3600))
+        XCTAssertEqual(daily.nextDate(after: target, calendar: east), target.addingTimeInterval(23 * 3600))
+        XCTAssertEqual(east.component(.hour, from: daily.targetDate(calendar: east)), 9)
+        var paused = daily
+        paused.isEnabled = false
+        let restored = try JSONDecoder().decode(RouteReminder.self, from: JSONEncoder().encode(paused))
+        XCTAssertNil(restored.nextDate(after: target, calendar: utc))
+        XCTAssertEqual(restored, paused)
+        XCTAssertNil(RouteReminder(id: UUID(), routeID: id, selected: target, now: target, weekdays: [0, 1]))
+        XCTAssertNil(RouteReminder(id: UUID(), routeID: id, selected: target, now: target, weekdays: [8]))
+    }
+
+    func testSiblingsHaveSeparateRequestsAndEditsRespectNotificationBudget() throws {
+        let date = RouteReminder.suggestedDate(after: now)
+        let first = try XCTUnwrap(RouteReminder(id: UUID(), routeID: id, selected: date, now: now))
+        let second = try XCTUnwrap(RouteReminder(id: UUID(), routeID: id, selected: date, now: now, weekdays: [2, 4]))
+        let edit = try XCTUnwrap(RouteReminder(id: second.id, routeID: id, selected: date, now: now, weekdays: [4, 6]))
+        XCTAssertTrue(first.requestIDs.isDisjoint(with: second.requestIDs))
+        XCTAssertEqual(RouteReminder.routeID(in: first.identifier), id)
+        XCTAssertNil(RouteReminder.routeID(in: first.identifier + ".8"))
+        XCTAssertNil(RouteReminder.routeID(in: first.identifier + ".1.extra"))
+        let others = (0..<(RouteReminder.pendingBudget - 3)).map { _ in RouteReminder.identifier(for: UUID()) }
+        let pending = others + [first.identifier] + Array(second.requestIDs)
+        XCTAssertFalse(RouteReminder.canSchedule(edit.requestIDs, replacing: [], among: pending))
+        XCTAssertTrue(RouteReminder.canSchedule(edit.requestIDs, replacing: second.requestIDs, among: pending))
+        XCTAssertFalse(RouteReminder.canSchedule(edit.requestIDs, replacing: [], among: pending + ["session"]))
+        XCTAssertTrue(RouteReminder.canSchedule(second.requestIDs, replacing: [], among: others + [first.identifier]))
     }
 
     func testReadinessNeverBypassesPendingClearOrRouteConflict() {

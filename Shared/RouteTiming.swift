@@ -23,8 +23,9 @@ struct RouteTimingProfile {
         // at these edges. Smooth playback brakes before a lower limit.
         func cruise(at distance: Double) -> Double {
             let section = RouteTravelSection.current(in: sections, at: distance)
-            let target = section?.metresPerSecond ?? speed
-            guard (section?.mode ?? mode) == .drive else { return target }
+            let fallback = section?.metresPerSecond ?? speed
+            guard (section?.mode ?? mode) == .drive else { return fallback }
+            let target = limits?.cruise(at: distance, fallback: fallback) ?? fallback
             let limit = limits?.limit(at: distance)
             return pace?.speed(at: distance, cruise: target, limit: limit) ?? min(target, limit ?? target)
         }
@@ -74,21 +75,20 @@ struct RouteTimingProfile {
             while boundaryIndex < boundaries.count - 1, boundaries[boundaryIndex] <= position + 0.001 { boundaryIndex += 1 }
             let end = boundaries[boundaryIndex]
             let section = RouteTravelSection.current(in: sections, at: position)
-            let currentMode = section?.mode ?? mode, cruise = section?.metresPerSecond ?? speed
+            let currentMode = section?.mode ?? mode, fallback = section?.metresPerSecond ?? speed
+            let local = currentMode == .drive ? limits?.cruise(at: position, fallback: fallback) ?? fallback : fallback
             while turnIndex < motion.turns.count, motion.turns[turnIndex].metres < position - 10 { turnIndex += 1 }
-            let lookAhead = RouteMotion.lookAhead(cruise: cruise, mode: currentMode)
+            let lookAhead = RouteMotion.lookAhead(cruise: local, mode: currentMode)
             let nextTurn = turnIndex < motion.turns.count ? motion.turns[turnIndex].metres : end
             let change = currentMode == .drive
                 ? min(limits?.nextChange(after: position) ?? end, pace?.nextChange(after: position) ?? end) : end
             let straight = min(end, nextTurn, change) - lookAhead - position
-            let cap = currentMode == .drive ? limits?.limit(at: position) : nil
-            let capped = currentMode == .drive
-                ? (pace?.speed(at: position, cruise: cruise, limit: cap) ?? min(cruise, cap ?? cruise)) : cruise
+            let capped = cruise(at: position)
             if abs(velocity - capped) < 0.000001, straight > capped {
                 elapsed += straight / capped
                 position += straight
             } else {
-                let target = motion.target(cruise: cruise, position: position, stopAt: end, mode: currentMode, speed: velocity, limits: limits, pace: pace)
+                let target = motion.target(cruise: fallback, position: position, stopAt: end, mode: currentMode, speed: velocity, limits: limits, pace: pace)
                 let step = RouteMotion.step(speed: velocity, target: target, remaining: end - position,
                                             mode: currentMode, smooth: true)
                 guard step.metres > 0 else { break }
@@ -211,7 +211,7 @@ struct RouteTimingProfile {
             lock.lock()
             defer { lock.unlock() }
             if let last, last.maneuver == maneuver, last.seconds == seconds { return last.start }
-            let fastest = max(cruise, sections.map(\.metresPerSecond).max() ?? 0)
+            let fastest = max(cruise, sections.map(\.metresPerSecond).max() ?? 0, limits?.fastestStretch ?? 0)
             var lower = max(0, maneuver - Double(seconds) * fastest)
             var upper = maneuver
             let ticks = Int(Double(seconds) / MovementPlaybackClock.routeInterval)

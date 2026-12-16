@@ -12,19 +12,6 @@ struct TripRecoveryView: View {
 
     var body: some View {
         List {
-            Section {
-                Toggle("Remember interrupted trips", isOn: $recovery.enabled)
-                    .onChange(of: recovery.enabled) { _, enabled in if !enabled { session.discardRecovery() } }
-            } footer: {
-                Text("To resume after Elsepin closes, join Wi-Fi and use the connection you chose in Settings. Cellular alone can’t restart the connection.")
-            }.elsepinSettingsRows()
-            Section {
-                SettingsHelp(lines: [
-                    "Elsepin saves one recovery point on this phone about every 10 seconds while moving and when you leave the app. Paused trips save when they change or about every five minutes.",
-                    "The saved point may be slightly behind the last update. Elsepin can check Wi-Fi and the selected connection after reopening. Movement waits for Resume.",
-                    "Turning off Remember interrupted trips removes the recovery point. Use Stop spoofing to clear the location."
-                ])
-            }.elsepinSettingsRows()
             if session.recoveryAvailable, let saved = recovery.checkpoint {
                 Section("Interrupted trip") {
                     Text(saved.trip.name).font(.headline)
@@ -56,11 +43,27 @@ struct TripRecoveryView: View {
                     } label: {
                         Label("Resume trip", systemImage: "play.fill")
                             .frame(maxWidth: .infinity, minHeight: 48).contentShape(Rectangle())
-                    }.buttonStyle(.borderedProminent)
+                    }.buttonStyle(ElsepinActionStyle(immediatePress: true))
                         .disabled(connection.wifiAvailable != true || !pairing.hasPairingFile || session.isBusy || scenePhase != .active)
+                        .accessibilityIdentifier("recovery.resume")
                     Button("Discard recovery point", role: .destructive) { confirmDiscard = true }
+                        .elsepinRowAction(destructive: true)
                 }.elsepinSettingsRows()
-            } else {
+            }
+            Section {
+                Toggle("Remember interrupted trips", isOn: $recovery.enabled)
+                    .onChange(of: recovery.enabled) { _, enabled in if !enabled { session.discardRecovery() } }
+            } footer: {
+                Text("To resume after Elsepin closes, join Wi-Fi and use the connection you chose in Settings. Cellular alone can’t restart the connection.")
+            }.elsepinSettingsRows()
+            Section {
+                SettingsHelp(lines: [
+                    "Elsepin saves one recovery point on this phone about every 10 seconds while moving and when you leave the app. Paused trips save when they change or about every five minutes.",
+                    "The saved point may be slightly behind the last update. Elsepin can check Wi-Fi and the selected connection after reopening. Movement waits for Resume.",
+                    "Turning off Remember interrupted trips removes the recovery point. Use Stop spoofing to clear the location."
+                ])
+            }.elsepinSettingsRows()
+            if !session.recoveryAvailable || recovery.checkpoint == nil {
                 Section {
                     Text(session.journey == nil ? "No interrupted trip to resume." : "Your current trip is running in this app. Use the map to pause or continue it.")
                         .foregroundStyle(.secondary)

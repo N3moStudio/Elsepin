@@ -23,6 +23,7 @@ struct MapsRouteImportView: View {
     @State private var selected: [Int: RoutePlace] = [:]
     @State private var mode: TravelMode = .drive
     @State private var separateLegs = false
+    @State private var expandedLeg: Int?
     @State private var overrides: [Int: RouteLegChoice] = [:]
     @FocusState private var editing: Bool
 
@@ -93,6 +94,7 @@ struct MapsRouteImportView: View {
                 }
                 selected = resolved
                 mode = link.mode ?? .drive
+                expandedLeg = nil
                 separateLegs = false
                 overrides = [:]
                 review = link
@@ -130,7 +132,8 @@ struct MapsRouteImportView: View {
             if preferences.mapInterface.showCoordinates {
                 return String(format: "%.5f, %.5f", place.coordinate.latitude, place.coordinate.longitude)
             }
-            return "Pin on map"
+            if index == 0 { return "Shared starting point" }
+            return index == link.places.count - 1 ? "Shared destination" : "Shared stop \(index)"
         }
         return place.name
     }
@@ -147,24 +150,36 @@ struct MapsRouteImportView: View {
     private func leg(to index: Int, in link: MapsDirectionsLink) -> some View {
         let choice = movement.choice(to: index)
         let title = "\(role(index - 1, in: link)) → \(role(index, in: link))"
-        return DisclosureGroup {
-            Picker("Travel mode", selection: Binding(get: { movement.choice(to: index).mode }, set: { newMode in
-                if newMode != choice.mode { overrides[index] = usualChoice(newMode) }
-            })) {
-                ForEach(TravelMode.allCases) { item in
-                    Label(item.title, systemImage: item.icon).tag(item)
-                }
-            }.pickerStyle(.menu).accessibilityIdentifier("maps.mode.\(index)")
-            TargetSpeedControl(mph: Binding(get: { movement.choice(to: index).speedMPH }, set: { speed in
-                overrides[index] = RouteLegChoice(mode: choice.mode, speedMPH: choice.mode.clampedSpeedMPH(speed))
-            }), mode: choice.mode)
-        } label: {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(title).font(.caption).foregroundStyle(.secondary)
-                Label("\(choice.mode.title) · \(preferences.speedUnit.formatted(mph: choice.speedMPH))",
-                      systemImage: choice.mode.icon)
-            }.frame(minHeight: 44)
-        }.accessibilityIdentifier("maps.leg.\(index)")
+        return VStack(alignment: .leading, spacing: 8) {
+            Button {
+                expandedLeg = expandedLeg == index ? nil : index
+            } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: choice.mode.icon).frame(width: 24)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(title).font(.caption).foregroundStyle(.secondary)
+                        Text("\(choice.mode.title) · \(preferences.speedUnit.formatted(mph: choice.speedMPH))")
+                    }
+                    Spacer()
+                    Image(systemName: expandedLeg == index ? "chevron.up" : "chevron.down")
+                        .font(.caption.weight(.semibold))
+                }.frame(minHeight: 44).contentShape(Rectangle())
+            }
+            .buttonStyle(.borderless)
+            .accessibilityIdentifier("maps.leg.\(index)")
+            if expandedLeg == index {
+                Picker("Travel mode", selection: Binding(get: { movement.choice(to: index).mode }, set: { newMode in
+                    if newMode != choice.mode { overrides[index] = usualChoice(newMode) }
+                })) {
+                    ForEach(TravelMode.allCases) { item in
+                        Label(item.title, systemImage: item.icon).tag(item)
+                    }
+                }.pickerStyle(.menu).accessibilityIdentifier("maps.mode.\(index)")
+                TargetSpeedControl(mph: Binding(get: { movement.choice(to: index).speedMPH }, set: { speed in
+                    overrides[index] = RouteLegChoice(mode: choice.mode, speedMPH: choice.mode.clampedSpeedMPH(speed))
+                }), mode: choice.mode)
+            }
+        }
     }
 
     @ViewBuilder
@@ -183,6 +198,7 @@ struct MapsRouteImportView: View {
             if indices.count > 2 && next == nil {
                 Toggle("Mode & speed per leg", isOn: $separateLegs)
                     .accessibilityIdentifier("maps.separateLegs")
+                    .onChange(of: separateLegs) { _, _ in expandedLeg = nil }
             }
             if !places.isEmpty {
                 Map {
@@ -248,8 +264,8 @@ struct MapsRouteImportView: View {
             }
             if link.isSinglePlace, let accept, let pin = selected[1] {
                 Button { accept(.pin(pin)) } label: {
-                    Label("Preview pin", systemImage: "mappin").frame(minHeight: 44)
-                }.buttonStyle(.borderless).accessibilityIdentifier("maps.previewPin")
+                    Label("Show on map", systemImage: "map").frame(maxWidth: .infinity, minHeight: 44)
+                }.buttonStyle(ElsepinActionStyle(kind: .secondary)).accessibilityIdentifier("maps.previewPin")
             }
             if incoming == nil { Button("Use another link") { review = nil; selected = [:] } }
         } footer: {

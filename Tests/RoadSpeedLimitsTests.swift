@@ -107,6 +107,101 @@ final class RoadSpeedLimitsTests: XCTestCase {
         XCTAssertEqual(limits.nextChange(after: 410), .infinity)
     }
 
+    func testStretchTargetsAreBoundToWholeGapsAndNeverChangeCoverage() throws {
+        let limits = RoadSpeedProfile(date: 20261212, zones: [
+            .init(start: 20, end: 80, metresPerSecond: 10),
+            .init(start: 80, end: 120, metresPerSecond: 12),
+            .init(start: 200, end: 250, metresPerSecond: 8)
+        ])
+        let gaps = limits.missingStretches(length: 300)
+        XCTAssertEqual(gaps.map(\.start), [0, 120, 250])
+        XCTAssertEqual(gaps.map(\.end), [20, 200, 300])
+        XCTAssertTrue(RoadSpeedProfile(date: 20261212, zones: []).missingStretches(length: 300).isEmpty)
+        XCTAssertNil(limits.settingStretchMPH(60, for: limits.spans(length: 300)[1], length: 300))
+        XCTAssertNil(limits.settingStretchMPH(60, for: gaps[2], length: 325))
+        let bounds = TravelMode.drive.speedRangeMPH
+        for value in [bounds.lowerBound, bounds.upperBound] {
+            let edited = try XCTUnwrap(limits.settingStretchMPH(value, for: gaps[0], length: 300))
+            XCTAssertEqual(edited.cruise(at: 0, fallback: 2), SpeedConversion.metresPerSecond(mph: value))
+        }
+        for invalid in [bounds.lowerBound.nextDown, bounds.upperBound.nextUp, .nan, .infinity] {
+            XCTAssertNil(limits.settingStretchMPH(invalid, for: gaps[0], length: 300))
+        }
+        var plan = limits
+        for (i, span) in gaps.enumerated() {
+            plan = try XCTUnwrap(plan.settingStretchMPH(Double(i + 1) * 10, for: span, length: 300))
+        }
+        XCTAssertNotEqual(limits.id, plan.id)
+        XCTAssertEqual(plan.spans(length: 300), limits.spans(length: 300))
+        XCTAssertEqual(plan.summary(length: 300), "50% mapped")
+        XCTAssertNil(limits.stretchMPH(at: 0))
+        XCTAssertEqual(plan.stretchMPH(at: 0), 10)
+        XCTAssertNil(plan.stretchMPH(at: 20))
+        XCTAssertEqual(plan.stretchMPH(at: 120), 20)
+        XCTAssertNil(plan.limit(at: 180))
+        XCTAssertEqual(plan.limit(at: 200), 8)
+        XCTAssertNil(plan.stretchMPH(at: 200))
+        XCTAssertEqual(plan.stretchMPH(at: 299), 30)
+        XCTAssertNil(plan.stretchMPH(at: 300))
+        let reset = try XCTUnwrap(plan.settingStretchMPH(nil, for: gaps[1], length: 300))
+        XCTAssertEqual(reset.cruise(at: 150, fallback: 17), 17)
+        XCTAssertEqual(reset.stretchMPH(at: 250), 30)
+        let recovered = try JSONDecoder().decode(RoadSpeedProfile.self, from: JSONEncoder().encode(reset))
+        XCTAssertEqual(recovered, reset)
+        XCTAssertTrue(recovered.isValid(length: 300))
+        XCTAssertFalse(recovered.isValid(length: 310))
+        plan.clearStretchSpeeds()
+        XCTAssertTrue(gaps.allSatisfy { plan.stretchMPH(at: $0.start) == nil })
+        XCTAssertEqual(plan.zones, limits.zones)
+    }
+
+    func testStretchSpeedAffectsTimingRehearsalAndPlaybackOnlyWhenDrivingWithLimits() throws {
+        let track = try road(end: 0.02)
+        let limits = RoadSpeedProfile(date: 20261212, zones: [
+            .init(start: 0, end: 100, metresPerSecond: 25),
+            .init(start: 1100, end: track.length, metresPerSecond: 25)
+        ])
+        let gap = try XCTUnwrap(limits.missingStretches(length: track.length).first)
+        let mph = SpeedConversion.mph(metresPerSecond: 20)
+        let fast = try XCTUnwrap(limits.settingStretchMPH(mph, for: gap, length: track.length))
+        let cache = RouteTimingCache(), id = UUID()
+        func estimate(_ profile: RoadSpeedProfile?, smooth: Bool = false) -> RouteTimingProfile {
+            cache.profile(routeID: id, track: track, mode: .drive, speed: 10, smooth: smooth,
+                          stops: [], sections: [], limits: profile)
+        }
+        let normal = estimate(limits)
+        let faster = estimate(fast)
+        XCTAssertEqual(normal.seconds - faster.seconds, 50, accuracy: 0.001)
+        XCTAssertEqual(faster.previewPace(at: 400).speed, 20, accuracy: 0.001)
+        XCTAssertEqual(faster.previewPace(at: 1300).speed, 10, accuracy: 0.001)
+        XCTAssertEqual(estimate(nil).seconds, normal.seconds, accuracy: 0.001)
+        XCTAssertLessThan(estimate(fast, smooth: true).seconds, estimate(limits, smooth: true).seconds)
+        for timing in [nil, faster] {
+            var preview = RouteRehearsal()
+            preview.isPlaying = true
+            preview.rate = 100
+            preview.advance(seconds: 0.25, length: track.length, speed: 10, sections: [], stops: [],
+                            mode: .drive, limits: fast, timing: timing)
+            XCTAssertEqual(preview.metres, 400, accuracy: 0.01)
+        }
+        let motion = RouteMotion(track: track)
+        func target(_ position: Double, mode: TravelMode = .drive, profile: RoadSpeedProfile? = fast,
+                    pace: DriveTraffic.Pace? = nil) -> Double {
+            motion.target(cruise: 10, position: position, stopAt: track.length, mode: mode,
+                          speed: 20, limits: profile, pace: pace)
+        }
+        XCTAssertEqual(target(400), 20, accuracy: 0.001)
+        XCTAssertLessThan(target(1080), 20) // Brake back to the default before the higher mapped cap.
+        XCTAssertEqual(target(1100), 10)
+        XCTAssertEqual(target(400, mode: .cycle), 10)
+        XCTAssertEqual(target(400, profile: nil), 10)
+        let pace = DriveTraffic.Pace(level: .normal, seed: 12)
+        XCTAssertEqual(target(400, pace: pace), pace.speed(at: 400, cruise: 20, limit: nil), accuracy: 0.001)
+        let slow = try XCTUnwrap(fast.settingStretchMPH(8, for: gap, length: track.length))
+        XCTAssertLessThan(target(95, profile: slow), 10)
+        XCTAssertEqual(target(400, profile: slow), 8 * 0.44704, accuracy: 0.001)
+    }
+
     func testManualDriveUsesOneTargetAcrossSectionsAndKeepsThePlan() throws {
         let track = try road()
         let original: [RouteTravelSection] = [

@@ -22,14 +22,26 @@ struct RoadSpeedProfile: Codable, Equatable, Sendable {
         }
     }
 
-    let id: UUID
+    private(set) var id: UUID
     let date: Int
     let zones: [Zone]
     // The route summary is redrawn while the target slider moves.
     // Never rescan a potentially 40,000-zone drive in a view update.
     let coveredMetres: Double
 
-    private enum CodingKeys: String, CodingKey { case id, date, zones }
+    // A gap is identified by the index of the next zone, or zones.count
+    // for the last stretch. Only edited gaps need storage. These targets
+    // travel with the current plan and its recovery checkpoint, never a map.
+    private struct StretchSpeed: Codable, Equatable, Sendable {
+        // RoadSpeedLimits also builds standalone with RouteGeometry for the
+        // optimized matcher and map comparisons. Mirror Drive's MPH bounds.
+        static let rangeMPH: ClosedRange<Double> = 1...90
+        let end: Double
+        let mph: Double
+        var metresPerSecond: Double { mph * 0.44704 }
+    }
+    private var stretchSpeeds: [Int: StretchSpeed]?
+    private enum CodingKeys: String, CodingKey { case id, date, zones, stretchSpeeds }
 
     init(date: Int, zones: [Zone]) {
         self.init(id: UUID(), date: date, zones: zones)
@@ -47,6 +59,7 @@ struct RoadSpeedProfile: Codable, Equatable, Sendable {
         self.init(id: try values.decode(UUID.self, forKey: .id),
                   date: try values.decode(Int.self, forKey: .date),
                   zones: try values.decode([Zone].self, forKey: .zones))
+        stretchSpeeds = try values.decodeIfPresent([Int: StretchSpeed].self, forKey: .stretchSpeeds)
     }
 
     struct Span: Equatable, Sendable {
@@ -55,8 +68,7 @@ struct RoadSpeedProfile: Codable, Equatable, Sendable {
         let metresPerSecond: Double?
     }
 
-    /// Presentation only. A nil speed means the user's target applies.
-    /// No filler zones enter the matcher, braking engine or checkpoints.
+    /// A nil speed means no mapped limit, even when a stretch has a target.
     func spans(length: Double) -> [Span] {
         var result: [Span] = []
         var end = 0.0
@@ -69,6 +81,54 @@ struct RoadSpeedProfile: Codable, Equatable, Sendable {
         return result
     }
 
+    private func gap(before index: Int, length: Double) -> Span? {
+        guard !zones.isEmpty, (0...zones.count).contains(index) else { return nil }
+        let start = index == 0 ? 0 : zones[index - 1].end
+        let end = index == zones.count ? length : zones[index].start
+        guard end - start > 0.001, end <= length else { return nil }
+        return Span(start: start, end: end, metresPerSecond: nil)
+    }
+
+    func missingStretches(length: Double) -> [Span] {
+        (0...zones.count).compactMap { gap(before: $0, length: length) }
+    }
+
+    func settingStretchMPH(_ mph: Double?, for stretch: Span, length: Double) -> Self? {
+        let index = firstIndex(after: stretch.start)
+        guard gap(before: index, length: length) == stretch,
+              mph.map(StretchSpeed.rangeMPH.contains) != false else { return nil }
+        guard stretchSpeeds?[index]?.mph != mph else { return self }
+        var result = self
+        var speeds = stretchSpeeds ?? [:]
+        speeds[index] = mph.map { StretchSpeed(end: stretch.end, mph: $0) }
+        result.stretchSpeeds = speeds.isEmpty ? nil : speeds
+        result.id = UUID() // Invalidate the route timing cache without changing coverage.
+        return result
+    }
+
+    mutating func clearStretchSpeeds() {
+        guard stretchSpeeds != nil else { return }
+        stretchSpeeds = nil
+        id = UUID()
+    }
+
+    private func stretchSpeed(at position: Double) -> StretchSpeed? {
+        guard let stretchSpeeds, position >= 0 else { return nil }
+        let i = firstIndex(after: position)
+        guard let speed = stretchSpeeds[i], position < speed.end else { return nil }
+        return speed
+    }
+
+    func stretchMPH(at position: Double) -> Double? { stretchSpeed(at: position)?.mph }
+
+    func cruise(at position: Double, fallback: Double) -> Double {
+        stretchSpeed(at: position)?.metresPerSecond ?? fallback
+    }
+
+    var fastestStretch: Double {
+        stretchSpeeds?.values.lazy.map(\.metresPerSecond).max() ?? 0
+    }
+
     func isValid(length: Double) -> Bool {
         guard (20000101...29991231).contains(date), (1...40_000).contains(zones.count) else { return false }
         var edge = 0.0
@@ -76,6 +136,12 @@ struct RoadSpeedProfile: Codable, Equatable, Sendable {
             guard zone.start >= edge, zone.end - zone.start >= 25, zone.end <= length + 0.001,
                   (300.0 / 360...25_000.0 / 360).contains(zone.metresPerSecond) else { return false }
             edge = zone.end
+        }
+        if let stretchSpeeds {
+            for (i, speed) in stretchSpeeds {
+                guard let span = gap(before: i, length: length), span.end == speed.end,
+                      StretchSpeed.rangeMPH.contains(speed.mph) else { return false }
+            }
         }
         return true
     }
@@ -115,13 +181,20 @@ struct RoadSpeedProfile: Codable, Equatable, Sendable {
 
     func target(from position: Double, through end: Double, cruise: Double,
                 allowance: (Double, Double) -> Double) -> Double {
-        var target = cruise
-        for zone in zones.dropFirst(firstIndex(after: position)) {
+        var target = self.cruise(at: position, fallback: cruise)
+        for index in firstIndex(after: position)..<zones.count {
+            let zone = zones[index]
             if zone.start > end { break }
-            if zone.metresPerSecond < target {
-                let speed = zone.start <= position ? zone.metresPerSecond
-                    : allowance(zone.start - position, zone.metresPerSecond)
+            // Leaving a faster custom stretch restores the planned target,
+            // even if the next mapped cap is higher. These edges are not stops.
+            let cap = min(cruise, zone.metresPerSecond)
+            if cap < target {
+                let speed = zone.start <= position ? cap : allowance(zone.start - position, cap)
                 target = min(target, speed)
+            }
+            if zone.end <= end, let next = stretchSpeeds?[index + 1] {
+                let speed = next.metresPerSecond
+                if speed < target { target = min(target, allowance(zone.end - position, speed)) }
             }
         }
         return target

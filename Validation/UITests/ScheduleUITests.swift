@@ -17,7 +17,7 @@ final class ScheduleUITests: XCTestCase {
 
     private func launch(preview: Bool = false) {
         app = XCUIApplication()
-        app.launchArguments = ["--elsepin-ui-test", "--short-sample"]
+        app.launchArguments = ["--elsepin-ui-test", "--short-sample", "--guided-capture"]
         if preview { app.launchArguments.append("--preview-route-reminder") }
         app.launchEnvironment["ELSEPIN_TEST_SCENARIO"] = "route-reconnect"
         app.launch()
@@ -43,16 +43,40 @@ final class ScheduleUITests: XCTestCase {
 
     private func tap(_ button: XCUIElement) {
         XCTAssertTrue(button.waitForExistence(timeout: 15))
-        XCTAssertTrue(button.isEnabled)
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: button)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 8), .completed)
         button.tap()
+    }
+
+    private func manage() {
+        tap(app.buttons["Options for Test park loop"])
+        tap(app.buttons["Manage reminders"])
+        XCTAssertTrue(app.navigationBars["Manage reminders"].waitForExistence(timeout: 8))
+    }
+
+    private func addReminder() {
+        tap(app.buttons["routeReminder.add"])
+        XCTAssertTrue(app.navigationBars["New reminder"].waitForExistence(timeout: 8))
+    }
+
+    private func save() {
+        let save = app.buttons["routeReminder.save"]
+        tap(save)
+        XCTAssertTrue(save.waitForNonExistence(timeout: 15))
+        XCTAssertTrue(app.buttons["routeReminder.edit"].firstMatch.waitForExistence(timeout: 10))
+    }
+
+    private func deleteInEditor() {
+        tap(app.buttons["routeReminder.remove"])
+        tap(app.alerts.buttons["Delete reminder"])
+        XCTAssertTrue(app.buttons["routeReminder.save"].waitForNonExistence(timeout: 12))
     }
 
     func testArriveByRestoresTimingAndKeepsManualStart() {
         launch()
         tap(app.tabBars.buttons["Library"])
-        let options = app.buttons["Options for Test park loop"]
-        tap(options)
-        tap(app.buttons["Schedule reminder"])
+        manage()
+        addReminder()
         tap(app.buttons["routeReminder.preset.60"])
         let timing = app.segmentedControls["routeReminder.timing"]
         tap(timing.buttons["Arrive by"])
@@ -67,11 +91,10 @@ final class ScheduleUITests: XCTestCase {
         let departureLabel = leave.label
         let reminderLabel = trigger.label
         capture("schedule-arrival")
-        let save = app.buttons["routeReminder.save"]
-        tap(save)
-        XCTAssertTrue(save.waitForNonExistence(timeout: 15))
-        tap(options)
-        tap(app.buttons["Edit reminder"])
+        save()
+        tap(app.buttons["routeReminder.done"])
+        manage()
+        tap(app.buttons["routeReminder.edit"])
         XCTAssertTrue(trigger.waitForExistence(timeout: 12))
         XCTAssertTrue(timing.buttons["Arrive by"].isSelected)
         XCTAssertEqual(preparation.value as? String, "6 min")
@@ -80,40 +103,78 @@ final class ScheduleUITests: XCTestCase {
         capture("schedule-arrival-edit")
         tap(timing.buttons["Remind at"])
         tap(app.buttons["routeReminder.preset.15"])
-        tap(save)
-        XCTAssertTrue(save.waitForNonExistence(timeout: 15))
-        tap(options)
-        tap(app.buttons["Edit reminder"])
-        tap(app.buttons["routeReminder.remove"])
-        XCTAssertTrue(save.waitForNonExistence(timeout: 12))
+        save()
+        tap(app.buttons["routeReminder.edit"])
+        XCTAssertTrue(timing.buttons["Remind at"].isSelected)
+        deleteInEditor()
         XCTAssertFalse(app.buttons["session.stop"].exists)
     }
 
     func testScheduleEditAndCancelReminder() {
         launch()
         tap(app.tabBars.buttons["Library"])
-        let options = app.buttons["Options for Test park loop"]
-        tap(options)
-        tap(app.buttons["Schedule reminder"])
-        let save = app.buttons["routeReminder.save"]
-        XCTAssertTrue(save.waitForExistence(timeout: 12))
+        tap(app.buttons["library.category.routes"])
+        manage()
+        addReminder()
+        XCTAssertTrue(app.buttons["routeReminder.save"].waitForExistence(timeout: 12))
         capture("schedule-01-time")
         tap(app.buttons["routeReminder.preset.60"])
-        tap(save)
-        XCTAssertTrue(save.waitForNonExistence(timeout: 15))
-        capture("schedule-02-library")
-        tap(options)
-        tap(app.buttons["Edit reminder"])
+        save()
+
+        let toggle = app.switches["routeReminder.toggle"].firstMatch
+        tap(toggle)
+        XCTAssertEqual(toggle.value as? String, "0")
+        tap(app.buttons["routeReminder.done"])
+        manage()
+        XCTAssertTrue(toggle.waitForExistence(timeout: 10))
+        XCTAssertEqual(toggle.value as? String, "0")
+        tap(toggle)
+        let enabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == '1'"), object: toggle)
+        XCTAssertEqual(XCTWaiter.wait(for: [enabled], timeout: 12), .completed)
+        tap(app.buttons["routeReminder.edit"])
         tap(app.buttons["routeReminder.preset.15"])
         capture("schedule-03-edit")
-        tap(save)
-        XCTAssertTrue(save.waitForNonExistence(timeout: 15))
-        tap(options)
-        tap(app.buttons["Edit reminder"])
-        tap(app.buttons["routeReminder.remove"])
-        XCTAssertTrue(save.waitForNonExistence(timeout: 12))
-        tap(options)
-        XCTAssertTrue(app.buttons["Schedule reminder"].waitForExistence(timeout: 8))
+        save()
+
+        addReminder()
+        tap(app.buttons["routeReminder.preset.60"])
+        tap(app.segmentedControls["routeReminder.timing"].buttons["Arrive by"])
+        let repeatDays = app.buttons["routeReminder.repeat"]
+        tap(repeatDays)
+        let monday = app.buttons["routeReminder.day.2"]
+        let friday = app.buttons["routeReminder.day.6"]
+        tap(monday)
+        tap(friday)
+        XCTAssertTrue(monday.isSelected && friday.isSelected)
+        capture("schedule-repeat")
+        tap(app.navigationBars["Repeat"].buttons.firstMatch)
+        XCTAssertTrue(app.navigationBars["New reminder"].waitForExistence(timeout: 8))
+        capture("schedule-new")
+        save()
+        let edits = app.buttons.matching(identifier: "routeReminder.edit")
+        XCTAssertEqual(edits.count, 2)
+        capture("schedule-manage")
+        tap(app.buttons["routeReminder.done"])
+        let all = app.buttons["library.reminders"]
+        XCTAssertTrue(all.waitForExistence(timeout: 8))
+        capture("schedule-02-library")
+        tap(all)
+        XCTAssertTrue(app.navigationBars["All reminders"].waitForExistence(timeout: 10))
+        XCTAssertEqual(edits.count, 2)
+        capture("schedule-all")
+        // The fixed reminder is in 15 minutes. The weekly one is at least
+        // an hour away, including when one of the selected days is today.
+        tap(edits.element(boundBy: 1))
+        tap(repeatDays)
+        XCTAssertTrue(monday.waitForExistence(timeout: 10))
+        XCTAssertTrue(monday.isSelected && friday.isSelected)
+        tap(app.navigationBars["Repeat"].buttons.firstMatch)
+        deleteInEditor()
+        XCTAssertEqual(edits.count, 1)
+        tap(edits.firstMatch)
+        XCTAssertTrue(app.segmentedControls["routeReminder.timing"].buttons["Remind at"].isSelected)
+        deleteInEditor()
+        XCTAssertTrue(edits.firstMatch.waitForNonExistence(timeout: 10))
         XCTAssertFalse(app.buttons["session.stop"].exists)
     }
 

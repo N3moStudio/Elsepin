@@ -334,9 +334,7 @@ final class ElsepinFlowUITests: XCTestCase {
         XCTAssertEqual(toggle.value as? String, "0")
         toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
         routeControl(app.descendants(matching: .any)["maps.leg.1"].firstMatch).tap()
-        // The system disclosure group propagates its own identifier to
-        // descendants. Select the mode picker by role and its visible label.
-        let modePicker = app.buttons.matching(NSPredicate(format: "label == %@", "Travel mode")).firstMatch
+        let modePicker = app.buttons["maps.mode.1"].firstMatch
         routeControl(modePicker).tap()
         XCTAssertTrue(app.buttons["Walk"].waitForExistence(timeout: 5))
         app.buttons["Walk"].tap()

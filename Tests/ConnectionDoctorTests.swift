@@ -44,6 +44,10 @@ final class ConnectionDoctorTests: XCTestCase {
         XCTAssertEqual(session(accepted: true, fix: .device), .verifiedClear)
         XCTAssertEqual(session(accepted: true, fix: .simulated), .needsClear)
         XCTAssertEqual(session(pending: true, accepted: true, fix: .device), .needsClear)
+        XCTAssertEqual(session(fix: .device), .readyToCheck)
+        XCTAssertEqual(session(interrupted: true, accepted: true, fix: .device), .interrupted)
+        XCTAssertEqual(session(stopping: true, accepted: true, fix: .device), .clearing)
+        XCTAssertEqual(session(active: true, interrupted: true, pending: true), .needsClear)
     }
 
     func testLaunchRecoveryCannotStartOrResumeMovement() throws {

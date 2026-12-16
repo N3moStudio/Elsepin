@@ -112,23 +112,20 @@ struct ConnectionDoctorView: View {
     private var history: some View {
         Section {
             VStack(alignment: .leading, spacing: 6) {
-                Text(evidence.title).font(.headline).accessibilityIdentifier("doctor.session")
+                HStack {
+                    if evidence == .clearing { ProgressView().controlSize(.small) }
+                    Text(evidence.title).font(.headline).accessibilityIdentifier("doctor.session")
+                }
                 Text(evidence.detail).elsepinSupportingText()
             }
             if let date = session.lastConfirmedAt {
                 LabeledContent("Last accepted update", value: date.formatted(date: .abbreviated, time: .standard))
                     .accessibilityIdentifier("doctor.lastAccepted")
             }
-            if evidence == .needsClear {
-                Button("Retry clear") { session.retryClear(pairing: pairing) }
-                    .elsepinRowAction().disabled(!enabled || session.isBusy)
-            } else if session.hasSession {
-                if session.restoredRouteAwaitingConnection {
-                    Text("Open the map and tap Resume route to review the trip.").elsepinSupportingText(.footnote)
-                }
-                StopSpoofingButton { Text(session.stopButtonTitle).frame(minHeight: 44) }
-                    .disabled(!enabled || session.isStopping)
+            if session.restoredRouteAwaitingConnection {
+                Text("Review the saved route on the map before resuming.").elsepinSupportingText(.footnote)
             }
+            if !session.isStopping { ConnectionSessionActions(idPrefix: "doctor").disabled(!enabled) }
         }.elsepinSettingsRows()
     }
 
@@ -152,7 +149,10 @@ struct ConnectionDoctorView: View {
                 }
             }
             if connection.checking {
-                Button("Cancel check") { connection.cancelCheck() }.elsepinRowAction()
+                Button { connection.cancelCheck() } label: {
+                    Label("Cancel check", systemImage: "xmark.circle")
+                        .frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
+                }.buttonStyle(ElsepinActionStyle(kind: .secondary, immediatePress: true, compact: true))
             } else {
                 Button {
                     connection.startDoctorCheck(pairing: pairing, session: session)

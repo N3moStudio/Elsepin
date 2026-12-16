@@ -264,14 +264,15 @@ struct RouteMotion {
             let half = braking * dt / 2
             return max(limit, sqrt(max(0, square + half * half - braking * dt * speed)) - half)
         }
-        var target = min(cruise, allowance(to: stopAt - position, at: 0))
-        let lookAhead = max(Self.lookAhead(cruise: cruise, mode: mode), cruise * cruise / (2 * braking) + 10 + cruise * dt)
+        let local = mode == .drive ? limits?.cruise(at: position, fallback: cruise) ?? cruise : cruise
+        var target = min(local, allowance(to: stopAt - position, at: 0))
+        let lookAhead = max(Self.lookAhead(cruise: local, mode: mode), local * local / (2 * braking) + 10 + local * dt)
         if mode == .drive, let limits {
-            target = limits.target(from: position, through: min(stopAt, position + lookAhead),
-                                   cruise: target, allowance: allowance)
+            target = min(target, limits.target(from: position, through: min(stopAt, position + lookAhead),
+                                               cruise: cruise, allowance: allowance))
         }
         if mode == .drive, let pace {
-            target = min(target, pace.speed(at: position, cruise: cruise, limit: limits?.limit(at: position)))
+            target = min(target, pace.speed(at: position, cruise: local, limit: limits?.limit(at: position)))
         }
         var low = 0, high = turns.count
         while low < high {

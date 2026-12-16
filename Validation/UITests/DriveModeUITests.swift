@@ -15,15 +15,16 @@ final class DriveModeUITests: XCTestCase {
         add(attachment)
     }
 
-    private func openDrive() {
-        app.launchArguments = ["--elsepin-ui-test", "--stop-wifi", "--tour-simple", "--drive-limit-fixture"]
+    private func openDrive(partial: Bool = false) {
+        app.launchArguments = ["--elsepin-ui-test", "--stop-wifi", "--tour-simple", "--drive-limit-fixture", "--guided-capture"]
+        if partial { app.launchArguments.append("--partial-drive-limits") }
         app.launchEnvironment["ELSEPIN_TEST_SCENARIO"] = "route-pace-steady"
         app.launch()
         let spring = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         for title in ["Allow While Using App", "Allow Once", "Allow", "Keep Only While Using"] {
             if spring.buttons[title].exists { spring.buttons[title].tap() }
         }
-        XCTAssertTrue(app.staticTexts["validation.banner"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.tabBars.buttons["Library"].waitForExistence(timeout: 20))
         app.tabBars.buttons["Library"].tap()
         let drive = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Test straight drive'")).firstMatch
         XCTAssertTrue(drive.waitForExistence(timeout: 10))
@@ -86,9 +87,7 @@ final class DriveModeUITests: XCTestCase {
         capture("traffic-04-disabled")
     }
 
-    func testManualSpeedAndReturnToLimits() {
-        openDrive()
-        defer { app.terminate() }
+    private func applySavedRoadMap() {
         let road = app.buttons["route.roadLimits"]
         for _ in 0..<7 {
             if road.exists, road.isHittable, road.frame.maxY < app.buttons["Show route"].frame.minY { break }
@@ -100,12 +99,69 @@ final class DriveModeUITests: XCTestCase {
         let useMap = app.buttons["roadLimits.useSaved"]
         XCTAssertTrue(useMap.waitForExistence(timeout: 6))
         useMap.tap()
-        let manual = app.buttons["Manual"]
-        XCTAssertTrue(manual.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.switches["movement.driveSpeedMode"].firstMatch.waitForExistence(timeout: 8))
+    }
+
+    func testMissingStretchSpeeds() {
+        openDrive(partial: true)
+        defer { app.terminate() }
+        applySavedRoadMap()
+        let first = app.buttons["roadLimits.stretch.0"]
+        XCTAssertTrue(first.waitForExistence(timeout: 8))
+        let coverage = app.staticTexts["roadLimits.coverage"].label
+        let target = app.staticTexts["movement.targetSpeed"]
+        let fallback = target.label
+        capture("road-limits-stretches")
+        first.tap()
+        let editor = app.navigationBars["Stretch speed"]
+        XCTAssertTrue(editor.waitForExistence(timeout: 6))
+        let next = app.buttons["roadLimits.stretchNext"]
+        XCTAssertTrue(next.waitForExistence(timeout: 6))
+        let number = app.staticTexts["roadLimits.stretchNumber"]
+        let initial = number.label
+        app.buttons["Increase speed"].tap()
+        let chosen = target.label
+        XCTAssertNotEqual(chosen, fallback)
+        capture("road-limits-stretch-editor")
+        if !next.isHittable { app.swipeUp() }
+        next.tap()
+        XCTAssertNotEqual(number.label, initial)
+        XCTAssertEqual(target.label, fallback)
+        app.buttons["Decrease speed"].tap()
+        XCTAssertNotEqual(target.label, fallback)
+        app.buttons["roadLimits.stretchReset"].tap()
+        XCTAssertEqual(target.label, fallback)
+        editor.buttons["Done"].tap()
+        XCTAssertTrue(first.waitForExistence(timeout: 6))
+        XCTAssertEqual(target.label, fallback)
+        XCTAssertEqual(app.staticTexts["roadLimits.coverage"].label, coverage)
+        let follow = app.switches["movement.driveSpeedMode"].firstMatch
+        follow.coordinate(withNormalizedOffset: CGVector(dx: 0.91, dy: 0.5)).tap()
+        XCTAssertTrue(first.waitForNonExistence(timeout: 5))
+        follow.coordinate(withNormalizedOffset: CGVector(dx: 0.91, dy: 0.5)).tap()
+        XCTAssertTrue(first.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["session.stop"].exists)
+        app.navigationBars["Road limits"].buttons.firstMatch.tap()
+        app.buttons["Show route"].tap()
+        let start = app.buttons["Start route"]
+        XCTAssertTrue(start.waitForExistence(timeout: 8))
+        start.tap()
+        let status = app.buttons["route.gapSpeed"]
+        XCTAssertTrue(status.waitForExistence(timeout: 14))
+        XCTAssertTrue(status.label.contains("Stretch") && status.label.contains(chosen), status.label)
+    }
+
+    func testManualSpeedAndReturnToLimits() {
+        openDrive()
+        defer { app.terminate() }
+        applySavedRoadMap()
+        let manual = app.switches["movement.driveSpeedMode"].firstMatch
         let target = app.staticTexts["movement.targetSpeed"]
         let planned = target.label
         capture("speed-mode-01-road-limits")
-        manual.tap()
+        XCTAssertEqual(manual.value as? String, "1")
+        manual.coordinate(withNormalizedOffset: CGVector(dx: 0.91, dy: 0.5)).tap()
+        XCTAssertEqual(manual.value as? String, "0")
         app.buttons["Increase speed"].tap()
         let edited = target.label
         XCTAssertNotEqual(edited, planned)
@@ -128,9 +184,11 @@ final class DriveModeUITests: XCTestCase {
         XCTAssertTrue(status.waitForExistence(timeout: 6))
         XCTAssertTrue(status.label.contains(live), status.label)
         status.tap()
-        let limits = app.buttons["Road limits"]
+        let limits = app.switches["movement.driveSpeedMode"].firstMatch
         XCTAssertTrue(limits.waitForExistence(timeout: 6))
-        limits.tap()
+        XCTAssertEqual(limits.value as? String, "0")
+        limits.coordinate(withNormalizedOffset: CGVector(dx: 0.91, dy: 0.5)).tap()
+        XCTAssertEqual(limits.value as? String, "1")
         XCTAssertEqual(target.label, planned)
         capture("speed-mode-04-restored")
         app.navigationBars["Mode & speed"].buttons["Done"].tap()

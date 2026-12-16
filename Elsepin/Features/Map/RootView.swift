@@ -482,6 +482,7 @@ struct BottomControlsView: View {
     @State private var routeDetailsCollapsed = false
     @State private var showMovementSheet = false
     @State private var showRecovery = false
+    @State private var confirmDiscardRecovery = false
     @State private var showClearDetails = false
     @State private var handleDrag = ControlTrayDrag()
     @GestureState private var handleTouchActive = false
@@ -515,9 +516,13 @@ struct BottomControlsView: View {
             if planner.preparedRoute == nil, let undo = session.availableTeleportUndo {
                 TeleportUndoButton(undo: undo).id(undo.id)
             }
-            if session.clearUnconfirmed && !session.isStopping {
+            if session.isStopping || session.clearUnconfirmed {
                 clearPanel
-            } else if session.canRetryConnection {
+            } else if session.restoredRouteAwaitingConnection {
+                // The saved route needs review even when map details are minimized.
+                compactJourneyPanel
+            } else if session.canRetryConnection || session.showsClosedSessionNotice ||
+                        (session.hasSession && session.status.isDropped) {
                 reconnectPanel
             } else if session.journey == nil, planner.preparedRoute == nil, !session.joystickActive,
                session.pinIsPreview, let pin = session.pin {
@@ -735,7 +740,7 @@ struct BottomControlsView: View {
             HStack(spacing: 8) {
                 traySymbol("location.fill")
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(session.isStopping ? "Stopping session" : "Holding location")
+                    Text(session.isSpoofing ? "Holding location" : session.statusTitle)
                         .font(.subheadline.weight(.semibold))
                     if let point = session.simulated {
                         Text(session.suggestedFavoriteName(for: point))
@@ -757,7 +762,10 @@ struct BottomControlsView: View {
     }
 
     private func driveSpeedSummary(for route: PlannedRoute, at metres: Double) -> String {
-        DriveSpeedSummary.text(targetMPH: session.speedMPH(for: .drive), manual: route.manualDriveMPH != nil,
+        if let mph = route.appliedRoadLimits?.stretchMPH(at: metres) {
+            return "Stretch · \(preferences.speedUnit.formatted(mph: mph))"
+        }
+        return DriveSpeedSummary.text(targetMPH: session.speedMPH(for: .drive), manual: route.manualDriveMPH != nil,
                                limit: route.roadLimits?.limit(at: metres), unit: preferences.speedUnit)
     }
 
@@ -818,7 +826,8 @@ struct BottomControlsView: View {
         // The destination stays visible while the route is active, even between
         // turn instructions. The compact label keeps one line and opens details.
         let simple = preferences.mapInterface.isSimple
-        let summaryOnly = simple || routeDetailsCollapsed
+        let interrupted = session.restoredRouteAwaitingConnection
+        let summaryOnly = simple || routeDetailsCollapsed || interrupted
         let showsDestination = session.journey != nil
         return VStack(alignment: .leading, spacing: 10) {
             let headerLayout = typeSize.isAccessibilitySize
@@ -860,14 +869,14 @@ struct BottomControlsView: View {
                                 } else {
                                     Text(status).lineLimit(1).truncationMode(.tail)
                                 }
-                                if routeDetailsCollapsed && !simple { Text("· \(remaining)").monospacedDigit() }
+                                if interrupted || (routeDetailsCollapsed && !simple) { Text("· \(remaining)").monospacedDigit() }
                             }
                             .font(showsDestination ? .caption : .subheadline.weight(.semibold))
                             .foregroundStyle(showsDestination && !showTarget ? .secondary : .primary)
                         }
                     }.frame(maxWidth: .infinity, alignment: .leading)
                 }
-                if !simple {
+                if !simple && !interrupted {
                     HStack(spacing: 8) {
                         Button {
                             // Presentation only: never change the map viewport or route commands.
@@ -886,7 +895,7 @@ struct BottomControlsView: View {
                 }
                 routeActionsMenu
             }
-            if !routeDetailsCollapsed || simple {
+            if !interrupted && (!routeDetailsCollapsed || simple) {
                 HStack(spacing: 9) {
                     Text(remaining)
                         .accessibilityLabel("\(remaining) remaining")
@@ -911,9 +920,15 @@ struct BottomControlsView: View {
             if !simple {
                 ProgressView(value: trip.fraction).tint(ElsepinTheme.accent).accessibilityLabel("Route progress")
             }
-            if session.restoredRouteAwaitingConnection {
-                Text(session.automaticRecoveryPending ? "Waiting for Wi-Fi to check setup." : (session.recoveryConnectionMessage ?? "Paused · Resume when ready."))
-                    .font(.caption).foregroundStyle(.secondary)
+            if interrupted {
+                Text(session.hasSession ? "Route interrupted. The last location may still be set." : "Route interrupted. Review before resuming.")
+                    .font(.subheadline).foregroundStyle(ElsepinTheme.statusWarn)
+                    .accessibilityIdentifier("map.interruptedRoute")
+                if session.automaticRecoveryPending {
+                    Text("Waiting for Wi-Fi.").font(.caption).foregroundStyle(.secondary)
+                } else if let hint = session.recoveryConnectionMessage {
+                    Text(hint).font(.caption).foregroundStyle(.secondary)
+                }
             } else if session.effectivePhase != .active {
                 Text("Waiting for your iPhone to confirm the connection. Arrival time is unavailable.").font(.caption).foregroundStyle(ElsepinTheme.statusWarn)
             } else if trip.state == .arrived {
@@ -926,7 +941,9 @@ struct BottomControlsView: View {
             if let note = route.source.playbackNote(mode: session.travelMode) {
                 Text(note).font(.caption).foregroundStyle(ElsepinTheme.statusWarn)
             }
-            RouteExtrasControls(showStopSummary: trip.state != .waiting || session.effectivePhase != .active)
+            if !interrupted {
+                RouteExtrasControls(showStopSummary: trip.state != .waiting || session.effectivePhase != .active)
+            }
             ArrivalControls()
             if session.routeRerouting {
                 HStack { ProgressView("Finding route…"); Spacer(); Button("Cancel") { session.cancelReroute() }.frame(minHeight: 44) }.font(.caption)
@@ -947,9 +964,11 @@ struct BottomControlsView: View {
             if session.nextRoutePlan != nil {
                 Button("Cancel next route", systemImage: "xmark.circle") { session.cancelNextRoute() }
             }
-            Divider()
-            Button("End route and hold location", systemImage: "stop.fill") { session.stopRoute() }
-                .disabled(session.isBusy || session.routeStopping)
+            if !session.restoredRouteAwaitingConnection {
+                Divider()
+                Button("End route and hold location", systemImage: "stop.fill") { session.stopRoute() }
+                    .disabled(session.isBusy || session.routeStopping)
+            }
         } label: {
             Image(systemName: "ellipsis")
                 .font(.system(size: 20))
@@ -1006,15 +1025,24 @@ struct BottomControlsView: View {
             actions {
                 if session.restoredRouteAwaitingConnection {
                     Button { showRecovery = true } label: {
-                        recoveryActionLabel("Resume route", icon: "play.fill")
+                        recoveryActionLabel("Review", icon: "map")
                     }
-                    .buttonStyle(ElsepinActionStyle(immediatePress: true, cornerRadius: activeActionRadius)).frame(minHeight: 44)
-                    .accessibilityLabel("Resume route")
-                    Button { session.stopRoute() } label: {
-                        recoveryActionLabel("Cancel recovery", icon: "xmark")
+                    .buttonStyle(ElsepinActionStyle(immediatePress: true, compact: true, cornerRadius: activeActionRadius, horizontalPadding: 8))
+                    .accessibilityLabel("Review route")
+                    .accessibilityHint("Opens saved progress without starting movement")
+                    .accessibilityIdentifier("map.reviewRoute")
+                    Button { confirmDiscardRecovery = true } label: {
+                        recoveryActionLabel("Discard", icon: "trash")
                     }
-                    .buttonStyle(ElsepinActionStyle(kind: .secondary, immediatePress: true, cornerRadius: activeActionRadius)).frame(minHeight: 44)
-                    .accessibilityLabel("Cancel recovery")
+                    .buttonStyle(ElsepinActionStyle(kind: .secondary, immediatePress: true, compact: true, cornerRadius: activeActionRadius, horizontalPadding: 8))
+                    .accessibilityLabel("Discard saved progress")
+                    .accessibilityIdentifier("map.discardRecovery")
+                    .loggedConfirmationDialog("Discard saved progress?", isPresented: $confirmDiscardRecovery, titleVisibility: .visible) {
+                        Button("Discard", role: .destructive) {
+                            if session.restoredRouteAwaitingConnection { session.stopRoute() }
+                        }
+                        Button("Cancel", role: .cancel) {}
+                    } message: { Text("This removes the recovery point. It won’t clear a simulated location.") }
                 }
                 if session.routeActive && !session.routeStopping {
                     let title = trip.state == .pausing ? "Pausing…" : session.routePaused ? "Resume" : "Pause"
@@ -1047,7 +1075,7 @@ struct BottomControlsView: View {
             compactJourneyActionTitle(title, icon: icon)
                 .frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
         } else {
-            Text(title)
+            Text(title).frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
         }
     }
 
@@ -1267,21 +1295,29 @@ struct BottomControlsView: View {
         .disabled(session.pin == nil || session.isBusy)
     }
 
+    private var recoveryActionsLayout: AnyLayout {
+        typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 10))
+    }
+
     private var reconnectPanel: some View {
-        VStack(spacing: 10) {
-            HStack {
-                Label(session.effectivePhase == .unverified ? "Check connection" : "Connection lost",
-                      systemImage: "wifi.slash")
-                    .font(.headline)
-                Spacer()
-                if session.journey != nil {
-                    Text("Paused").font(.caption.bold()).padding(.horizontal, 9).padding(.vertical, 5)
-                        .background(ElsepinTheme.statusWarn.opacity(0.16), in: Capsule())
+        let interrupted = session.showsClosedSessionNotice
+        let title = interrupted ? "Session interrupted" :
+            (session.effectivePhase == .unverified ? "Connection unverified" : "Connection lost")
+        return VStack(alignment: .leading, spacing: 8) {
+            Label(title, systemImage: interrupted ? "exclamationmark.triangle" : "wifi.slash")
+                .font(.headline)
+            Text(session.journey == nil ? "The last simulated location may still be set."
+                 : "The route stays paused after reconnecting.")
+                .font(.subheadline).foregroundStyle(.secondary)
+            recoveryActionsLayout {
+                if session.canRetryConnection {
+                    SessionRetryButton()
+                        .buttonStyle(ElsepinActionStyle(immediatePress: true, compact: true, cornerRadius: activeActionRadius, horizontalPadding: 8))
+                } else {
+                    // An unfinished session can lack a saved point to resend.
+                    connectionDetailsButton
                 }
-            }
-            HStack(spacing: 10) {
-                SessionRetryButton()
-                    .buttonStyle(ElsepinActionStyle(compact: true, cornerRadius: activeActionRadius, horizontalPadding: 8))
                 stopSpoofing(cornerRadius: activeActionRadius)
             }
         }
@@ -1292,24 +1328,41 @@ struct BottomControlsView: View {
     }
 
     private var clearPanel: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Label("Clear not confirmed", systemImage: "exclamationmark.triangle").font(.headline)
-            Text(SpoofSession.stoppedNote).font(.subheadline)
-            HStack(spacing: 10) {
-                Button { session.retryClear(pairing: pairing) } label: {
-                    Text("Retry clear").frame(maxWidth: .infinity, minHeight: 44)
+        VStack(alignment: .leading, spacing: 8) {
+            if session.isStopping {
+                HStack {
+                    ProgressView().controlSize(.small)
+                    Text("Clearing location…").font(.headline)
+                        .accessibilityIdentifier("map.clearPending")
                 }
-                    .buttonStyle(ElsepinActionStyle(compact: true, cornerRadius: activeActionRadius))
+                Text("Waiting for your iPhone to confirm.").font(.subheadline).foregroundStyle(.secondary)
+            } else {
+                Label("Clear not confirmed", systemImage: "exclamationmark.triangle").font(.headline)
+                Text(session.postClearFix == .simulated ? session.clearDetail : SpoofSession.stoppedNote)
+                    .font(.subheadline)
+            }
+            recoveryActionsLayout {
+                if !session.isStopping {
+                    Button { session.retryClear(pairing: pairing) } label: {
+                        Text("Retry clear").frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
+                    }
+                    .buttonStyle(ElsepinActionStyle(immediatePress: true, compact: true, cornerRadius: activeActionRadius))
+                    .disabled(session.isBusy)
                     .accessibilityIdentifier("map.retryClear")
-                Button { showClearDetails = true } label: {
-                    Text("Details").frame(maxWidth: .infinity, minHeight: 44)
                 }
-                    .buttonStyle(ElsepinActionStyle(kind: .secondary, compact: true, cornerRadius: activeActionRadius))
-                    .accessibilityIdentifier("map.clearDetails")
+                connectionDetailsButton
             }
         }
         .padding(activeTrayInset)
         .modifier(ControlPanelStyle())
+    }
+
+    private var connectionDetailsButton: some View {
+        Button { showClearDetails = true } label: {
+            Text("Details").frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
+        }
+        .buttonStyle(ElsepinActionStyle(kind: .secondary, immediatePress: true, compact: true, cornerRadius: activeActionRadius))
+        .accessibilityIdentifier("map.clearDetails")
     }
 
     private var stopSpoofing: some View {

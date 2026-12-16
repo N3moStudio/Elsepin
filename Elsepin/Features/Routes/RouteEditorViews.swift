@@ -244,6 +244,9 @@ struct RoutePracticeSheet: View {
     private var limitText: String {
         guard currentMode == .drive else { return currentMode.title }
         if route.manualDriveMPH != nil { return "Manual speed" }
+        if let mph = route.appliedRoadLimits?.stretchMPH(at: preview.metres) {
+            return "Stretch · \(preferences.speedUnit.formatted(mph: mph))"
+        }
         guard let limit = route.appliedRoadLimits?.limit(at: preview.metres) else {
             return route.roadLimits == nil ? "Using target" : "No limit here"
         }

@@ -14,12 +14,15 @@ enum ValidationDriveLimits {
             withUnsafeBytes(of: UInt32(value).littleEndian) { data.append(contentsOf: $0) }
         }
         word(20261212)
-        word(18)
-        for row in 0..<18 {
+        // Leave the start, middle and end unrecorded for the stretch editor.
+        let partial = ProcessInfo.processInfo.arguments.contains("--partial-drive-limits")
+        let rows = (0..<18).filter { !partial || (3...7).contains($0) || (11...14).contains($0) }
+        word(rows.count)
+        for (index, row) in rows.enumerated() {
             word((26_154 + row) * 72_000 + 21_203)
-            word(row)
+            word(index)
         }
-        for _ in 0..<18 {
+        for _ in rows {
             for value: UInt16 in [4_000, 0, 4_000, 5_000, 4_023, 0] {
                 withUnsafeBytes(of: value.littleEndian) { data.append(contentsOf: $0) }
             }

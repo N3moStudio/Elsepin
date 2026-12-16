@@ -73,7 +73,7 @@ struct SavedTripsSection: View {
     var body: some View {
         sections
             .sheet(item: $reminding) { trip in
-                RouteReminderEditor(trip: trip, scheduled: reminders.date(for: trip.id))
+                NavigationStack { RouteReminderList(trip: trip) }
             }
             .sheet(item: $historyTrip) { trip in TripEditHistoryView(tripID: trip.id) }
             .sheet(item: $editingPath) { trip in
@@ -118,6 +118,25 @@ struct SavedTripsSection: View {
                 Label("Trip history", systemImage: "clock.arrow.circlepath").frame(minHeight: 44)
             }
             .accessibilityIdentifier("library.tripHistory")
+            if library.isReady && !AppDataWorkspace.shared.isDemo {
+                NavigationLink {
+                    RouteReminderList(trip: nil)
+                } label: {
+                    Label {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("All reminders")
+                            if reminders.denied {
+                                Text("Notifications off").elsepinSupportingText(.caption)
+                            } else if let next = nextReminder {
+                                Text("\(next.date.formatted(date: .abbreviated, time: .shortened)) · \(next.name)")
+                                    .elsepinSupportingText(.caption).lineLimit(1)
+                            }
+                        }
+                    } icon: { Image(systemName: "bell") }
+                    .frame(minHeight: 44)
+                }
+                .accessibilityIdentifier("library.reminders")
+            }
         }
         if !library.isReady {
             TripLibraryLoadStatus()
@@ -139,6 +158,13 @@ struct SavedTripsSection: View {
                 }.elsepinSettingsRows()
             }
         }
+    }
+
+    private var nextReminder: (date: Date, name: String)? {
+        let now = Date()
+        return library.trips.compactMap { trip in
+            reminders.date(for: trip.id, after: now).map { (date: $0, name: trip.name) }
+        }.min { $0.date < $1.date }
     }
 
     private func tripRow(_ trip: SavedTrip) -> some View {
@@ -213,8 +239,7 @@ struct SavedTripsSection: View {
 
     @ViewBuilder private func tripActions(_ trip: SavedTrip) -> some View {
         if !AppDataWorkspace.shared.isDemo {
-            Button(reminders.date(for: trip.id) == nil ? "Schedule reminder" : "Edit reminder",
-                   systemImage: "bell.badge") { reminding = trip }
+            Button("Manage reminders", systemImage: "bell.badge") { reminding = trip }
         }
         Button(trip.isFavorite ? "Remove favorite" : "Favorite route", systemImage: trip.isFavorite ? "star.slash" : "star") { library.toggleFavorite(trip) }
         Button("Duplicate", systemImage: "doc.on.doc") { duplicate(trip, edit: false) }

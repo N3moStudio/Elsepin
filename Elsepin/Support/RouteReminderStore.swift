@@ -2,104 +2,173 @@ import Combine
 import Foundation
 import UserNotifications
 
-/// iOS owns the pending reminders. Never put them in route documents, backups
-/// or widget snapshots, and never poll for delivery while the app is asleep.
+/// Enabled reminders live with their iOS requests. Only switched-off reminders
+/// need local storage. Neither appears in route backups or widget snapshots.
 @MainActor
 final class RouteReminderStore: ObservableObject {
     static let shared = RouteReminderStore()
-    @Published private var pendingReminders: [UUID: RouteReminder] = [:]
+    @Published private var items: [UUID: RouteReminder] = [:]
     @Published private(set) var permission: UNAuthorizationStatus = .notDetermined
+    @Published private(set) var saving: UUID?
     private let center = UNUserNotificationCenter.current()
+    private let pausedKey = "elsepin.route.reminders.paused.v1"
+    private let metadataKey = "routeReminder.v1"
     private var refreshID = UUID()
-    private var saving: UUID?
     private var invalidated = false
+    private var clearing = Set<UUID>()
+    private var clearingAll = false
 
     var denied: Bool { permission == .denied }
-    func reminder(for id: UUID) -> RouteReminder? {
-        guard !AppDataWorkspace.shared.isDemo, let item = pendingReminders[id], item.date > Date() else { return nil }
-        return item
+
+    func reminders(for routeID: UUID) -> [RouteReminder] {
+        guard !AppDataWorkspace.shared.isDemo else { return [] }
+        return items.values.filter { $0.routeID == routeID }
     }
-    func date(for id: UUID) -> Date? { reminder(for: id)?.date }
+
+    func date(for routeID: UUID, after now: Date = Date()) -> Date? {
+        reminders(for: routeID).compactMap { $0.nextDate(after: now) }.min()
+    }
+
+    private func paused(in workspace: AppDataWorkspace.Context) -> [RouteReminder] {
+        guard let data = workspace.defaults.data(forKey: pausedKey) else { return [] }
+        return (try? JSONDecoder().decode([RouteReminder].self, from: data)) ?? []
+    }
+
+    private func writePaused(_ paused: [RouteReminder], in workspace: AppDataWorkspace.Context) {
+        if paused.isEmpty { workspace.defaults.removeObject(forKey: pausedKey) }
+        else if let data = try? JSONEncoder().encode(paused) { workspace.defaults.set(data, forKey: pausedKey) }
+    }
+
+    private func update(_ item: RouteReminder, deleting: Bool = false, in workspace: AppDataWorkspace.Context) {
+        // The initial refresh may still be waiting for iOS. Preserve paused
+        // reminders outside this edit even if they are not in memory yet.
+        var paused = paused(in: workspace).filter { $0.id != item.id }
+        if !deleting && !item.isEnabled { paused.append(item) }
+        writePaused(paused, in: workspace)
+        items[item.id] = deleting ? nil : item
+    }
 
     func refresh() async {
-        guard !AppDataWorkspace.shared.isDemo else { return }
-        let generation = AppDataWorkspace.shared.context.generation
+        let workspace = AppDataWorkspace.shared.context
+        guard workspace.id == nil, saving == nil, !clearingAll, clearing.isEmpty else { return }
         let token = UUID()
         refreshID = token
         let settings = await center.notificationSettings()
         let requests = await center.pendingNotificationRequests()
-        guard refreshID == token, generation == AppDataWorkspace.shared.context.generation else { return }
+        guard refreshID == token, workspace.generation == AppDataWorkspace.shared.context.generation else { return }
         var updated: [UUID: RouteReminder] = [:]
         let now = Date()
+        for item in paused(in: workspace) where !item.isEnabled { updated[item.id] = item }
         for request in requests {
-            guard let id = RouteReminder.routeID(in: request.identifier),
-                  let trigger = request.trigger as? UNCalendarNotificationTrigger,
-                  !trigger.repeats, let date = trigger.nextTriggerDate() else { continue }
-            updated[id] = RouteReminder(id: id, selected: date, now: now,
-                                        arrival: RouteReminder.Arrival(metadata: request.content.userInfo))
+            guard let routeID = RouteReminder.routeID(in: request.identifier) else { continue }
+            let info = request.content.userInfo
+            if let data = info[metadataKey] as? Data,
+               let item = try? JSONDecoder().decode(RouteReminder.self, from: data),
+               item.routeID == routeID, item.requestIDs.contains(request.identifier), item.isEnabled,
+               !item.weekdays.isEmpty || item.date > now {
+                updated[item.id] = item
+            } else if request.identifier == RouteReminder.identifier(for: routeID),
+                      let trigger = request.trigger as? UNCalendarNotificationTrigger,
+                      !trigger.repeats, let date = trigger.nextTriggerDate() {
+                // Existing one-shot alerts retain their identifier and arrival metadata.
+                updated[routeID] = RouteReminder(id: routeID, selected: date, now: now,
+                                                 arrival: RouteReminder.Arrival(metadata: info))
+            }
         }
-        if pendingReminders != updated { pendingReminders = updated }
+        if items != updated { items = updated }
         if permission != settings.authorizationStatus { permission = settings.authorizationStatus }
     }
 
-    /// iOS replaces a request with the same identifier. Keep the previous
-    /// request until the replacement is accepted, even if permission fails.
-    func schedule(_ reminder: RouteReminder, for trip: SavedTrip, in library: TripLibrary) async -> String? {
+    private func requests(for reminder: RouteReminder) throws -> [UNNotificationRequest] {
+        let content = UNMutableNotificationContent()
+        content.title = RouteReminder.title
+        content.body = RouteReminder.message
+        content.userInfo = [metadataKey: try JSONEncoder().encode(reminder)]
+        content.sound = .default
+        if reminder.weekdays.isEmpty {
+            // One absolute instant. Avoid passing a calendar and time zone
+            // through the notification service for a non-repeating trigger.
+            let delay = reminder.date.timeIntervalSinceNow
+            guard delay > 0 else { return [] }
+            let trigger = UNTimeIntervalNotificationTrigger(timeInterval: delay, repeats: false)
+            return [UNNotificationRequest(identifier: reminder.identifier, content: content, trigger: trigger)]
+        }
+        return reminder.weeklyTriggers.map { key, components in
+            let trigger = UNCalendarNotificationTrigger(dateMatching: components, repeats: true)
+            return UNNotificationRequest(identifier: key, content: content, trigger: trigger)
+        }
+    }
+
+    func save(_ reminder: RouteReminder, for trip: SavedTrip, in library: TripLibrary) async -> String? {
         guard saving == nil else { return "Another reminder is being saved. Try again." }
-        let id = trip.id
         let workspace = AppDataWorkspace.shared.context
         func current() -> Bool {
             !invalidated && workspace.id == nil && workspace.generation == AppDataWorkspace.shared.context.generation
-                && library.isCurrentWorkspace && library.isReady && reminder.id == id && library.trips.contains(trip)
+                && library.isReady && reminder.routeID == trip.id && library.trips.contains(trip)
         }
         invalidated = false
-        guard current() else { return "The route changed. Reopen it to set a reminder." }
-        guard reminder.date > Date() else { return "Choose a time in the future." }
-        saving = id
+        let changed = "The route changed. Reopen it to set a reminder."
+        guard current() else { return changed }
+        let old = items[reminder.id]?.requestIDs ?? []
+        if !reminder.isEnabled {
+            removeRequests(old)
+            update(reminder, in: workspace)
+            return nil
+        }
+        guard reminder.nextDate(after: Date()) != nil else { return "Choose a time in the future." }
+        refreshID = UUID()
+        saving = trip.id
+        defer { saving = nil }
         #if targetEnvironment(simulator)
         var operation = "authorization"
         #endif
-        defer { saving = nil }
         do {
             let settings = await center.notificationSettings()
-            guard current() else { return "The route changed. Try again." }
+            guard current() else { return changed }
             if settings.authorizationStatus == .notDetermined {
                 _ = try await center.requestAuthorization(options: [.alert, .sound])
             }
             let status = await center.notificationSettings().authorizationStatus
-            guard current() else { return "The route changed. Try again." }
+            guard current() else { return changed }
             permission = status
             guard status == .authorized || status == .provisional || status == .ephemeral else {
                 return "Allow notifications in Settings and try again."
             }
             let pending = await center.pendingNotificationRequests()
-            guard current() else { return "The route changed. Try again." }
-            guard RouteReminder.canSchedule(id, among: pending.map(\.identifier)) else {
-                return "Cancel a route reminder before adding another. Some space is reserved for session alerts."
+            guard current() else { return changed }
+            let keys = reminder.requestIDs
+            guard RouteReminder.canSchedule(keys, replacing: old, among: pending.map(\.identifier)) else {
+                return "Turn off another reminder or choose fewer days. Some space is reserved for session alerts."
             }
-            guard reminder.date > Date() else { return "Choose a time in the future." }
-            let content = UNMutableNotificationContent()
-            content.title = RouteReminder.title
-            content.body = RouteReminder.message
-            if let arrival = reminder.arrival { content.userInfo = arrival.metadata }
-            content.sound = .default
-            let trigger = UNCalendarNotificationTrigger(dateMatching: reminder.triggerComponents, repeats: false)
-            guard trigger.nextTriggerDate() != nil else { return "Choose a later time." }
             #if targetEnvironment(simulator)
             operation = "registration"
             #endif
-            try await center.add(UNNotificationRequest(identifier: reminder.identifier, content: content, trigger: trigger))
-            guard current() else {
-                center.removePendingNotificationRequests(withIdentifiers: [reminder.identifier])
-                return "The route changed. No reminder was kept."
+            let proposed = try requests(for: reminder)
+            guard !proposed.isEmpty else { return "Choose a later time." }
+            // Add first. If one day fails, roll back only the requests touched
+            // by this edit. Never recreate a reminder after a delete or reset.
+            var added = Set<String>()
+            do {
+                for request in proposed {
+                    try await center.add(request)
+                    added.insert(request.identifier)
+                    guard current() else { removeRequests(added); return changed }
+                }
+            } catch {
+                removeRequests(added.subtracting(old))
+                for request in pending where added.contains(request.identifier) && old.contains(request.identifier) {
+                    guard current() else { break }
+                    try? await center.add(request)
+                    if invalidated { removeRequests([request.identifier]) }
+                }
+                throw error
             }
-            center.removeDeliveredNotifications(withIdentifiers: [reminder.identifier])
-            refreshID = UUID()
-            pendingReminders[id] = reminder
+            removeRequests(old.subtracting(keys))
+            center.removeDeliveredNotifications(withIdentifiers: Array(keys))
+            update(reminder, in: workspace)
             return nil
         } catch {
             #if targetEnvironment(simulator)
-            // Report only the failing stage and error code in test captures.
             let reason = error as NSError
             return "Reminder \(operation) failed (\(reason.domain) \(reason.code))."
             #else
@@ -108,41 +177,64 @@ final class RouteReminderStore: ObservableObject {
         }
     }
 
-    func delivered(_ id: UUID) {
+    private func removeRequests(_ keys: Set<String>) {
+        guard !keys.isEmpty else { return }
         refreshID = UUID()
-        pendingReminders.removeValue(forKey: id)
+        center.removePendingNotificationRequests(withIdentifiers: Array(keys))
+        center.removeDeliveredNotifications(withIdentifiers: Array(keys))
     }
 
-    /// A successful route delete or wipe clears only the matching IDs. A
-    /// delayed save on the same route must not recreate a deleted reminder.
-    func cancel(_ ids: Set<UUID>) {
-        guard !AppDataWorkspace.shared.isDemo, !ids.isEmpty else { return }
+    func delete(_ reminder: RouteReminder, in library: TripLibrary) {
+        let workspace = AppDataWorkspace.shared.context
+        guard workspace.id == nil, library.isReady, saving == nil,
+              let item = items[reminder.id], item.routeID == reminder.routeID else { return }
+        removeRequests(item.requestIDs)
+        update(item, deleting: true, in: workspace)
+    }
+
+    func delivered(_ routeID: UUID) {
+        guard !AppDataWorkspace.shared.isDemo else { return }
         refreshID = UUID()
-        if let saving, ids.contains(saving) { invalidated = true }
-        let keys = ids.map(RouteReminder.identifier(for:))
-        center.removePendingNotificationRequests(withIdentifiers: keys)
-        center.removeDeliveredNotifications(withIdentifiers: keys)
-        if let tap = SessionNotificationNavigation.shared.pendingRouteReminder, ids.contains(tap) {
+        items = items.filter { _, item in
+            item.routeID != routeID || !item.isEnabled || !item.weekdays.isEmpty || item.date > Date()
+        }
+    }
+
+    func cancel(_ ids: Set<UUID>) { cancel(ids, all: false) }
+    func clearLibrary(_ ids: Set<UUID>) { cancel(ids, all: true) }
+
+    /// Also scan iOS for requests delivered while asleep or before the first
+    /// refresh, including a reset when the routes document could not load.
+    private func cancel(_ ids: Set<UUID>, all: Bool) {
+        let workspace = AppDataWorkspace.shared.context
+        guard workspace.id == nil, all || !ids.isEmpty else { return }
+        func matches(_ id: UUID) -> Bool { all || ids.contains(id) }
+        refreshID = UUID()
+        if let saving, matches(saving) { invalidated = true }
+        if let tap = SessionNotificationNavigation.shared.pendingRouteReminder, matches(tap) {
             SessionNotificationNavigation.shared.pendingRouteReminder = nil
         }
-        pendingReminders = pendingReminders.filter { !ids.contains($0.key) }
-    }
-
-    func clearLibrary(_ ids: Set<UUID>) {
-        guard !AppDataWorkspace.shared.isDemo else { return }
-        var all = ids.union(pendingReminders.keys)
-        if let saving { all.insert(saving) }
-        if let tap = SessionNotificationNavigation.shared.pendingRouteReminder { all.insert(tap) }
-        cancel(all)
-        // A reset can run before the routes file has loaded, or when damaged.
-        // Remove orphaned system requests without touching session check-ins.
-        let generation = AppDataWorkspace.shared.context.generation
+        let removed = items.values.filter { matches($0.routeID) }
+        removeRequests(Set(removed.flatMap(\.requestIDs)))
+        items = items.filter { !matches($0.value.routeID) }
+        writePaused(paused(in: workspace).filter { !matches($0.routeID) }, in: workspace)
+        clearing.formUnion(ids)
+        if all { clearingAll = true }
         Task { @MainActor in
+            defer {
+                clearing.subtract(ids)
+                if all { clearingAll = false }
+            }
             let pending = await center.pendingNotificationRequests()
             let delivered = await center.deliveredNotifications()
-            guard generation == AppDataWorkspace.shared.context.generation else { return }
-            let orphans = (pending + delivered.map(\.request)).compactMap { RouteReminder.routeID(in: $0.identifier) }
-            cancel(Set(orphans.filter { pendingReminders[$0] == nil && saving != $0 }))
+            guard workspace.generation == AppDataWorkspace.shared.context.generation else { return }
+            let known = Set(items.values.flatMap(\.requestIDs))
+            let keys = (pending + delivered.map(\.request)).compactMap { request -> String? in
+                guard let routeID = RouteReminder.routeID(in: request.identifier),
+                      matches(routeID), routeID != saving, !known.contains(request.identifier) else { return nil }
+                return request.identifier
+            }
+            removeRequests(Set(keys))
         }
     }
 }

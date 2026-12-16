@@ -73,12 +73,12 @@ struct DriveSpeedPicker: View {
     @Binding var manual: Bool
 
     var body: some View {
-        Picker("Drive speed", selection: $manual) {
-            Text("Road limits").tag(false)
-            Text("Manual").tag(true)
-        }
-        .pickerStyle(.segmented)
-        .accessibilityIdentifier("movement.driveSpeedMode")
+        Toggle("Follow mapped limits", isOn: Binding(get: { !manual }, set: { manual = !$0 }))
+            .font(.subheadline.weight(.medium))
+            .tint(ElsepinTheme.accent)
+            .frame(minHeight: 44)
+            .accessibilityIdentifier("movement.driveSpeedMode")
+            .accessibilityHint("When off, your target replaces road limits and custom speeds for every driving section.")
     }
 }
 
@@ -98,10 +98,26 @@ struct MovementSpeedControl: View {
         }
     }
 
+    private func trafficLevel(_ name: String) -> some View {
+        Text("\(name) traffic").font(.subheadline).fixedSize(horizontal: true, vertical: false)
+    }
+
+    private var turnOffTraffic: some View {
+        Button("Turn off traffic") { session.disableTraffic() }
+            .buttonStyle(.bordered)
+            .controlSize(.large)
+            .font(.subheadline.weight(.semibold))
+            .disabled(!session.canEditRouteMovement)
+            .accessibilityLabel("Turn off simulated traffic")
+    }
+
     private func driveSpeedDetail(at metres: Double, manual: Bool) -> String {
         let limit = session.activeRoute?.roadLimits?.limit(at: metres)
         let mapped = limit.map { preferences.speedUnit.formatted(mph: SpeedConversion.mph(metresPerSecond: $0)) }
-        if manual { return "Manual speed on all driving sections." }
+        if manual { return "Your target applies to every driving section." }
+        if let mph = session.activeRoute?.appliedRoadLimits?.stretchMPH(at: metres) {
+            return "This stretch uses \(preferences.speedUnit.formatted(mph: mph)). Your target applies elsewhere."
+        }
         guard let mapped, let limit else { return "No limit here. Using your target." }
         return DriveSpeedSummary.capsTarget(session.speedMPH(for: .drive), limit: limit)
             ? "Limited to \(mapped) here." : "Road limit here · \(mapped)"
@@ -112,24 +128,33 @@ struct MovementSpeedControl: View {
         let usualSpeed = preferences.speedUnit.formatted(mph: session.usualSpeedMPH(for: mode))
         let manual = mode == .drive && session.activeRoute?.manualDriveMPH != nil
         VStack(alignment: .leading, spacing: 8) {
+            TargetSpeedControl(mph: Binding(get: { session.speedMPH(for: mode) }, set: changeTarget), mode: mode)
             if mode == .drive, let route = session.activeRoute, route.roadLimits?.zones.isEmpty == false {
+                Divider()
                 DriveSpeedPicker(manual: Binding(get: { manual }, set: { enabled in
                     session.setManualDriveMPH(enabled ? session.speedMPH(for: .drive) : nil, routeID: route.id)
                 }))
                 .disabled(!session.canEditRouteMovement || !session.routeActive)
             }
-            TargetSpeedControl(mph: Binding(get: { session.speedMPH(for: mode) }, set: changeTarget), mode: mode)
             if mode == .drive, let trip = session.journey {
                 Text(driveSpeedDetail(at: trip.travelledMetres, manual: manual))
                     .font(.footnote).foregroundStyle(.secondary)
                     .accessibilityIdentifier("movement.driveSpeedStatus")
+            }
+            if let traffic = session.activeRoute?.traffic, session.journey != nil {
+                Divider()
+                ViewThatFits(in: .horizontal) {
+                    HStack { trafficLevel(traffic.pace.level.title); Spacer(); turnOffTraffic }
+                    VStack(alignment: .leading) { trafficLevel(traffic.pace.level.title); turnOffTraffic }
+                }
             }
             HStack {
                 Button {
                     changeTarget(session.usualSpeedMPH(for: mode))
                 } label: {
                     Label("Reset to \(usualSpeed)", systemImage: "arrow.counterclockwise")
-                        .font(.subheadline.weight(.medium)).frame(minHeight: 48)
+                        .font(.subheadline.weight(.medium)).padding(.horizontal, 12).frame(minHeight: 48)
+                        .background(ElsepinTheme.accent.opacity(0.09), in: RoundedRectangle(cornerRadius: 12))
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.borderless)
@@ -140,17 +165,7 @@ struct MovementSpeedControl: View {
                 Spacer()
             }
             if session.journey != nil {
-                if let traffic = session.activeRoute?.traffic {
-                    HStack {
-                        Text("\(traffic.pace.level.title) · Simulated traffic").font(.subheadline)
-                        Spacer()
-                        Button("Turn off") { session.disableTraffic() }
-                            .buttonStyle(.borderless).frame(minHeight: 44)
-                            .disabled(!session.canEditRouteMovement)
-                            .accessibilityLabel("Turn off simulated traffic")
-                    }
-                }
-                DisclosureGroup("Movement details", isExpanded: $showMotionOptions) {
+                DisclosureGroup("More options", isExpanded: $showMotionOptions) {
                     VStack(alignment: .leading, spacing: 8) {
                         if session.activeRoute?.traffic == nil {
                             Toggle("Smooth route movement", isOn: Binding(get: { session.currentSmoothMovement },

@@ -1339,7 +1339,8 @@ final class SpoofSession: ObservableObject {
                 let limits = travelMode == .drive ? activeRoute?.appliedRoadLimits : nil
                 let pace = travelMode == .drive ? activeRoute?.traffic?.pace : nil
                 let smoothStep = currentSmoothMovement || pace != nil
-                let cruiseBeforeWait = cruiseSpeed(for: travelMode)
+                let baseSpeed = cruiseSpeed(for: travelMode)
+                let cruiseBeforeWait = limits?.cruise(at: progress.travelledMetres, fallback: baseSpeed) ?? baseSpeed
                 let step = clock.routeStep(now: ProcessInfo.processInfo.systemUptime, track: plan.track,
                     from: progress.travelledMetres,
                     cruise: min(cruiseBeforeWait, limits?.limit(at: progress.travelledMetres) ?? cruiseBeforeWait),
@@ -1361,14 +1362,15 @@ final class SpoofSession: ObservableObject {
                 let routeStops = activeRoute?.playbackStops ?? plan.playbackStops
                 let sections = routeSectionSettingsEnabled ? (activeRoute?.movementSections ?? plan.movementSections) : []
                 let sectionEnd = RouteTravelSection.movementEnd(in: sections, at: current.travelledMetres, length: plan.track.length)
-                let cruise = cruiseSpeed(for: travelMode)
+                let planned = cruiseSpeed(for: travelMode)
+                let cruise = limits?.cruise(at: current.travelledMetres, fallback: planned) ?? planned
                 let nextBoundary = stopProgress.nextMovementBoundary(in: routeStops)
                 let stopAt = min(nextBoundary?.metres ?? plan.track.length, sectionEnd)
                 let dispatchAt = ProcessInfo.processInfo.systemUptime
                 let elapsed = clock.advance(now: dispatchAt)
                 if smoothStep, motion == nil { motion = RouteMotion(track: plan.track) }
                 let desired = smoothStep
-                    ? motion?.target(cruise: cruise, position: current.travelledMetres, stopAt: stopAt, mode: travelMode,
+                    ? motion?.target(cruise: planned, position: current.travelledMetres, stopAt: stopAt, mode: travelMode,
                                      speed: motionSpeed, seconds: elapsed, limits: limits, pace: pace) ?? cruise
                     : min(cruise, limits?.limit(at: current.travelledMetres) ?? cruise)
                 let movement = RouteMotion.step(speed: motionSpeed, target: desired,

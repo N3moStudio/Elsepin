@@ -6,8 +6,8 @@ final class DoctorUITests: XCTestCase {
 
     override func setUpWithError() throws { continueAfterFailure = false }
 
-    private func launch(_ scenario: String) {
-        app.launchArguments = ["--elsepin-ui-test", "--stop-wifi", "--guided-capture"]
+    private func launch(_ scenario: String, flags: [String] = []) {
+        app.launchArguments = ["--elsepin-ui-test", "--stop-wifi", "--guided-capture"] + flags
         app.launchEnvironment["ELSEPIN_TEST_SCENARIO"] = scenario
         app.launch()
         let spring = XCUIApplication(bundleIdentifier: "com.apple.springboard")
@@ -16,6 +16,27 @@ final class DoctorUITests: XCTestCase {
             if button.exists && button.isHittable { button.tap() }
         }
         XCTAssertTrue(app.tabBars.buttons["Settings"].waitForExistence(timeout: 18))
+    }
+
+    private func ready(_ button: XCUIElement, timeout: TimeInterval = 12, checkSize: Bool = true) {
+        let available = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "exists == true AND enabled == true AND hittable == true"),
+            object: button)
+        XCTAssertEqual(XCTWaiter.wait(for: [available], timeout: timeout), .completed)
+        if checkSize {
+            XCTAssertTrue(app.frame.contains(button.frame))
+            XCTAssertGreaterThanOrEqual(button.frame.height, 44)
+        }
+    }
+
+    private func hold(simple: Bool = false, flags: [String] = []) {
+        launch("hold-relaunch", flags: flags + (simple ? ["--tour-simple"] : []))
+        let teleport = app.buttons[simple ? "simple.teleport" : "Teleport"]
+        ready(teleport)
+        teleport.tap()
+        let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons["Allow"]
+        if allow.waitForExistence(timeout: 2) { allow.tap() }
+        XCTAssertTrue(app.staticTexts["Holding location"].waitForExistence(timeout: 10))
     }
 
     private func capture(_ name: String) {
@@ -28,6 +49,12 @@ final class DoctorUITests: XCTestCase {
     private func openDoctor() {
         let button = app.buttons["connection.doctor"]
         XCTAssertTrue(button.waitForExistence(timeout: 8))
+        // A map status tap opens a half-height sheet. Expand it to check the
+        // entire action row, including the trailing part of the Stop button.
+        let details = app.navigationBars["Connection details"]
+        if details.exists && details.frame.minY > app.frame.height * 0.3 {
+            details.swipeUp()
+        }
         button.tap()
         XCTAssertTrue(app.navigationBars["Connection Doctor"].waitForExistence(timeout: 8))
     }
@@ -59,16 +86,22 @@ final class DoctorUITests: XCTestCase {
     }
 
     func testDoctorShowsLastAcceptedUpdateOnRelaunch() {
-        launch("hold-relaunch")
-        let teleport = app.buttons["Teleport"]
-        XCTAssertTrue(teleport.waitForExistence(timeout: 10))
-        teleport.tap()
-        XCTAssertTrue(app.staticTexts["Holding location"].waitForExistence(timeout: 10))
+        hold()
         app.terminate()
-        app.launchArguments.append("--preserve-everyday-test-data")
-        app.launch()
+        launch("hold-relaunch", flags: ["--preserve-everyday-test-data"])
         let status = app.buttons["map.connectionStatus"]
         XCTAssertTrue(status.waitForExistence(timeout: 12))
+        XCTAssertEqual(status.label, "Last location unverified")
+        XCTAssertFalse(app.staticTexts["Holding location"].exists)
+        let retry = app.buttons["Retry connection"]
+        ready(retry)
+        ready(app.buttons["session.stop"])
+        capture("doctor-02-interrupted-map")
+        retry.tap()
+        let review = app.alerts["Reconnect here?"]
+        XCTAssertTrue(review.waitForExistence(timeout: 6))
+        review.buttons["Cancel"].tap()
+        XCTAssertTrue(review.waitForNonExistence(timeout: 6))
         XCTAssertEqual(status.label, "Last location unverified")
         status.tap()
         openDoctor()
@@ -76,6 +109,118 @@ final class DoctorUITests: XCTestCase {
         XCTAssertTrue(all["doctor.lastAccepted"].firstMatch.waitForExistence(timeout: 8))
         XCTAssertEqual(all["doctor.session"].firstMatch.label, "Session interrupted")
         XCTAssertFalse(app.buttons["doctor.check"].exists)
+        let stop = app.buttons["doctor.stop"]
+        ready(app.buttons["doctor.retryConnection"])
+        ready(stop)
         capture("doctor-02-interrupted")
+        stop.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+        let confirm = app.alerts["Stop spoofing?"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 6))
+        confirm.buttons["Cancel"].tap()
+        ready(stop)
+        XCTAssertEqual(all["doctor.session"].firstMatch.label, "Session interrupted")
+    }
+
+    func testPendingClearAndRetryStayOnMap() {
+        hold(simple: true, flags: ["--wait-clear", "--fail-clear"])
+        let stop = app.buttons["session.stop"]
+        ready(stop)
+        stop.tap()
+        let confirm = app.alerts["Stop spoofing?"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 6))
+        confirm.buttons["Stop spoofing"].tap()
+        XCTAssertTrue(app.staticTexts["map.clearPending"].waitForExistence(timeout: 5))
+        let retry = app.buttons["map.retryClear"]
+        let details = app.buttons["map.clearDetails"]
+        XCTAssertFalse(retry.exists)
+        XCTAssertFalse(app.buttons["Retry connection"].exists)
+        ready(details)
+        capture("doctor-03-clear-pending-map")
+        ready(retry, timeout: 15)
+        XCTAssertFalse(stop.exists)
+        let status = app.buttons["map.connectionStatus"]
+        XCTAssertEqual(status.label, "Location may still be simulated")
+        capture("doctor-04-clear-retry-map")
+        details.tap()
+        openDoctor()
+        let session = app.descendants(matching: .any)["doctor.session"].firstMatch
+        let doctorRetry = app.buttons["doctor.retryClear"]
+        ready(doctorRetry)
+        XCTAssertEqual(session.label, "Clear unconfirmed")
+        XCTAssertFalse(app.buttons["doctor.check"].exists)
+        XCTAssertFalse(app.buttons["doctor.retryConnection"].exists)
+        capture("doctor-05-clear-retry")
+        doctorRetry.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+        XCTAssertTrue(doctorRetry.waitForNonExistence(timeout: 5))
+        XCTAssertEqual(session.label, "Waiting for clear confirmation")
+        capture("doctor-06-clear-pending")
+        ready(doctorRetry, timeout: 15)
+        XCTAssertEqual(session.label, "Clear unconfirmed")
+
+        // The previous clear is still unresolved. This launch allows a reply
+        // but supplies no fresh device reading.
+        app.terminate()
+        launch("hold-relaunch", flags: ["--preserve-everyday-test-data"])
+        ready(retry)
+        retry.tap()
+        let accepted = app.buttons.matching(NSPredicate(
+            format: "identifier == 'map.connectionStatus' AND label == 'Clear request accepted'")).firstMatch
+        XCTAssertTrue(accepted.waitForExistence(timeout: 6))
+        XCTAssertFalse(retry.exists)
+        status.tap()
+        openDoctor()
+        XCTAssertTrue(session.waitForExistence(timeout: 6))
+        XCTAssertEqual(session.label, "Clear request accepted")
+        XCTAssertFalse(doctorRetry.exists)
+        capture("doctor-07-clear-accepted")
+    }
+
+    func testInterruptedRouteWaitsForReview() {
+        launch("route-directions-demo")
+        let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons["Allow"]
+        if allow.waitForExistence(timeout: 3) { allow.tap() }
+        let start = app.buttons["validation.start"]
+        ready(start, checkSize: false)
+        start.tap()
+        XCTAssertTrue(app.staticTexts["Following route"].waitForExistence(timeout: 12))
+        app.buttons["session.pause"].tap()
+        let resume = app.buttons.matching(NSPredicate(
+            format: "identifier == 'session.pause' AND label == 'Resume'")).firstMatch
+        ready(resume)
+        app.terminate()
+
+        // The hold-relaunch fixture preserves the interrupted route's sandbox
+        // and does not add a validation start control over the recovered map.
+        launch("hold-relaunch", flags: ["--preserve-everyday-test-data"])
+        let review = app.buttons["map.reviewRoute"]
+        let discard = app.buttons["map.discardRecovery"]
+        let stop = app.buttons["session.stop"]
+        ready(review)
+        ready(discard)
+        ready(stop)
+        XCTAssertTrue(app.staticTexts["map.interruptedRoute"].exists)
+        XCTAssertFalse(app.buttons["Retry connection"].exists)
+        XCTAssertFalse(app.buttons["session.pause"].exists)
+        capture("doctor-08-interrupted-route-map")
+        review.tap()
+        let screen = app.navigationBars["Trip recovery"]
+        XCTAssertTrue(screen.waitForExistence(timeout: 8))
+        let resumeTrip = app.buttons["recovery.resume"]
+        if !resumeTrip.waitForExistence(timeout: 3) || !resumeTrip.isHittable {
+            app.collectionViews.firstMatch.swipeUp()
+        }
+        XCTAssertTrue(resumeTrip.waitForExistence(timeout: 6))
+        capture("doctor-09-route-review")
+        screen.buttons["Done"].tap()
+        ready(discard)
+        discard.tap()
+        let cancel = app.buttons["Cancel"].firstMatch
+        XCTAssertTrue(cancel.waitForExistence(timeout: 6))
+        capture("doctor-10-confirm-discard")
+        cancel.tap()
+        ready(review)
+        ready(stop)
+        XCTAssertFalse(app.buttons["session.pause"].exists)
+        XCTAssertFalse(app.staticTexts["Following route"].exists)
     }
 }

@@ -1,16 +1,20 @@
 import Foundation
 
-/// A one-time, device-local invitation to review a route. The request carries
-/// only its opaque route ID and timing. Place names never reach the Lock Screen.
-struct RouteReminder: Identifiable, Equatable, Sendable {
+/// Timing and opaque IDs only. No place names, locations or movement actions.
+struct RouteReminder: Identifiable, Equatable, Codable, Sendable {
     static let prefix = "elsepin.route.reminder."
     static let title = "Route reminder"
     static let message = "Open Elsepin to check your connection and review your saved route."
     let id: UUID
+    let routeID: UUID
     let date: Date
     let arrival: Arrival?
+    /// Empty means once. For Arrive by, weekdays refer to the arrival.
+    let weekdays: Set<Int>
+    private let targetMinute: Int
+    var isEnabled = true
 
-    struct Arrival: Equatable, Sendable {
+    struct Arrival: Equatable, Codable, Sendable {
         static let preparationRange = 0...120
         let date: Date
         let preparationMinutes: Int
@@ -21,8 +25,7 @@ struct RouteReminder: Identifiable, Equatable, Sendable {
             self.preparationMinutes = preparationMinutes
         }
 
-        // Restoring these two numbers from the pending request lets the editor
-        // recalculate against the latest saved trip without a second data store.
+        // Original one-time calendar requests stored just these two fields.
         var metadata: [AnyHashable: Any] {
             ["arriveBy": date.timeIntervalSince1970, "preparationMinutes": preparationMinutes]
         }
@@ -54,38 +57,93 @@ struct RouteReminder: Identifiable, Equatable, Sendable {
         return total.isFinite && total > 0 ? total : nil
     }
 
-    var identifier: String { Self.identifier(for: id) }
+    /// Keep the original single-ID format for existing reminders. Each new
+    /// reminder gets its own ID, with a suffix for each weekly trigger.
+    var identifier: String {
+        Self.identifier(for: routeID) + (id == routeID ? "" : "." + id.uuidString)
+    }
     static func identifier(for id: UUID) -> String { prefix + id.uuidString }
+
     static func routeID(in identifier: String) -> UUID? {
         guard identifier.hasPrefix(prefix) else { return nil }
-        return UUID(uuidString: String(identifier.dropFirst(prefix.count)))
+        let parts = identifier.dropFirst(prefix.count).split(separator: ".", omittingEmptySubsequences: false)
+        guard (1...3).contains(parts.count), let route = UUID(uuidString: String(parts[0])) else { return nil }
+        if parts.count == 1 { return route }
+        if parts.count == 2, UUID(uuidString: String(parts[1])) != nil { return route }
+        if parts.count == 3, UUID(uuidString: String(parts[1])) == nil { return nil }
+        guard let last = parts.last, last.count == 1, let day = Int(last), (1...7).contains(day) else { return nil }
+        return route
     }
 
-    /// Leave room for up to ten session check-ins, the time limit,
-    /// a connection warning and a pairing notification on the same phone.
+    /// One repeating request per chosen weekday, or one daily request for all seven.
+    /// Shift the weekday as well as the clock for arrivals near midnight. Keep
+    /// local wall times through DST and travel. One-shots remain absolute dates.
+    var weeklyTriggers: [String: DateComponents] {
+        guard !weekdays.isEmpty else { return [:] }
+        let lead = arrival.map { Int($0.date.timeIntervalSince(date) / 60) } ?? 0
+        let minute = (targetMinute - lead % 10080 + 10080) % 10080
+        var components = DateComponents(hour: minute % 1440 / 60, minute: minute % 60)
+        if weekdays.count == 7 { return [identifier: components] }
+        var triggers: [String: DateComponents] = [:]
+        for day in weekdays {
+            components.weekday = (day - 1 + minute / 1440) % 7 + 1
+            triggers[identifier + ".\(day)"] = components
+        }
+        return triggers
+    }
+
+    var requestIDs: Set<String> {
+        weekdays.isEmpty ? [identifier] : Set(weeklyTriggers.keys)
+    }
+
+    func nextDate(after now: Date, calendar: Calendar = .current) -> Date? {
+        guard isEnabled else { return nil }
+        if weekdays.isEmpty { return date > now ? date : nil }
+        return weeklyTriggers.values.compactMap {
+            calendar.nextDate(after: now, matching: $0, matchingPolicy: .nextTime)
+        }.min()
+    }
+
+    func targetDate(calendar: Calendar = .current) -> Date {
+        let target = arrival?.date ?? date
+        guard !weekdays.isEmpty else { return target }
+        return calendar.date(bySettingHour: targetMinute / 60, minute: targetMinute % 60, second: 0, of: target) ?? target
+    }
+
+    /// Reserve room for session alerts. A replacement may reuse its own slots,
+    /// never the slots belonging to another reminder on the same route.
     static let pendingBudget = 64 - 13
-    static func canSchedule(_ id: UUID, among pending: [String]) -> Bool {
-        if pending.contains(identifier(for: id)) { return true }
-        return pending.lazy.filter { routeID(in: $0) != nil }.count < pendingBudget
-            && pending.count < 64
+    static func canSchedule(_ requests: Set<String>, replacing old: Set<String>, among pending: [String]) -> Bool {
+        let current = Set(pending)
+        let final = current.subtracting(old).union(requests)
+        return final.lazy.filter { routeID(in: $0) != nil }.count <= pendingBudget
+            && current.union(requests).count <= 64
     }
 
     private static func minute(_ date: Date) -> Date {
         Date(timeIntervalSince1970: floor(date.timeIntervalSince1970 / 60) * 60)
     }
 
-    /// DatePicker edits minutes. Do not silently roll an expired time into tomorrow.
-    init?(id: UUID, selected: Date, now: Date, arrival: Arrival? = nil) {
+    /// Never roll an expired one-shot into tomorrow. A weekly choice is a
+    /// time of day and may already have passed this week.
+    init?(id: UUID, routeID: UUID? = nil, selected: Date, now: Date, arrival: Arrival? = nil,
+          weekdays: Set<Int> = [], calendar: Calendar = .current) {
         let minute = Self.minute(selected)
-        guard minute.timeIntervalSince1970.isFinite, minute > now else { return nil }
+        guard minute.timeIntervalSince1970.isFinite, !weekdays.isEmpty || minute > now,
+              weekdays.allSatisfy({ (1...7).contains($0) }) else { return nil }
         self.id = id
+        self.routeID = routeID ?? id
         date = minute
         self.arrival = arrival
+        self.weekdays = weekdays
+        let target = arrival?.date ?? minute
+        targetMinute = calendar.component(.hour, from: target) * 60 + calendar.component(.minute, from: target)
     }
 
-    init?(id: UUID, arrival: Arrival, duration: TimeInterval, now: Date) {
+    init?(id: UUID, routeID: UUID? = nil, arrival: Arrival, duration: TimeInterval, now: Date,
+          weekdays: Set<Int> = [], calendar: Calendar = .current) {
         guard let date = arrival.reminderDate(duration: duration) else { return nil }
-        self.init(id: id, selected: date, now: now, arrival: arrival)
+        self.init(id: id, routeID: routeID, selected: date, now: now, arrival: arrival, weekdays: weekdays, calendar: calendar)
     }
 
     static func suggestedDate(after now: Date, minutes: Int = 15) -> Date {

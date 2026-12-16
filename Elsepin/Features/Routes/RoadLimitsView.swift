@@ -1,3 +1,4 @@
+import MapKit
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -38,7 +39,7 @@ struct RoadLimitsView: View {
                                 .equatable().frame(height: 7).clipShape(Capsule())
                             let missing = max(0, length - profile.coveredMetres)
                             if missing > 0.001 {
-                                Text("\(distance(missing)) without limits · Using your target")
+                                Text("\(distance(missing)) without mapped limits")
                                     .font(.footnote).foregroundStyle(.secondary)
                                     .accessibilityIdentifier("roadLimits.gap")
                             } else {
@@ -66,16 +67,22 @@ struct RoadLimitsView: View {
                                 } else { planner.draftSpeedMPH = target }
                             }), mode: .drive)
                         if route.manualDriveMPH != nil {
-                            Text("Manual speed replaces limits on all driving sections.")
+                            Text("Manual speed replaces mapped limits and stretch speeds on all driving sections.")
                                 .font(.footnote).foregroundStyle(.secondary)
                         } else if !route.travelSections.isEmpty {
-                            Text("Sections with custom speeds keep them.")
+                            Text("Section speeds apply unless you set a stretch speed. Lower mapped limits still apply.")
                                 .font(.footnote).foregroundStyle(.secondary)
                         } else if profile != nil {
                             Text("Lower mapped limits apply.").font(.footnote).foregroundStyle(.secondary)
                         }
                     }.padding(.vertical, 3)
                 }.elsepinSettingsRows()
+
+                if let profile = route.appliedRoadLimits, !profile.zones.isEmpty, length - profile.coveredMetres > 0.001 {
+                    MissingStretches(route: route, profile: profile, target: planner.draftSpeedMPH,
+                                     unit: preferences.speedUnit)
+                        .disabled(request != nil)
+                }
 
                 Section {
                     if let profile {
@@ -227,6 +234,188 @@ struct CoverageBar: View, Equatable {
     }
 }
 
+private extension RoadSpeedProfile.Span {
+    func distanceRange(_ unit: SpeedUnit) -> String {
+        let metric = unit == .kilometersPerHour
+        let scale = metric ? 1000.0 : 1609.344
+        let format = end - start < scale / 100 ? "%.3f – %.3f" : "%.2f – %.2f"
+        return String(format: format, start / scale, end / scale) + (metric ? " km" : " mi")
+    }
+
+    func drivingSections(in route: PlannedRoute) -> [RouteTravelSection] {
+        route.travelSections.filter { $0.mode == .drive && $0.startMetres < end && $0.endMetres > start }
+    }
+}
+
+private struct MissingStretches: View {
+    let route: PlannedRoute
+    let profile: RoadSpeedProfile
+    let target: Double
+    let unit: SpeedUnit
+    @State private var stretches: [RoadSpeedProfile.Span] = []
+    @State private var expanded = false
+
+    var body: some View {
+        Section {
+            ForEach(stretches.indices.prefix(expanded ? stretches.count : 4), id: \.self) { index in
+                let stretch = stretches[index]
+                let mph = profile.stretchMPH(at: stretch.start)
+                NavigationLink {
+                    StretchEditor(routeID: route.id, stretches: stretches, index: index, mph: mph)
+                } label: {
+                    let speeds = stretch.drivingSections(in: route).map(\.speedMPH)
+                    let varies = mph == nil && speeds.contains { $0 != speeds.first }
+                    LabeledContent {
+                        Text(varies ? "Section speeds" : unit.formatted(mph: mph ?? speeds.first ?? target))
+                            .fontWeight(mph == nil ? .regular : .semibold)
+                    } label: {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(stretch.distanceRange(unit))
+                            Text(mph == nil ? "Default" : "Custom")
+                                .elsepinSupportingText(.caption)
+                        }
+                    }
+                    .font(.subheadline).monospacedDigit()
+                    .frame(minHeight: 44).contentShape(Rectangle())
+                }
+                .accessibilityIdentifier("roadLimits.stretch.\(index)")
+            }
+            if stretches.count > 4 {
+                Button(expanded ? "Show fewer stretches" : "Show all \(stretches.count) stretches") { expanded.toggle() }
+            }
+        } header: {
+            if !stretches.isEmpty { Text("Stretches without limits") }
+        } footer: {
+            if !stretches.isEmpty {
+                Text("Distances are from the start. Tap a stretch to set its driving speed for this plan only.")
+            }
+        }
+        .elsepinSettingsRows()
+        .onChange(of: profile.id, initial: true) { _, _ in
+            stretches = profile.missingStretches(length: route.track.length).filter {
+                route.travelSections.isEmpty || !$0.drivingSections(in: route).isEmpty
+            }
+        }
+    }
+}
+
+private struct StretchEditor: View {
+    @EnvironmentObject private var planner: RoutePlanner
+    @EnvironmentObject private var library: TripLibrary
+    @EnvironmentObject private var preferences: SessionPreferences
+    @Environment(\.dismiss) private var dismiss
+    let routeID: UUID
+    let stretches: [RoadSpeedProfile.Span]
+    @State var index: Int
+    @State var mph: Double?
+
+    var body: some View {
+        ScrollView {
+            if let route = planner.selectedRoute, route.id == routeID, library.isCurrentWorkspace,
+               let profile = route.appliedRoadLimits, stretches.indices.contains(index) {
+                let stretch = stretches[index]
+                let unit = preferences.speedUnit
+                let speeds = stretch.drivingSections(in: route).map(\.speedMPH)
+                let fallback = speeds.first ?? planner.draftSpeedMPH
+                let varies = speeds.contains { $0 != fallback }
+                VStack(alignment: .leading, spacing: 16) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Stretch \(index + 1) of \(stretches.count)").elsepinSupportingText(.subheadline)
+                            .accessibilityIdentifier("roadLimits.stretchNumber")
+                        Text("\(stretch.distanceRange(unit)) from start")
+                            .elsepinTitle(.headline).monospacedDigit()
+                    }
+                    StretchMap(route: route, stretch: stretch)
+                        .id(stretch.start)
+                        .frame(height: 276)
+                        .clipShape(RoundedRectangle(cornerRadius: 18))
+                        .accessibilityLabel("Selected stretch, \(stretch.distanceRange(unit)) from start")
+                    ElsepinSettingsCard {
+                        VStack(alignment: .leading, spacing: 6) {
+                            TargetSpeedControl(mph: Binding(get: { mph ?? fallback }, set: { mph = $0 }), mode: .drive)
+                            Divider()
+                            Button { mph = nil } label: {
+                                Label(varies ? "Use section speeds" : "Use default · \(unit.formatted(mph: fallback))",
+                                      systemImage: "arrow.counterclockwise")
+                                    .font(.subheadline.weight(.medium))
+                            }
+                            .buttonStyle(ElsepinActionStyle(kind: .row))
+                            .disabled(mph == nil)
+                            .accessibilityIdentifier("roadLimits.stretchReset")
+                        }.padding(.horizontal).padding(.vertical, 10)
+                    }
+                    Text("This speed applies only while driving on the highlighted stretch.")
+                        .elsepinSupportingText(.footnote)
+                    if index + 1 < stretches.count {
+                        Button {
+                            planner.setStretchMPH(mph, for: stretch, routeID: routeID, profileID: profile.id)
+                            index += 1
+                            mph = profile.stretchMPH(at: stretches[index].start)
+                        } label: {
+                            Text("Next").frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(ElsepinActionStyle())
+                        .accessibilityIdentifier("roadLimits.stretchNext")
+                    }
+                }
+                .padding()
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Done") {
+                            planner.setStretchMPH(mph, for: stretch, routeID: routeID, profileID: profile.id)
+                            dismiss()
+                        }
+                    }
+                }
+            } else {
+                Text("The plan changed. Return to Road limits to review it.").padding()
+            }
+        }
+        .elsepinScreen().tint(ElsepinTheme.accent)
+        .navigationTitle("Stretch speed").navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+private struct StretchMap: View {
+    let route: PlannedRoute
+    let stretch: RoadSpeedProfile.Span
+    @State private var highlight: MKPolyline?
+
+    var body: some View {
+        Group {
+            if let highlight {
+                let bounds = highlight.boundingMapRect
+                let padding = max(50 / MKMetersPerMapPointAtLatitude(highlight.coordinate.latitude),
+                                  max(bounds.width, bounds.height) * 0.22)
+                PreparedRouteMap(route: route) { line in
+                    Map(initialPosition: .rect(bounds.insetBy(dx: -padding, dy: -padding)), interactionModes: [.pan, .zoom]) {
+                        if let line { MapPolyline(line).stroke(.secondary, lineWidth: 4) }
+                        MapPolyline(highlight).stroke(ElsepinTheme.onAccent, lineWidth: 10)
+                        MapPolyline(highlight).stroke(ElsepinTheme.accent, lineWidth: 6)
+                    }
+                }
+                .mapStyle(.standard(elevation: .flat)).mapControlVisibility(.hidden)
+            } else {
+                ProgressView().frame(maxWidth: .infinity)
+            }
+        }
+        .task {
+            guard highlight == nil else { return }
+            let track = route.track
+            let points = await Task.detached(priority: .userInitiated) { [stretch] in
+                let first = track.firstVertex(after: stretch.start)
+                let last = track.firstVertex(after: stretch.end)
+                var points = [track.point(at: stretch.start)]
+                for i in first..<last where track.cumulative[i] < stretch.end { points.append(track.points[i]) }
+                points.append(track.point(at: stretch.end))
+                return points.map(\.coordinate)
+            }.value
+            guard !Task.isCancelled else { return }
+            highlight = MKPolyline(coordinates: points, count: points.count)
+        }
+    }
+}
+
 private struct RoadLimitDistances: View {
     let profile: RoadSpeedProfile
     let length: Double
@@ -239,22 +428,22 @@ private struct RoadLimitDistances: View {
     var body: some View {
         Section {
             ForEach(spans.prefix(expanded ? spans.count : 5), id: \.start) { span in
-                let metric = unit == .kilometersPerHour
-                let scale = metric ? 1000.0 : 1609.344
+                let stretch = profile.stretchMPH(at: span.start)
                 HStack {
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(String(format: metric ? "%.2f – %.2f km" : "%.2f – %.2f mi", span.start / scale, span.end / scale))
+                        Text(span.distanceRange(unit))
                         if manual {
                             let mapped = span.metresPerSecond.map { unit.formatted(mph: SpeedConversion.mph(metresPerSecond: $0)) }
                             Text(mapped.map { "Mapped limit · \($0)" } ?? "No limit data")
                                 .font(.caption).foregroundStyle(.secondary)
                         } else if span.metresPerSecond == nil {
-                            Text("No limit data · Your target").font(.caption).foregroundStyle(.secondary)
+                            Text(stretch == nil ? "No limit data · Your target" : "No limit data · Stretch speed")
+                                .font(.caption).foregroundStyle(.secondary)
                                 .accessibilityIdentifier("roadLimits.gap")
                         }
                     }
                     Spacer()
-                    Text(unit.formatted(mph: manual ? target : span.metresPerSecond.map { $0 / 0.44704 } ?? target))
+                    Text(unit.formatted(mph: manual ? target : span.metresPerSecond.map { $0 / 0.44704 } ?? stretch ?? target))
                         .fontWeight(span.metresPerSecond == nil ? .semibold : .regular)
                 }.font(.subheadline).monospacedDigit()
             }
