@@ -19,7 +19,7 @@ on:
       simulator_runner:
         description: Simulator toolchain (production compilation always uses Xcode 27)
         type: choice
-        options: [xcode-27, macos-26]
+        options: [xcode-27, macos-26, macos-15]
         default: xcode-27
       simulator_runtime:
         description: Optional installed iOS version for a focused runtime comparison (for example 27.1)
@@ -155,6 +155,11 @@ jobs:
           sparse-checkout: |
             /*
             !/website/
+      - name: Select the iOS 26.2 simulator toolchain on macOS 15
+        if: inputs.simulator_runner == 'macos-15'
+        run: |
+          test -d /Applications/Xcode_26.3.app/Contents/Developer
+          echo "DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer" >> "$GITHUB_ENV"
       - name: Portable Swift regressions
         if: '!inputs.validate_device'
         run: swift test
@@ -365,7 +370,9 @@ jobs:
             test_selection+=("-only-testing:ElsepinValidationUITests/ElsepinFlowUITests/testFirstLaunchCanDeferSetupAndSaveASearchedPin")
             test_selection+=("-only-testing:ElsepinValidationUITests/SessionSafetyUITests/testReviewSafetyNotice")
           elif [[ "$UI_FOCUS" == wireguard ]]; then
-            test_selection+=("-only-testing:ElsepinValidationUITests/ElsepinFlowUITests/testWireGuardProfileExport")
+            for method in testWireGuardProfileExport testLocalVPNTunnelWithoutURLHandlerCanFinishSetup testDevelopmentTunnelSettingsHasOneProviderActionAndAdvancedAddress; do
+              test_selection+=("-only-testing:ElsepinValidationUITests/ElsepinFlowUITests/$method")
+            done
           elif [[ "$SIMULATOR_SUITE" == onboarding ]]; then
             for method in testFirstQuizAllowsMultipleSelectionsBeforeContinuing testFourthWelcomeAnswerLocksAcrossRelaunchUntilFreshInstallation; do
               test_selection+=("-only-testing:ElsepinValidationUITests/ElsepinFlowUITests/$method")
