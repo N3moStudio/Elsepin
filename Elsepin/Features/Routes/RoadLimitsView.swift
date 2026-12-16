@@ -12,6 +12,7 @@ struct RoadLimitsView: View {
     @State private var confirmRemoval = false
     @State private var notice: String?
     @State private var request: Request?
+    @State private var stretches: [RoadSpeedProfile.Span] = []
 
     let routeID: UUID
     private let files = RoadLimitFiles(workspace: AppDataWorkspace.shared.context)
@@ -53,12 +54,6 @@ struct RoadLimitsView: View {
                         }
                     }.padding(.vertical, 5)
                     VStack(alignment: .leading, spacing: 4) {
-                        if profile?.zones.isEmpty == false {
-                            DriveSpeedPicker(manual: Binding(get: { route.manualDriveMPH != nil }, set: { enabled in
-                                planner.setManualDriveMPH(enabled ? planner.draftSpeedMPH : nil, routeID: routeID)
-                            }))
-                            .padding(.bottom, 8)
-                        }
                         TargetSpeedControl(mph: Binding(
                             get: { route.manualDriveMPH ?? planner.draftSpeedMPH },
                             set: { target in
@@ -66,11 +61,18 @@ struct RoadLimitsView: View {
                                     planner.setManualDriveMPH(target, routeID: routeID)
                                 } else { planner.draftSpeedMPH = target }
                             }), mode: .drive)
+                        if profile?.zones.isEmpty == false {
+                            Divider()
+                            DriveSpeedPicker(manual: Binding(get: { route.manualDriveMPH != nil }, set: { enabled in
+                                planner.setManualDriveMPH(enabled ? planner.draftSpeedMPH : nil, routeID: routeID)
+                            }))
+                        }
                         if route.manualDriveMPH != nil {
-                            Text("Manual speed replaces mapped limits and stretch speeds on all driving sections.")
+                            Text("Your target replaces mapped limits and stretch speeds on all driving sections.")
                                 .font(.footnote).foregroundStyle(.secondary)
                         } else if !route.travelSections.isEmpty {
-                            Text("Section speeds apply unless you set a stretch speed. Lower mapped limits still apply.")
+                            Text(stretches.isEmpty ? "Sections with custom speeds keep them." :
+                                "Section speeds apply unless you set a stretch speed. Lower mapped limits still apply.")
                                 .font(.footnote).foregroundStyle(.secondary)
                         } else if profile != nil {
                             Text("Lower mapped limits apply.").font(.footnote).foregroundStyle(.secondary)
@@ -78,9 +80,9 @@ struct RoadLimitsView: View {
                     }.padding(.vertical, 3)
                 }.elsepinSettingsRows()
 
-                if let profile = route.appliedRoadLimits, !profile.zones.isEmpty, length - profile.coveredMetres > 0.001 {
-                    MissingStretches(route: route, profile: profile, target: planner.draftSpeedMPH,
-                                     unit: preferences.speedUnit)
+                if let profile = route.appliedRoadLimits, !stretches.isEmpty {
+                    MissingStretches(route: route, profile: profile, stretches: stretches,
+                                    target: planner.draftSpeedMPH, unit: preferences.speedUnit)
                         .disabled(request != nil)
                 }
 
@@ -161,6 +163,12 @@ struct RoadLimitsView: View {
         }
         .elsepinSettingsScreen().navigationTitle("Road limits").navigationBarTitleDisplayMode(.inline)
         .onAppear { cachedCount = files.savedCount }
+        .onChange(of: planner.selectedRoute?.roadLimits?.id, initial: true) { _, _ in
+            guard let route = planner.selectedRoute, route.id == routeID, let profile = route.roadLimits,
+                  route.track.length - profile.coveredMetres > 0.001 else { stretches = []; return }
+            let gaps = profile.missingStretches(length: route.track.length)
+            stretches = route.travelSections.isEmpty ? gaps : gaps.filter { !$0.drivingSections(in: route).isEmpty }
+        }
         .fileImporter(isPresented: $showFiles, allowedContentTypes: [.data], allowsMultipleSelection: true) { selection in
             do {
                 let urls = try selection.get()
@@ -250,9 +258,9 @@ private extension RoadSpeedProfile.Span {
 private struct MissingStretches: View {
     let route: PlannedRoute
     let profile: RoadSpeedProfile
+    let stretches: [RoadSpeedProfile.Span]
     let target: Double
     let unit: SpeedUnit
-    @State private var stretches: [RoadSpeedProfile.Span] = []
     @State private var expanded = false
 
     var body: some View {
@@ -264,9 +272,10 @@ private struct MissingStretches: View {
                     StretchEditor(routeID: route.id, stretches: stretches, index: index, mph: mph)
                 } label: {
                     let speeds = stretch.drivingSections(in: route).map(\.speedMPH)
-                    let varies = mph == nil && speeds.contains { $0 != speeds.first }
+                    let fallback = speeds.first ?? target
+                    let varies = mph == nil && speeds.contains { $0 != fallback }
                     LabeledContent {
-                        Text(varies ? "Section speeds" : unit.formatted(mph: mph ?? speeds.first ?? target))
+                        Text(varies ? "Section speeds" : unit.formatted(mph: mph ?? fallback))
                             .fontWeight(mph == nil ? .regular : .semibold)
                     } label: {
                         VStack(alignment: .leading, spacing: 3) {
@@ -284,18 +293,11 @@ private struct MissingStretches: View {
                 Button(expanded ? "Show fewer stretches" : "Show all \(stretches.count) stretches") { expanded.toggle() }
             }
         } header: {
-            if !stretches.isEmpty { Text("Stretches without limits") }
+            Text("Stretches without limits")
         } footer: {
-            if !stretches.isEmpty {
-                Text("Distances are from the start. Tap a stretch to set its driving speed for this plan only.")
-            }
+            Text("Distances are from the start. Tap a stretch to set its driving speed for this plan only.")
         }
         .elsepinSettingsRows()
-        .onChange(of: profile.id, initial: true) { _, _ in
-            stretches = profile.missingStretches(length: route.track.length).filter {
-                route.travelSections.isEmpty || !$0.drivingSections(in: route).isEmpty
-            }
-        }
     }
 }
 
@@ -344,7 +346,8 @@ private struct StretchEditor: View {
                             .accessibilityIdentifier("roadLimits.stretchReset")
                         }.padding(.horizontal).padding(.vertical, 10)
                     }
-                    Text("This speed applies only while driving on the highlighted stretch.")
+                    Text(varies && mph == nil ? "The slider starts at the first section’s speed. Adjust it to set one driving speed for this stretch." :
+                        "This speed applies only while driving on the highlighted stretch.")
                         .elsepinSupportingText(.footnote)
                     if index + 1 < stretches.count {
                         Button {
@@ -389,7 +392,7 @@ private struct StretchMap: View {
                                   max(bounds.width, bounds.height) * 0.22)
                 PreparedRouteMap(route: route) { line in
                     Map(initialPosition: .rect(bounds.insetBy(dx: -padding, dy: -padding)), interactionModes: [.pan, .zoom]) {
-                        if let line { MapPolyline(line).stroke(.secondary, lineWidth: 4) }
+                        if let line { MapPolyline(line).stroke(Color.secondary, lineWidth: 4) }
                         MapPolyline(highlight).stroke(ElsepinTheme.onAccent, lineWidth: 10)
                         MapPolyline(highlight).stroke(ElsepinTheme.accent, lineWidth: 6)
                     }

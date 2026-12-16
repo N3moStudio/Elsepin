@@ -85,16 +85,18 @@ struct DriveSpeedPicker: View {
 struct MovementSpeedControl: View {
     @EnvironmentObject private var session: SpoofSession
     @EnvironmentObject private var preferences: SessionPreferences
-    @State private var editedManualRoute: UUID?
+    @State private var editedRoute: UUID?
     @State private var showMotionOptions = false
     private var mode: TravelMode { session.travelMode }
 
     private func changeTarget(_ mph: Double) {
         if mode == .drive, let route = session.activeRoute, route.manualDriveMPH != nil {
             session.setManualDriveMPH(mph, routeID: route.id)
-            editedManualRoute = route.id
+            editedRoute = route.id
         } else {
-            session.setSpeedMPH(mph, for: mode)
+            let sectionRoute = session.currentPlannedSection?.mode == mode ? session.activeRoute?.id : nil
+            session.setSpeedMPH(mph, for: mode, coalesceSectionEdits: sectionRoute != nil)
+            if let sectionRoute { editedRoute = sectionRoute }
         }
     }
 
@@ -116,7 +118,7 @@ struct MovementSpeedControl: View {
         let mapped = limit.map { preferences.speedUnit.formatted(mph: SpeedConversion.mph(metresPerSecond: $0)) }
         if manual { return "Your target applies to every driving section." }
         if let mph = session.activeRoute?.appliedRoadLimits?.stretchMPH(at: metres) {
-            return "This stretch uses \(preferences.speedUnit.formatted(mph: mph)). Your target applies elsewhere."
+            return "This stretch uses \(preferences.speedUnit.formatted(mph: mph)). Turn off mapped limits to use your target here."
         }
         guard let mapped, let limit else { return "No limit here. Using your target." }
         return DriveSpeedSummary.capsTarget(session.speedMPH(for: .drive), limit: limit)
@@ -188,8 +190,8 @@ struct MovementSpeedControl: View {
         }
         .tint(ElsepinTheme.accent)
         .onDisappear {
-            if let editedManualRoute { session.finishManualDriveEdit(routeID: editedManualRoute) }
-            editedManualRoute = nil
+            if let editedRoute { session.finishRouteSpeedEdit(routeID: editedRoute) }
+            editedRoute = nil
         }
     }
 }

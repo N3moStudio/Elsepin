@@ -15,8 +15,7 @@ final class RouteReminderStore: ObservableObject {
     private let metadataKey = "routeReminder.v1"
     private var refreshID = UUID()
     private var invalidated = false
-    private var clearing = Set<UUID>()
-    private var clearingAll = false
+    private var pendingCleanups = 0
 
     var denied: Bool { permission == .denied }
 
@@ -50,7 +49,7 @@ final class RouteReminderStore: ObservableObject {
 
     func refresh() async {
         let workspace = AppDataWorkspace.shared.context
-        guard workspace.id == nil, saving == nil, !clearingAll, clearing.isEmpty else { return }
+        guard workspace.id == nil, saving == nil, pendingCleanups == 0 else { return }
         let token = UUID()
         refreshID = token
         let settings = await center.notificationSettings()
@@ -218,13 +217,9 @@ final class RouteReminderStore: ObservableObject {
         removeRequests(Set(removed.flatMap(\.requestIDs)))
         items = items.filter { !matches($0.value.routeID) }
         writePaused(paused(in: workspace).filter { !matches($0.routeID) }, in: workspace)
-        clearing.formUnion(ids)
-        if all { clearingAll = true }
+        pendingCleanups += 1
         Task { @MainActor in
-            defer {
-                clearing.subtract(ids)
-                if all { clearingAll = false }
-            }
+            defer { pendingCleanups -= 1 }
             let pending = await center.pendingNotificationRequests()
             let delivered = await center.deliveredNotifications()
             guard workspace.generation == AppDataWorkspace.shared.context.generation else { return }

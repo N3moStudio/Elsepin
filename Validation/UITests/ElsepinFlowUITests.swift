@@ -2330,7 +2330,7 @@ final class ElsepinFlowUITests: XCTestCase {
     }
     func testWireGuardProfileExport() {
         capturesFinalState = false
-        launch("empty", dark: true, narrow: false)
+        launch("empty", dark: true, narrow: false, guidedCapture: true)
         app.tabBars.buttons["Settings"].tap()
         revealLayoutElement(app.buttons["settings.connection"]).tap()
         XCTAssertTrue(app.navigationBars["Connection"].waitForExistence(timeout: 8))
@@ -2342,6 +2342,7 @@ final class ElsepinFlowUITests: XCTestCase {
         XCTAssertTrue(export.waitForExistence(timeout: 8))
         let choose = app.buttons["wireguard.select"]
         XCTAssertTrue(choose.exists)
+        captureLayout("wireguard-01-setup", app.screenshot())
         revealWelcomeElement(export).tap()
 
         // Exercise real profile generation, Keychain and the Files handoff.

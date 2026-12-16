@@ -1527,26 +1527,30 @@ final class SpoofSession: ObservableObject {
         publishActivity(force: target == nil || route.manualDriveMPH == nil)
     }
 
-    func finishManualDriveEdit(routeID: UUID) {
-        guard activeRoute?.id == routeID, activeRoute?.manualDriveMPH != nil else { return }
+    func finishRouteSpeedEdit(routeID: UUID) {
+        guard activeRoute?.id == routeID else { return }
         saveTripCheckpoint(force: true)
     }
 
-    func setSpeedMPH(_ value: Double, for mode: TravelMode) {
+    func setSpeedMPH(_ value: Double, for mode: TravelMode, coalesceSectionEdits: Bool = false) {
         if joystickActive, mode == travelMode {
             let speed = mode.clampedSpeedMPH(value)
             if joystickSpeedOverride != speed { joystickSpeedOverride = speed }
             return
         }
-        DeveloperLogStore.shared.record("speed_selected", ["mph": String(value), "mode": mode.rawValue])
+        let target = mode.clampedSpeedMPH(value)
+        guard target != plannedSpeedMPH(for: mode) else { return }
+        DeveloperLogStore.shared.record("speed_selected", ["mph": String(target), "mode": mode.rawValue])
         speedRevision += 1
         if let section = currentPlannedSection, section.mode == mode {
             objectWillChange.send()
-            sectionSpeedOverrides[section.id] = mode.clampedSpeedMPH(value)
+            sectionSpeedOverrides[section.id] = target
             if let index = activeRoute?.travelSections.firstIndex(where: { $0.id == section.id }) {
-                activeRoute?.travelSections[index].speedMPH = mode.clampedSpeedMPH(value)
+                activeRoute?.travelSections[index].speedMPH = target
             }
-            publishActivity(force: true)
+            // The sheet flushes the final value on close. Backgrounding and
+            // pausing still force a checkpoint even during a drag.
+            publishActivity(force: !coalesceSectionEdits)
             return
         }
         if mode == .eBike { eBikeSpeedMPH = mode.clampedSpeedMPH(value) }
