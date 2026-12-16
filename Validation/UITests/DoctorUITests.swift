@@ -214,7 +214,7 @@ final class DoctorUITests: XCTestCase {
         screen.buttons["Done"].tap()
         ready(discard)
         discard.tap()
-        let cancel = app.buttons["Cancel"].firstMatch
+        let cancel = app.alerts["Discard saved progress?"].buttons["Cancel"].firstMatch
         XCTAssertTrue(cancel.waitForExistence(timeout: 6))
         capture("doctor-10-confirm-discard")
         cancel.tap()

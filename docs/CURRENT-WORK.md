@@ -1,32 +1,15 @@
 # Current work
 
-## Route controls review · 14 December 2026
+## Test build 132 · 16 December 2026
 
-The public review branch combines B’s larger preview and compact speed sheet with
-A’s single Simulated traffic menu. It has no new IPA, release or website deployment.
-The [change ledger](CHANGE-LEDGER.md) lists the simulator checks and open issues.
+[Where to find each change on iPhone](PHONE-132.md) includes the WireGuard steps and a LocalDevVPN check. [Test evidence](CHANGE-LEDGER.md) tracks the review branch. No release or website change.
 
-### Where the controls appear
-
-- In Library → Routes, tap a saved route name to open Plan a route. The + button
-  creates a plan. Tap Preview in the upper right of the planner map to rehearse.
-  Play preview and Speed details work locally. Show route or Save route & preview
-  puts the route on the main map. Start route explicitly starts the session.
-- In the planner, Reorder appears beside Stops for a ready plan with two to
-  eight intermediate stops before departure. Apply may ask to recalculate
-  a stored path. The draft returns to the same timeline.
-- In an all-driving plan, scroll below the stops to Summary → Simulated traffic.
-  Off is the initial state. Light, Normal and Heavy are simulated conditions.
-  Road limits opens the target, coverage, and map controls. During movement,
-  tap ••• on the bottom map card → Mode & speed. Turn off removes generated
-  waits. Manual replaces mapped caps. Reset only restores the usual target.
-- In a maps app, share a link to Elsepin and save it for review. Open Elsepin
-  while idle and select Review stops. A single place can be previewed alone.
-  Directions need a start. With three or more matched places, Mode & speed
-  per leg appears. The planner also accepts pasted links under Import from Maps.
-- A saved route’s ••• menu in Library opens Schedule reminder or Edit reminder.
-  This is separate from starting a route. For connection problems, open
-  Settings → Connection → Connection Doctor.
+- The setup checklist can check a running LocalDevVPN session even if the helper has no launch shortcut. A verified connection still requires the paired service to answer. A single retry covers a transient tunnel error within the same deadline.
+- Library → Routes → ••• → Manage reminders supports multiple times and repeating weekdays. The Library has All reminders. Opening an alert still requires a manual start.
+- In Mode & speed, set the target first. Follow mapped limits caps the target and enables stretch settings. Switch it off for one target across driving sections. Reset restores the usual target. Turning off simulated traffic keeps planned waits.
+- Road limits lists distance ranges with missing data on partially matched drives. Per-stretch speeds are local to the plan. They never count as road coverage.
+- Import from Maps stays above Summary. Build route opens the plan. Preview uses local playback and sends no location. Reorder remains beside Stops for an eligible plan with two to eight intermediate stops.
+- Map recovery offers explicit actions for interrupted trips, pending clears and retries. Find the detailed status in Settings → Connection → Connection Doctor.
 
 ### Simulation scope
 
@@ -40,7 +23,7 @@ is requested. Mixed-mode plans retain individual leg speeds and omit traffic.
 ## Historical records · 14 December 2026
 
 See [project history](history/README.md) for earlier revisions and test outcomes.
-The index contains 434 workflow runs, 650 revisions, and 176 artifact records. Use the current [Actions runs](https://github.com/N3moStudio/Elsepin-Releases/actions)
+The index contains 434 workflow runs, 650 revisions, and 176 artifact records. Use the current [Actions runs](https://github.com/N3moStudio/Elsepin/actions)
 for new checks. The previous IPA stays on its original licensing and update behavior.
 The website and original download tags remain unchanged.
 

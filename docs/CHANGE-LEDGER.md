@@ -1,5 +1,11 @@
 # Elsepin Change Ledger
 
+## Test build 132 · 16 December 2026
+
+- [Phone guide](PHONE-132.md) for the new setup, driving, reminder and recovery paths. Source revisions 1afa9d2, 85078b1, 3b4141e and cc99e7c. Review only.
+- Linux passed 926 portable Swift tests and 162 Python checks. The Swift subset excludes the Combine-dependent review model and two dependent suites. Identity, appearance, helper packaging and source layout checks passed.
+- The [WireGuard run](https://github.com/N3moStudio/Elsepin/actions/runs/49900696906) passed 14 Rust tests and 48 local TCP exchanges over four synthetic profiles. It exercised restart and stale-profile handling. That evidence covers the local helper. A physical iPhone is still needed to verify activation, real pairing, notification delivery and energy use.
+
 ## Route controls review · 14 December 2026
 
 - [A · a5427d7](https://github.com/N3moStudio/Elsepin/actions/runs/49403713012)
@@ -18,9 +24,9 @@
   checks. The native workflow for 5fe4332 passed all 940 Swift tests on macOS.
   Eight tests cover the new traffic behavior. The simulator-only reminder
   diagnostic in 59ccced reports the error stage, domain and code.
-- [Reset recheck](https://github.com/N3moStudio/Elsepin/actions/runs/49411255508) — Awaiting simulator results at the time of this note.
-- [Reminder checks on macOS 26](https://github.com/N3moStudio/Elsepin/actions/runs/49412311047) — Awaiting simulator results at the time of this note.
-- [Reminder checks with Xcode 27](https://github.com/N3moStudio/Elsepin/actions/runs/49412316327) — Awaiting simulator results at the time of this note.
+- [Reset recheck](https://github.com/N3moStudio/Elsepin/actions/runs/49411255508) — Passed on Xcode 27.
+- [Reminder checks on macOS 26](https://github.com/N3moStudio/Elsepin/actions/runs/49412311047) — Passed on macOS 26.
+- [Reminder checks with Xcode 27](https://github.com/N3moStudio/Elsepin/actions/runs/49412316327) — The simulator job was cancelled before a runner started. No reminder result.
 - Simulator checks do not establish on-device notification delivery, pairing,
   battery impact or the accuracy of a simulated traffic pattern in the real world.
 

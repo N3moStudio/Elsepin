@@ -107,6 +107,7 @@ final class DriveModeUITests: XCTestCase {
         defer { app.terminate() }
         applySavedRoadMap()
         let first = app.buttons["roadLimits.stretch.0"]
+        capture("road-limits-partial")
         XCTAssertTrue(first.waitForExistence(timeout: 8))
         let coverage = app.staticTexts["roadLimits.coverage"].label
         let target = app.staticTexts["movement.targetSpeed"]

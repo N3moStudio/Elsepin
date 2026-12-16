@@ -1037,7 +1037,7 @@ struct BottomControlsView: View {
                     .buttonStyle(ElsepinActionStyle(kind: .secondary, immediatePress: true, compact: true, cornerRadius: activeActionRadius, horizontalPadding: 8))
                     .accessibilityLabel("Discard saved progress")
                     .accessibilityIdentifier("map.discardRecovery")
-                    .loggedConfirmationDialog("Discard saved progress?", isPresented: $confirmDiscardRecovery, titleVisibility: .visible) {
+                    .loggedAlert("Discard saved progress?", isPresented: $confirmDiscardRecovery) {
                         Button("Discard", role: .destructive) {
                             if session.restoredRouteAwaitingConnection { session.stopRoute() }
                         }

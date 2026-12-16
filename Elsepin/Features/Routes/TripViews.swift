@@ -72,9 +72,6 @@ struct SavedTripsSection: View {
 
     var body: some View {
         sections
-            .sheet(item: $reminding) { trip in
-                NavigationStack { RouteReminderList(trip: trip) }
-            }
             .sheet(item: $historyTrip) { trip in TripEditHistoryView(tripID: trip.id) }
             .sheet(item: $editingPath) { trip in
                 PathEditorSheet(title: "Edit path", points: trip.points, hasStops: !trip.stops.isEmpty || !(trip.travelSections ?? []).isEmpty) { points in
@@ -215,6 +212,14 @@ struct SavedTripsSection: View {
                 }
         }
         .contextMenu { tripActions(trip) }
+        // Only the selected row should present the sheet. The outer builder
+        // also contains the history and reminders links in the Routes tab.
+        .sheet(isPresented: Binding(
+            get: { reminding?.id == trip.id },
+            set: { shown in if !shown && reminding?.id == trip.id { reminding = nil } }
+        )) {
+            NavigationStack { RouteReminderList(trip: trip) }
+        }
         .swipeActions(edge: .leading, allowsFullSwipe: false) {
             Button { duplicate(trip, edit: false) } label: { Label("Duplicate", systemImage: "doc.on.doc") }.tint(ElsepinTheme.accent)
             Button("Edit history") { historyTrip = trip }.tint(.indigo)
