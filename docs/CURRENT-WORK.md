@@ -1,5 +1,11 @@
 # Current work
 
+## Test build 135 · 18 December 2026
+
+[Phone review and signer help](PHONE-135.md) · [Private test package](https://github.com/N3moStudio/Elsepin/actions/runs/50225242177) · [Simulator and connection checks](https://github.com/N3moStudio/Elsepin/actions/runs/50225238111)
+
+The latest iPhone walkthrough reached the map and completed the tour. Shared widget storage was unavailable. A failed walk disabled the leg editor. Build 135 adds per-target signing profile checks, makes the leg editable after a failed directions request, replaces planner zoom with a stop cycle and removes the duplicate destination search. New defaults are five seconds for Teleport undo and both Live Activity service statuses hidden. Explicit choices stay saved. All eight focused simulator checks passed across the initial run and a [test-only scroll correction](https://github.com/N3moStudio/Elsepin/actions/runs/50227889295). The signer still has to grant shared storage on a real installation. No public release or website change.
+
 ## Test build 134 · 18 December 2026
 
 [Phone guide](PHONE-134.md) · [Encrypted test build](https://github.com/N3moStudio/Elsepin/actions/runs/50197191174) · [Test evidence](CHANGE-LEDGER.md)

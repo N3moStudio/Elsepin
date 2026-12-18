@@ -1,5 +1,13 @@
 # Home Screen and Lock Screen widgets and named areas
 
+## Before adding a widget
+
+1. Sign Elsepin with the widget and Maps sharing extensions enabled.
+2. In Elsepin open **Settings → Connection → Connection Doctor → Extensions & signing**. Look for **Widget extension → Installed** and **Shared App Group → Accessible**.
+3. If the extension is missing, keep extensions when signing. If access is unavailable, ask your signer to provision the same dedicated App Group for Elsepin, ElsepinActivity and ElsepinShare. Then sign again. VPN and pairing settings do not control widget access.
+
+The supported group is `group.com.n3mostudio.shift` or the same team-suffixed version on all three targets. The app checks its own storage access. Open a saved widget to verify that the extension can read it too. Never use a group shared with unrelated apps.
+
 ## My widgets
 
 1. Save the pins and routes you want in Library. Open **Settings → Home Screen widgets → My widgets → New widget**.

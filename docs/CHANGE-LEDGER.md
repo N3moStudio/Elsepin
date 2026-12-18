@@ -1,5 +1,12 @@
 # Elsepin Change Ledger
 
+## Test build 135 · 18 December 2026
+
+- [Phone guide](PHONE-135.md) · [Private 2.7.8 (135) build](https://github.com/N3moStudio/Elsepin/actions/runs/50225242177) on 0690f18. SHA-256 `f5360a6562e2afe7c82d9a026c870db83759245a3c15facedec1789242fc414d`. Verified encrypted pickup, package integrity, extension IDs and version alignment. The app, widget and share extension each request `group.com.n3mostudio.shift` in their pre-install signatures. Only the user's signed copy and iPhone can establish effective access.
+- Passed 949 Swift tests, 290 Python tests, 15 Rust WireGuard tests and 48 two-stage local exchanges on synthetic profiles. [Validation](https://github.com/N3moStudio/Elsepin/actions/runs/50225238111) runs focused simulator tests separately. No physical phone was attached.
+- Seven of eight focused simulator tests passed in the first run. Coverage included signing diagnostics, separate widget styling, failed walking directions followed by a drive, map focus order, manual speed and mapped limits, missing stretches and five-second undo. The Live Activities assertion ran before SwiftUI displayed the service rows. [Test-only revision 1d40a23](https://github.com/N3moStudio/Elsepin/actions/runs/50227889295) scrolls to those rows and back before exercising the main switch. The rerun passed on an iPhone 17 simulator running iOS 26.5. Confirmed both status switches were off, both extensions were present and all five widget configurations matched. All eight checks passed across the two runs. No packaged source changed.
+- Verified SHA-256 for all 50 mapped-only state files and one sample on a mapped segment per state with the portable Swift decoder and matcher. The full California file and a small Newport Beach extract matched the same two GPX tracks. The first returned a 40 to 50 mph change near 1,155 m. The other had a roughly 70 m gap. These checks establish file compatibility and internal consistency only. They are not independent measurements of speed-limit accuracy.
+
 ## Test build 134 · 18 December 2026
 
 - [Phone guide](PHONE-134.md) · [2.7.7 (134) IPA validation](https://github.com/N3moStudio/Elsepin/actions/runs/50197191174) on 22f9937. The app, Live Activity widget and share extension carry build 134. Verified encrypted pickup locally. SHA-256 `9c6dba2f995bf14f6f8d6d6c1faf5657f99e2dddfb96467e3f9cff2ed8a474cb`.
