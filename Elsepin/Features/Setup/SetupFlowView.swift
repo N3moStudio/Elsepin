@@ -191,9 +191,18 @@ struct SetupFlowView: View {
                                 catch { importHelp = error.localizedDescription }
                             }.elsepinRowAction()
                             if pairing.hasPairingFile && supportsOnDevicePairing {
-                                Button(wantsNewPairing ? "Use saved pairing" : "Pair again") {
-                                    pairingHost.resetToIdle(); wantsNewPairing.toggle()
-                                }.elsepinRowAction()
+                                Button("Pair again") {
+                                    guard connection.wifiAvailable == true, !changingProviderBlocked else { return }
+                                    wantsNewPairing = true
+                                    pairingOptionsExpanded = false
+                                    startPairing()
+                                }.elsepinRowAction().disabled(connection.wifiAvailable != true || changingProviderBlocked)
+                                if wantsNewPairing {
+                                    Button("Use saved pairing") {
+                                        pairingHost.resetToIdle()
+                                        wantsNewPairing = false
+                                    }.elsepinRowAction()
+                                }
                             }
                         }
                     } label: { Text("Pairing options").frame(minHeight: 44) }
@@ -380,16 +389,20 @@ struct SetupFlowView: View {
             EmptyView()
         } else if needsPairing {
             if supportsOnDevicePairing {
-                primaryButton("Pair iPhone") {
-                    importHelp = nil; connection.cancelCheck()
-                    pairingHost.acknowledgeFailure(); pairingHost.start(pairingStore: pairing, preferences: preferences)
-                }
+                primaryButton("Pair iPhone", action: startPairing)
             } else { primaryButton("Import pairing file") { showImporter = true } }
         } else {
             primaryButton(connection.issue == nil ? "Check connection" : "Try again") {
                 connection.startCheck(pairing: pairing, session: session)
             }
         }
+    }
+
+    private func startPairing() {
+        importHelp = nil
+        connection.cancelCheck()
+        pairingHost.acknowledgeFailure()
+        pairingHost.start(pairingStore: pairing, preferences: preferences)
     }
 
     private func primaryButton(_ title: String, enabled: Bool = true, action: @escaping () -> Void) -> some View {

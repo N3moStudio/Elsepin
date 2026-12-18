@@ -63,6 +63,7 @@ struct SettingsView: View {
                         .id(SettingsDestination.appearance)
                     directorySection("Safety & guidance") {
                         safetyLink
+                        TeleportUndoSetting().id(AppDataWorkspace.shared.context.generation)
                         setting(.safetyNotice)
                         replayTutorial
                     }
@@ -79,8 +80,6 @@ struct SettingsView: View {
                         }
                         .listRowInsets(EdgeInsets())
                         setting(.shortcuts)
-                        TeleportUndoSetting().id(AppDataWorkspace.shared.context.generation)
-                        setting(.recovery)
                         LowPowerModeStatus()
                     } header: {
                         directoryHeading("Map & movement")
@@ -105,6 +104,7 @@ struct SettingsView: View {
                         .accessibilityIdentifier("settings.connection")
                         .listRowBackground(highlight(.connection))
                         .id(SettingsDestination.connection)
+                        setting(.recovery)
                         #if ELSEPIN_TUNNEL_SIGNING_CHECK
                         developmentVPNLink
                         #endif
@@ -383,20 +383,27 @@ struct SettingsView: View {
 
 private struct LowPowerModeStatus: View {
     @EnvironmentObject private var session: SpoofSession
+    @EnvironmentObject private var preferences: SessionPreferences
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 14) {
-            SettingsDirectoryIcon(symbol: "battery.50percent")
-            VStack(alignment: .leading, spacing: 4) {
-                LabeledContent("Low Power Mode", value: session.lowPower ? "On" : "Off")
-                Text("When your iPhone uses Low Power Mode, the map recenters less often. Route speed and safety checks stay the same.")
-                    .elsepinSupportingText()
-                    .fixedSize(horizontal: false, vertical: true)
+        VStack(alignment: .leading, spacing: 5) {
+            Toggle(isOn: Binding(get: { session.mapLowPower }, set: { preferences.mapPower = $0 ? .on : .off })) {
+                HStack(spacing: 14) {
+                    SettingsDirectoryIcon(symbol: "battery.50percent")
+                    Text("Low Power Mode")
+                }
+            }
+            .accessibilityIdentifier("settings.lowPowerMode")
+            if preferences.mapPower == .followPhone {
+                Text("Follows your iPhone. Saves power by refreshing the map less often.")
+                    .elsepinSupportingText().padding(.leading, 42)
+            } else {
+                Button("Follow iPhone again") { preferences.mapPower = .followPhone }
+                    .font(.subheadline.weight(.medium)).buttonStyle(.borderless)
+                    .padding(.leading, 42).accessibilityIdentifier("settings.powerAuto")
             }
         }
         .padding(.vertical, 4)
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("settings.lowPowerMode")
     }
 }
 
@@ -407,6 +414,7 @@ private struct SettingsDirectoryIcon: View {
     var body: some View {
         Image(systemName: symbol)
             .font(.body.weight(.medium))
+            .imageScale(symbol == SettingsDestination.recovery.symbol || symbol == "battery.50percent" ? .large : .medium)
             .foregroundStyle(ElsepinPalette.color(.secondary, style: style))
             .frame(width: 28)
             .accessibilityHidden(true)
@@ -1289,7 +1297,10 @@ private struct TeleportUndoSetting: View {
                 Text("\(duration) seconds").tag(duration)
             }
         } label: {
-            Label("Teleport undo", systemImage: "arrow.uturn.backward")
+            HStack(spacing: 14) {
+                SettingsDirectoryIcon(symbol: "arrow.uturn.backward")
+                Text("Teleport undo")
+            }
         }
         .accessibilityHint("How long the Undo button stays on the map after a second teleport.")
         .accessibilityIdentifier("settings.teleportUndo")

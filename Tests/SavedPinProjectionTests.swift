@@ -2,6 +2,15 @@ import XCTest
 @testable import SessionPresentation
 
 final class SavedPinProjectionTests: XCTestCase {
+    func testMapPowerFollowsPhoneUntilOverridden() {
+        for phone in [false, true] {
+            XCTAssertEqual(DisplayEnergyPolicy.MapPower.followPhone.enabled(systemLowPower: phone), phone)
+            XCTAssertFalse(DisplayEnergyPolicy.MapPower.off.enabled(systemLowPower: phone))
+            XCTAssertTrue(DisplayEnergyPolicy.MapPower.on.enabled(systemLowPower: phone))
+        }
+        XCTAssertEqual(DisplayEnergyPolicy.MapPower(rawValue: 0), .followPhone)
+    }
+
     func testLiveProjectionOnlySkipsUnusedMapSamples() {
         for enabled in [false, true] {
             for hasPins in [false, true] {

@@ -4,6 +4,9 @@ import WidgetKit
 @MainActor
 final class SessionPreferences: ObservableObject {
     static let shared = SessionPreferences()
+    @Published var mapPower: DisplayEnergyPolicy.MapPower {
+        didSet { defaults.set(mapPower.rawValue, forKey: DisplayEnergyPolicy.MapPower.key) }
+    }
     @Published var speedUnit: SpeedUnit { didSet { defaults.set(speedUnit.rawValue, forKey: "shift.speedUnit") } }
     @Published var turnJumpLeadSeconds: Int {
         didSet {
@@ -138,6 +141,7 @@ final class SessionPreferences: ObservableObject {
         self.injectedDefaults = suppliedDefaults
         let defaults = suppliedDefaults ?? AppDataWorkspace.defaults
         let device = suppliedDefaults ?? UserDefaults.standard
+        mapPower = DisplayEnergyPolicy.MapPower(rawValue: defaults.integer(forKey: DisplayEnergyPolicy.MapPower.key)) ?? .followPhone
         speedUnit = SpeedUnit(rawValue: defaults.string(forKey: "shift.speedUnit") ?? "") ?? .mph
         turnJumpLeadSeconds = TurnJumpLead.stored(in: defaults)
         let branding = ElsepinAppearanceSelection(defaults: defaults)
@@ -193,6 +197,7 @@ final class SessionPreferences: ObservableObject {
     /// Rehydrate the live object after the reset policy removes preference keys.
     func reloadAfterReset() {
         let fresh = SessionPreferences(defaults: injectedDefaults)
+        mapPower = fresh.mapPower
         speedUnit = fresh.speedUnit
         turnJumpLeadSeconds = fresh.turnJumpLeadSeconds
         liveActivities = fresh.liveActivities; hideLocation = fresh.hideLocation

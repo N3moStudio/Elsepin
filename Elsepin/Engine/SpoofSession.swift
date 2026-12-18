@@ -203,6 +203,7 @@ final class SpoofSession: ObservableObject {
 #if ELSEPIN_UI_TESTING && targetEnvironment(simulator)
     private var injectedSafetyBoundary = false
 #endif
+    var mapLowPower: Bool { preferences.mapPower.enabled(systemLowPower: lowPower) }
     @Published private(set) var lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
     @Published private(set) var notificationPermission = false
     // Legacy storage key is retained; nil favorite flags mean an older favorite.

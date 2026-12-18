@@ -16,6 +16,7 @@ struct ElsepinApp: App {
     @AppStorage(SetupGate.defaultsKey) private var setupComplete = false
     @AppStorage(SetupGate.deferredKey) private var setupDeferred = false
     @AppStorage(SafetyNoticeView.acceptedKey) private var acceptedSafety = false
+    @State private var didEnterBackground = false
     @State private var opensMapAfterWelcome = false
     @State private var pendingShortcut: ElsepinShortcut?
     @StateObject private var notificationNavigation = SessionNotificationNavigation.shared
@@ -46,22 +47,26 @@ struct ElsepinApp: App {
         styledContent
             .onChange(of: scenePhase) { _, phase in
                 DeveloperLogStore.shared.record("scene_changed", ["phase": String(describing: phase)])
-                DeveloperLogStore.shared.maintenance(flush: phase != .active)
                 privacy.sceneChanged(phase)
+                if phase == .background { DeveloperLogStore.shared.maintenance(flush: true) }
                 if phase == .inactive { session.becameInactive() }
                 if phase == .active {
-                    DeveloperLogObserver.shared.snapshot(session: session)
-                    ElsepinIconController.shared.refresh()
                     guard !reset.isResetting, !demo.switching else { return }
-                    session.refreshSessionSafety(pairing: pairing)
+                    // becameActive refreshes session safety even after Control Center.
                     session.becameActive(pairing: pairing)
                     session.updateAutomaticRecovery(pairing: pairing, allowed: privacy.canOpenContent && showMap)
-                    session.refreshRecentHistory()
-                    RecentlyDeletedStore.shared.prune()
+                    if didEnterBackground {
+                        didEnterBackground = false
+                        DeveloperLogObserver.shared.snapshot(session: session)
+                        ElsepinIconController.shared.refresh()
+                        session.refreshRecentHistory()
+                        RecentlyDeletedStore.shared.prune()
+                    }
                     SessionDiagnostics.shared.recordAppActivity(isActive: true)
                     drainIncoming()
                 }
                 if phase == .background {
+                    didEnterBackground = true
                     session.verification.cancel()
                     session.enteredBackground()
                     SessionDiagnostics.shared.recordAppActivity(isActive: false)

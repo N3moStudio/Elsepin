@@ -52,6 +52,8 @@ final class SessionSafetyUITests: XCTestCase {
         for i in 1...6 {
             let step = app.staticTexts["tour.step.\(i)"].firstMatch
             ready(step)
+            let screen = i < 4 ? i : (2 * i - 4)
+            XCTAssertTrue(app.staticTexts["Quick tour · \(screen) of 9"].waitForExistence(timeout: 5))
             if i == 1 {
                 Thread.sleep(forTimeInterval: 1.4)
                 dismissPermission()
@@ -72,6 +74,7 @@ final class SessionSafetyUITests: XCTestCase {
                 next.tap()
                 XCTAssertTrue(app.navigationBars[title].waitForExistence(timeout: 10))
                 ready(step)
+                XCTAssertTrue(app.staticTexts["Quick tour · \(screen + 1) of 9"].waitForExistence(timeout: 5))
                 if i == 4 {
                     let picker = app.segmentedControls["appearance.mapView"]
                     let option = picker.buttons[simple ? "Simple" : "Advanced"]

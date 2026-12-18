@@ -438,7 +438,10 @@ final class ElsepinFlowUITests: XCTestCase {
         pause.buttons.element(boundBy: 0).tap()
 
         routeControl(app.buttons["Options"]).tap()
-        routeControl(app.buttons["Move places on map"]).tap()
+        let movePlaces = routeControl(app.buttons["Move places on map"])
+        captureLayout("planner-options-full-rows", app.screenshot())
+        XCTAssertGreaterThan(movePlaces.frame.width, app.frame.width * 0.60)
+        movePlaces.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
         let editor = app.navigationBars["Edit route on map"]
         XCTAssertTrue(editor.waitForExistence(timeout: 5))
         app.buttons["Add stop"].tap()
@@ -1474,28 +1477,21 @@ final class ElsepinFlowUITests: XCTestCase {
         XCTAssertTrue(details.waitForExistence(timeout: 5))
         XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(
             format: "label CONTAINS %@", "Last location unverified")).firstMatch.exists)
-        let actions = app.buttons.matching(identifier: "Connection help")
-        let help = revealLayoutElement(actions.firstMatch)
+        let actions = app.buttons.matching(identifier: "connection.doctor")
+        let doctor = revealLayoutElement(actions.firstMatch)
         XCTAssertEqual(actions.count, 1)
-        XCTAssertLessThanOrEqual(app.staticTexts.matching(identifier: "Connection help").count, 1)
-        XCTAssertGreaterThanOrEqual(help.frame.height, 43)
-        captureLayout("connection-details-single-help", app.screenshot())
-        help.tap()
+        XCTAssertFalse(app.buttons["Connection help"].exists)
+        XCTAssertGreaterThanOrEqual(doctor.frame.height, 43)
+        captureLayout("connection-details-single-doctor", app.screenshot())
+        doctor.tap()
 
-        let heading = app.navigationBars["Connection help"]
+        let heading = app.navigationBars["Connection Doctor"]
         XCTAssertTrue(heading.waitForExistence(timeout: 5))
-        let explanation = app.staticTexts.matching(NSPredicate(
-            format: "label CONTAINS %@", "the location may still be set."))
-        XCTAssertEqual(explanation.count, 1)
-        XCTAssertTrue(explanation.firstMatch.isHittable)
-        XCTAssertEqual(app.staticTexts.matching(NSPredicate(
-            format: "label CONTAINS %@", "Return to Elsepin to retry or stop.")).count, 1)
-        let recoveryAction = app.buttons["localDevVPN.openOrInstall"]
-        XCTAssertTrue(recoveryAction.isHittable)
-        XCTAssertFalse(actions.firstMatch.isHittable, "Help should open directly without another help action")
-        XCTAssertLessThan(recoveryAction.frame.minY - heading.frame.maxY, 300,
-                          "Recovery should be close to the help heading")
-        captureLayout("connection-help-retained-location", app.screenshot())
+        let session = app.descendants(matching: .any)["doctor.session"].firstMatch
+        XCTAssertTrue(session.waitForExistence(timeout: 5))
+        XCTAssertEqual(session.label, "Session interrupted")
+        XCTAssertTrue(app.buttons["localDevVPN.openOrInstall"].firstMatch.waitForExistence(timeout: 5))
+        captureLayout("connection-doctor-retained-location", app.screenshot())
 
         heading.buttons.firstMatch.tap()
         XCTAssertTrue(details.waitForExistence(timeout: 5))
@@ -1891,8 +1887,6 @@ final class ElsepinFlowUITests: XCTestCase {
         let settings = app.tabBars.buttons["Settings"]
         XCTAssertTrue(settings.waitForExistence(timeout: 12))
         settings.tap()
-        let power = app.descendants(matching: .any)["settings.lowPowerMode"].firstMatch
-        XCTAssertTrue(revealLayoutElement(power).exists)
         let undo = app.descendants(matching: .any)["settings.teleportUndo"].firstMatch
         XCTAssertTrue(undo.waitForExistence(timeout: 5))
         capture("map-movement-power-and-undo")
@@ -1906,6 +1900,18 @@ final class ElsepinFlowUITests: XCTestCase {
             "settings.teleportUndo", "30 seconds", "30 seconds")).firstMatch
         XCTAssertTrue(changed.waitForExistence(timeout: 5))
         capture("map-movement-thirty-seconds")
+        let power = revealLayoutElement(app.switches["settings.lowPowerMode"].firstMatch)
+        let original = power.value as? String
+        XCTAssertTrue(power.isHittable)
+        power.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
+        let auto = app.buttons["settings.powerAuto"]
+        XCTAssertTrue(auto.waitForExistence(timeout: 5))
+        XCTAssertNotEqual(power.value as? String, original)
+        capture("map-power-manual")
+        auto.tap()
+        XCTAssertTrue(auto.waitForNonExistence(timeout: 5))
+        XCTAssertEqual(power.value as? String, original)
+        capture("map-power-follow-phone")
     }
 
     func testUnconfirmedClearStopsLocallyAndOffersRetryWithoutRepeatAlert() {
@@ -2968,6 +2974,11 @@ final class ElsepinFlowUITests: XCTestCase {
         XCTAssertFalse(app.buttons["session.stop"].exists)
         captureLayout("guided-13-prepared-route", app.screenshot())
         search.tap()
+        let query = app.textFields["route.searchField"]
+        XCTAssertTrue(query.waitForExistence(timeout: 5))
+        XCTAssertFalse(searchArea.exists)
+        query.tap()
+        query.typeText("park")
         XCTAssertTrue(searchArea.waitForExistence(timeout: 5))
         searchArea.tap()
         XCTAssertTrue(app.navigationBars["Search area"].waitForExistence(timeout: 5))

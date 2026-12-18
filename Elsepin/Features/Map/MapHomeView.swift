@@ -106,7 +106,7 @@ struct MapHomeView: View {
     }
 
     private var routeMarkerPresentationEnabled: Bool {
-        visualUpdatesEnabled && !reduceMotion && !session.lowPower && !thermallyLimited && !reducedResources
+        visualUpdatesEnabled && !reduceMotion && !session.mapLowPower && !thermallyLimited && !reducedResources
             && session.routeActive && session.isSpoofing && !session.joystickActive && !session.routePaused
             && !session.routeJumping && !session.routeStopping && !session.routeRerouting
             && session.journey?.state == .moving && !markerDragging && selection == nil
@@ -619,7 +619,7 @@ struct MapHomeView: View {
         }
         displayedJoystickPoint = point
         var offset = CGSize.zero
-        if let previous, !reduceMotion, !session.lowPower, !thermallyLimited,
+        if let previous, !reduceMotion, !session.mapLowPower, !thermallyLimited,
            !reducedResources, session.isSpoofing {
             let dx = previous.x - marker.x, dy = previous.y - marker.y
             if hypot(dx, dy) < 150 { offset = CGSize(width: dx, height: dy) }
@@ -647,7 +647,7 @@ struct MapHomeView: View {
         guard let target = MapViewportSafety.joystickFollowCenter(marker: marker, previous: previous,
                   size: mapSize, visibleRect: visible, labelWidth: labelWidth) else { return }
         let now = ProcessInfo.processInfo.systemUptime
-        let interval = session.lowPower || thermallyLimited || reducedResources ? 0.75 : 0.30
+        let interval = session.mapLowPower || thermallyLimited || reducedResources ? 0.75 : 0.30
         guard now - lastJoystickRecenter >= interval, let camera = sketchViewport.camera else { return }
         lastJoystickRecenter = now
         DeveloperLogObserver.shared.requestedJoystickRecenter()
@@ -658,7 +658,7 @@ struct MapHomeView: View {
     private func centerJoystick(on coordinate: CLLocationCoordinate2D, camera: MKMapCamera) {
         let next = MapCamera(centerCoordinate: coordinate, distance: camera.centerCoordinateDistance,
                              heading: camera.heading, pitch: camera.pitch)
-        let animate = !reduceMotion && !session.lowPower && !thermallyLimited && !reducedResources
+        let animate = !reduceMotion && !session.mapLowPower && !thermallyLimited && !reducedResources
         withAnimation(animate ? .easeOut(duration: 0.24) : nil) { position = .camera(next) }
     }
 
@@ -994,7 +994,7 @@ struct MapHomeView: View {
         .onChange(of: session.journey?.travelledMetres) { _, _ in
             guard visualUpdatesEnabled, followMovement, session.routeActive, selection == nil, !markerDragging,
                   !session.routeJumping, session.routeSeekCompletion == nil,
-                  Date().timeIntervalSince(lastCameraUpdate) >= DisplayEnergyPolicy.cameraInterval(lowPower: session.lowPower, thermallyLimited: thermallyLimited, reducedResources: reducedResources) else { return }
+                  Date().timeIntervalSince(lastCameraUpdate) >= DisplayEnergyPolicy.cameraInterval(lowPower: session.mapLowPower, thermallyLimited: thermallyLimited, reducedResources: reducedResources) else { return }
             centerOnLocation(preserveRouteZoom: true)
         }
         .onChange(of: session.routeSeekCompletion, initial: true) { _, _ in revealAcknowledgedJump() }
@@ -1322,7 +1322,7 @@ struct MapHomeView: View {
                 RouteDirectionsCard(showStatus: showsStatus, isVisible: visualUpdatesEnabled, instruction: step?.text ?? route.destination.name,
                                     remainingMetres: remainingMetres, showsStepDistance: stepDistance,
                                     showsInstruction: step != nil,
-                                    motionAllowed: !reduceMotion && !session.lowPower,
+                                    motionAllowed: !reduceMotion && !session.mapLowPower,
                                     openDirections: {
                                         readingInstruction = ActiveRouteContext(route: route, generation: session.commandGeneration)
                                     }).id(route.id)

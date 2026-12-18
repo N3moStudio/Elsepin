@@ -12,18 +12,18 @@ targets:
       base:
         SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) ELSEPIN_REQUIRE_RUST ELSEPIN_TUNNEL_SIGNING_CHECK"
         CODE_SIGN_ENTITLEMENTS: DevelopmentTunnelCheck/Host.entitlements
-        MARKETING_VERSION: "2.7.5"
-        CURRENT_PROJECT_VERSION: "132"
+        MARKETING_VERSION: "2.7.6"
+        CURRENT_PROJECT_VERSION: "133"
   ElsepinActivity:
     settings:
       base:
-        MARKETING_VERSION: "2.7.5"
-        CURRENT_PROJECT_VERSION: "132"
+        MARKETING_VERSION: "2.7.6"
+        CURRENT_PROJECT_VERSION: "133"
   ElsepinShare:
     settings:
       base:
-        MARKETING_VERSION: "2.7.5"
-        CURRENT_PROJECT_VERSION: "132"
+        MARKETING_VERSION: "2.7.6"
+        CURRENT_PROJECT_VERSION: "133"
   ElsepinTunnelCheckProvider:
     type: app-extension
     platform: iOS
@@ -35,8 +35,8 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.n3mostudio.shift.tunnelcheck
         PRODUCT_NAME: ElsepinTunnelCheckProvider
-        MARKETING_VERSION: "2.7.5"
-        CURRENT_PROJECT_VERSION: "132"
+        MARKETING_VERSION: "2.7.6"
+        CURRENT_PROJECT_VERSION: "133"
         CODE_SIGN_STYLE: Automatic
         CODE_SIGN_ENTITLEMENTS: DevelopmentTunnelCheck/Provider.entitlements
         INFOPLIST_FILE: DevelopmentTunnelCheck/Info.plist

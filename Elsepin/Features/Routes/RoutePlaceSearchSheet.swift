@@ -127,7 +127,9 @@ struct RoutePlaceSearchSheet: View {
                                     let saved = library.trips.first { $0.id == recent.trip.id }
                                     let current = saved ?? recent.trip
                                     HStack(spacing: 10) {
-                                        placeRow(current.name, subtitle: "\(current.originName) → \(current.destinationName)", symbol: "point.topleft.down.curvedto.point.bottomright.up",
+                                        let endpoints = "\(current.originName) → \(current.destinationName)"
+                                        placeRow(saved?.name ?? endpoints, subtitle: saved == nil ? current.mode.title : endpoints,
+                                                 symbol: "point.topleft.down.curvedto.point.bottomright.up",
                                                  kind: saved == nil ? "Recent route" : "Saved route")
                                         if current.isFavorite { Image(systemName: "star.fill").font(.caption) }
                                     }
@@ -136,7 +138,7 @@ struct RoutePlaceSearchSheet: View {
                                 .contextMenu {
                                     Button("Name route", systemImage: "pencil") {
                                         selectedTrip = recent.trip
-                                        tripName = recent.trip.name
+                                        tripName = library.trips.first { $0.id == recent.trip.id }?.name ?? recent.trip.destinationName
                                         renameTrip = true
                                     }.disabled(!library.isReady)
                                 }
@@ -184,7 +186,9 @@ struct RoutePlaceSearchSheet: View {
                 VStack(spacing: 0) {
                     RouteSearchField(query: $query, focused: $searchFocused,
                                      prompt: "Saved name, address, or place", submit: searchAll)
-                    if allowsSearchArea || isResolving { areaControls }
+                    if isResolving || (allowsSearchArea && (searchArea != nil || !PlaceSearchCacheKey.trimmedQuery(query).isEmpty)) {
+                        areaControls
+                    }
                 }.background(ElsepinCanvas())
             }
             .onAppear {
@@ -474,7 +478,6 @@ struct RoutePlaceSearchSheet: View {
 
     private func openPlanner(_ place: RoutePlace) {
         DeveloperLogStore.shared.record("route_search_handoff", ["screen": title])
-        session.pushNamedRecent(name: place.name, coordinate: place.coordinate)
         onChoose(place)
         selectedPlace = nil
         dismiss()

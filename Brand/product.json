@@ -5,8 +5,8 @@
   "releaseRepository": "N3moStudio/Elsepin-Releases",
   "primaryIcon": "AppIconPrismJumpgate",
   "defaultTheme": "porcelain",
-  "version": "2.7.5",
-  "build": 132,
+  "version": "2.7.6",
+  "build": 133,
   "releaseState": "development",
   "releaseChannel": "stable",
   "compatibility": {

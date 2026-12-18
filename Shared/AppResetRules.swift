@@ -67,7 +67,7 @@ enum AppResetRules {
         "liveActivities", "hideLocation", "hideIslandLocation", "lockScreenProgress", "islandProgress", "islandTimer",
         "showFindMyStatus", "showLife360Status", "glassPanel", "connectionAlerts", "reminderMinutes", "autoStopMinutes", "sessionSafety", "appearance",
         "showSavedPinsOnMap", "showNamedAreasOnMap", "mapPinSize", "mapPinVisibilityMiles", "mapStyle",
-        "mapInterface", "teleportUndoSeconds", "favoriteOrder", "showVPNShortcut",
+        "mapInterface", "mapPower", "teleportUndoSeconds", "favoriteOrder", "showVPNShortcut",
         "appLockEnabled", "hideInAppSwitcher", "saveRecentLocations", "recentHistoryRetention", "panelShortcuts",
         "modeSpeeds", "usualSpeeds", "eBikeSpeedMPH", "smoothMovement", "turnJumpLeadSeconds", "preferWalkingPaths", "tripRecovery", "tripRecoveryAutoResume",
         "keepTroubleshootingEvents", "developerLogEnabled", "widget.selected", "widget.primary", "remoteFindMy.enabled", "remoteFindMy.alerts"

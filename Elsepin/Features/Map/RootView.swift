@@ -721,7 +721,6 @@ struct BottomControlsView: View {
     private func routeFromSelection(_ pin: CLLocationCoordinate2D, name: String) {
         guard session.journey == nil, !session.isBusy else { return }
         let place = RoutePlace(name: name, coordinate: pin)
-        session.pushNamedRecent(name: name, coordinate: pin)
         planner.previewPlan(to: place, session: session)
     }
 
@@ -880,7 +879,7 @@ struct BottomControlsView: View {
                     HStack(spacing: 8) {
                         Button {
                             // Presentation only: never change the map viewport or route commands.
-                            withAnimation(session.lowPower ? nil : panelAnimation) { routeDetailsCollapsed.toggle() }
+                            withAnimation(session.mapLowPower ? nil : panelAnimation) { routeDetailsCollapsed.toggle() }
                         } label: {
                             Image(systemName: routeDetailsCollapsed ? "chevron.up" : "chevron.down")
                                 .font(.system(size: 20, weight: .semibold))

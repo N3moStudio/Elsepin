@@ -2,7 +2,7 @@ import SwiftUI
 
 /// The first three steps explain the map without issuing device commands.
 /// For the remaining steps the user navigates the actual Settings directory.
-enum SpotlightStep: Int, Identifiable {
+enum SpotlightStep: Int, Identifiable, CaseIterable {
     case search = 1, place, travel, appearance, connection, safety
     var id: Int { rawValue }
 
@@ -13,6 +13,14 @@ enum SpotlightStep: Int, Identifiable {
         case .safety: .sessionSafety
         default: nil
         }
+    }
+
+    // Settings destinations have a find screen and a detail screen.
+    private var screens: Int { destination == nil ? 1 : 2 }
+    static var screenCount: Int { allCases.reduce(0) { $0 + $1.screens } }
+    func screenNumber(directory: Bool) -> Int {
+        let prior = Self.allCases.prefix { $0 != self }.reduce(0) { $0 + $1.screens }
+        return prior + (directory ? 1 : screens)
     }
 
     static var offerAfterWelcome: Bool {
@@ -38,11 +46,13 @@ struct SpotlightCard: View {
     var actionTitle: String
     var skip: () -> Void
     var advance: () -> Void
+    var directory = false
+    private var number: Int { step.screenNumber(directory: directory) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
             HStack {
-                Text("Quick tour · \(step.rawValue) of 6").font(.subheadline.weight(.semibold))
+                Text("Quick tour · \(number) of \(SpotlightStep.screenCount)").font(.subheadline.weight(.semibold))
                     .foregroundStyle(ElsepinTheme.accent)
                 Spacer()
                 Button("Skip tour", action: skip)
@@ -50,8 +60,8 @@ struct SpotlightCard: View {
                     .accessibilityIdentifier("tour.skip")
             }
             HStack(spacing: 5) {
-                ForEach(1...6, id: \.self) { index in
-                    Capsule().fill(index <= step.rawValue ? ElsepinTheme.accent : Color.secondary.opacity(0.2))
+                ForEach(1...SpotlightStep.screenCount, id: \.self) { index in
+                    Capsule().fill(index <= number ? ElsepinTheme.accent : Color.secondary.opacity(0.2))
                         .frame(height: 3)
                 }
             }.padding(.bottom, 5).accessibilityHidden(true)
@@ -205,7 +215,7 @@ struct SettingsSpotlight: View {
                           title: directory ? "Open \(destination.title)" : heading,
                           message: directory ? instruction : detail,
                           actionTitle: directory ? "Open \(destination.title)" : step == .safety ? "Done" : "Next",
-                          skip: skip, advance: advance)
+                          skip: skip, advance: advance, directory: directory)
                 .background {
                     LinearGradient(colors: [.clear, .black.opacity(0.24), .black.opacity(0.36)],
                                    startPoint: .top, endPoint: .bottom)

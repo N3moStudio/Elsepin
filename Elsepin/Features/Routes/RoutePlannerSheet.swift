@@ -571,6 +571,7 @@ struct RoutePlannerSheet: View {
                     }
                 }
                 Spacer(minLength: 0)
+                Text("Edit speed").font(.caption.weight(.medium)).foregroundStyle(ElsepinTheme.accent)
                 Image(systemName: "chevron.right").font(.caption2).foregroundStyle(.tertiary)
                 }.frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
             }.disabled(!hasJourney && planner.selectedID == nil)
@@ -681,11 +682,15 @@ struct RoutePlannerSheet: View {
                         Label("Simulated traffic includes smooth turns and braking.", systemImage: "car")
                             .font(.footnote).foregroundStyle(.secondary)
                     } else {
-                        Toggle("Smooth route movement", isOn: $planner.draftSmoothMovement)
-                    }
-                    if planner.draftMode == .drive, route?.traffic == nil {
-                        Text("Ease into turns, brake at stops and speed up again on straights.")
-                            .font(.footnote).foregroundStyle(.secondary)
+                        Toggle(isOn: $planner.draftSmoothMovement) {
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text("Smooth route movement")
+                                if planner.draftMode == .drive {
+                                    Text("Brake for turns and stops, then speed up gradually.")
+                                        .font(.footnote).foregroundStyle(.secondary)
+                                }
+                            }
+                        }
                     }
                     if !planner.usesStoredPath && planningCycling {
                         Toggle("Use walking paths", isOn: Binding(get: { planner.preferWalkingPaths }, set: {
@@ -694,7 +699,7 @@ struct RoutePlannerSheet: View {
                         }))
                     }
                     Button { showMapEditor = true } label: {
-                        Label("Move places on map", systemImage: "hand.draw").frame(minHeight: 44)
+                        optionLabel("Move places on map", "hand.draw")
                     }.disabled(route == nil)
                 }
                 routeFiles
@@ -1061,21 +1066,27 @@ struct RoutePlannerSheet: View {
         } header: { Text("Summary") }
     }
 
+    private func optionLabel(_ title: String, _ symbol: String) -> some View {
+        Label(title, systemImage: symbol)
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .contentShape(Rectangle())
+    }
+
     private var routeFiles: some View {
         Group {
             Button {
                 onDraw()
                 dismiss()
-            } label: { Label("Draw an exact path", systemImage: "pencil.tip").frame(minHeight: 44) }.elsepinRowAction()
+            } label: { optionLabel("Draw an exact path", "pencil.tip") }
                 .disabled(hasJourney)
             Button { showImporter = true } label: {
-                Label("Import GPX", systemImage: "square.and.arrow.down").frame(minHeight: 44)
+                optionLabel("Import GPX", "square.and.arrow.down")
             }.disabled(hasJourney)
             Button {
                 guard let route else { return }
                 exportDocument = GPXRouteDocument(text: GPXCodec.export(route.coordinates, name: route.name))
                 showExporter = true
-            } label: { Label("Export route", systemImage: "square.and.arrow.up").frame(minHeight: 44) }
+            } label: { optionLabel("Export route", "square.and.arrow.up") }
                 .disabled(route == nil)
         }
     }
@@ -1113,7 +1124,7 @@ private struct GPXRouteDocument: FileDocument {
 private struct RouteNestedOptions: ViewModifier {
     @Environment(\.elsepinVisualStyle) private var style
     func body(content: Content) -> some View {
-        content.listRowInsets(EdgeInsets(top: 10, leading: 32, bottom: 10, trailing: 16))
+        content.listRowInsets(EdgeInsets(top: 5, leading: 32, bottom: 5, trailing: 16))
             .listRowBackground(
                 HStack(spacing: 0) {
                     Rectangle().fill(ElsepinTheme.accent.opacity(0.4)).frame(width: 2)

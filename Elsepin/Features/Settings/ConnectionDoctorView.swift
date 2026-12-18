@@ -63,7 +63,7 @@ struct ConnectionDoctorView: View {
                     LabeledContent("Maps sharing", value: shareInstalled ? "Installed" : "Missing")
                     LabeledContent("Shared App Group", value: HomeWidgetPublisher.available ? "Accessible" : "Unavailable")
                         .accessibilityIdentifier("doctor.group")
-                    Text("Keep both extensions and the same App Group when signing.")
+                    Text("The App Group lets widgets and Maps sharing exchange saved data with Elsepin. It doesn’t affect iPhone pairing. Keep the same group on all three targets when signing.")
                         .elsepinSupportingText(.footnote)
                 }
                 if !widgetInstalled || !shareInstalled || !HomeWidgetPublisher.available {
@@ -126,6 +126,9 @@ struct ConnectionDoctorView: View {
                 Text("Review the saved route on the map before resuming.").elsepinSupportingText(.footnote)
             }
             if !session.isStopping { ConnectionSessionActions(idPrefix: "doctor").disabled(!enabled) }
+            if [.interrupted, .lost, .needsClear].contains(evidence) && provider == .localDevVPN {
+                LocalDevVPNControlRow()
+            }
         }.elsepinSettingsRows()
     }
 

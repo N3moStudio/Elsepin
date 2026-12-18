@@ -3,6 +3,14 @@ import Foundation
 /// Only optional rendering/waiting work. Never changes movement speed, sample
 /// cadence, provider verification, connection keep-alives or recovery windows.
 enum DisplayEnergyPolicy {
+    enum MapPower: Int {
+        case followPhone, on, off
+        static let key = "locus.mapPower"
+        func enabled(systemLowPower: Bool) -> Bool {
+            self == .on || (self == .followPhone && systemLowPower)
+        }
+    }
+
     static func stopWaitInterval(remaining: Double, foreground: Bool, constrained: Bool) -> Double {
         min(max(0, remaining), foreground ? (constrained ? 2 : 1) : 5)
     }
