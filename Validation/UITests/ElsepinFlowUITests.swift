@@ -1990,11 +1990,12 @@ final class ElsepinFlowUITests: XCTestCase {
         if original == "0" { switchActivity() }
         XCTAssertTrue(timer.waitForExistence(timeout: 5))
         for label in ["Show Find My iPhone status", "Show Life360 status"] {
-            let status = app.switches[label].firstMatch
-            XCTAssertTrue(status.waitForExistence(timeout: 5))
+            // SwiftUI only creates these rows when Service status scrolls into view.
+            let status = revealLayoutElement(app.switches[label].firstMatch)
             XCTAssertEqual(status.value as? String, "0")
         }
         captureLayout(prefix + "05-activities", app.screenshot())
+        _ = revealLayoutElement(enabled, towardTop: true)
         switchActivity()
         XCTAssertTrue(timer.waitForNonExistence(timeout: 5))
         captureLayout(prefix + "06-off", app.screenshot())
