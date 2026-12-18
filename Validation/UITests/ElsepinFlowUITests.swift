@@ -1462,10 +1462,20 @@ final class ElsepinFlowUITests: XCTestCase {
         let stop = app.buttons["session.stop"]
         XCTAssertEqual(stop.label, "Stop spoofing")
         stop.tap()
-        XCTAssertFalse(app.alerts["Stop spoofing?"].exists)
+        let confirmation = app.alerts["Stop spoofing?"]
+        XCTAssertTrue(confirmation.waitForExistence(timeout: 5))
+        confirmation.buttons["Cancel"].tap()
+        XCTAssertTrue(confirmation.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(lastKnown.exists)
+        XCTAssertEqual(status.label, "Last location unverified")
+        stop.tap()
+        XCTAssertTrue(confirmation.waitForExistence(timeout: 5))
+        confirmation.buttons["Stop spoofing"].tap()
         XCTAssertTrue(stop.waitForNonExistence(timeout: 10))
+        XCTAssertTrue(lastKnown.waitForNonExistence(timeout: 10))
         app.terminate()
         app.launch()
+        XCTAssertTrue(app.tabBars.buttons["Map"].waitForExistence(timeout: 10))
         XCTAssertFalse(stop.exists)
         XCTAssertFalse(lastKnown.exists)
     }
