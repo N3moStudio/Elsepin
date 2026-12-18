@@ -2,6 +2,17 @@ import XCTest
 @testable import SessionPresentation
 
 final class SetupReadinessTests: XCTestCase {
+    func testChannelFailureDoesNotInvalidateSavedPairing() {
+        for message in [nil, "InternalError(TLS tunnel: timeout)", "connect: refused",
+                        "unknown PairingRejected", "PairVerifyFailedLater"] {
+            XCTAssertEqual(SetupIssue.providerFailure(message), .developerHandshakeFailed)
+            XCTAssertEqual(SetupIssue.providerFailure(message).step, .connection)
+        }
+        for message in ["RemotePairingError(PairVerifyFailed)", "PairingRejected", "PairVerifyFailed(details)"] {
+            XCTAssertEqual(SetupIssue.providerFailure(message), .pairingRejected)
+        }
+    }
+
     func testLocalVPNWithoutHelperShortcutCanBeSelectedAndVerified() {
         for canLaunch in [false, true] {
             XCTAssertEqual(LocalVPNSetup.resolve(selected: false, verified: true, detected: true,

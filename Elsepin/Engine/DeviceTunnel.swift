@@ -54,6 +54,17 @@ enum TunnelConfig {
 /// server private key. One independent profile per installation, kept outside
 /// the settings, library, backup and diagnostic paths.
 enum PhoneLink {
+    // Zero is a no-op for transports that do not use our local peer.
+    static func beginPairing(using provider: DevelopmentProvider) -> UInt64? {
+        guard provider == .wireGuard else { return 0 }
+        let handle = ep_phone_link_begin()
+        return handle == 0 ? nil : handle
+    }
+
+    static func endPairing(_ handle: UInt64) {
+        if handle != 0 { ep_phone_link_end(handle) }
+    }
+
     enum Failure: Error { case unavailable, invalid }
     private struct Identity {
         typealias PrivateKey = Curve25519.KeyAgreement.PrivateKey

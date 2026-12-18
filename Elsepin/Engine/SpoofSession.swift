@@ -297,6 +297,7 @@ final class SpoofSession: ObservableObject {
     @Published private var stopInFlight = false
     private let bootstrapPath = NWPathMonitor(requiredInterfaceType: .wifi)
     private var wifiAvailable: Bool?
+    @Published private var waitingForPhone = false
     private var openingDeadline: Task<Void, Never>?
     private var clearDeadline: Task<Void, Never>?
     private var operationStartedAt: Date?
@@ -608,7 +609,7 @@ final class SpoofSession: ObservableObject {
         if clearUnconfirmed { return "Location may still be simulated" }
         if let stopResult { return stopResult }
         if status.isDropped && hasSession { return "Connection lost" }
-        if openingDeadline != nil && isBusy { return "Checking connection…" }
+        if openingDeadline != nil && isBusy { return waitingForPhone ? "Waiting for iPhone…" : "Checking connection…" }
         if recoveringRoute && isBusy { return "Reconnecting route…" }
         if restoredRouteAwaitingConnection {
             if automaticRecoveryPending { return "Route paused · Waiting for Wi-Fi" }
@@ -1905,8 +1906,13 @@ final class SpoofSession: ObservableObject {
         status = .connecting
         if boundOpening {
             let ticket = epoch
+            waitingForPhone = false
             openingDeadline = Task {
-                do { try await Task.sleep(for: .seconds(openingLimit)) } catch { return }
+                let progressDelay = min(3.0, openingLimit)
+                do { try await Task.sleep(for: .seconds(progressDelay)) } catch { return }
+                guard ticket == epoch, isBusy, sessionRequested, !Task.isCancelled else { return }
+                waitingForPhone = true
+                do { try await Task.sleep(for: .seconds(openingLimit - progressDelay)) } catch { return }
                 guard ticket == epoch, isBusy, sessionRequested else { return }
                 SessionLifetime.shared.revokeWrites(writeToken)
                 epoch += 1
@@ -1985,12 +1991,11 @@ final class SpoofSession: ObservableObject {
         var result = await send()
         // Retry only a requested bootstrap that failed before sending anything.
         // A failed native location write is ambiguous and must never be replayed.
-        for delay in [1, 3] {
-            guard explicit, case .failure(let error) = result, error.canRetryOpening,
-                  ticket == epoch, sessionRequested, !stopInFlight, !Task.isCancelled else { break }
+        if explicit, case .failure(let error) = result, error.canRetryOpening,
+           ticket == epoch, sessionRequested, !stopInFlight, !Task.isCancelled {
             status = .reconnecting
             publishActivity(force: true, checkpoint: false)
-            do { try await Task.sleep(for: .seconds(delay)) } catch { return .invalidated }
+            do { try await Task.sleep(for: .seconds(1)) } catch { return .invalidated }
             guard ticket == epoch, sessionRequested, !stopInFlight,
                   SessionLifetime.shared.acceptsWrite(token) else { return .invalidated }
             result = await send()

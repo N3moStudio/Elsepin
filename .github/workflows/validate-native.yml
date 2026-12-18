@@ -59,14 +59,14 @@ jobs:
         run: |
           cargo test --locked --manifest-path Vendor/RouteIndex/Cargo.toml
           cargo build --locked --release --manifest-path Vendor/RouteIndex/Cargo.toml
-      - name: Verify 48 end-to-end exchanges with wireguard-go over loopback
+      - name: Verify 48 two-stage exchanges with wireguard-go over loopback
         working-directory: scripts/phone-link-check
         run: |
           set -euo pipefail
           go mod download
           go mod verify
           go run -mod=readonly -ldflags="-buildid=$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" .
-          echo "Passed four synthetic client profiles and 48 local TCP round trips. Physical iPhone pairing and VPN activation still need hardware." >> "$GITHUB_STEP_SUMMARY"
+          echo "Passed four synthetic client profiles and 48 two-stage local exchanges (96 TCP round trips). Physical iPhone pairing and VPN activation still need hardware." >> "$GITHUB_STEP_SUMMARY"
   python-tests:
     runs-on: ubuntu-latest
     steps:

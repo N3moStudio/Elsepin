@@ -20,6 +20,7 @@ final class SetupConnectionCancellation: @unchecked Sendable {
 
 enum LocationEngineError: LocalizedError {
     case invalidIP
+    case pairingRejected
     case pairingRead
     case tunnelCreate
     case remoteServer
@@ -32,14 +33,14 @@ enum LocationEngineError: LocalizedError {
 
     var canRetryOpening: Bool {
         switch self {
-        case .tunnelCreate, .remoteServer, .tunnelUnreachable: return true
+        case .remoteServer, .tunnelUnreachable: return true
         default: return false
         }
     }
 
     var failedBeforeWrite: Bool {
         switch self {
-        case .invalidIP, .pairingRead, .tunnelCreate, .remoteServer, .simulationCreate, .notActive, .tunnelUnreachable, .evidenceStorage: return true
+        case .invalidIP, .pairingRejected, .pairingRead, .tunnelCreate, .remoteServer, .simulationCreate, .notActive, .tunnelUnreachable, .evidenceStorage: return true
         case .locationSet, .locationClear: return false
         }
     }
@@ -50,7 +51,9 @@ enum LocationEngineError: LocalizedError {
             return "Join Wi-Fi, turn off any VPN and check direct Wi-Fi again in Settings → Connection → Development tunnel."
         case (.directWiFi, .tunnelCreate), (.directWiFi, .remoteServer):
             return "The paired connection failed. Check Developer Mode and this iPhone’s pairing, then try again."
-        case (.wireGuard, .tunnelUnreachable), (.wireGuard, .tunnelCreate):
+        case (.wireGuard, .tunnelCreate):
+            return "Couldn’t open the paired service. Keep Wi-Fi and WireGuard on and run Connection Doctor."
+        case (.wireGuard, .tunnelUnreachable):
             return "Join Wi-Fi and turn on the Elsepin profile in WireGuard, then try again."
         case (.builtIn, .tunnelUnreachable), (.builtIn, .tunnelCreate):
             #if ELSEPIN_TUNNEL_SIGNING_CHECK
@@ -62,6 +65,7 @@ enum LocationEngineError: LocalizedError {
         }
         switch self {
         case .invalidIP: return "Tunnel IP is invalid. Check Settings → Tunnel IP (usually 10.7.0.1)."
+        case .pairingRejected: return SetupIssue.pairingRejected.detail
         case .pairingRead: return "Could not read the RPPairing file. Generate one with idevice_pair in RPPairing mode."
         case .tunnelCreate: return "Could not open a new developer connection. A fresh connection needs Wi-Fi and your local tunnel. An existing connection can keep working after Wi-Fi disconnects."
         case .remoteServer: return "Connected to the tunnel but RemoteXPC handshake failed."
@@ -85,6 +89,7 @@ enum LocationEngineError: LocalizedError {
         case 12: return .locationClear
         case 13: return .notActive
         case 14: return .evidenceStorage
+        case 15: return .pairingRejected
         default: return .locationSet
         }
     }
@@ -105,6 +110,7 @@ enum LocationEngine {
     private static var handshake: OpaquePointer?
     private static var remoteServer: OpaquePointer?
     private static var locationSimulation: OpaquePointer?
+    private static var channelOwner: UInt64 = 0
     private static var connectedContext: DeveloperSessionContext?
 
     private static let ok: Int32 = 0
@@ -172,11 +178,13 @@ enum LocationEngine {
 
         var probeAdapter: OpaquePointer?
         var probeHandshake: OpaquePointer?
+        var probeOwner: UInt64 = 0
         var probeServer: OpaquePointer?
         defer {
             if let probeServer { remote_server_free(probeServer) }
             if let probeHandshake { rsd_handshake_free(probeHandshake) }
             if let probeAdapter { adapter_free(probeAdapter) }
+            PhoneLink.endPairing(probeOwner)
         }
         guard !cancellation.isCancelled else { return .cancelled }
         guard validateTunnel(deviceIP, provider: configuration.provider, wifiInterface: configuration.wifiInterface,
@@ -184,6 +192,8 @@ enum LocationEngine {
         guard !cancellation.isCancelled else { return .cancelled }
         guard TunnelConfig.canOpen(deviceIP, using: configuration.provider,
                                    wifiInterface: configuration.wifiInterface) else { return .configurationChanged }
+        guard let owner = PhoneLink.beginPairing(using: configuration.provider) else { return .previousCheckRunning }
+        probeOwner = owner
         let providerError = withUnsafePointer(to: &address) { pointer in
             pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) {
                 tunnel_create_rppairing($0, socklen_t(MemoryLayout<sockaddr_in>.stride), "ElsepinSetupCheck",
@@ -191,8 +201,9 @@ enum LocationEngine {
             }
         }
         if let providerError {
+            let issue = SetupIssue.providerFailure(providerError.pointee.message.map { String(cString: $0) })
             idevice_error_free(providerError)
-            return .pairingRejected
+            return issue
         }
         guard !cancellation.isCancelled else { return .cancelled }
         if let error = remote_server_connect_rsd(probeAdapter, probeHandshake, &probeServer) {
@@ -278,6 +289,8 @@ enum LocationEngine {
             adapter_free(adapter)
             self.adapter = nil
         }
+        PhoneLink.endPairing(channelOwner)
+        channelOwner = 0
     }
 
     /// Foreground transitions no longer invalidate a probe cache. A fresh
@@ -363,7 +376,8 @@ enum LocationEngine {
               context.wifiInterface == DirectWiFiEndpoint.selectedInterface,
               TunnelConfig.canOpen(deviceIP, using: context.provider, wifiInterface: context.wifiInterface)
             else { return tunnelCreate }
-
+        guard let owner = PhoneLink.beginPairing(using: context.provider) else { return tunnelCreate }
+        channelOwner = owner
         let providerError = withUnsafePointer(to: &address) { pointer in
             pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) {
                 tunnel_create_rppairing(
@@ -379,9 +393,10 @@ enum LocationEngine {
             }
         }
         if let providerError {
+            let issue = SetupIssue.providerFailure(providerError.pointee.message.map { String(cString: $0) })
             idevice_error_free(providerError)
             cleanup()
-            return tunnelCreate
+            return issue == .pairingRejected ? 15 : tunnelCreate
         }
 
         if let remoteServerError = remote_server_connect_rsd(adapter, handshake, &remoteServer) {

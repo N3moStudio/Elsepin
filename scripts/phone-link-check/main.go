@@ -9,6 +9,8 @@ package main
 #cgo LDFLAGS: -L${SRCDIR}/../../.build/phone-link-check/release -lelsepin_route_index -ldl -lpthread -lm
 #include <stdint.h>
 extern int32_t ep_phone_link_start(const uint8_t *, const uint8_t *);
+extern uint64_t ep_phone_link_begin(void);
+extern void ep_phone_link_end(uint64_t owner);
 extern void ep_phone_link_stop(void);
 */
 import "C"
@@ -92,7 +94,17 @@ func checkPeer() {
 	local, err := vnet.ListenTCPAddrPort(netip.MustParseAddrPort("10.77.42.2:49152"))
 	check(err)
 	defer local.Close()
-	// Echo the random payload back over the simulated service connection.
+	dataService, err := vnet.ListenTCPAddrPort(netip.MustParseAddrPort("10.77.42.2:60741"))
+    check(err)
+    defer dataService.Close()
+    go func() {
+        for {
+            c,e:=dataService.Accept()
+            if e!=nil{return}
+            go func(){defer c.Close();io.Copy(c,c)}()
+        }
+    }()
+    // Echo the random payload back over the simulated service connection.
 	go func() {
 		for {
 			c, e := local.Accept()
@@ -117,7 +129,9 @@ func checkPeer() {
 			check(peer.Down())
 			check(peer.Up())
 		}
-		// Match the WireGuard grace period in DeveloperTunnelProbe.
+		owner:=C.ep_phone_link_begin()
+        if owner==0 {panic("paired channel occupied")}
+        // Match the WireGuard grace period in DeveloperTunnelProbe.
 		ctx, cancel := context.WithTimeout(context.Background(), 2750*time.Millisecond)
 		link, err := vnet.DialContextTCPAddrPort(ctx, dst)
 		cancel()
@@ -136,7 +150,19 @@ func checkPeer() {
 		if !bytes.Equal(send, recv) {
 			panic("echo changed")
 		}
-		link.Close()
+        ctx2, cancel2 := context.WithTimeout(context.Background(), 2750*time.Millisecond)
+        second, err:=vnet.DialContextTCPAddrPort(ctx2,netip.MustParseAddrPort("10.77.42.1:60741"))
+        cancel2()
+        check(err)
+        check(second.SetDeadline(time.Now().Add(4*time.Second)))
+        _,err=second.Write(send)
+        check(err)
+        _,err=io.ReadFull(second,recv)
+        check(err)
+        if !bytes.Equal(send,recv){panic("second stream changed")}
+        second.Close()
+        link.Close()
+        C.ep_phone_link_end(owner)
 	}
 	// Changing only the server key must retire the old session immediately.
 	wrong, err := ecdh.X25519().GenerateKey(rand.Reader)
@@ -152,5 +178,5 @@ func checkPeer() {
 	if ctx.Err() != context.DeadlineExceeded {
 		panic("unexpected failure testing revoked profile")
 	}
-	fmt.Println("verified 12 x 32 KiB, UDP rebind, helper and client restarts, old profile rejected")
+	fmt.Println("verified 12 two-stage exchanges of 32 KiB per socket, UDP rebind, helper and client restarts, old profile rejected")
 }

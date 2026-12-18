@@ -12,6 +12,21 @@ enum SetupIssue: String, Equatable {
     case wifiAddressUnavailable, directWiFiUnavailable, developerHandshakeFailed
     case timedOut, cancelled, previousCheckRunning, verificationExpired, configurationChanged
 
+    // The native provider also opens the transport and the temporary TLS
+    // channel. Only an explicit credential rejection warrants re-pairing.
+    static func providerFailure(_ diagnostic: String?) -> Self {
+        guard let diagnostic else { return .developerHandshakeFailed }
+        let rejection = ["PairVerifyFailed", "PairingRejected"]
+        for name in rejection {
+            if diagnostic == name || diagnostic.hasPrefix(name + "(")
+                || diagnostic == "RemotePairingError(" + name + ")"
+                || diagnostic.hasPrefix("RemotePairingError(" + name + "(") {
+                return .pairingRejected
+            }
+        }
+        return .developerHandshakeFailed
+    }
+
     var step: SetupStage {
         switch self {
         case .checkingWiFi, .wifiRequired, .wifiAddressUnavailable: return .wifi
@@ -27,7 +42,7 @@ enum SetupIssue: String, Equatable {
         case .wifiRequired: return "Connect to Wi-Fi first"
         case .wifiAddressUnavailable: return "No Wi-Fi IPv4 address"
         case .directWiFiUnavailable: return "Direct Wi-Fi didn’t answer"
-        case .developerHandshakeFailed: return "Developer handshake failed"
+        case .developerHandshakeFailed: return "Couldn’t finish connecting"
         case .vpnRequired: return "Local tunnel not detected"
         case .vpnConflict: return "Disconnect the VPN first"
         case .pairingRequired: return "Pair this iPhone"
@@ -50,7 +65,7 @@ enum SetupIssue: String, Equatable {
         case .wifiRequired: return "In iPhone Settings, open Wi-Fi and join a network. A fresh connection needs Wi-Fi. Another device’s Wi-Fi hotspot can also work."
         case .wifiAddressUnavailable: return "Direct Wi-Fi needs an IPv4 address on this iPhone. Check the network or join another one."
         case .directWiFiUnavailable: return "Elsepin couldn’t reach the paired service at this iPhone’s own Wi-Fi address. Some iPhones may require a VPN."
-        case .developerHandshakeFailed: return "Pairing succeeded, but the developer service handshake failed. Check Developer Mode on this iPhone."
+        case .developerHandshakeFailed: return "Keep your saved pairing. Check Wi-Fi and Developer Mode, then retry the connection."
         case .vpnConflict: return "Turn off the VPN on this iPhone before checking direct Wi-Fi."
         case .vpnRequired: return "Turn on your selected local tunnel, then return to Elsepin. Wi-Fi must stay connected too."
         case .pairingRequired: return "Create a pairing on this iPhone or import its RPPairing file."
@@ -74,7 +89,7 @@ enum SetupIssue: String, Equatable {
         case .wifiRequired: return "Open Settings → Wi-Fi and join a network, then return to Elsepin."
         case .wifiAddressUnavailable: return "Join a Wi-Fi network that assigns an IPv4 address."
         case .directWiFiUnavailable: return "Check Wi-Fi and try again, or choose a VPN connection."
-        case .developerHandshakeFailed: return "Check Developer Mode in iPhone Settings."
+        case .developerHandshakeFailed: return "Keep your saved pairing. Check Wi-Fi and Developer Mode, then retry."
         case .vpnConflict: return "Turn off the VPN to try direct Wi-Fi."
         case .vpnRequired, .tunnelUnavailable: return "Reconnect your tunnel, then try again."
         case .pairingRequired: return "Pair this iPhone or import its pairing file."

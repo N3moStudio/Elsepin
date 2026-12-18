@@ -9,7 +9,7 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::net::{Ipv4Addr, UdpSocket};
 use std::sync::{
     Arc, Mutex,
-    atomic::{AtomicBool, Ordering},
+    atomic::{AtomicBool, AtomicU64, Ordering},
 };
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -18,7 +18,7 @@ const LOCAL: Ipv4Addr = Ipv4Addr::LOCALHOST;
 const PORT: u16 = 52183;
 const SERVICE: u16 = 49152;
 // Some stacks, including the WireGuard userspace test client, allocate
-// ephemeral ports below 49152. Only the service endpoint has a fixed port.
+// ephemeral ports below 49152. The initial service has a fixed port.
 const FIRST_CLIENT_PORT: u16 = 16000;
 const PHONE: [u8; 4] = [10, 77, 42, 2];
 const DEVICE: [u8; 4] = [10, 77, 42, 1];
@@ -46,13 +46,93 @@ struct Worker {
     closed: Arc<AtomicBool>,
     thread: JoinHandle<()>,
     profile: Profile,
+    channel: Arc<Mutex<Channel>>,
 }
 static ACTIVE: Mutex<Option<Worker>> = Mutex::new(None);
 
-// Both directions belong to a single local connection. Reject fragments,
-// options, other peers and other ports. Reversing only IP addresses preserves
-// both IPv4 and TCP pseudo-header checksums (the sums are commutative).
-fn local_only(packet: &mut [u8]) -> bool {
+// idevice uses the fixed service to request a temporary TLS listener. Its
+// C API opens that connection internally, without exposing the chosen port.
+// Observe only port pairs and TCP flags on this authenticated loopback peer.
+// One native call can claim one follow-up connection after a two-way exchange.
+#[derive(Default)]
+struct Channel {
+    owner: u64,
+    opened: Option<Instant>,
+    client: Option<u16>,
+    replied: bool,
+    flow: Option<(u16, u16)>,
+}
+
+impl Channel {
+    fn begin(&mut self) -> u64 {
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        if self.owner != 0 {
+            return 0;
+        }
+        self.owner = NEXT.fetch_add(1, Ordering::Relaxed);
+        self.opened = Some(Instant::now());
+        self.owner
+    }
+
+    fn release(&mut self, owner: u64) {
+        if self.owner == owner {
+            *self = Self::default();
+        }
+    }
+
+    fn permits(&mut self, src: u16, dst: u16, flags: u8, has_data: bool) -> bool {
+        let boot = src == SERVICE || dst == SERVICE;
+        if src < FIRST_CLIENT_PORT || dst < FIRST_CLIENT_PORT || src == dst {
+            return false;
+        }
+        if let Some((a, b)) = self.flow {
+            return boot || (src, dst) == (a, b) || (src, dst) == (b, a);
+        }
+        if !self.opened.is_some_and(|start| start.elapsed() < Duration::from_secs(15)) {
+            return boot;
+        }
+        if boot {
+            if has_data && flags & 0x04 == 0 {
+                if dst == SERVICE && self.client.is_none() {
+                    self.client = Some(src);
+                } else if src == SERVICE && self.client == Some(dst) {
+                    self.replied = true;
+                }
+            }
+            return true;
+        }
+        // Only a new outbound SYN to a dynamic TCP listener can claim it.
+        if self.replied && dst > SERVICE && flags & 0x17 == 0x02 {
+            self.flow = Some((src, dst));
+            return true;
+        }
+        false
+    }
+}
+
+// Releases carry an owner so a delayed shutdown cannot tear down a new session.
+#[unsafe(no_mangle)]
+pub extern "C" fn ep_phone_link_begin() -> u64 {
+    let Ok(active) = ACTIVE.lock() else { return 0 };
+    let Some(worker) = active.as_ref() else { return 0 };
+    let Ok(mut channel) = worker.channel.lock() else { return 0 };
+    channel.begin()
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn ep_phone_link_end(owner: u64) {
+    if let Ok(active) = ACTIVE.lock() {
+        if let Some(worker) = active.as_ref() {
+            if let Ok(mut channel) = worker.channel.lock() {
+                channel.release(owner);
+            }
+        }
+    }
+}
+
+// Reject fragments, options and other peers. Swapping only the addresses
+// preserves both the IPv4 checksum and the TCP pseudo-header checksum.
+fn reflect(packet: &mut [u8], channel: &mut Channel) -> bool {
     if !(40..=MTU).contains(&packet.len())
         || packet[0] != 0x45
         || packet[9] != 6
@@ -67,11 +147,8 @@ fn local_only(packet: &mut [u8]) -> bool {
     }
     let src = u16::from_be_bytes([packet[20], packet[21]]);
     let dst = u16::from_be_bytes([packet[22], packet[23]]);
-    let client = match (src, dst) {
-        (SERVICE, client) | (client, SERVICE) => client,
-        _ => return false,
-    };
-    if client < FIRST_CLIENT_PORT || client == SERVICE {
+    let payload = packet.len() > 20 + ((packet[32] >> 4) as usize) * 4;
+    if !channel.permits(src, dst, packet[33], payload) {
         return false;
     }
     packet[12..16].copy_from_slice(&DEVICE);
@@ -87,7 +164,7 @@ fn stale_data(packet: &[u8], index: u32) -> bool {
             Ok(Packet::PacketData(data)) if data.receiver_idx >> 8 == index)
 }
 
-fn serve(socket: UdpSocket, mut peer: Tunn, index: u32, closed: Arc<AtomicBool>) {
+fn serve(socket: UdpSocket, mut peer: Tunn, index: u32, closed: Arc<AtomicBool>, channel: Arc<Mutex<Channel>>) {
     let mut input = [0u8; CAP];
     let mut output = [0u8; CAP];
     let mut response = [0u8; CAP];
@@ -132,7 +209,7 @@ fn serve(socket: UdpSocket, mut peer: Tunn, index: u32, closed: Arc<AtomicBool>)
                 let _ = socket.send_to(bytes, from);
             }
             TunnResult::WriteToTunnelV4(packet, _) => {
-                if local_only(packet) {
+                if channel.lock().is_ok_and(|mut guard| reflect(packet, &mut guard)) {
                     if let Some(bytes) = pending {
                         let _ = socket.send_to(bytes, from);
                     }
@@ -214,11 +291,13 @@ fn activate(secret: [u8; 32], public: [u8; 32]) -> bool {
     }
     let closed = Arc::new(AtomicBool::new(false));
     let token = closed.clone();
+    let channel = Arc::new(Mutex::new(Channel::default()));
+    let packets = channel.clone();
     let index = profile.index();
     let link = Tunn::new(secret, client, None, None, index, None);
     let Ok(thread) = thread::Builder::new()
         .name("elsepin-local-link".into())
-        .spawn(move || serve(socket, link, index, token))
+        .spawn(move || serve(socket, link, index, token, packets))
     else {
         return false;
     };
@@ -226,6 +305,7 @@ fn activate(secret: [u8; 32], public: [u8; 32]) -> bool {
         closed,
         thread,
         profile,
+        channel,
     });
     true
 }
@@ -262,6 +342,40 @@ pub extern "C" fn ep_phone_link_stop() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn local_only(packet: &mut [u8]) -> bool {
+        reflect(packet, &mut Channel::default())
+    }
+
+    #[test]
+    fn second_socket_is_scoped_to_one_live_pairing() {
+        let mut ch = Channel::default();
+        assert!(!ch.permits(52000, 60000, 2, false));
+        let owner = ch.begin();
+        assert_ne!(owner, 0);
+        assert_eq!(ch.begin(), 0);
+        assert!(!ch.permits(52000, 60000, 2, false));
+        assert!(ch.permits(53000, SERVICE, 16, true));
+        assert!(ch.permits(SERVICE, 53001, 16, true));
+        assert!(!ch.permits(52000, 60000, 2, false));
+        assert!(ch.permits(SERVICE, 53000, 16, true));
+        assert!(!ch.permits(52000, 443, 2, false));
+        assert!(!ch.permits(52000, 45000, 2, false));
+        assert!(!ch.permits(52000, 60000, 18, false));
+        assert!(ch.permits(52000, 60000, 2, false));
+        assert!(ch.permits(60000, 52000, 18, false));
+        assert!(!ch.permits(52001, 60000, 2, false));
+        assert!(!ch.permits(52000, 60001, 2, false));
+        ch.release(owner + 1);
+        assert!(ch.permits(52000, 60000, 16, true));
+        ch.release(owner);
+        assert!(!ch.permits(52000, 60000, 16, true));
+        ch.begin();
+        ch.permits(53000, SERVICE, 16, true);
+        ch.permits(SERVICE, 53000, 16, true);
+        ch.opened = Some(Instant::now() - Duration::from_secs(16));
+        assert!(!ch.permits(52000, 60000, 2, false));
+    }
 
     fn example() -> [u8; 40] {
         let mut p = [0u8; 40];

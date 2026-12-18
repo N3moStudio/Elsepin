@@ -106,6 +106,8 @@ int32_t ep_road_match(const uint8_t *records, size_t byte_count,
 
 /* Device link keys are 32 bytes each and are copied synchronously. */
 int32_t ep_phone_link_start(const uint8_t *secret, const uint8_t *client_public);
+uint64_t ep_phone_link_begin(void);
+void ep_phone_link_end(uint64_t owner);
 void ep_phone_link_stop(void);
 
 #ifdef __cplusplus
