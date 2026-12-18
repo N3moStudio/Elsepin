@@ -272,7 +272,8 @@ struct PanelShortcutsView: View {
         List {
             Section {
                 ForEach(preferences.panelShortcuts) { item in
-                    Label(item.title, systemImage: item.icon)
+                    SettingsRowLabel(item.title, systemImage: item.icon)
+                        .settingsIconSeparator()
                         .accessibilityIdentifier("panelShortcuts.current.\(item.rawValue)")
                         .swipeActions(edge: .trailing) {
                             if canRemoveShortcut {
@@ -287,16 +288,33 @@ struct PanelShortcutsView: View {
                 }
                 .onMove { indices, destination in preferences.panelShortcuts.move(fromOffsets: indices, toOffset: destination) }
             } header: { Text("On your panel") } footer: {
-                Text("Choose up to 3. Swipe left to remove or tap Edit to reorder.")
-            }.elsepinSettingsRows()
-            Section("Add a shortcut") {
-                ForEach(PanelShortcut.allCases.filter { !preferences.panelShortcuts.contains($0) }) { item in
-                    Button { preferences.panelShortcuts.append(item) } label: {
-                        Label(item.title, systemImage: item.icon).frame(minHeight: 44)
-                    }.disabled(preferences.panelShortcuts.count >= 3)
+                if preferences.panelShortcuts.count >= 3 {
+                    Text("All 3 slots are full. Swipe left to remove a shortcut or tap Edit to reorder.")
+                } else {
+                    Text("Choose up to 3. Swipe left to remove or tap Edit to reorder.")
                 }
             }.elsepinSettingsRows()
-            Button("Reset shortcuts") { preferences.panelShortcuts = PanelShortcut.defaults }
+            if preferences.panelShortcuts.count < 3 {
+                Section("Add a shortcut") {
+                    ForEach(PanelShortcut.allCases.filter { !preferences.panelShortcuts.contains($0) }) { item in
+                        Button {
+                            guard preferences.panelShortcuts.count < 3, !preferences.panelShortcuts.contains(item) else { return }
+                            preferences.panelShortcuts.append(item)
+                        } label: {
+                            HStack {
+                                SettingsRowLabel(item.title, systemImage: item.icon)
+                                Spacer()
+                                Image(systemName: "plus.circle").accessibilityHidden(true)
+                            }.contentShape(Rectangle())
+                        }.settingsIconSeparator()
+                    }
+                }.elsepinSettingsRows()
+            }
+            Section {
+                Button { preferences.panelShortcuts = PanelShortcut.defaults } label: {
+                    SettingsRowLabel("Reset shortcuts", systemImage: "arrow.counterclockwise")
+                }
+            }.elsepinSettingsRows()
         }
         .elsepinSettingsScreen().loggedNavigationTitle("Panel shortcuts").navigationBarTitleDisplayMode(.inline)
         .toolbar {

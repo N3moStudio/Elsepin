@@ -65,7 +65,7 @@ struct SettingsView: View {
                         safetyLink
                         TeleportUndoSetting().id(AppDataWorkspace.shared.context.generation)
                         setting(.safetyNotice)
-                        replayTutorial
+                        if guide != nil { replayTutorial }
                     }
                     Section {
                         let layout = typeSize >= .xxxLarge
@@ -101,6 +101,7 @@ struct SettingsView: View {
                             }.contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
+                        .settingsIconSeparator()
                         .accessibilityIdentifier("settings.connection")
                         .listRowBackground(highlight(.connection))
                         .id(SettingsDestination.connection)
@@ -115,8 +116,8 @@ struct SettingsView: View {
                         setting(.diagnostics)
                         if demo.enabled {
                             NavigationLink { ExperimentalFeaturesView() } label: {
-                                Label("Dev Mode · Demo data", systemImage: "hammer")
-                            }
+                                SettingsRowLabel("Dev Mode · Demo data", systemImage: "hammer")
+                            }.settingsIconSeparator()
                         }
                         setting(.experimental)
                     }
@@ -143,7 +144,7 @@ struct SettingsView: View {
                             if vpnMatches { developmentVPNLink }
                             #endif
                             ForEach(matches) { item in
-                                if item == .tutorial { replayTutorial }
+                                if item == .tutorial { if guide != nil { replayTutorial } }
                                 else if item == .sessionSafety { safetyLink }
                                 else { setting(item) }
                             }
@@ -173,13 +174,13 @@ struct SettingsView: View {
 
     private var safetyLink: some View {
         Button { selectedShortcut = .sessionSafety } label: {
-            HStack(spacing: 14) {
+            HStack(spacing: SettingsColumn.gap) {
                 SettingsDirectoryIcon(symbol: SettingsDestination.sessionSafety.symbol)
                 Text("Session safety")
                 Spacer()
                 Image(systemName: "chevron.right").font(.footnote.bold()).foregroundStyle(.tertiary)
             }.frame(minHeight: 44).contentShape(Rectangle())
-        }.buttonStyle(.plain).accessibilityIdentifier("settings.sessionSafety")
+        }.buttonStyle(.plain).settingsIconSeparator().accessibilityIdentifier("settings.sessionSafety")
             .listRowBackground(highlight(.sessionSafety))
             .id(SettingsDestination.sessionSafety)
     }
@@ -189,7 +190,7 @@ struct SettingsView: View {
             search = ""
             if let guide { guide.wrappedValue = .search }
         } label: {
-            HStack(spacing: 14) {
+            HStack(spacing: SettingsColumn.gap) {
                 SettingsDirectoryIcon(symbol: SettingsDestination.tutorial.symbol)
                 Text("Replay tutorial")
                 Spacer()
@@ -197,7 +198,7 @@ struct SettingsView: View {
             }.frame(minHeight: 44).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .disabled(guide == nil)
+        .settingsIconSeparator()
         .accessibilityHint("Replay the tour without changing your session.")
         .accessibilityIdentifier("settings.replayTour")
     }
@@ -239,11 +240,11 @@ struct SettingsView: View {
     #if ELSEPIN_TUNNEL_SIGNING_CHECK
     private var developmentVPNLink: some View {
         NavigationLink { DevelopmentTunnelSettingsView() } label: {
-            HStack(spacing: 12) {
+            HStack(spacing: SettingsColumn.gap) {
                 SettingsDirectoryIcon(symbol: "lock.shield")
                 Text("Development VPN (Experimental)").foregroundStyle(.primary)
             }.frame(minHeight: 44)
-        }.accessibilityIdentifier("settings.vpn")
+        }.settingsIconSeparator().accessibilityIdentifier("settings.vpn")
     }
     #endif
 
@@ -320,7 +321,7 @@ struct SettingsView: View {
     @ViewBuilder private func setting(_ item: SettingsDestination) -> some View {
         let value = currentValue(for: item)
         let link = NavigationLink { destination(for: item) } label: {
-            HStack(spacing: 14) {
+            HStack(spacing: SettingsColumn.gap) {
                 SettingsDirectoryIcon(symbol: item.symbol)
                 VStack(alignment: .leading, spacing: 4 + scale.extraTextSpacing) {
                     Text(item.title).foregroundStyle(.primary)
@@ -340,7 +341,7 @@ struct SettingsView: View {
                     Text(value).font(.subheadline).foregroundStyle(.secondary)
                 }
             }.frame(minHeight: 44)
-        }
+        }.settingsIconSeparator()
         if let value {
             let valued = link.accessibilityLabel(item.title).accessibilityValue(value)
             if item == .minimizeMap { valued.accessibilityIdentifier("settings.minimize") }
@@ -388,7 +389,7 @@ private struct LowPowerModeStatus: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
             Toggle(isOn: Binding(get: { session.mapLowPower }, set: { preferences.mapPower = $0 ? .on : .off })) {
-                HStack(spacing: 14) {
+                HStack(spacing: SettingsColumn.gap) {
                     SettingsDirectoryIcon(symbol: "battery.50percent")
                     Text("Low Power Mode")
                 }
@@ -396,14 +397,51 @@ private struct LowPowerModeStatus: View {
             .accessibilityIdentifier("settings.lowPowerMode")
             if preferences.mapPower == .followPhone {
                 Text("Follows your iPhone. Saves power by refreshing the map less often.")
-                    .elsepinSupportingText().padding(.leading, 42)
+                    .elsepinSupportingText().padding(.leading, SettingsColumn.label)
             } else {
                 Button("Follow iPhone again") { preferences.mapPower = .followPhone }
                     .font(.subheadline.weight(.medium)).buttonStyle(.borderless)
-                    .padding(.leading, 42).accessibilityIdentifier("settings.powerAuto")
+                    .padding(.leading, SettingsColumn.label).accessibilityIdentifier("settings.powerAuto")
             }
         }
         .padding(.vertical, 4)
+        .settingsIconSeparator()
+    }
+}
+
+// Keep the icon column independent of each SF Symbol's intrinsic width.
+// Text-only rows keep the platform separator. Rows with icons start the
+// separator at the label so it never cuts through the icon column.
+private enum SettingsColumn {
+    static let icon: CGFloat = 28
+    static let gap: CGFloat = 14
+    static let label = icon + gap
+}
+
+extension View {
+    func settingsIconSeparator() -> some View {
+        alignmentGuide(.listRowSeparatorLeading) { dimensions in
+            dimensions[.leading] + SettingsColumn.label
+        }
+    }
+}
+
+struct SettingsRowLabel: View {
+    let title: String
+    let systemImage: String
+
+    init(_ title: String, systemImage: String) {
+        self.title = title
+        self.systemImage = systemImage
+    }
+
+    var body: some View {
+        HStack(spacing: SettingsColumn.gap) {
+            SettingsDirectoryIcon(symbol: systemImage)
+            Text(title).multilineTextAlignment(.leading)
+        }
+        .frame(minHeight: 44)
+        .contentShape(Rectangle())
     }
 }
 
@@ -413,10 +451,11 @@ private struct SettingsDirectoryIcon: View {
 
     var body: some View {
         Image(systemName: symbol)
+            .resizable().scaledToFit()
             .font(.body.weight(.medium))
-            .imageScale(symbol == SettingsDestination.recovery.symbol || symbol == "battery.50percent" ? .large : .medium)
             .foregroundStyle(ElsepinPalette.color(.secondary, style: style))
-            .frame(width: 28)
+            .frame(width: symbol == "battery.50percent" ? 23 : 20, height: 20)
+            .frame(width: SettingsColumn.icon, height: 28)
             .accessibilityHidden(true)
     }
 }
@@ -450,7 +489,7 @@ private struct SettingsConnectionSummary: View {
     @EnvironmentObject private var session: SpoofSession
     var body: some View {
         ForegroundTimeline(enabled: session.hasSession) { _ in
-            HStack(spacing: 14) {
+            HStack(spacing: SettingsColumn.gap) {
                 SettingsDirectoryIcon(symbol: SettingsDestination.connection.symbol)
                 VStack(alignment: .leading, spacing: 4 + scale.extraTextSpacing) {
                     Text("Connection").font(.body).foregroundStyle(.primary)
@@ -495,12 +534,19 @@ struct ConnectionSettingsView: View {
             SessionSettingsSections(category: .connection)
             ConnectionPairingSection()
             Section {
-                Button("Review setup checklist", systemImage: "checklist") { showSetupChecklist = true }
-                    .frame(minHeight: 44)
-                    .disabled(session.hasSession || session.isBusy)
-                NavigationLink("Development tunnel") { DevelopmentTunnelSettingsView() }
-                    .frame(minHeight: 44)
-                    .accessibilityIdentifier("settings.developmentTunnel")
+                Button { showSetupChecklist = true } label: {
+                    SettingsRowLabel("Review setup checklist", systemImage: "checklist")
+                }
+                .settingsIconSeparator()
+                .disabled(session.hasSession || session.isBusy)
+                NavigationLink { DevelopmentTunnelSettingsView() } label: {
+                    SettingsRowLabel("Development tunnel", systemImage: "network")
+                }
+                .settingsIconSeparator()
+                .accessibilityIdentifier("settings.developmentTunnel")
+            } footer: {
+                if session.hasSession { Text("Stop the current session before reviewing setup.") }
+                else if session.isBusy { Text("Setup will be available when the current request finishes.") }
             }.elsepinSettingsRows()
             Section("Connection checks") {
                 Stepper(value: $preferences.connectionCheckSeconds, in: 3...15) {
@@ -538,12 +584,13 @@ struct ConnectionPairingSection: View {
             Label(pairing.hasPairingFile ? "Pairing file ready" : "Pairing needed",
                   systemImage: pairing.hasPairingFile ? "checkmark.circle" : "exclamationmark.circle")
                 .foregroundStyle(pairing.hasPairingFile ? ElsepinTheme.statusGood : ElsepinTheme.statusWarn)
+                .settingsIconSeparator()
                 .accessibilityIdentifier("connection.pairingStatus")
             if let pairingError {
                 Text(pairingError).font(.footnote).foregroundStyle(ElsepinTheme.statusWarn)
             }
             if pairing.hasPairingFile {
-                DisclosureGroup("Manage pairing") {
+                DisclosureGroup {
                     if supportsOnDevicePairing { pairOnDevice }
                     importFile
                     pasteFile
@@ -551,23 +598,29 @@ struct ConnectionPairingSection: View {
                         .elsepinRowAction(destructive: true)
                     Text("Use an RPPairing file from idevice_pair. SideStore files are separate.")
                         .elsepinSupportingText(.footnote)
-                }.disabled(pairingChangeBlocked)
+                } label: {
+                    SettingsRowLabel("Manage pairing", systemImage: "key")
+                }.settingsIconSeparator().disabled(pairingChangeBlocked)
             } else {
                 if supportsOnDevicePairing {
                     pairOnDevice.disabled(pairingChangeBlocked)
                 }
                 importFile.disabled(pairingChangeBlocked)
-                DisclosureGroup("More pairing options") {
+                DisclosureGroup {
                     pasteFile
                     Text("Use an RPPairing file from idevice_pair. SideStore files are separate.")
                         .elsepinSupportingText(.footnote)
-                }.disabled(pairingChangeBlocked)
+                } label: {
+                    SettingsRowLabel("More pairing options", systemImage: "ellipsis.circle")
+                }.settingsIconSeparator().disabled(pairingChangeBlocked)
             }
         } header: {
             Text("iPhone pairing")
         } footer: {
             if session.hasSession {
                 Text("Stop spoofing before changing this iPhone’s pairing.")
+            } else if session.isBusy {
+                Text("Wait for the current request to finish before changing pairing.")
             } else if !pairing.hasPairingFile && !supportsOnDevicePairing {
                 Text("Create an RPPairing file with idevice_pair on a computer.")
             }
@@ -599,7 +652,7 @@ struct ConnectionPairingSection: View {
             pairingError = nil
             showPairOnDevice = true
         }
-            .buttonStyle(ElsepinActionStyle(kind: pairing.hasPairingFile ? .secondary : .primary,
+            .buttonStyle(ElsepinActionStyle(kind: pairing.hasPairingFile ? .row : .primary,
                                          immediatePress: true, compact: true, fullWidth: true))
             .accessibilityIdentifier("connection.pairOnDevice")
     }
@@ -609,7 +662,7 @@ struct ConnectionPairingSection: View {
             pairingError = nil
             showImporter = true
         }
-            .buttonStyle(ElsepinActionStyle(kind: !pairing.hasPairingFile && !supportsOnDevicePairing ? .primary : .secondary,
+            .buttonStyle(ElsepinActionStyle(kind: !pairing.hasPairingFile && !supportsOnDevicePairing ? .primary : .row,
                                          immediatePress: true, compact: true, fullWidth: true))
             .accessibilityIdentifier("connection.importPairing")
     }
@@ -619,7 +672,7 @@ struct ConnectionPairingSection: View {
             guard canReplacePairing() else { return }
             do { try pairing.importPairingFromClipboard(); pairingError = nil }
             catch { pairingError = error.localizedDescription }
-        }.elsepinRowAction()
+        }.buttonStyle(ElsepinActionStyle(kind: .row))
     }
 
     private func canReplacePairing() -> Bool {
@@ -697,15 +750,22 @@ struct DevelopmentTunnelSettingsView: View {
                 LabeledContent("VPN tunnel", value: connection.tunnelDetected ? "Detected" : "Not detected")
                     .accessibilityIdentifier("developmentTunnel.interface")
             }
-            Button("Set up WireGuard") { showWireGuard = true }
-                .elsepinRowAction()
-                .disabled(!session.canChangeTunnelAddress || session.hasSession)
+            Button { showWireGuard = true } label: {
+                SettingsRowLabel("Set up WireGuard", systemImage: "shield.lefthalf.filled")
+            }
+            .buttonStyle(ElsepinActionStyle(kind: .row))
+            .settingsIconSeparator()
+            .disabled(!session.canChangeTunnelAddress || session.hasSession)
             LocalDevVPNControlRow()
         } header: {
             Text("VPN options")
         } footer: {
-            if provider != DevelopmentProvider.directWiFi.rawValue {
-                Text("Run Check connection to verify pairing and reach the iPhone’s developer service.")
+            if connection.nativeCheckOutstanding {
+                Text("Wait for the connection check to finish before switching VPNs.")
+            } else if session.hasSession || !session.canChangeTunnelAddress {
+                Text("Stop the current session before switching VPNs.")
+            } else if provider != DevelopmentProvider.directWiFi.rawValue {
+                Text("Use Check connection in the setup checklist to verify the paired service.")
             }
         }.elsepinSettingsRows()
             .disabled(connection.nativeCheckOutstanding)
@@ -719,7 +779,7 @@ struct DevelopmentTunnelSettingsView: View {
                         TextField("Device tunnel IP", text: $tunnelIP)
                             .textInputAutocapitalization(.never).autocorrectionDisabled()
                             .onSubmit(saveTunnelAddress)
-                        Button("Save tunnel IP", action: saveTunnelAddress).elsepinRowAction()
+                        Button("Save tunnel IP", action: saveTunnelAddress).buttonStyle(ElsepinActionStyle(kind: .row))
                     }.disabled(!session.canChangeTunnelAddress)
                     if !session.canChangeTunnelAddress {
                         Text("Stop spoofing to change the tunnel IP.")
@@ -750,7 +810,8 @@ struct LocalDevVPNControlRow: View {
     private var selected: Bool { provider == DevelopmentProvider.localDevVPN.rawValue }
 
     var body: some View {
-        Button(selected ? (canLaunch ? "Open LocalDevVPN" : "LocalDevVPN help") : "Use LocalDevVPN") {
+        let title = selected ? (canLaunch ? "Open LocalDevVPN" : "LocalDevVPN help") : "Use LocalDevVPN"
+        Button {
             if !selected {
                 guard !session.hasSession, session.canChangeTunnelAddress else { return }
                 provider = DevelopmentProvider.localDevVPN.rawValue
@@ -760,9 +821,12 @@ struct LocalDevVPNControlRow: View {
             } else {
                 showHelp = true
             }
+        } label: {
+            SettingsRowLabel(title, systemImage: selected && !canLaunch ? "questionmark.circle" : "lock.shield")
         }
         .disabled(!selected && (session.hasSession || !session.canChangeTunnelAddress))
-        .elsepinRowAction()
+        .buttonStyle(ElsepinActionStyle(kind: .row))
+        .settingsIconSeparator()
         .accessibilityIdentifier("localDevVPN.openOrInstall")
         .onChange(of: scenePhase) { _, phase in if phase == .active { canLaunch = LocalDevVPN.canLaunch } }
         .alert("Connect LocalDevVPN", isPresented: $showHelp) {
@@ -1297,11 +1361,12 @@ private struct TeleportUndoSetting: View {
                 Text("\(duration) seconds").tag(duration)
             }
         } label: {
-            HStack(spacing: 14) {
+            HStack(spacing: SettingsColumn.gap) {
                 SettingsDirectoryIcon(symbol: "arrow.uturn.backward")
                 Text("Teleport undo")
             }
         }
+        .settingsIconSeparator()
         .accessibilityHint("How long the Undo button stays on the map after a second teleport.")
         .accessibilityIdentifier("settings.teleportUndo")
     }

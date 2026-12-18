@@ -87,9 +87,11 @@ struct PrivacySettingsView: View {
                     else { preferences.saveRecentLocations = true }
                 }
             ))
-            Picker("Delete recents", selection: $preferences.recentHistoryRetention) {
-                ForEach(RecentHistoryRetention.allCases) { option in Text(option.title).tag(option) }
-            }.disabled(!preferences.saveRecentLocations)
+            if preferences.saveRecentLocations {
+                Picker("Delete recents", selection: $preferences.recentHistoryRetention) {
+                    ForEach(RecentHistoryRetention.allCases) { option in Text(option.title).tag(option) }
+                }
+            }
             Button("Clear recent pins & routes", role: .destructive) { deletion = .recents }
                 .disabled(historyError == nil && !hasStoredSummaries && session.recents.isEmpty &&
                           session.recentRoutes.isEmpty && session.completedTrips.isEmpty)

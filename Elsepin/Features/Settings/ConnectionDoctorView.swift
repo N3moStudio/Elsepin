@@ -76,8 +76,12 @@ struct ConnectionDoctorView: View {
                 ConnectionPairingSection()
             }
             Section {
-                NavigationLink("Development tunnel") { DevelopmentTunnelSettingsView() }
-                NavigationLink("Home Screen widgets") { HomeWidgetsSettingsView() }
+                NavigationLink { DevelopmentTunnelSettingsView() } label: {
+                    SettingsRowLabel("Development tunnel", systemImage: "network")
+                }.settingsIconSeparator()
+                NavigationLink { HomeWidgetsSettingsView() } label: {
+                    SettingsRowLabel("Home Screen widgets", systemImage: SettingsDestination.widgets.symbol)
+                }.settingsIconSeparator()
             }.elsepinSettingsRows()
         }
         .elsepinSettingsScreen().loggedNavigationTitle("Connection Doctor").navigationBarTitleDisplayMode(.inline)

@@ -21,8 +21,9 @@ struct UsualSpeedsSettingsView: View {
                     Label("Restore starting presets", systemImage: "arrow.counterclockwise")
                         .font(.body.weight(.medium))
                         .frame(maxWidth: .infinity, minHeight: 44)
-                        .background(.secondary.opacity(0.09), in: Capsule())
-                        .overlay { Capsule().strokeBorder(.secondary.opacity(0.28)) }
+                        .foregroundStyle(ElsepinTheme.accent)
+                        .overlay { Capsule().strokeBorder(ElsepinTheme.accent.opacity(0.45)) }
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("speeds.restore")
@@ -41,7 +42,10 @@ struct UsualSpeedsSettingsView: View {
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
             : AnyLayout(HStackLayout(spacing: 12))
         return VStack(alignment: .leading, spacing: 0) {
-            Label(mode.title, systemImage: mode.icon)
+            HStack(spacing: 12) {
+                Image(systemName: mode.icon).frame(width: 26)
+                Text(mode.title)
+            }
                 .accessibilityHidden(true)
             layout {
                 Text(preferences.speedUnit.formatted(mph: session.usualSpeedMPH(for: mode)))

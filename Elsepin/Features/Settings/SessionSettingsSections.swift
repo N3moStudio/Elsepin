@@ -17,35 +17,42 @@ struct SessionSettingsSections: View {
             Section("Preview") { ElsepinActivityPreview() }.listRowBackground(Color.clear)
             Section {
                 Toggle(isOn: $preferences.liveActivities) {
-                    Label("Enable Live Activities", systemImage: "platter.filled.top.iphone")
-                }
+                    SettingsRowLabel("Enable Live Activities", systemImage: "platter.filled.top.iphone")
+                }.accessibilityIdentifier("activity.enabled")
                 if preferences.liveActivities { ActivityAvailabilityRow(controller: session.activity) }
+            } footer: {
+                if !preferences.liveActivities {
+                    Text("Turn on Live Activities to customize the Lock Screen and Dynamic Island.")
+                }
             }.elsepinSettingsRows()
-            Section("Lock Screen") {
-                Toggle("Hide location name", isOn: $preferences.hideLocation)
-                Toggle("Show route progress", isOn: $preferences.lockScreenProgress)
-            }.elsepinSettingsRows().disabled(!preferences.liveActivities)
-            Section("Dynamic Island") {
-                Toggle("Hide location name", isOn: $preferences.hideIslandLocation)
-                Toggle("Show route progress", isOn: $preferences.islandProgress)
-                Toggle("Show update timer", isOn: $preferences.islandTimer)
-            }.elsepinSettingsRows().disabled(!preferences.liveActivities)
-            Section {
-                Toggle("Show Find My iPhone status", isOn: $preferences.showFindMyStatus)
-                Toggle("Show Life360 status", isOn: $preferences.showLife360Status)
-            } header: { Text("Service status") } footer: {
-                Text("Hiding a status keeps its checks running. Manage checks in Find My & Life360.")
-            }.elsepinSettingsRows().disabled(!preferences.liveActivities)
+            if preferences.liveActivities {
+                Section("Lock Screen") {
+                    Toggle("Hide location name", isOn: $preferences.hideLocation)
+                    Toggle("Show route progress", isOn: $preferences.lockScreenProgress)
+                }.elsepinSettingsRows()
+                Section("Dynamic Island") {
+                    Toggle("Hide location name", isOn: $preferences.hideIslandLocation)
+                    Toggle("Show route progress", isOn: $preferences.islandProgress)
+                    Toggle("Show update timer", isOn: $preferences.islandTimer)
+                }.elsepinSettingsRows()
+                Section {
+                    Toggle("Show Find My iPhone status", isOn: $preferences.showFindMyStatus)
+                    Toggle("Show Life360 status", isOn: $preferences.showLife360Status)
+                } header: { Text("Service status") } footer: {
+                    Text("Hiding a status keeps its checks running. Manage checks in Find My & Life360.")
+                }.elsepinSettingsRows()
+            }
         }
         if category == .warnings {
             Section {
-                Toggle("Connection warnings", isOn: $preferences.connectionAlerts)
-                NavigationLink("Session safety") { SessionSafetyView() }
+                Toggle(isOn: $preferences.connectionAlerts) {
+                    SettingsRowLabel("Connection warnings", systemImage: "bell.badge")
+                }.settingsIconSeparator()
+                NavigationLink { SessionSafetyView() } label: {
+                    SettingsRowLabel("Session safety", systemImage: SettingsDestination.sessionSafety.symbol)
+                }.settingsIconSeparator()
                 if !session.notificationPermission {
-                    Button("Enable notifications") { session.enableNotifications() }
-                    Button("Open iPhone notification settings") {
-                        if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
-                    }
+                    NotificationSettingsActions()
                 }
             } footer: {
                 Text("Manage recurring check-ins and Auto-stop in Session safety. Notification delivery depends on iOS settings.")
@@ -54,8 +61,7 @@ struct SessionSettingsSections: View {
         if category == .connection {
             Section {
                 NavigationLink { ConnectionDoctorView() } label: {
-                    Label("Connection Doctor", systemImage: "stethoscope")
-                        .frame(minHeight: 44)
+                    SettingsRowLabel("Connection Doctor", systemImage: "stethoscope")
                 }.accessibilityIdentifier("connection.doctor")
             }.elsepinSettingsRows()
         }
@@ -170,5 +176,22 @@ private struct ElsepinActivityPreview: View {
             .padding(16)
             .background(onIsland ? Color.black : palette.color(.canvas), in: RoundedRectangle(cornerRadius: 22))
         }
+    }
+}
+
+struct NotificationSettingsActions: View {
+    @EnvironmentObject private var session: SpoofSession
+
+    var body: some View {
+        Button { session.enableNotifications() } label: {
+            SettingsRowLabel("Enable notifications", systemImage: "bell")
+        }.settingsIconSeparator()
+        Button {
+            if let url = URL(string: UIApplication.openNotificationSettingsURLString) {
+                UIApplication.shared.open(url)
+            }
+        } label: {
+            SettingsRowLabel("Open notification settings", systemImage: "gearshape")
+        }.settingsIconSeparator()
     }
 }

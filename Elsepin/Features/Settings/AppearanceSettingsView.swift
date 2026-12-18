@@ -59,7 +59,7 @@ struct AppearanceSettingsView: View {
                 NavigationLink {
                     MarkerAppearanceSettings(usage: session.routeActive || session.joystickActive ? .moving : .held,
                                              mode: session.travelMode)
-                } label: { Label("Location marker", systemImage: "location.circle") }
+                } label: { SettingsRowLabel("Location marker", systemImage: "location.circle") }
                 .accessibilityIdentifier("appearance.marker")
             }.elsepinSettingsRows()
             mapPinsSection
@@ -148,10 +148,9 @@ struct AppearanceSettingsView: View {
             }.padding(.vertical, 4)
             if preferences.interfaceScale != .standard {
                 Button { preferences.interfaceScale = .standard } label: {
-                    Label("Reset to Standard", systemImage: "arrow.counterclockwise")
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                    SettingsRowLabel("Reset to Standard", systemImage: "arrow.counterclockwise")
                 }
-                    .buttonStyle(ElsepinActionStyle(kind: .secondary, immediatePress: true, compact: true))
+                    .buttonStyle(ElsepinActionStyle(kind: .row))
                     .accessibilityIdentifier("appearance.resetScale")
             }
         } header: { Text("Text & spacing") }.elsepinSettingsRows()

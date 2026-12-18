@@ -1892,6 +1892,75 @@ final class ElsepinFlowUITests: XCTestCase {
         confirmStop()
     }
 
+    func testSettingsEnabledRowsAndDividers() { checkSettingsRows(dark: false) }
+    func testSettingsEnabledRowsInDarkMode() { checkSettingsRows(dark: true) }
+
+    private func checkSettingsRows(dark: Bool) {
+        launch("home-glass", dark: dark, narrow: false, guidedCapture: true)
+        let tab = app.tabBars.buttons["Settings"]
+        XCTAssertTrue(tab.waitForExistence(timeout: 15))
+        tab.tap()
+        let safety = revealLayoutElement(app.buttons["settings.sessionSafety"])
+        let replay = app.buttons["settings.replayTour"]
+        XCTAssertTrue(safety.isEnabled)
+        XCTAssertTrue(replay.isEnabled)
+        XCTAssertEqual(safety.frame.minX, replay.frame.minX, accuracy: 2)
+        XCTAssertGreaterThanOrEqual(safety.frame.height, 44)
+        let prefix = dark ? "settings-dark-" : "settings-light-"
+        captureLayout(prefix + "01-directory", app.screenshot())
+        safety.tap()
+        let limits = app.navigationBars["Session safety"]
+        XCTAssertTrue(limits.waitForExistence(timeout: 8))
+        captureLayout(prefix + "02-safety", app.screenshot())
+        limits.buttons.firstMatch.tap()
+
+        let speeds = revealLayoutElement(app.buttons["settings.speeds"])
+        XCTAssertTrue(speeds.isEnabled)
+        speeds.tap()
+        let usual = app.navigationBars["Usual speeds"]
+        XCTAssertTrue(usual.waitForExistence(timeout: 8))
+        let restore = revealLayoutElement(app.buttons["speeds.restore"])
+        XCTAssertTrue(restore.isEnabled)
+        captureLayout(prefix + "03-presets", app.screenshot())
+        usual.buttons.firstMatch.tap()
+
+        let activities = revealLayoutElement(app.buttons["Live Activities"])
+        XCTAssertTrue(activities.isEnabled)
+        captureLayout(prefix + "04-movement", app.screenshot())
+        activities.tap()
+        let enabled = app.switches["activity.enabled"].firstMatch
+        XCTAssertTrue(enabled.waitForExistence(timeout: 8))
+        let original = enabled.value as? String
+        let timer = app.switches["Show update timer"].firstMatch
+        func switchActivity() {
+            enabled.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
+        }
+        if original == "0" { switchActivity() }
+        XCTAssertTrue(timer.waitForExistence(timeout: 5))
+        captureLayout(prefix + "05-activities", app.screenshot())
+        switchActivity()
+        XCTAssertTrue(timer.waitForNonExistence(timeout: 5))
+        captureLayout(prefix + "06-off", app.screenshot())
+        if original == "1" { switchActivity() }
+        XCTAssertEqual(enabled.value as? String, original)
+        app.navigationBars["Live Activities"].buttons.firstMatch.tap()
+        let connection = revealLayoutElement(app.buttons["settings.connection"])
+        XCTAssertTrue(connection.isEnabled)
+        captureLayout(prefix + "07-device", app.screenshot())
+        connection.tap()
+        XCTAssertTrue(app.navigationBars["Connection"].waitForExistence(timeout: 8))
+        let tunnel = revealLayoutElement(app.buttons["settings.developmentTunnel"])
+        XCTAssertTrue(tunnel.isEnabled)
+        XCTAssertTrue(app.buttons["Review setup checklist"].isEnabled)
+        captureLayout(prefix + "08-connection", app.screenshot())
+        tunnel.tap()
+        XCTAssertTrue(app.navigationBars["Development tunnel"].waitForExistence(timeout: 8))
+        let wireguard = revealLayoutElement(app.buttons["Set up WireGuard"])
+        XCTAssertTrue(wireguard.isEnabled)
+        XCTAssertTrue(app.buttons["localDevVPN.openOrInstall"].isEnabled)
+        captureLayout(prefix + "09-tunnel", app.screenshot())
+    }
+
     func testMapAndMovementShowsUndoAndPower() {
         launch("home-native-library", narrow: false)
         let settings = app.tabBars.buttons["Settings"]
@@ -5044,6 +5113,7 @@ extension ElsepinFlowUITests {
         XCTAssertTrue(navigation.waitForExistence(timeout: 5))
 
         XCTAssertFalse(app.descendants(matching: .any)["panelShortcuts.current.saved"].firstMatch.exists)
+        captureLayout("settings-shortcuts-available", app.screenshot())
         app.buttons["Speed"].tap()
         let speed = app.descendants(matching: .any)["panelShortcuts.current.speed"].firstMatch
         let joystick = app.descendants(matching: .any)["panelShortcuts.current.joystick"].firstMatch
@@ -5055,6 +5125,7 @@ extension ElsepinFlowUITests {
         XCTAssertTrue(speed.isHittable)
         XCTAssertTrue(joystick.isHittable)
         XCTAssertLessThan(joystick.frame.midY, speed.frame.midY)
+        captureLayout("settings-shortcuts-added", app.screenshot())
         assertNoDeleteControls()
 
         navigation.buttons["Edit"].tap()

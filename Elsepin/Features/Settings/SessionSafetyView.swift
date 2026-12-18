@@ -37,12 +37,7 @@ struct SessionSafetyView: View {
                     LabeledContent("Next check-in") { Text(next, style: .time) }
                 }
                 if !session.notificationPermission {
-                    Button("Enable notifications") { session.enableNotifications() }
-                    Button("Open notification settings") {
-                        if let url = URL(string: UIApplication.openNotificationSettingsURLString) {
-                            UIApplication.shared.open(url)
-                        }
-                    }
+                    NotificationSettingsActions()
                 } else {
                     Label("Notifications allowed", systemImage: "bell.badge")
                 }

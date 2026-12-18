@@ -45,13 +45,13 @@ struct PairedDeveloperConnectionSection: View {
                 .accessibilityValue(serviceStatus)
                 .accessibilityIdentifier("developmentTunnel.service")
             if connection.checking {
-                Button("Cancel check") { connection.cancelCheck() }.elsepinRowAction()
+                Button("Cancel check") { connection.cancelCheck() }.buttonStyle(ElsepinActionStyle(kind: .row))
             } else {
                 Button(selected ? "Check direct Wi-Fi again" : "Check and use direct Wi-Fi") {
                     guard prerequisite == nil else { return }
                     connection.startDirectWiFiCheck(pairing: pairing, session: session)
                 }
-                .elsepinRowAction()
+                .buttonStyle(ElsepinActionStyle(kind: .row))
                 .disabled(prerequisite != nil || connection.nativeCheckOutstanding)
                 .accessibilityIdentifier("developmentTunnel.checkService")
             }
@@ -60,7 +60,7 @@ struct PairedDeveloperConnectionSection: View {
                     guard !sessionBlocked, !connection.nativeCheckOutstanding else { return }
                     provider = DevelopmentProvider.localDevVPN.rawValue
                     connection.transportDidChange()
-                }.elsepinRowAction().disabled(sessionBlocked || connection.nativeCheckOutstanding)
+                }.buttonStyle(ElsepinActionStyle(kind: .row)).disabled(sessionBlocked || connection.nativeCheckOutstanding)
             }
             if let issue = connection.issue {
                 DisclosureGroup("Technical details") {
