@@ -1921,6 +1921,10 @@ final class ElsepinFlowUITests: XCTestCase {
         XCTAssertTrue(usual.waitForExistence(timeout: 8))
         let restore = revealLayoutElement(app.buttons["speeds.restore"])
         XCTAssertTrue(restore.isEnabled)
+        if restore.frame.maxY > app.tabBars.firstMatch.frame.minY {
+            app.collectionViews.firstMatch.swipeUp()
+        }
+        XCTAssertTrue(restore.isHittable)
         captureLayout(prefix + "03-presets", app.screenshot())
         usual.buttons.firstMatch.tap()
 
@@ -5106,7 +5110,7 @@ extension ElsepinFlowUITests {
     }
 
     func testPanelShortcutsReorderAndRemoveWithoutPersistentDeleteButtons() {
-        launch("home-solid", narrow: false)
+        launch("home-solid", narrow: false, guidedCapture: true)
         app.tabBars.buttons["Settings"].tap()
         revealLayoutElement(app.buttons["Panel shortcuts"]).tap()
         let navigation = app.navigationBars["Panel shortcuts"]
@@ -5115,8 +5119,12 @@ extension ElsepinFlowUITests {
         XCTAssertFalse(app.descendants(matching: .any)["panelShortcuts.current.saved"].firstMatch.exists)
         captureLayout("settings-shortcuts-available", app.screenshot())
         app.buttons["Speed"].tap()
-        let speed = app.descendants(matching: .any)["panelShortcuts.current.speed"].firstMatch
-        let joystick = app.descendants(matching: .any)["panelShortcuts.current.joystick"].firstMatch
+        // The decorative icon inherits the identifier too. The text owns the
+        // full-width row hit area and is the surface that receives swipe actions.
+        let speed = app.staticTexts["panelShortcuts.current.speed"].firstMatch
+        let joystick = app.staticTexts["panelShortcuts.current.joystick"].firstMatch
+        XCTAssertTrue(speed.waitForExistence(timeout: 5))
+        XCTAssertGreaterThan(speed.frame.width, app.frame.width * 0.75)
         func assertNoDeleteControls() {
             let deletes = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@ OR label BEGINSWITH %@",
                                                             "Delete", "Remove"))
@@ -5127,6 +5135,16 @@ extension ElsepinFlowUITests {
         XCTAssertLessThan(joystick.frame.midY, speed.frame.midY)
         captureLayout("settings-shortcuts-added", app.screenshot())
         assertNoDeleteControls()
+        app.buttons["Pause / Continue"].tap()
+        let pause = app.staticTexts["panelShortcuts.current.pause"].firstMatch
+        XCTAssertTrue(pause.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Pause / Continue"].exists)
+        captureLayout("settings-shortcuts-full", app.screenshot())
+        pause.swipeLeft()
+        let removePause = app.buttons["Remove"]
+        if removePause.exists { removePause.tap() }
+        XCTAssertTrue(pause.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Pause / Continue"].waitForExistence(timeout: 5))
 
         navigation.buttons["Edit"].tap()
         XCTAssertTrue(navigation.buttons["Done"].waitForExistence(timeout: 5))
