@@ -1,5 +1,19 @@
 # Elsepin Change Ledger
 
+## Test build 134 · 18 December 2026
+
+- [Phone guide](PHONE-134.md) · [2.7.7 (134) IPA validation](https://github.com/N3moStudio/Elsepin/actions/runs/50197191174) on 22f9937. The app, Live Activity widget and share extension carry build 134. Verified encrypted pickup locally. SHA-256 `9c6dba2f995bf14f6f8d6d6c1faf5657f99e2dddfb96467e3f9cff2ed8a474cb`.
+- Mac passed 948 Swift tests and 290 Python tests across the app scripts, Windows and cloud helpers. The WireGuard job passed 15 Rust tests and 48 two-stage exchanges on four synthetic client profiles. The app uses an external WireGuard profile. No physical iPhone was attached.
+- [iOS 27.2 setup](https://github.com/N3moStudio/Elsepin/actions/runs/50197245900) passed the three simulated provider checks on build 134, including WireGuard profile export and LocalDevVPN verification without a URL handler.
+- [iOS 26.5 Settings](https://github.com/N3moStudio/Elsepin/actions/runs/50197188093) passed 7 of 8 initially. The shortcut test queried an icon that inherited its row’s identifier. The [test-only revision f5a6062](https://github.com/N3moStudio/Elsepin/actions/runs/50200487999) targets the full-width text row, exercises all three shortcut slots, checks removal and reordering and scrolls the preset reset above the tab bar. All three rechecks passed, including the light and dark Settings checks. No app code changed between these runs.
+- Inspected the 402-point-wide iPhone 17 simulator captures. Both appearances place the observed text-only separators at 32 points and the icon-row separators at 74 points. The Connection and Trip recovery symbols have the same horizontal center at 46 points. The gray return from iOS Control Center still needs a device check.
+
+## Test build 133 · 18 December 2026
+
+- [Phone guide](PHONE-133.md) · [2.7.6 (133) IPA validation](https://github.com/N3moStudio/Elsepin/actions/runs/50190005918) on 3931dc0. SHA-256 `352845152ed9410d3f3f96e6e7e8d61ff2e596f5b812efb047bb139c11ea2e30`. The Mac passed 948 Swift and 290 Python tests.
+- [WireGuard](https://github.com/N3moStudio/Elsepin/actions/runs/50190050252) passed 15 Rust tests and 48 two-stage loopback exchanges. All three iOS 27.2 setup scenarios passed. The provider settings test retried after a UI query timeout. The test exercises profile export, simulated LocalDevVPN setup and selection controls. The phone still has to verify the pairing exchange and actual location commands.
+- [UI review](https://github.com/N3moStudio/Elsepin/actions/runs/50189787823) on 9daaf1b passed 13 of 14 on iOS 26.5. The app retained the intentional Stop confirmation. The old test asserted it should be absent. The [corrected test](https://github.com/N3moStudio/Elsepin/actions/runs/50195739180) on 44cef3f passed after checking Cancel, explicit Stop and relaunch. The two remaining route-history pin writes were removed in 3931dc0.
+
 ## Test build 132 · 16 December 2026
 
 - [Phone guide](PHONE-132.md) for the new setup, driving, reminder and recovery paths. Source revisions 1afa9d2, 85078b1, 3b4141e and cc99e7c. Review only.

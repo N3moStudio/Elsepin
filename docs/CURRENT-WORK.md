@@ -1,5 +1,20 @@
 # Current work
 
+## Test build 134 · 18 December 2026
+
+[Phone guide](PHONE-134.md) · [Encrypted test build](https://github.com/N3moStudio/Elsepin/actions/runs/50197191174) · [Test evidence](CHANGE-LEDGER.md)
+
+Build 134 includes the connection, route and Settings changes in 133. The Settings pass aligns the icon column and section dividers, removes gray backgrounds from ordinary connection actions and keeps the outline on the speed reset. Live Activities and recent history reveal their dependent options when enabled. A full shortcut panel explains how to make room. The new simulator checks exercise light and dark Settings, Live Activities and the connection screens. No public release or website changes.
+
+## Test build 133 · 18 December 2026
+
+[Phone review steps](PHONE-133.md) cover the existing WireGuard profile, the saved pairing and the route and Settings changes. The encrypted [test IPA](https://github.com/N3moStudio/Elsepin/actions/runs/50190005918) was built from 3931dc0. This is a review build. No public release or website changes.
+
+- The local WireGuard helper now supports the second connection requested by the native pairing library. A setup failure no longer points to the pairing file by default. **Pair again** starts the pairing flow. The default IPA uses the external WireGuard app.
+- Connection Doctor replaces Connection help for device sessions. Control Center returns skip history and deleted-item maintenance. The map still waits for an iPhone acknowledgement before reporting success.
+- The tutorial counts nine screens. Settings groups Teleport undo with safety, Trip recovery with device connections and the map’s Low Power Mode switch with movement. The switch follows iOS until overridden.
+- Per-leg speed editing has a visible label. Route actions use the full row. Route planning and route starts leave the recent pin list alone. Search history shows unsaved trips by endpoints. Search area appears only while searching on a prepared or active route or while a filter is applied.
+
 ## Test build 132 · 16 December 2026
 
 [Where to find each change on iPhone](PHONE-132.md) includes the WireGuard steps and a LocalDevVPN check. [Test evidence](CHANGE-LEDGER.md) tracks the review branch. No release or website change.
