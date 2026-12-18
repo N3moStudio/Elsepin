@@ -21,8 +21,8 @@ enum RoutePlanningReadiness: Equatable {
         case .ready: return nextRoute ? "Returns to next-route setup." : nil
         case .failed, .needsDirections:
             return cyclingUnavailable
-                ? "Your places are kept. Try a nearby street or path, or retry directions."
-                : "Your places are kept. Find directions again or edit a stop."
+                ? "Tap Mode & speed to switch from cycling, or edit a stop."
+                : "Tap Mode & speed between places to try another travel mode."
         }
     }
 }

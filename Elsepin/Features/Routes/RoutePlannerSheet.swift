@@ -55,13 +55,12 @@ struct RoutePlannerSheet: View {
     @State private var advancedExpanded = false
     @State private var previewLine: (id: UUID, line: MKPolyline)?
     @State private var previewPosition: MapCameraPosition = .automatic
-    @State private var previewCamera: MapCamera?
-    @State private var previewDetail: MapCameraPosition?
+    @State private var previewFocus: Int?
     @State private var confirmStoredRecalculation = false
     @State private var swapBeforeRecalculation = false
     private struct SectionEdit: Identifiable, Hashable {
         let id: UUID
-        let routeID: UUID
+        let routeID: UUID?
         let generation: UUID
         let title: String
         let choice: RouteLegChoice
@@ -170,11 +169,10 @@ struct RoutePlannerSheet: View {
             }
             .task(id: route?.id) {
                 guard let requested = route, previewLine?.id != requested.id else { return }
-                let initialPosition = previewPosition
                 guard let line = await requested.prepareMapPolyline(), !Task.isCancelled,
                       route?.id == requested.id else { return }
                 previewLine = (requested.id, line)
-                if previewPosition == initialPosition || !previewPosition.positionedByUser { resetPreviewFit(requested) }
+                if previewFocus == nil, !previewPosition.positionedByUser { fitPreview(requested) }
             }
             .confirmationDialog("Replace this saved path with new directions?", isPresented: $confirmStoredRecalculation, titleVisibility: .visible) {
                 Button("Recalculate directions") {
@@ -267,6 +265,7 @@ struct RoutePlannerSheet: View {
             .navigationDestination(item: $editingSection) { item in
                 RouteSectionChoiceSheet(title: item.title, choice: item.choice,
                                         keepsExactPath: route?.source.isAutomatic == false,
+                                        hasPath: item.routeID != nil,
                                         pathFamily: planner.selectedRoute?.pathFamily(to: item.id),
                                         exceedsDirectionsStopLimit: planner.exceedsDirectionsStopLimit,
                                         alternatePathTitle: item.alternatePathTitle) { choice, path, switchPath in
@@ -571,10 +570,10 @@ struct RoutePlannerSheet: View {
                     }
                 }
                 Spacer(minLength: 0)
-                Text("Edit speed").font(.caption.weight(.medium)).foregroundStyle(ElsepinTheme.accent)
+                Text(readiness.offersDirections ? "Mode & speed" : "Edit speed").font(.caption.weight(.medium)).foregroundStyle(ElsepinTheme.accent)
                 Image(systemName: "chevron.right").font(.caption2).foregroundStyle(.tertiary)
                 }.frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
-            }.disabled(!hasJourney && planner.selectedID == nil)
+            }.disabled(!hasJourney && route == nil && !readiness.offersDirections)
                 .accessibilityLabel("Movement to \(place.name)")
                 .accessibilityHint(hasJourney ? "Hold the current location before editing this leg" : "Change only this leg's mode and speed")
         }
@@ -582,12 +581,12 @@ struct RoutePlannerSheet: View {
     }
 
     private func editTimelineLeg(to place: TimelinePlace) {
-        guard !planner.isLoading, let routeID = planner.selectedID else { return }
+        guard !planner.isLoading, planner.selectedID != nil || readiness.offersDirections else { return }
         let choice = planner.sectionChoice(for: place.id, defaultMode: planner.draftMode)
         let alternate = planner.pathAlternative.flatMap { alternate in
             alternate.legID == nil || alternate.legID == place.id ? alternate : nil
         }
-        editingSection = SectionEdit(id: place.id, routeID: routeID, generation: planner.generation,
+        editingSection = SectionEdit(id: place.id, routeID: planner.selectedID, generation: planner.generation,
                                      title: "To \(place.name)", choice: choice,
                                      alternatePathID: alternate?.selectedID, alternatePathTitle: alternate?.actionTitle(for: place.id))
     }
@@ -735,13 +734,11 @@ struct RoutePlannerSheet: View {
                         .font(.subheadline.weight(.semibold)).accessibilityAddTraits(.isHeader)
                     Spacer(minLength: 8)
                     if !typeSize.isAccessibilitySize {
-                        if !hasJourney && planner.selectedRoute == nil { previewSearchButton }
-                        previewFitButton(route)
+                        previewStopButton(route)
                     }
                 }
                 if typeSize.isAccessibilitySize {
-                    if !hasJourney && planner.selectedRoute == nil { previewSearchButton }
-                    previewFitButton(route)
+                    previewStopButton(route)
                     if route != nil { practicePreviewButton }
                 }
             }.padding(.horizontal, 10)
@@ -772,14 +769,6 @@ struct RoutePlannerSheet: View {
             .mapStyle(.standard(elevation: .flat))
             .mapControlVisibility(.hidden)
             .frame(height: 220)
-            .onMapCameraChange(frequency: .onEnd) { context in
-                if MapViewportSafety.validCamera(latitude: context.camera.centerCoordinate.latitude,
-                    longitude: context.camera.centerCoordinate.longitude, distance: context.camera.distance,
-                    pitch: context.camera.pitch, heading: context.camera.heading) {
-                    previewCamera = context.camera
-                }
-            }
-            .onChange(of: previewPosition.positionedByUser) { _, isUser in if isUser { previewDetail = nil } }
             .accessibilityLabel("Simulated route preview")
             .overlay(alignment: .topTrailing) {
                 if route != nil, !typeSize.isAccessibilitySize { practicePreviewButton.padding(10) }
@@ -789,29 +778,55 @@ struct RoutePlannerSheet: View {
         .listRowInsets(EdgeInsets())
         .listRowBackground(Color.clear)
         .onChange(of: route?.id, initial: true) { _, _ in resetPreviewFit(route) }
-        .onChange(of: planner.origin.map { RoutePoint($0.coordinate) }) { _, _ in if route == nil { resetPreviewFit(nil) } }
-        .onChange(of: planner.destination.map { RoutePoint($0.coordinate) }) { _, _ in if route == nil { resetPreviewFit(nil) } }
+        .onChange(of: route == nil ? previewPlaces(nil) : []) { _, _ in
+            if route == nil { resetPreviewFit(nil) }
+        }
     }
 
-    private var previewSearchButton: some View {
-        Button {
-            searchEndpoint = planner.origin == nil ? .origin : .destination
-        } label: { Label("Search", systemImage: "magnifyingglass") }
-        .buttonStyle(PlannerMapControlStyle())
-        .disabled(planner.isLoading)
-        .accessibilityLabel("Search places")
-        .accessibilityIdentifier("planner.searchPlaces")
+    private struct PreviewPlace: Equatable {
+        let title: String
+        let point: RoutePoint
     }
 
-    private func previewFitButton(_ route: PlannedRoute?) -> some View {
-        Button {
-            togglePreviewFit(route)
-        } label: {
-            Image(systemName: previewDetail == nil ? "arrow.up.left.and.arrow.down.right" : "arrow.down.right.and.arrow.up.left")
-                .frame(minWidth: 24)
-        }.buttonStyle(PlannerMapControlStyle())
-            .disabled(route != nil && previewLine?.id != route?.id)
-            .accessibilityLabel(previewDetail == nil ? "Fit route" : "Return to route detail")
+    private func previewPlaces(_ route: PlannedRoute?) -> [PreviewPlace] {
+        var places: [PreviewPlace] = []
+        if let start = route?.origin ?? planner.origin {
+            places.append(.init(title: "Start", point: RoutePoint(start.coordinate)))
+        }
+        for (index, stop) in timelineStops.enumerated() {
+            places.append(.init(title: "Stop \(index + 1)", point: stop.point))
+        }
+        if let finish = route?.destination ?? planner.destination {
+            places.append(.init(title: "Finish", point: RoutePoint(finish.coordinate)))
+        }
+        return places
+    }
+
+    @ViewBuilder
+    private func previewStopButton(_ route: PlannedRoute?) -> some View {
+        let places = previewPlaces(route)
+        if places.count > 1 {
+            let next = (previewFocus ?? -1) + 1
+            let overview = previewPosition.positionedByUser || !places.indices.contains(next)
+            let title = overview ? "Overview" : places[next].title
+            Button {
+                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.32)) {
+                    if overview {
+                        previewFocus = nil
+                        fitPreview(route)
+                    } else {
+                        previewFocus = next
+                        previewPosition = .region(MKCoordinateRegion(center: places[next].point.coordinate,
+                            latitudinalMeters: 850, longitudinalMeters: 850))
+                    }
+                }
+            } label: {
+                Label(title, systemImage: overview ? "map" : "scope")
+            }.buttonStyle(PlannerMapControlStyle())
+                .accessibilityLabel("Show \(title)")
+                .accessibilityHint("Moves the preview map only")
+                .accessibilityIdentifier("planner.cycleStops")
+        }
     }
 
     private var practicePreviewButton: some View {
@@ -822,54 +837,31 @@ struct RoutePlannerSheet: View {
     }
 
     private func resetPreviewFit(_ route: PlannedRoute?) {
-        previewCamera = nil
-        previewDetail = nil
-        if previewLine?.id != route?.id {
-            previewLine = nil
-            if route != nil, route?.preparedMapPolyline == nil { previewPosition = .automatic }
+        previewFocus = nil
+        if previewLine?.id != route?.id { previewLine = nil }
+        if let route, previewLine == nil, let line = route.preparedMapPolyline {
+            previewLine = (route.id, line)
         }
-        fitPreview(route, preserveCamera: false)
+        fitPreview(route)
     }
 
-    private func togglePreviewFit(_ route: PlannedRoute?) {
-        if let detail = previewDetail {
-            previewDetail = nil
-            previewPosition = detail
+    private func fitPreview(_ route: PlannedRoute?) {
+        if let route, let previewLine, previewLine.id == route.id {
+            fitPreviewRect(previewLine.line.boundingMapRect)
+            return
+        }
+        let points = previewPlaces(route).map { $0.point.coordinate }
+        if points.count > 1 {
+            fitPreviewRect(MKPolyline(coordinates: points, count: points.count).boundingMapRect)
+        } else if let center = points.first ?? session.pin ?? session.defaultRouteOrigin?.coordinate ?? session.realCoordinate {
+            previewPosition = .region(MKCoordinateRegion(center: center, latitudinalMeters: 2000, longitudinalMeters: 2000))
         } else {
-            fitPreview(route, preserveCamera: true)
+            previewPosition = .automatic
         }
     }
 
-    private func fitPreview(_ route: PlannedRoute?, preserveCamera: Bool) {
-        if let route {
-            if previewLine?.id != route.id, let line = route.preparedMapPolyline {
-                previewLine = (route.id, line)
-            }
-            let metres = hasJourney ? session.journey?.travelledMetres ?? 0 : 0
-            if let rect = previewLine?.line.boundingMapRect {
-                fitPreviewRect(rect, detailCenter: route.track.point(at: metres).coordinate, preserveCamera: preserveCamera)
-            }
-        } else {
-            previewLine = nil
-            let points = [planner.origin?.coordinate, planner.destination?.coordinate].compactMap { $0 }
-            if points.count > 1, let center = points.first {
-                fitPreviewRect(MKPolyline(coordinates: points, count: points.count).boundingMapRect,
-                               detailCenter: center, preserveCamera: preserveCamera)
-            } else if let center = points.first ?? session.pin ?? session.defaultRouteOrigin?.coordinate ?? session.realCoordinate {
-                let region = MKCoordinateRegion(center: center, latitudinalMeters: 2000, longitudinalMeters: 2000)
-                previewPosition = .region(region)
-            }
-        }
-    }
-
-    private func fitPreviewRect(_ rect: MKMapRect, detailCenter: CLLocationCoordinate2D, preserveCamera: Bool) {
+    private func fitPreviewRect(_ rect: MKMapRect) {
         guard !rect.isNull, rect.size.width.isFinite, rect.size.height.isFinite else { return }
-        if preserveCamera, let camera = previewCamera {
-            previewDetail = .camera(camera)
-        } else {
-            let detail = MKCoordinateRegion(center: detailCenter, latitudinalMeters: 2000, longitudinalMeters: 2000)
-            previewDetail = .region(detail)
-        }
         let fitted = rect.insetBy(dx: -max(rect.size.width * 0.18, 1000), dy: -max(rect.size.height * 0.18, 1000))
         previewPosition = .rect(fitted)
     }
@@ -881,8 +873,8 @@ struct RoutePlannerSheet: View {
                 RoutePlaybackControls(onStop: { dismiss() })
             } else {
                 if let error = planner.error {
-                    Text(error).font(.caption).foregroundStyle(ElsepinTheme.statusWarn)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Label(error, systemImage: "exclamationmark.triangle").font(.subheadline).foregroundStyle(ElsepinTheme.statusWarn)
+                        .frame(maxWidth: .infinity)
                         .lineLimit(4)
                     if planner.canRestorePreviousRoute {
                         Button("Restore previous route") { planner.restorePreviousRoute() }
@@ -895,6 +887,7 @@ struct RoutePlannerSheet: View {
                         planner.rebuild(mode: displayMode)
                     }
                     .font(.subheadline.weight(.semibold)).frame(minHeight: 44)
+                    .buttonStyle(.bordered)
                     .accessibilityHint("Keeps your chosen places and requests a new preview. Does not start movement.")
                 }
                 if let route {
@@ -902,12 +895,14 @@ struct RoutePlannerSheet: View {
                         Text(note).font(.caption.weight(.medium)).foregroundStyle(ElsepinTheme.statusWarn)
                     }
                 }
-                Button(action: showRoute) {
-                    Label(planner.isLoading ? "Finding route…" : nextRouteMode ? "Use this route" : planner.savesToLibraryOnCompletion ? "Save route & preview" : "Show route", systemImage: "map")
-                        .font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
+                if !readiness.offersDirections {
+                    Button(action: showRoute) {
+                        Label(planner.isLoading ? "Finding route…" : nextRouteMode ? "Use this route" : planner.savesToLibraryOnCompletion ? "Save route & preview" : "Show route", systemImage: "map")
+                            .font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
+                    }
+                    .buttonStyle(ElsepinActionStyle(compact: true))
+                    .disabled(!canShowRoute)
                 }
-                .buttonStyle(ElsepinActionStyle(compact: true))
-                .disabled(!canShowRoute)
                 if let guidance = readiness.guidance(nextRoute: nextRouteMode, cyclingUnavailable: planner.cyclingUnavailable) {
                     Text(guidance).font(.caption).foregroundStyle(.secondary)
                 }
@@ -992,7 +987,17 @@ struct RoutePlannerSheet: View {
             await Task.yield()
             guard planner.isPresented, !hasJourney, !planner.isLoading,
                   pending.leg.routeID == planner.selectedID, pending.leg.generation == planner.generation else { return }
-            if pending.switchPath {
+            if pending.leg.routeID == nil {
+                guard readiness.offersDirections else { return }
+                // With no path to keep, re-request directions. A single leg
+                // also supplies the draft’s default mode for later edits.
+                if planner.editableWaypoints.isEmpty {
+                    guard pending.leg.id == RouteLegChoice.destinationID else { return }
+                    planner.recalculateAllLegs(using: pending.choice)
+                } else {
+                    planner.setSectionChoice(pending.choice, for: pending.leg.id, defaultMode: displayMode)
+                }
+            } else if pending.switchPath {
                 guard let alternateID = pending.leg.alternatePathID,
                       alternateID == planner.pathAlternative?.selectedID else { return }
                 let edit = pending.choice == pending.leg.choice ? nil : pending.choice

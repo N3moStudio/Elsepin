@@ -3,6 +3,26 @@ import XCTest
 @testable import SessionPresentation
 
 final class MapShareTests: XCTestCase {
+    func testProfileDiagnosticsDistinguishUnknownAbsentAndMismatchedGroups() throws {
+        let group = ElsepinSharedGroup.group
+        let team = group + ".TEAM"
+        func read(_ entitlements: [String: Any]) throws -> [String]? {
+            let data = try PropertyListSerialization.data(fromPropertyList: ["Entitlements": entitlements], format: .xml, options: 0)
+            return ElsepinSharedGroup.profileGroups(in: data)
+        }
+        XCTAssertEqual(try read([:]), [])
+        XCTAssertNil(ElsepinSharedGroup.profileGroups(in: Data("invalid".utf8)))
+        XCTAssertNil(ElsepinSharedGroup.profileGroups(in: Data(count: 2_000_001)))
+        let names = try read(["com.apple.security.application-groups": [team, "group.other"]])
+        XCTAssertEqual(ElsepinSharedGroup.profileStatus(names, matching: nil), "Group listed")
+        XCTAssertEqual(ElsepinSharedGroup.profileStatus(nil, matching: names), "Can’t inspect")
+        XCTAssertEqual(ElsepinSharedGroup.profileStatus([], matching: names), "No App Groups")
+        XCTAssertEqual(ElsepinSharedGroup.profileStatus(["group.other", group + ".*"], matching: names), "No Elsepin group")
+        XCTAssertEqual(ElsepinSharedGroup.profileStatus([group], matching: names), "Different group")
+        XCTAssertEqual(ElsepinSharedGroup.profileStatus([team], matching: names), "Matches app")
+        XCTAssertEqual(ElsepinSharedGroup.profileStatus([group, team], matching: names), "Check signing")
+    }
+
     func testGoogleAndApplePlacesIgnoreCameraCoordinates() async throws {
         for text in ["https://www.google.com/maps/place/Oak+Walk/@10,12,15z",
                      "https://maps.apple.com/?q=Oak%20Walk&ll=10,12",

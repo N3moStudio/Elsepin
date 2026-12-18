@@ -3,7 +3,7 @@ import WidgetKit
 
 @MainActor
 enum HomeWidgetPublisher {
-    static let unavailableMessage = "Saved-location widgets need shared App Group access. This installation doesn't provide it. Check your signer's app-extension and App Group support."
+    static let unavailableMessage = "Elsepin can’t share shortcuts with widgets. Check Settings → Connection → Connection Doctor → Extensions & signing. Changing your VPN won’t affect this."
     private static var reportedMissingAccess = false
     private static let placeIDsKey = "locus.widget.placeIDs"
     static var available: Bool { container != nil }

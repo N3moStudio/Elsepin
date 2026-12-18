@@ -441,6 +441,7 @@ struct RouteSectionChoiceSheet: View {
     let original: RouteLegChoice
     let onSave: (RouteLegChoice, RouteLegPathChoice, Bool) -> Void
     let keepsExactPath: Bool
+    let hasPath: Bool
     let pathFamily: String?
     let exceedsDirectionsStopLimit: Bool
     let alternatePathTitle: String?
@@ -452,7 +453,7 @@ struct RouteSectionChoiceSheet: View {
     @State private var didSave = false
 
     private var needsPathChoice: Bool {
-        RouteLegPathPolicy.needsChoice(from: original.mode, to: mode, exactPath: keepsExactPath)
+        hasPath && RouteLegPathPolicy.needsChoice(from: original.mode, to: mode, exactPath: keepsExactPath)
     }
 
     private var canSwitchPath: Bool {
@@ -463,11 +464,12 @@ struct RouteSectionChoiceSheet: View {
         needsPathChoice && pathChoice == .recalculate && exceedsDirectionsStopLimit
     }
 
-    init(title: String, choice: RouteLegChoice, keepsExactPath: Bool = false,
+    init(title: String, choice: RouteLegChoice, keepsExactPath: Bool = false, hasPath: Bool = true,
          pathFamily: String? = nil, exceedsDirectionsStopLimit: Bool = false, alternatePathTitle: String? = nil,
          onSave: @escaping (RouteLegChoice, RouteLegPathChoice, Bool) -> Void) {
         self.title = title; original = choice; self.onSave = onSave
         self.keepsExactPath = keepsExactPath
+        self.hasPath = hasPath
         self.pathFamily = pathFamily
         self.exceedsDirectionsStopLimit = exceedsDirectionsStopLimit
         self.alternatePathTitle = alternatePathTitle
@@ -584,7 +586,7 @@ struct RouteSectionChoiceSheet: View {
         let choice = RouteLegChoice(mode: mode, speedMPH: mode.clampedSpeedMPH(speed))
         let restore = canSwitchPath && switchPath
         if choice != original || restore {
-            onSave(choice, needsPathChoice ? pathChoice : .keepCurrent, restore)
+            onSave(choice, !hasPath || needsPathChoice ? pathChoice : .keepCurrent, restore)
         }
         dismiss()
     }

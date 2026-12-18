@@ -1354,7 +1354,7 @@ private struct FavoriteOrderEditor: View {
 }
 
 private struct TeleportUndoSetting: View {
-    @AppStorage(TeleportUndo.key, store: AppDataWorkspace.defaults) private var seconds = 10
+    @AppStorage(TeleportUndo.key, store: AppDataWorkspace.defaults) private var seconds = TeleportUndo.defaultSeconds
     var body: some View {
         Picker(selection: Binding(get: { TeleportUndo.seconds(seconds) }, set: { seconds = $0 })) {
             ForEach(TeleportUndo.choices, id: \.self) { duration in

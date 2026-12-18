@@ -83,6 +83,9 @@ final class DoctorUITests: XCTestCase {
         if !details.isHittable { app.swipeUp() }
         details.tap()
         XCTAssertTrue(all["doctor.group"].firstMatch.waitForExistence(timeout: 5))
+        app.collectionViews.firstMatch.swipeUp()
+        XCTAssertTrue(app.staticTexts["Signing profiles"].firstMatch.waitForExistence(timeout: 5))
+        capture("doctor-signing-profiles")
     }
 
     func testDoctorShowsLastAcceptedUpdateOnRelaunch() {

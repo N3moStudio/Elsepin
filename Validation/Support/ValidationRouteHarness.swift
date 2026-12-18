@@ -172,10 +172,16 @@ private final class ValidationRouteDriver: ObservableObject {
     @Published var report = "Running"
     var requests: [Request] = []
     var fail = false
+    var failNextWalk = false
     lazy var planner = RoutePlanner { [weak self] start, end, stops, mode, _, choices, speed in
         guard let self else { throw CancellationError() }
         self.requests.append(.init(start: start, end: end, stops: stops, mode: mode, choices: choices, speed: speed))
         try await Task.sleep(for: .milliseconds(50))
+        if self.failNextWalk && mode == .walk {
+            self.failNextWalk = false
+            throw NSError(domain: "ValidationDirections", code: 2,
+                          userInfo: [NSLocalizedDescriptionKey: "Walking directions unavailable"])
+        }
         if self.fail { throw NSError(domain: "ValidationDirections", code: 1) }
         // Different vertices, stop distances and instructions distinguish the
         // recalculated geometry from the saved path during restore and redo.
@@ -603,6 +609,11 @@ struct ValidationRouteHarness: View {
                     Button("Open saved route") { openSaved(driver.trip.id) }
                     Button("Reopen last saved route") { openSaved(lastID ?? driver.trip.id) }
                     Button("Read saved data") { refreshSnapshot() }
+                    Button("Unavailable walk") {
+                        session.changeTravelMode(.walk, keepCurrentPath: true)
+                        driver.failNextWalk = true
+                        newRoute(drawn: false)
+                    }
                     Text(snapshot).font(.system(size: 7)).lineLimit(1)
                         .accessibilityIdentifier("validation.savedSnapshot")
                 }

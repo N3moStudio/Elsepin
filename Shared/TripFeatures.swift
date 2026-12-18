@@ -155,8 +155,9 @@ extension RouteStopProgress {
 /// route, joystick, recovery or previous process never becomes an undo target.
 struct TeleportUndo: Equatable, Identifiable {
     static let key = "locus.teleportUndoSeconds"
+    static let defaultSeconds = 5
     static let choices = [5, 10, 15, 30]
-    static func seconds(_ value: Int) -> Int { choices.contains(value) ? value : 10 }
+    static func seconds(_ value: Int) -> Int { choices.contains(value) ? value : defaultSeconds }
 
     let id = UUID()
     let session: UUID

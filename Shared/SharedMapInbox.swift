@@ -5,14 +5,40 @@ enum ElsepinSharedGroup {
     /// Sideloaders may append a team identifier to the group. Read only our own
     /// embedded profile, then let the OS enforce access to each candidate.
     static func groups(in profile: Data) -> [String] {
+        profileGroups(in: profile)?.filter(isSupported).sorted() ?? []
+    }
+
+    static func isSupported(_ name: String) -> Bool {
+        name == group || (name.hasPrefix(group + ".") && name.count > group.count + 1 && !name.contains("*"))
+    }
+
+    // nil means unreadable. A readable profile with no group has an empty list.
+    // Profile permissions are an upper bound. Only iOS can grant container access.
+    static func profileGroups(in profile: Data) -> [String]? {
         guard profile.count <= 2_000_000,
               let start = profile.range(of: Data("<?xml".utf8)),
               let end = profile.range(of: Data("</plist>".utf8), in: start.lowerBound..<profile.endIndex),
               let plist = try? PropertyListSerialization.propertyList(from: profile[start.lowerBound..<end.upperBound], format: nil) as? [String: Any],
-              let entitlements = plist["Entitlements"] as? [String: Any],
-              let groups = entitlements["com.apple.security.application-groups"] as? [String] else { return [] }
-        return groups.filter { $0 == group || $0.hasPrefix(group + ".") }.sorted()
+              let entitlements = plist["Entitlements"] as? [String: Any] else { return nil }
+        return entitlements["com.apple.security.application-groups"] as? [String] ?? []
     }
+
+    static func profileStatus(_ groups: [String]?, matching host: [String]?) -> String {
+        guard let groups else { return "Can’t inspect" }
+        guard !groups.isEmpty else { return "No App Groups" }
+        let candidates = Set(groups.filter(isSupported))
+        guard !candidates.isEmpty else { return "No Elsepin group" }
+        if let host {
+            let expected = Set(host.filter(isSupported))
+            if !expected.isEmpty {
+                if expected.isDisjoint(with: candidates) { return "Different group" }
+                if expected.count == 1 && candidates.count == 1 { return "Matches app" }
+                return "Check signing"
+            }
+        }
+        return "Group listed"
+    }
+
     #if os(iOS)
     static let containerURL: URL? = {
         var candidates: [String] = []

@@ -27,7 +27,7 @@ struct HomeWidgetsSettingsView: View {
                         Label {
                             VStack(alignment: .leading, spacing: 3) {
                                 Text("My widgets").font(.headline)
-                                Text("Mix pins and routes in your own layouts.").font(.footnote).foregroundStyle(.secondary)
+                                Text("Create and name layouts with your own pins and routes.").font(.footnote).foregroundStyle(.secondary)
                             }.padding(.vertical, 5)
                         } icon: { Image(systemName: "square.grid.2x2.fill") }
                     }.accessibilityIdentifier("widgets.mine")
@@ -39,7 +39,7 @@ struct HomeWidgetsSettingsView: View {
                         ForEach(WidgetPreviewKind.allCases) { kind in Text(kind.title).tag(kind) }
                     }.pickerStyle(.segmented).labelsHidden()
                 } header: {
-                    Text("Preview")
+                    Text("Built-in widget previews")
                 } footer: {
                     Text(preview.caption)
                 }.elsepinSettingsRows()
@@ -94,6 +94,7 @@ struct HomeWidgetsSettingsView: View {
             Section {
                 SettingsHelp(title: "Add a widget", lines: [
                     "Hold an empty spot on the Home Screen, then choose Edit → Add Widget → Elsepin.",
+                    "For a saved layout, add My widget. Hold it, tap Edit Widget and pick the layout by name.",
                     "For a Location shortcut, hold the widget and tap Edit Widget to choose a place or route.",
                     "You confirm movement in Elsepin. A widget tap only opens a preview."
                 ])

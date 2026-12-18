@@ -12,7 +12,7 @@ final class TripFeaturesTests: XCTestCase {
         XCTAssertTrue(AppResetRules.settingKeys.contains(TeleportUndo.key))
         for seconds in [0, 5, 10, 15, 30, 31] {
             let undo = try XCTUnwrap(TeleportUndo(session: session, from: a, to: b, seconds: seconds, now: start))
-            let duration = [5,10,15,30].contains(seconds) ? seconds : 10
+            let duration = [5,10,15,30].contains(seconds) ? seconds : 5
             let deadline = start.advanced(by: .seconds(duration))
             XCTAssertTrue(undo.available(session: session, point: b, now: deadline.advanced(by: .milliseconds(-1))))
             XCTAssertFalse(undo.available(session: session, point: b, now: deadline))

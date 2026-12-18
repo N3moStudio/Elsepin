@@ -157,7 +157,7 @@ final class SessionPreferences: ObservableObject {
             "locus.connectionAlerts": true, "locus.reminderMinutes": 60, "locus.autoStopMinutes": 0,
             "locus.appearance": "theme", "locus.lockScreenProgress": true,
             "locus.islandProgress": true, "locus.islandTimer": true,
-            "locus.showFindMyStatus": true, "locus.showLife360Status": true,
+            "locus.showFindMyStatus": false, "locus.showLife360Status": false,
             "locus.showSavedPinsOnMap": true, "locus.showNamedAreasOnMap": true,
             "locus.appLockEnabled": false, "locus.hideInAppSwitcher": false,
             "locus.saveRecentLocations": true, "locus.recentHistoryRetention": RecentHistoryRetention.forever.rawValue

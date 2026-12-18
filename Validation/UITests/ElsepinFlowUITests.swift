@@ -409,6 +409,54 @@ final class ElsepinFlowUITests: XCTestCase {
         XCTAssertEqual(try savedSnapshot()["directionsRequests"] as? Int, requests + 1)
     }
 
+    func testPreviewVisitsStartStopsFinishAndOverview() throws {
+        launchRoutes()
+        let before = try savedSnapshot()["directionsRequests"] as? Int
+        app.buttons["Open saved route"].tap()
+        let cycle = app.buttons["planner.cycleStops"]
+        XCTAssertTrue(cycle.waitForExistence(timeout: 6))
+        XCTAssertFalse(app.buttons["planner.searchPlaces"].exists)
+        for (step, label) in ["Start", "Stop 1", "Stop 2", "Finish", "Overview", "Start"].enumerated() {
+            let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "Show " + label), object: cycle)
+            XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 4), .completed)
+            if step == 0 || step == 2 || step == 4 { captureLayout("preview-focus-\(step)", app.screenshot()) }
+            if step < 5 { cycle.tap() }
+        }
+        app.navigationBars["Plan a route"].buttons["Cancel"].tap()
+        XCTAssertTrue(app.buttons["Read saved data"].waitForExistence(timeout: 6))
+        XCTAssertEqual(try savedSnapshot()["directionsRequests"] as? Int, before)
+    }
+
+    func testUnavailableWalkCanSwitchToDrive() throws {
+        launchRoutes()
+        let before = try XCTUnwrap(savedSnapshot()["directionsRequests"] as? Int)
+        app.buttons["Unavailable walk"].tap()
+        let retry = app.buttons["Retry directions"]
+        XCTAssertTrue(retry.waitForExistence(timeout: 6))
+        XCTAssertFalse(app.buttons["planner.searchPlaces"].exists)
+        let movement = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Movement to ")).firstMatch
+        let edit = routeControl(movement)
+        let destination = edit.label
+        XCTAssertTrue(edit.isEnabled)
+        captureLayout("walk-unavailable", app.screenshot())
+        edit.tap()
+        let drive = app.buttons["Drive"]
+        XCTAssertTrue(drive.waitForExistence(timeout: 5))
+        drive.tap()
+        XCTAssertFalse(app.buttons["Keep path"].exists)
+        captureLayout("walk-change-mode", app.screenshot())
+        app.navigationBars["Leg movement"].buttons["Done"].tap()
+        XCTAssertTrue(app.buttons["Preview without changing location"].waitForExistence(timeout: 8))
+        XCTAssertFalse(retry.exists)
+        XCTAssertTrue(app.buttons[destination].exists)
+        captureLayout("walk-recovered", app.screenshot())
+        app.navigationBars["Plan a route"].buttons["Cancel"].tap()
+        XCTAssertTrue(app.buttons["Read saved data"].waitForExistence(timeout: 6))
+        let after = try savedSnapshot()
+        XCTAssertEqual(after["draftMode"] as? String, "drive")
+        XCTAssertEqual(after["directionsRequests"] as? Int, before + 2)
+    }
+
     func testSecondaryRouteMapsReuseGeometryAndKeepControls() throws {
         launchRoutes()
         let requests = try XCTUnwrap(savedSnapshot()["directionsRequests"] as? Int)
@@ -1941,6 +1989,11 @@ final class ElsepinFlowUITests: XCTestCase {
         }
         if original == "0" { switchActivity() }
         XCTAssertTrue(timer.waitForExistence(timeout: 5))
+        for label in ["Show Find My iPhone status", "Show Life360 status"] {
+            let status = app.switches[label].firstMatch
+            XCTAssertTrue(status.waitForExistence(timeout: 5))
+            XCTAssertEqual(status.value as? String, "0")
+        }
         captureLayout(prefix + "05-activities", app.screenshot())
         switchActivity()
         XCTAssertTrue(timer.waitForNonExistence(timeout: 5))
@@ -1972,6 +2025,7 @@ final class ElsepinFlowUITests: XCTestCase {
         settings.tap()
         let undo = app.descendants(matching: .any)["settings.teleportUndo"].firstMatch
         XCTAssertTrue(undo.waitForExistence(timeout: 5))
+        XCTAssertTrue(undo.label.contains("5 seconds") || (undo.value as? String)?.contains("5 seconds") == true)
         capture("map-movement-power-and-undo")
         undo.tap()
         let option = app.buttons["30 seconds"].firstMatch

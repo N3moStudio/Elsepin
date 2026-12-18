@@ -122,8 +122,8 @@ jobs:
           activity="$app/PlugIns/ElsepinActivity.appex"
           test -x "$activity/ElsepinActivity"
           for bundle in "$app" "$activity" "$provider"; do
-            test "$(plutil -extract CFBundleShortVersionString raw "$bundle/Info.plist")" = "2.7.7"
-            test "$(plutil -extract CFBundleVersion raw "$bundle/Info.plist")" = "134"
+            test "$(plutil -extract CFBundleShortVersionString raw "$bundle/Info.plist")" = "2.7.8"
+            test "$(plutil -extract CFBundleVersion raw "$bundle/Info.plist")" = "135"
           done
           test "$(plutil -extract NSExtension.NSExtensionPointIdentifier raw "$provider/Info.plist")" = "com.apple.networkextension.packet-tunnel"
   settings_ui:
