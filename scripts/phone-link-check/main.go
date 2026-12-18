@@ -25,6 +25,7 @@ import (
 	"golang.zx2c4.com/wireguard/device"
 	"golang.zx2c4.com/wireguard/tun/netstack"
 	"io"
+	"net"
 	"net/netip"
 	"os/exec"
 	"strings"
@@ -95,25 +96,20 @@ func checkPeer() {
 	check(err)
 	defer local.Close()
 	dataService, err := vnet.ListenTCPAddrPort(netip.MustParseAddrPort("10.77.42.2:60741"))
-    check(err)
-    defer dataService.Close()
-    go func() {
-        for {
-            c,e:=dataService.Accept()
-            if e!=nil{return}
-            go func(){defer c.Close();io.Copy(c,c)}()
-        }
-    }()
-    // Echo the random payload back over the simulated service connection.
-	go func() {
-		for {
-			c, e := local.Accept()
-			if e != nil {
-				return
+	check(err)
+	defer dataService.Close()
+	// Echo random payloads on both simulated service connections.
+	for _, listener := range []net.Listener{local, dataService} {
+		go func(l net.Listener) {
+			for {
+				c, e := l.Accept()
+				if e != nil {
+					return
+				}
+				go func() { defer c.Close(); io.Copy(c, c) }()
 			}
-			go func() { defer c.Close(); io.Copy(c, c) }()
-		}
-	}()
+		}(listener)
+	}
 	dst := netip.MustParseAddrPort("10.77.42.1:49152")
 	for i := 0; i < 12; i++ {
 		switch i {
@@ -129,9 +125,11 @@ func checkPeer() {
 			check(peer.Down())
 			check(peer.Up())
 		}
-		owner:=C.ep_phone_link_begin()
-        if owner==0 {panic("paired channel occupied")}
-        // Match the WireGuard grace period in DeveloperTunnelProbe.
+		owner := C.ep_phone_link_begin()
+		if owner == 0 {
+			panic("paired channel occupied")
+		}
+		// Match the WireGuard grace period in DeveloperTunnelProbe.
 		ctx, cancel := context.WithTimeout(context.Background(), 2750*time.Millisecond)
 		link, err := vnet.DialContextTCPAddrPort(ctx, dst)
 		cancel()
@@ -150,19 +148,21 @@ func checkPeer() {
 		if !bytes.Equal(send, recv) {
 			panic("echo changed")
 		}
-        ctx2, cancel2 := context.WithTimeout(context.Background(), 2750*time.Millisecond)
-        second, err:=vnet.DialContextTCPAddrPort(ctx2,netip.MustParseAddrPort("10.77.42.1:60741"))
-        cancel2()
-        check(err)
-        check(second.SetDeadline(time.Now().Add(4*time.Second)))
-        _,err=second.Write(send)
-        check(err)
-        _,err=io.ReadFull(second,recv)
-        check(err)
-        if !bytes.Equal(send,recv){panic("second stream changed")}
-        second.Close()
-        link.Close()
-        C.ep_phone_link_end(owner)
+		ctx2, cancel2 := context.WithTimeout(context.Background(), 2750*time.Millisecond)
+		second, err := vnet.DialContextTCPAddrPort(ctx2, netip.MustParseAddrPort("10.77.42.1:60741"))
+		cancel2()
+		check(err)
+		check(second.SetDeadline(time.Now().Add(4 * time.Second)))
+		_, err = second.Write(send)
+		check(err)
+		_, err = io.ReadFull(second, recv)
+		check(err)
+		if !bytes.Equal(send, recv) {
+			panic("second stream changed")
+		}
+		second.Close()
+		link.Close()
+		C.ep_phone_link_end(owner)
 	}
 	// Changing only the server key must retire the old session immediately.
 	wrong, err := ecdh.X25519().GenerateKey(rand.Reader)

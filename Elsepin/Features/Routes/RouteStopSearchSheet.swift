@@ -252,7 +252,6 @@ private struct RouteStopSearchContent: View {
         let place = choice.place
         DeveloperLogStore.shared.record("route_search_choice", ["screen": "Find a stop", "place": place.name,
             "latitude": String(place.coordinate.latitude), "longitude": String(place.coordinate.longitude)])
-        session.pushNamedRecent(name: place.name, coordinate: place.coordinate)
         onChoose(place, choice.metres)
         dismiss()
     }

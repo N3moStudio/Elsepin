@@ -1235,7 +1235,6 @@ final class SpoofSession: ObservableObject {
                     tripRun.begin(recording: preferences.saveRecentLocations)
                     initialTrace?.record("completed", ["result": "location_command_accepted", "travel": routePaused ? "paused" : "moving"])
                     resetMovementClock()
-                    pushNamedRecent(name: plan.destination.name, coordinate: plan.destination.coordinate)
                     continue
                 }
                 if effectivePhase != .active {
