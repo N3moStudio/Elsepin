@@ -532,13 +532,13 @@ final class ElsepinFlowUITests: XCTestCase {
     private func routeControl(_ element: XCUIElement) -> XCUIElement {
         for _ in 0..<9 {
             var bottom = app.frame.maxY - 60
-            for label in ["Show route", "Save route & preview"] {
+            for label in ["Show route", "Save route & preview", "End route"] {
                 let action = app.buttons[label]
                 if action.exists && action.isHittable { bottom = min(bottom, action.frame.minY - 24) }
             }
             let top = app.frame.minY + 150
             // XCTest can call a partially covered row hittable even though
-            // its center lies beneath the sticky Show route button.
+            // its center lies beneath the sticky preview or playback controls.
             if element.exists && element.isHittable && element.frame.minY >= top && element.frame.maxY <= bottom { return element }
             let isAbove = element.exists && element.frame.minY < top
             if app.launchArguments.contains("--large-text") {
@@ -5750,7 +5750,10 @@ extension ElsepinFlowUITests {
         details.tap()
         let trip = app.navigationBars["Your route"]
         XCTAssertTrue(trip.waitForExistence(timeout: 10))
-        routeControl(app.buttons["Add stop ahead"]).tap()
+        let ahead = routeControl(app.buttons["Add stop ahead"])
+        XCTAssertLessThan(ahead.frame.maxY, app.buttons["End route"].frame.minY)
+        captureLayout("live-add-ahead-button", app.screenshot())
+        ahead.tap()
         let add = app.navigationBars["Add stop ahead"]
         XCTAssertTrue(add.waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["Hold location and edit"].exists)
@@ -5765,6 +5768,7 @@ extension ElsepinFlowUITests {
         editor.buttons["Done"].tap()
         let changed = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Wait at Stop ' AND label ENDSWITH 'Pass through'")).firstMatch
         XCTAssertTrue(changed.waitForExistence(timeout: 8))
+        _ = routeControl(changed)
         captureLayout("live-wait-updated", app.screenshot())
         trip.buttons["Done"].tap()
         XCTAssertTrue(resume.waitForExistence(timeout: 8))
