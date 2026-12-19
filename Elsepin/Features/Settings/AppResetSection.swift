@@ -68,7 +68,7 @@ private struct AppResetReview: View {
                     }.elsepinSettingsRows()
                 }
                 Section("Restored to defaults") {
-                    Text("The Home Screen icon, appearance, movement, privacy, reminders, widget choices and experimental settings.")
+                    Text("The Home Screen icon, appearance, movement, privacy, reminders, widget choices and the connection check interval.")
                     if scope == .settings {
                         Text("Cloud and Windows helper checks turn off. Saved connections are kept.")
                     }

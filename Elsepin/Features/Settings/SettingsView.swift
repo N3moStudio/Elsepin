@@ -92,7 +92,7 @@ struct SettingsView: View {
                         setting(.report)
                         setting(.diagnostics)
                         if demo.enabled {
-                            NavigationLink { ExperimentalFeaturesView() } label: {
+                            NavigationLink { DemoSettingsView() } label: {
                                 SettingsRowLabel("Dev Mode · Demo data", systemImage: "hammer")
                             }.settingsIconSeparator()
                         }
@@ -354,15 +354,15 @@ struct SettingsView: View {
         case .shortcuts: PanelShortcutsView()
         case .widgets: HomeWidgetsSettingsView()
         case .recovery: TripRecoveryView()
-        case .experimental: ExperimentalFeaturesView()
+        case .demo: DemoSettingsView()
         case .remoteFindMy: FindMyChecksView()
         case .report: ProblemReportView()
         case .diagnostics:
             List {
                 DeveloperLogExportSection()
                 Section {
-                    NavigationLink { ExperimentalFeaturesView() } label: {
-                        SettingsRowLabel(SettingsDestination.experimental.title, systemImage: SettingsDestination.experimental.symbol)
+                    NavigationLink { DemoSettingsView() } label: {
+                        SettingsRowLabel(SettingsDestination.demo.title, systemImage: SettingsDestination.demo.symbol)
                     }.settingsIconSeparator()
                 }.elsepinSettingsRows()
             }.elsepinSettingsScreen()
@@ -709,7 +709,9 @@ struct DevelopmentTunnelSettingsView: View {
 
     var body: some View {
         List {
-            PairedDeveloperConnectionSection(connection: connection)
+            if DevelopmentProvider.showsDirectWiFi(selected: provider) {
+                PairedDeveloperConnectionSection(connection: connection)
+            }
             #if ELSEPIN_TUNNEL_SIGNING_CHECK
             Section {
                 Toggle("Show VPN icon on map", isOn: $preferences.showVPNShortcut)

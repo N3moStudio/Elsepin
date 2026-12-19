@@ -24,7 +24,7 @@ enum SavedPlaceTint: String, CaseIterable, Identifiable {
 enum SettingsDestination: String, CaseIterable, Identifiable {
     case minimizeMap, sessionSafety, safetyNotice, tutorial
     case connection, appearance, activity, notifications, privacy, speeds, shortcuts
-    case updates, widgets, recovery, experimental, remoteFindMy, report, diagnostics, about, backup
+    case updates, widgets, recovery, demo, remoteFindMy, report, diagnostics, about, backup
     var id: String { rawValue }
     var title: String {
         switch self {
@@ -37,7 +37,7 @@ enum SettingsDestination: String, CaseIterable, Identifiable {
         case .activity: return "Live Activities"; case .notifications: return "Notifications"
         case .privacy: return "Privacy & history"; case .speeds: return "Usual speeds"
         case .shortcuts: return "Panel shortcuts"; case .widgets: return "Home Screen widgets"
-        case .recovery: return "Trip recovery"; case .experimental: return "Advanced & experimental"
+        case .recovery: return "Trip recovery"; case .demo: return "Dev Mode"
         case .remoteFindMy: return "Find My & Life360"; case .report: return "Report a problem"
         case .diagnostics: return "Diagnostics"; case .about: return "About Elsepin"; case .backup: return "Import & export"
         }
@@ -53,7 +53,7 @@ enum SettingsDestination: String, CaseIterable, Identifiable {
         case .activity: return "platter.filled.top.iphone"; case .notifications: return "bell"
         case .privacy: return "hand.raised"; case .speeds: return "speedometer"
         case .shortcuts: return "slider.horizontal.3"; case .widgets: return "square.grid.2x2"
-        case .recovery: return "arrow.counterclockwise"; case .experimental: return "flask"
+        case .recovery: return "arrow.counterclockwise"; case .demo: return "hammer"
         case .remoteFindMy: return "icloud"; case .report: return "doc.text.magnifyingglass"
         case .diagnostics: return "waveform.path.ecg"; case .about: return "info.circle"; case .backup: return "externaldrive"
         }
@@ -74,8 +74,8 @@ enum SettingsDestination: String, CaseIterable, Identifiable {
         case .shortcuts: return "bottom menu buttons controls"
         case .widgets: return "home screen shortcuts favorite favorites saved places routes my widgets repair tile layouts"
         case .recovery: return "recover restore interrupted route session safety guidance trip"
-        case .experimental: return "dev mode demo dataset testing find my life360 life 360 companion computer checks verification"
-        case .remoteFindMy: return "remote find my experimental apple icloud cloud helper server login findmy life360 cron uptime"
+        case .demo: return "demo data dataset testing"
+        case .remoteFindMy: return "remote find my apple icloud cloud helper server login findmy life360 life 360 cron uptime companion computer checks verification"
         case .report: return "bug bugs issue issues feedback diagnostics"
         case .diagnostics: return "developer dev log logs timeline recording diagnostics export"
         case .about: return "version build license credits n3mo nemo software update updates official release releases github"

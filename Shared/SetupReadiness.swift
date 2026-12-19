@@ -112,6 +112,16 @@ enum DevelopmentProvider: String, Equatable {
     case directWiFi = "Direct Wi-Fi", builtIn = "Elsepin VPN"
     static let builtInIP = "10.77.43.1"
     static let builtInClientIP = "10.77.43.2"
+    /// Retain the exit and recheck for people already on Direct Wi-Fi.
+    /// A standard install only offers the two external VPNs for new setups.
+    static func showsDirectWiFi(selected: String) -> Bool {
+        #if ELSEPIN_TUNNEL_SIGNING_CHECK
+        return true
+        #else
+        return selected == Self.directWiFi.rawValue
+        #endif
+    }
+
     static let selectionKey = "elsepin.developmentProvider"
     static let directInterfaceKey = "elsepin.development.directWiFiInterface"
     static let deviceIP = "10.77.42.1"

@@ -139,8 +139,10 @@ struct SetupFlowView: View {
                     connectionRow("Wi-Fi", status: wifiStatus, symbol: "wifi",
                                   complete: connection.wifiAvailable == true)
                     rowDivider
-                    onPhoneOptions
-                    rowDivider
+                    if DevelopmentProvider.showsDirectWiFi(selected: provider) {
+                        onPhoneOptions
+                        rowDivider
+                    }
                     Button { showWireGuard = true } label: {
                         connectionRow("WireGuard",
                             status: provider == DevelopmentProvider.wireGuard.rawValue ? vpnStatus : "Set up a local tunnel",
@@ -167,7 +169,7 @@ struct SetupFlowView: View {
 
                 #if !ELSEPIN_TUNNEL_SIGNING_CHECK
                 if provider == DevelopmentProvider.builtIn.rawValue {
-                    Text("This edition has no built-in VPN. Choose Direct Wi-Fi, WireGuard or LocalDevVPN to continue.")
+                    Text("This edition has no built-in VPN. Choose WireGuard or LocalDevVPN to continue.")
                         .elsepinSupportingText(.footnote)
                 }
                 #endif

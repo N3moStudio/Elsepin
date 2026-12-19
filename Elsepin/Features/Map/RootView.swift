@@ -1299,9 +1299,26 @@ struct BottomControlsView: View {
         return VStack(alignment: .leading, spacing: 8) {
             Label(title, systemImage: interrupted ? "exclamationmark.triangle" : "wifi.slash")
                 .font(.headline)
-            Text(session.journey == nil ? "The last simulated location may still be set."
-                 : "The route stays paused after reconnecting.")
-                .font(.subheadline).foregroundStyle(.secondary)
+            if let route = session.activeRoute, let trip = session.journey {
+                let summary = typeSize.isAccessibilitySize
+                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+                    : AnyLayout(HStackLayout(spacing: 8))
+                summary {
+                    Text(route.destination.name)
+                        .lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .accessibilityIdentifier("map.reconnect.destination")
+                    Text("\(JourneyText.distance(trip.remainingMetres)) left")
+                        .monospacedDigit().layoutPriority(1)
+                        .accessibilityIdentifier("map.reconnect.remaining")
+                }
+                .font(.subheadline.weight(.medium))
+                Text("Reconnecting keeps the trip paused.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            } else {
+                Text("The last simulated location may still be set.")
+                    .font(.subheadline).foregroundStyle(.secondary)
+            }
             recoveryActionsLayout {
                 if session.canRetryConnection {
                     SessionRetryButton()

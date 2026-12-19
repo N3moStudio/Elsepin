@@ -1753,6 +1753,11 @@ final class ElsepinFlowUITests: XCTestCase {
         let row = app.buttons["setup.localDevVPN"]
         XCTAssertTrue(row.waitForExistence(timeout: 8))
         XCTAssertTrue(row.isEnabled)
+        #if !ELSEPIN_TUNNEL_SIGNING_CHECK
+        XCTAssertFalse(app.buttons["setup.directWiFi"].exists)
+        XCTAssertFalse(app.buttons["setup.builtIn"].exists)
+        XCTAssertTrue(app.buttons["setup.wireguard"].exists)
+        #endif
         XCTAssertTrue(row.label.contains("Tunnel detected"), row.label)
         XCTAssertFalse(app.buttons["Finish setup"].exists)
         captureLayout("local-vpn-01-detected", app.screenshot())
@@ -1776,6 +1781,8 @@ final class ElsepinFlowUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Development tunnel"].waitForExistence(timeout: 5))
         #if ELSEPIN_TUNNEL_SIGNING_CHECK
         revealLayoutElement(app.buttons["developmentTunnel.externalSettings"]).tap()
+        #else
+        XCTAssertFalse(app.buttons["developmentTunnel.checkService"].exists)
         #endif
 
         XCTAssertTrue(app.descendants(matching: .any)["developmentTunnel.provider"].firstMatch.exists)
@@ -4188,6 +4195,12 @@ final class ElsepinFlowUITests: XCTestCase {
         XCTAssertEqual(status.label, "Connection lost")
         XCTAssertFalse(app.alerts["Session needs attention"].exists)
         reachable("session.stop")
+        let destination = app.staticTexts["map.reconnect.destination"]
+        let remaining = app.staticTexts["map.reconnect.remaining"]
+        XCTAssertTrue(destination.waitForExistence(timeout: 5))
+        XCTAssertFalse(destination.label.isEmpty)
+        XCTAssertTrue(remaining.label.contains("left"))
+        let distanceBeforeRetry = remaining.label
         capture("saved-route-connection-lost")
         retry.tap()
         let review = app.alerts["Reconnect here?"]
@@ -4195,6 +4208,7 @@ final class ElsepinFlowUITests: XCTestCase {
         capture("saved-route-review-before-send")
         review.buttons["Cancel"].tap()
         XCTAssertTrue(retry.waitForExistence(timeout: 5))
+        XCTAssertEqual(remaining.label, distanceBeforeRetry)
         XCTAssertEqual(status.label, "Connection lost")
         retry.tap()
         XCTAssertTrue(review.waitForExistence(timeout: 5))

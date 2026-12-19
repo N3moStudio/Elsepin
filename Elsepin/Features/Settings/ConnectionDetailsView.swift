@@ -16,70 +16,10 @@ struct ConnectionDetailsView: View {
     }
 }
 
-struct ExperimentalFeaturesView: View {
+struct DemoSettingsView: View {
     var body: some View {
-        List {
-            Section {
-                NavigationLink { RemoteFindMyView() } label: {
-                    experiment("Remote Find My", detail: "Uses your own cloud server", icon: "icloud")
-                }
-                NavigationLink { ServiceChecksView() } label: {
-                    experiment("Find My & Life360", detail: "Uses a Windows computer on the same Wi-Fi", icon: "laptopcomputer")
-                }
-            } header: { Text("Service checks") } footer: { Text("Optional tests. Reports can be delayed or unavailable.") }.elsepinSettingsRows()
-            DevModeSection()
-            Section {
-                NavigationLink { iPhoneLocationCheckView() } label: { Label("Check iPhone location", systemImage: "location.magnifyingglass") }
-                NavigationLink { ReliabilityTestView() } label: { Label("Test a session", systemImage: "waveform.path.ecg") }
-            }.elsepinSettingsRows()
-            Section {
-                SettingsHelp(lines: [
-                    "These tools double-check a session. You do not need them to spoof.",
-                    "A match applies to the report's time. It is not proof of what someone sees right now.",
-                    "Find My checks Devices only. They do not check the People tab."
-                ])
-            }.elsepinSettingsRows()
-        }.elsepinSettingsScreen().loggedNavigationTitle("Advanced & experimental").navigationBarTitleDisplayMode(.inline)
-    }
-    private func experiment(_ title: String, detail: String, icon: String) -> some View {
-        HStack(spacing: 13) {
-            ElsepinSettingsIcon(symbol: icon, color: .purple)
-            VStack(alignment: .leading, spacing: 4) {
-                Text(title).font(.body.weight(.medium))
-                Text(detail).font(.caption).foregroundStyle(.secondary)
-            }
-        }.frame(maxWidth: .infinity, minHeight: 48, alignment: .leading).contentShape(Rectangle())
-    }
-}
-
-private struct iPhoneLocationCheckView: View {
-    @EnvironmentObject private var session: SpoofSession
-    var body: some View { iPhoneLocationEvidenceView(check: session.verification, session: session) }
-}
-
-private struct iPhoneLocationEvidenceView: View {
-    @ObservedObject var check: LocationVerificationController
-    @ObservedObject var session: SpoofSession
-    @Environment(\.scenePhase) private var scenePhase
-    var body: some View {
-        List {
-            Section {
-                ForegroundTimeline { timeline in
-                    CheckEvidenceRow(result: VerificationResult.evaluate(check.report, history: check.history, now: timeline,
-                        active: session.effectivePhase == .active, requestedAfter: check.requestedAt))
-                }
-                if check.requestedAt != nil { Text(check.message).font(.footnote).foregroundStyle(.secondary) }
-                Button { check.check() } label: {
-                    Label("Check now", systemImage: "arrow.clockwise")
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                    .buttonStyle(ElsepinActionStyle(kind: .secondary, immediatePress: true, compact: true))
-                    .disabled(session.effectivePhase != .active || scenePhase != .active)
-                if session.effectivePhase != .active { Text("Start a spoofing session first.").font(.footnote).foregroundStyle(.secondary) }
-            } footer: { Text("Checks what this iPhone reports to Elsepin. It cannot check another app.") }.elsepinSettingsRows()
-        }.elsepinSettingsScreen().loggedNavigationTitle("iPhone location check").navigationBarTitleDisplayMode(.inline)
-        .onDisappear { check.cancel() }
-        .onChange(of: scenePhase) { _, phase in if phase != .active { check.cancel() } }
+        List { DevModeSection() }
+            .elsepinSettingsScreen().loggedNavigationTitle("Dev Mode").navigationBarTitleDisplayMode(.inline)
     }
 }
 

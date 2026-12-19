@@ -2,6 +2,14 @@ import XCTest
 @testable import SessionPresentation
 
 final class SetupReadinessTests: XCTestCase {
+    func testStandardSetupKeepsLegacyDirectWiFiReachableOnlyWhenSelected() {
+        XCTAssertTrue(DevelopmentProvider.showsDirectWiFi(selected: DevelopmentProvider.directWiFi.rawValue))
+        for selection in [DevelopmentProvider.localDevVPN.rawValue, DevelopmentProvider.wireGuard.rawValue,
+                          DevelopmentProvider.builtIn.rawValue, ""] {
+            XCTAssertFalse(DevelopmentProvider.showsDirectWiFi(selected: selection))
+        }
+    }
+
     func testChannelFailureDoesNotInvalidateSavedPairing() {
         for message in [nil, "InternalError(TLS tunnel: timeout)", "connect: refused",
                         "unknown PairingRejected", "PairVerifyFailedLater"] {
