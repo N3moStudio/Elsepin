@@ -5720,7 +5720,7 @@ extension ElsepinFlowUITests {
         XCTAssertTrue(app.buttons["session.pause"].isHittable)
         XCTAssertTrue(app.buttons["session.stop"].isHittable)
         app.buttons["route.actions"].tap()
-        let details = app.buttons["Route details"]
+        let details = app.collectionViews.buttons["Route details"].firstMatch
         XCTAssertTrue(details.waitForExistence(timeout: 5))
         details.tap()
         XCTAssertTrue(app.navigationBars["Your route"].waitForExistence(timeout: 10),
