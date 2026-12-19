@@ -1,5 +1,15 @@
 # Current work
 
+## Design handoff · 19 December 2026
+
+Start with [Elsepin style and decisions](ELSEPIN-STYLE.md). It covers the native controls, defaults, accepted designs, pending feedback and exact screen paths. Keep it current whenever a decision or issue changes.
+
+At this checkpoint, `main` contains 2.7.4 (131). The [review branch](https://github.com/N3moStudio/Elsepin/tree/review/drive-traffic-and-route-ui) contains 2.7.8 (135). The guide describes 135. Check the current `project.yml` and the [review evidence](https://github.com/N3moStudio/Elsepin/blob/7b957a7bdfe9ef76950ede8dfc9d910883b38872/docs/CHANGE-LEDGER.md) before reporting what is available on a branch or phone.
+
+- **Chosen for a later pass.** Keep the original typography and full row heights in [Settings A](design/Settings-order-A.png) and its [Session safety detail](design/Session-safety-A.png). Use the short on-map recovery approach.
+- **Still open.** The Areas recording confirms the Library title crosses the selector. Review Add visibility, the Routes list, direct area-corner dragging, the cycling fallback and unintended entry into the planner from the active trip. Section 7 of the guide records these and the held data and connection requests.
+- **Scope.** This handoff changes documentation and the two linked sketches only. No app change or new release. Keep suggestions on hold until requested.
+
 ## Historical records · 14 December 2026
 
 See [project history](history/README.md) for earlier revisions and test outcomes.

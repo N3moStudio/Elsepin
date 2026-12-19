@@ -1,5 +1,7 @@
 # Elsepin UI polish notes
 
+> **Read [Elsepin style and decisions](ELSEPIN-STYLE.md) first.** This page is historical evidence by build. Earlier descriptions of Bloom, Solid, five-mile pin visibility and Saved as a default shortcut have been superseded. Preserve the dated notes for context.
+
 Read this before applying new design skills or continuing the video-inspired
 polish. Current implementation and device evidence are in [CURRENT-WORK](CURRENT-WORK.md).
 
