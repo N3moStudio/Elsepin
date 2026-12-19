@@ -510,7 +510,7 @@ jobs:
           else:
               raise SystemExit("Simulator install or location grant failed after 3 attempts")
           PY
-          if [[ "$SIMULATOR_SUITE" == other || "$UI_FOCUS" == build-119-files || "$UI_FOCUS" == backups || "$UI_FOCUS" == route-history-backup || "$UI_FOCUS" == review-fixes || "$UI_FOCUS" == phone-recheck || "$UI_FOCUS" == design-review || ( "$UI_FOCUS" == single && "$UI_TEST" == ElsepinBackupUITests/* ) ]]; then
+          if [[ "$SIMULATOR_SUITE" == other || "$UI_FOCUS" == build-119-files || "$UI_FOCUS" == backups || "$UI_FOCUS" == route-history-backup || "$UI_FOCUS" == review-fixes || "$UI_FOCUS" == phone-recheck || "$UI_FOCUS" == design-review || ",$UI_TEST," == *,ElsepinBackupUITests/* ]]; then
             # Register Files' local provider before interacting with document UI.
             python3 - <<'PY'
           import os, pathlib, subprocess

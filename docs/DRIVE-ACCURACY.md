@@ -8,13 +8,13 @@ Full links are read on the phone. Reviewing a short link asks the original map p
 
 ## Road limits
 
-1. Keep a regional `.elspeeds` file in Files. In a **Drive** preview, go to **Summary → Road limits → Choose road map**.
-2. Check the matched percentage, map date and listed intervals. No speed limit data means the target speed applies. The bar shows gaps in route order. Tap the target on the moving card to adjust speed. Each percentage measures matched distance on this route. A match indicates that geometry and direction fit a numeric map tag. It cannot confirm the current sign on the road.
+1. For a downloaded route, tap **Library → Routes → Import GPX**, review the file and choose **Use this path**. Select Drive. A saved route also opens in the planner. Check the mode and target before using the path.
+2. In **Summary → Road limits**, review the states and tap **Download**. The bundled index checks route samples against occupied cells. Nearby states can be suggested around borders. The app requests only missing maps and verifies each file against the bundled size and SHA-256 digest. It stores each successful file separately in Application Support, excluded from backups. GitHub receives the state file request. Route matching happens locally. Coverage counts only matched distance. To inspect individual intervals use **Limits by distance**.
 3. Choose a speed up to **90 mph**. **Manual** overrides the map for all driving sections in this trip until you switch back to **Road limits**. The original targets and matched limits stay available. In Road limits mode, a lower limit caps the target. A 55 mph target stays at or below 55 on a 65 mph road. In a 25 mph section the car aims for 25 or slower. Turns, acceleration and stops may reduce speed further. Unmatched sections use the chosen target. No limit is inferred from a road class.
 4. Enable **Smooth route movement** for gradual braking before lower limits, bends and planned stops. The existing default is off. With smoothing off, speed changes at the zone boundary. A speed change never imposes a stop.
-5. Use **Turn off for this route** to clear the match. The last successfully matched map stays in the app cache until removed or evicted. Choose **Use saved road map** on a new drive. Reopening a library route or rebuilding a path requires a new match. A recovery checkpoint for an interrupted drive preserves its matched intervals on the original geometry.
+5. **Turn off for this route** clears the match on that draft. New driving previews can reuse downloaded maps without a network request. **Map settings & credits → Import from Files** still accepts manual maps. Manual imports use their own cache and selection. A recovery checkpoint retains its matched intervals on the original geometry. Remove downloaded and imported maps from **Map settings & credits**.
 
-The matcher runs once per request, off the main thread. It sends no route to a speed service and does no polling. The worker reads sorted intervals with binary search. Time estimates, stop-free rehearsal sections and turn previews use the same limits. Only Drive sections are capped. A map can be up to 256 MiB, and one match can span up to 1,000 km. A work limit bounds processing on especially dense maps. A file error preserves the current selection. A valid search with no matches clears the preview’s limits and keeps the saved map files. Earlier estimate-only layers are ignored in a mixed selection and cannot replace recorded maps.
+Matching runs off the main thread. Routes up to 10,000 km use one distance grid, skipping batches that cannot intersect the map. Work limits and a 40,000-zone cap protect against excessive inputs. A failed match never becomes a zero limit. Only Drive sections use mapped limits. Targets on missing stretches are independent of coverage. See [the speed gap experiment](ROAD-GAP-CHECK.md).
 
 The matcher samples about every 10 m. It requires compatible direction within 20 degrees, a segment within 7 m and a continuous match of at least 25 m. It drops conflicting nearby limits. It can miss short roads, ramps or offset map lines. Similar parallel roads and stacked roads can still produce a wrong match. Coverage is partial and depends on the map date and route. Use the data only for simulation.
 
@@ -37,6 +37,8 @@ python3 scripts/road_regions/recorded_packs.py /path/to/base-packs /path/to/outp
 ```
 
 The exporter removes unknown records and any nearby speed that could be incorrectly applied after their removal. It retains original coordinates, verifies the input hashes and checks every exported record. The archive contains one file per state and its attribution. The offline reference data is separate from the IPA. These are simulation inputs, never a guarantee of posted speed or road coverage.
+
+Generate the bundled index from the verified recorded ZIP with `python3 scripts/road_regions/route_catalog.py /path/to/Elsepin-US-recorded-limits.zip Elsepin/Resources/RoadMaps.json`. To stage the verified data in an empty directory add `--extract /path/to/output`. Keep the data, manifest and ODbL notice together in a separate data revision. Pin that commit in `Shared/RoadMapCatalog.swift`. Verify checksums for all 50 public URLs before shipping.
 
 ## Building a regional file
 
