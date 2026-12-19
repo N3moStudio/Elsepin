@@ -652,3 +652,52 @@ struct ValidationRouteHarness: View {
             }
     }
 }
+
+/// Opt-in live check with fixed public landmarks. Never use a current or saved place.
+struct ValidationCyclingHarness: View {
+    @State private var report = "Checking MapKit"
+
+    var body: some View {
+        Text(report).accessibilityIdentifier("validation.cyclingResult")
+            .task {
+                // Apple's cycling directions sample, then a public Irvine pair.
+                let ny = await check("NY", from: .init(latitude: 40.77396, longitude: -73.97097),
+                                     to: .init(latitude: 40.7528, longitude: -73.97715), mode: .cycle)
+                let ca = await check("CA", from: .init(latitude: 33.68525, longitude: -117.8263),
+                                     to: .init(latitude: 33.6814, longitude: -117.8004), mode: .eBike)
+                report = "Complete · " + ny + " · " + ca
+            }
+    }
+
+    @MainActor private func check(_ name: String, from origin: CLLocationCoordinate2D,
+                                  to destination: CLLocationCoordinate2D, mode: TravelMode) async -> String {
+        do {
+            let routes = try await RouteBuilder.mapRoutes(from: RoutePlace(name: "Start", coordinate: origin),
+                to: RoutePlace(name: "End", coordinate: destination), mode: mode)
+            guard let route = routes.first, route.track.length > 100, route.supports(mode) else {
+                return name + " invalid route"
+            }
+            switch route.source {
+            case .apple(.cycling), .mixedCyclingWalking:
+                return "\(name) ride \(route.source.title) · \(routes.count) options"
+            case .walkingForCycling(fallback: true):
+                // Compare a fallback with the minimal request in Apple's example.
+                let request = MKDirections.Request()
+                request.transportType = .cycling
+                request.source = MKMapItem(placemark: MKPlacemark(coordinate: origin))
+                request.destination = MKMapItem(placemark: MKPlacemark(coordinate: destination))
+                do {
+                    let reply = try await RouteDirectionsRequest(request).calculate()
+                    let modes = reply.routes.map { String($0.transportType.rawValue) }.joined(separator: ",")
+                    return "\(name) walking · basic transport \(modes)"
+                } catch {
+                    return "\(name) walking · basic error \((error as NSError).code)"
+                }
+            default: return name + " unexpected source"
+            }
+        } catch {
+            let reason = error as NSError
+            return "\(name) failed \(reason.domain) \(reason.code)"
+        }
+    }
+}

@@ -398,7 +398,8 @@ enum RouteBuilder {
         case .driving: request.transportType = .automobile
         }
         request.requestsAlternateRoutes = true
-        request.departureDate = Date()
+        // An immediate bike trip needs no scheduling constraint.
+        if network != .cycling { request.departureDate = Date() }
 
         DeveloperLogStore.shared.record("directions_request_started", ["network": network.title])
         let directions = await RouteDirectionsRequest(request)
@@ -415,18 +416,15 @@ enum RouteBuilder {
             "routes": String(response.routes.count),
             "transport_types": response.routes.map { String($0.transportType.rawValue) }.joined(separator: ",")])
         var plans: [PlannedRoute] = []
-        var matched = 0
-        for (alternative, route) in response.routes.enumerated() {
+        let candidates: [(MKRoute, RoutePathSource)]
+        if network == .cycling {
+            candidates = RouteDirectionsPolicy.orderedBikeRoutes(response.routes) { $0.cyclingPathSource }
+        } else {
+            candidates = response.routes.filter { $0.transportType == request.transportType }.map { ($0, requestedSource) }
+        }
+        for (alternative, candidate) in candidates.enumerated() {
             try Task.checkCancellation()
-            let source: RoutePathSource
-            if network == .cycling {
-                guard let bikePath = route.cyclingPathSource else { continue }
-                source = bikePath
-            } else {
-                guard route.transportType == request.transportType else { continue }
-                source = requestedSource
-            }
-            matched += 1
+            let (route, source) = candidate
             let coordinates = sample(polyline: route.polyline, every: 12)
             guard let track = RouteTrack(coordinates.map(RoutePoint.init)) else { continue }
             let metres = track.length
@@ -475,7 +473,7 @@ enum RouteBuilder {
             if plans.count == 3 { break }
         }
         DeveloperLogStore.shared.record("directions_paths_decoded", ["network": network.title,
-            "matching_transport": String(matched),
+            "matching_transport": String(candidates.count),
             "routes": String(plans.count), "points": String(plans.reduce(0) { $0 + $1.coordinates.count })])
         guard !plans.isEmpty else { throw MissingRoute() }
         return plans

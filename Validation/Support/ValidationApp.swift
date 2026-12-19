@@ -482,6 +482,7 @@ enum ValidationFixture {
                     .joined(separator: " | ")).accessibilityIdentifier("validation.storedPins")
             } else if useRestriction.isLocked { WelcomeUseLockedView(restriction: useRestriction) }
             else if ValidationFixture.scenario == "system-live-activity" { ValidationLiveActivityHarness() }
+            else if ValidationFixture.scenario == "live-cycling" { ValidationCyclingHarness() }
             else if ValidationFixture.scenario == "geometry-latency" { ValidationGeometryHarness() }
             else { ValidationHost().environmentObject(useRestriction) }
         }

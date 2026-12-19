@@ -501,6 +501,22 @@ final class ElsepinFlowUITests: XCTestCase {
         XCTAssertEqual(try savedSnapshot()["directionsRequests"] as? Int, requests)
     }
 
+    func testLiveAppleCyclingDirections() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["ELSEPIN_LIVE_CYCLING"] == "1",
+                          "Only an explicitly selected run may contact Apple Maps")
+        app = XCUIApplication()
+        app.launchArguments = ["--elsepin-ui-test"]
+        app.launchEnvironment["ELSEPIN_TEST_SCENARIO"] = "live-cycling"
+        app.launch()
+        let result = app.staticTexts["validation.cyclingResult"]
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label BEGINSWITH 'Complete'"), object: result)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 110), .completed)
+        let output = result.label
+        print("CYCLING_CHECK " + output)
+        capture("cycling-mapkit")
+        XCTAssertTrue(output.contains("NY ride ") && output.contains("CA ride "), output)
+    }
+
     func testLargeRouteGeometryIsReusedOnReopen() {
         app = XCUIApplication()
         app.launchArguments = ["--elsepin-ui-test"]

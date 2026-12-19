@@ -75,12 +75,26 @@ final class RouteDirectionsPolicyTests: XCTestCase {
         XCTAssertEqual(resolve(bike.union(walk), []), .mixedCyclingWalking)
         XCTAssertEqual(resolve([], [bike, walk]), .mixedCyclingWalking)
         XCTAssertEqual(resolve(any, [bike]), .apple(.cycling))
+        XCTAssertEqual(resolve(walk, [walk, bike]), .mixedCyclingWalking)
+        XCTAssertEqual(resolve(any, [[], bike, any]), .apple(.cycling))
+        XCTAssertEqual(resolve(any, [bike.union(walk)]), .mixedCyclingWalking)
+        XCTAssertNil(resolve(bike, [bike, car]))
+        XCTAssertNil(resolve(bike.union(walk), [car]))
+        XCTAssertNil(resolve(walk, [any, []]))
         XCTAssertNil(resolve(any, []))
         XCTAssertNil(resolve([], [walk]))
         XCTAssertNil(resolve(any, [bike, car]))
         XCTAssertNil(resolve(walk, [walk]))
         XCTAssertNil(resolve(car, [bike]))
         XCTAssertNil(resolve(bike.union(car), [bike]))
+    }
+
+    func testPreferContinuousBikePathsWithoutLosingMixedOptions() {
+        let routes: [RoutePathSource?] = [.mixedCyclingWalking, nil, .apple(.cycling),
+            .apple(.walking), .mixedCyclingWalking, .apple(.cycling), .apple(.driving)]
+        let order = RouteDirectionsPolicy.orderedBikeRoutes(Array(routes.indices)) { routes[$0] }
+        XCTAssertEqual(order.map { $0.0 }, [2, 5, 0, 4])
+        XCTAssertEqual(order.map { $0.1 }, [.apple(.cycling), .apple(.cycling), .mixedCyclingWalking, .mixedCyclingWalking])
     }
 
     func testWalkingFailureIsNotReportedAsCyclingOnlyFailure() async {
