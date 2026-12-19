@@ -531,9 +531,15 @@ jobs:
           # test-without-building run always has a live destination.
           xcrun simctl boot "$VALIDATION_SIMULATOR" 2>/dev/null || true
           xcrun simctl bootstatus "$VALIDATION_SIMULATOR" -b
+          # Capture the magnifier during the hold, before the finger lifts.
+          video=
           if [[ "$UI_FOCUS" == question-push ]]; then
-            # Record only the disposable onboarding simulator for motion review.
-            xcrun simctl io "$VALIDATION_SIMULATOR" recordVideo --codec=h264 .build/simulator-evidence/questions.mp4 > .build/simulator-evidence/video.log 2>&1 &
+            video=questions
+          elif [[ "$UI_TEST" == ElsepinFlowUITests/testSavedPinLowerEdgeHoldOnlyMovesPreview && ( "$UI_FOCUS" == single || "$UI_FOCUS" == recovery-130 ) ]]; then
+            video=pin-hold
+          fi
+          if [[ -n "$video" ]]; then
+            xcrun simctl io "$VALIDATION_SIMULATOR" recordVideo --codec=h264 ".build/simulator-evidence/$video.mp4" > .build/simulator-evidence/video.log 2>&1 &
             recorder=$!
             trap 'kill -INT "$recorder" 2>/dev/null || true; for loop in {1..20}; do kill -0 "$recorder" 2>/dev/null || break; sleep 0.5; done; kill -TERM "$recorder" 2>/dev/null || true' EXIT
           fi

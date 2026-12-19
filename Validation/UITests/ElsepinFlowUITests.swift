@@ -1432,7 +1432,10 @@ final class ElsepinFlowUITests: XCTestCase {
     }
     func testSavedPinLowerEdgeHoldOnlyMovesPreview() {
         launch("pin-adjustment", narrow: false)
-        let pin = app.buttons["Test botanical garden walking route beside the riverside observatory and community orchard"]
+        // The place card's address toggle shares the annotation's title.
+        let pin = app.buttons.matching(NSPredicate(format: "label == %@ AND identifier != %@",
+            "Test botanical garden walking route beside the riverside observatory and community orchard",
+            "map.pinAddressToggle")).firstMatch
         XCTAssertTrue(pin.waitForExistence(timeout: 12))
         // MapKit can report a visible custom annotation as unhittable.
         // Exercise the actual gesture surface at the annotation’s lower edge.
