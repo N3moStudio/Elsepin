@@ -1,16 +1,16 @@
 # Elsepin · Design and decisions
 
-**N3mo Studio · 19 December 2026 · iPhone review build 2.7.8 (135)**
+**N3mo Studio · 19 December 2026 · iPhone review build 2.7.9 (136)**
 
-> Start here in a new chat. Preserve Elsepin’s existing SwiftUI components, native type and compact spacing. Make the next useful action obvious. Carry out the current request only. The owner is collecting feedback for later. Choosing a design does not schedule that work.
+> Start here in a new chat. Preserve Elsepin’s existing SwiftUI components, native type and compact spacing. Make the next useful action obvious. Carry out the current request only. Keep suggestions marked Held separate from requested work.
 
 ## 1 · Start here
 
-[Project status](CURRENT-WORK.md) · [Build 135 source](https://github.com/N3moStudio/Elsepin/tree/0690f18da1d6abcdebbd39671b1274faf5c960d7) · [Phone checklist](https://github.com/N3moStudio/Elsepin/blob/7b957a7bdfe9ef76950ede8dfc9d910883b38872/docs/PHONE-135.md) · [Recorded checks](https://github.com/N3moStudio/Elsepin/blob/7b957a7bdfe9ef76950ede8dfc9d910883b38872/docs/CHANGE-LEDGER.md)
+[Project status](CURRENT-WORK.md) · [Review source](https://github.com/N3moStudio/Elsepin/tree/review/drive-traffic-and-route-ui) · [Phone checklist](PHONE-136.md) · [Recorded checks](https://github.com/N3moStudio/Elsepin/blob/review/drive-traffic-and-route-ui/docs/CHANGE-LEDGER.md)
 
 This guide follows the **review build**. For a question about the installed version, check the build first. A new decision can be held for later even if its sketch is pictured here.
 
-1. Check the working tree, target branch, `AGENTS.md`, `docs/CURRENT-WORK.md` and the matching views. This reference uses [N3moStudio/Elsepin](https://github.com/N3moStudio/Elsepin), review branch `review/drive-traffic-and-route-ui`. Build 135 packaged `0690f18`. Test-only change `1d40a23` and evidence revision `7b957a7` followed. A fresh checkout of main can differ. Verify before describing anything as shipped.
+1. Check the working tree, target branch, `AGENTS.md`, `docs/CURRENT-WORK.md` and the matching views. This reference uses [N3moStudio/Elsepin](https://github.com/N3moStudio/Elsepin), review branch `review/drive-traffic-and-route-ui`. Use the review branch for the 136 changes. The app on main still has an earlier layout. A fresh checkout of main can differ. Verify before describing anything as shipped.
 2. For appearance, use the current native screen as the starting point. For the chosen Settings order, open [Settings A](design/Settings-order-A.png) and [Session safety A](design/Session-safety-A.png). These are sketches assembled from real screen elements. Their composition is the decision. Their image dimensions, sample values and browser fonts are illustrative.
 3. The latest explicit owner decision governs design intent. Source and observed behavior establish what the app does today. Keep the distinction visible. If they differ, name the difference. A test can describe behavior the owner now wants changed. Historical notes in `docs/UI-POLISH.md` span many builds.
 4. Before drawing anything new, identify the entry point, state, task, primary action and safe exit. Reuse the closest implementation. For an unresolved visual choice, compare the original with meaningful alternatives in that same context. Avoid reopening a settled choice.
@@ -181,7 +181,7 @@ Start in mph, offer km/h. The quick minus and plus buttons change by one display
 
 ## 5 · Settings A and Session safety
 
-**Chosen, held for implementation.** The correct A is **Settings order · Short list**, file `Settings-order-A.png`. Other early sketches called A showed different structures. Keep build 135’s native typography, Appearance artwork, full row heights, search, colors, proportions and dividers. Shorten the directory by grouping related destinations. Do not shrink the labels or replace rows with a dashboard.
+**Implemented on the 136 review branch.** The correct A is **Settings order · Short list**, file `Settings-order-A.png`. Other early sketches called A showed different structures. Keep build 135’s native typography, Appearance artwork, full row heights, search, colors, proportions and dividers. Shorten the directory by grouping related destinations. Do not shrink the labels or replace rows with a dashboard.
 
 | Order | What the user sees |
 | --- | --- |
@@ -194,7 +194,7 @@ Start in mph, offer km/h. The quick minus and plus buttons change by one display
 
 **Settings → Session safety.** Open a normal pushed screen. Use Session limits with Auto-stop and Check in. Under Recovery & guidance put Teleport undo with its current value and picker, Trip recovery with disclosure, then Safety notice once. Away from the app follows. Keep current session controls and Stop now when active, notification actions when needed and Retry clear when uncertain. The sketch shows an idle, permission-granted example. Update Settings search, tutorial highlights, deep links and accessibility identifiers in the same change.
 
-**Where they are in 135.** Safety & guidance still contains Teleport undo and Replay tutorial. Trip recovery is under Device connections beside Connection. The existing Safety notice appears in multiple places. The chosen sketch has no new road downloader. A possible Road maps entry and the exact placement of reset controls remain separate held work.
+**Other entry points.** Find My and Life360 are inside Connection. Privacy & history contains Trip history and reset. Diagnostics keeps the experimental controls out of the main directory. The active Dev Mode exit stays reachable. Road maps belong to a specific driving preview.
 
 ## 6 · Screen behavior worth keeping
 
@@ -230,46 +230,30 @@ Start in mph, offer km/h. The quick minus and plus buttons change by one display
 - **Settings → Connection → Connection Doctor.** Keep one explanation and one relevant recovery action. A detected tunnel, saved pairing, responding service, phone-accepted location and confirmed clear are distinct. An accepted update cannot verify another app’s display. Preserve the last confirmed state on failure. Keep Stop and Retry clear reachable on the map. Discarding progress does not clear the location.
 - **Connection Doctor → Extensions & signing.** Installed, allowed by a profile and actually accessible are different checks. Widgets and Maps sharing use a dedicated shared App Group. An unrelated checker cannot verify Elsepin. A URL, manual identifier, pairing or VPN cannot grant that permission. Avoid blocking ordinary planning if widget storage is unavailable.
 
-## 7 · Feedback to hold for a later request
+## 7 · Phone feedback and remaining checks
 
-These observations belong to the next review. Preserve what works. Keep unfinished suggestions out of release notes and screenshots labeled “built”.
-
-| Last checked against review build 135 | Status |
-| --- | --- |
-| Library title crossing the category strip | Observed in Areas. The top inset is still separate from the list. |
-| Add button contrast, Routes shortcuts, direct area editing and spacing | Held. The existing controls and separate corner editor remain. |
-| Cycling and E-bike taking a walking path | Walking fallback confirmed. The reason a cycling path was unavailable is open. |
-| Accidental planner access from the active route | The destination still opens the planner. Moving editing exclusively to Route details is held. |
-| Connection loss, Control Center return and signed widget access | Some handling and diagnostics exist. Verification on the affected phone remains open. |
+These changes are in review build 136. Check the ledger for individual test results. Keep unresolved device behavior out of release claims.
 
 ### Library and area drawing
 
-**Observed.** On pull-down in Areas, the Library title slips behind the fixed category strip, appears underneath it and returns. The empty row moves with the title. Only Areas was recorded. `PlacesView` currently puts `libraryHeader` in a top safe-area inset separate from the list.
+- **Library → Favorites, Pins, Routes or Areas.** The category strip is the first list row. It scrolls with the title and rows during a pull-down. Preserve the full 48 pt Add hit area, contrast and the Favorites menu. Check short, long and empty lists.
+- **Library → Routes → Import GPX → Use this path.** Open the selected path for review. Keep the saved geometry. Save route and Show route are separate actions. Opening a GPX or a saved route never starts movement. Keep No routes only for a genuinely empty list.
+- **Settings → Privacy & history → Trip history.** The history shortcut moved here. **Saved route → ••• → Manage reminders → All reminders** keeps the aggregate list available. Preserve the saved data and scheduled notifications.
+- **Library → Areas → + → Name an area.** Tap to add and hold an existing vertex to drag. Preserve two-finger pan and zoom, search, validation and the same edit on the expanded map. One completed drag is one undo. The corner menu preserves precise editing. Keep redundant counters, the separate Edit corners sheet and location disclaimer out of the drawing path.
+- **Pin and corner magnifier.** Use the shared `PinMagnifier` on both maps. Keep the 132 pt lens with a shadow, a centered 18 pt vector crosshair and four black 2 pt round-ended strokes. The central 4 pt opening shows the drop point. No white backing, center ring or outer white rim. The overlay never intercepts a touch.
 
-**Held.** Keep the title, selector and content in order throughout scrolling and bounce. Move the selector with content. Check all four categories, empty and long lists, scroll reversal and editor dismissal. Give the existing 48 pt Add control clear contrast while enabled. Keep the Favorites menu. The exact visual treatment is open.
+### Active route and cycling
 
-**Latest decision for Routes.** Keep **No routes** when genuinely empty. Remove the **Trip history** and **All reminders** entry rows from this list. Preserve saved data, per-route reminders, backups and reminder notifications. No data deletion was requested.
-
-**Library → Areas → + → Name an area.** The built editor uses a fixed 380 pt map, 12 pt stack spacing and a separate Edit corners sheet. The owner wants to tap to add and hold an existing vertex to drag with the familiar pin magnifier on both embedded and expanded maps. Preserve two-finger pan/zoom, search, camera continuity, at least three non-crossing corners, overlap validation, Save, Cancel and discard confirmation. Keep instructions brief. Remove Edit corners, the counter and redundant location disclaimer when direct editing replaces them.
-
-Make Undo/Redo look actionable. One drag should undo as one move. `AreaCornerHistory` currently removes the last point. Reusing that logic unchanged for a move would remove a different vertex. Preserve accessible selection, insertion, deletion and coordinate editing. The pin reference in `MapPinAdjustment.swift` uses a 0.28 s hold and a 132 pt magnifier. Treat these as the starting reference. Test for accidental point insertion after a pinch or cancelled drag. Verify Ultra compact inheritance before adjusting layout.
-
-### Cycling and live edits
-
-**Observed.** An E-bike trip showed automatic walking fallback. Cycle and E-bike both try MapKit cycling on iOS 26+ unless Use walking paths is selected. An unavailable network type or missing usable bike path permits a walking fallback. Network failures and cancellation propagate separately. Bike lanes, stairs, direction restrictions and access rules can make two routes differ. Check the selected target separately when the ETA looks too long.
-
-**Open.** Compare Apple cycling on identical public endpoints with Elsepin Cycle and E-bike. Inspect which network was requested, which transport types survived the exact response filter and whether the geometry was usable. Cover intentional walking, unavailable cycling, no path, failed network and cancellation. A single fallback cannot establish a coverage problem. Consider “Walking path · E-bike speed” on the tray, with stairs and bike restrictions still visible before starting and in details.
-
-**Built.** The destination has a wide button opening the same planner as **••• → Route details**. Distance and ETA are already text. Opening details allows travel to continue. **Add stop** for a detour or an itinerary edit requires **Hold location and edit**. Confirming ends movement, waits for a pending update and holds the last sent location. Starting the revised plan uses its selected origin. **••• → Route details → ••• beside Add stop → Pause on this path** already adds a timed wait ahead without changing geometry. A passed or in-flight point is rejected.
-
-**Held.** Make the summary passive. Keep the full destination and itinerary editing behind **••• → Route details**. Preserve the separate speed action, Pause/Resume, Stop and End route and hold location. The existing `testCompactRouteDestinationNameIsOneLineAndOpensFullDetails` expects the old tap behavior.
+- **Map → active trip.** The destination, distance and ETA are passive. Use **••• → Route details** to reach the itinerary. Keep the speed adjustment, Pause/Resume and Stop available. Opening details allows movement to continue. An off-path itinerary edit still requires **Hold location and edit**. Confirming ends movement and holds the last location sent. Check the selected origin before restarting.
+- **Cycle or E-bike.** Ask for cycling unless walking paths were selected explicitly. Check compatible mixed bike/walk alternatives before falling back. When no usable cycling route is available, show the path type and selected pace separately. Keep the access warning in the preview and Route details. A walking route may include steps or restrictions. Availability on any specific Apple Maps route remains a device check.
 
 **Open.** For off-path edits, a possible design is to draft the remaining stops, validate on Apply from the latest confirmed point, preserve completed stops, waits, leg choices and paused state, and handle pending writes. On failure or cancellation keep the original trip. Never rewind to the old origin silently. Do not advertise this as a current feature.
 
 ### Road data, connection and installation
 
-- **Built.** Speed files are separate from the IPA. Current checks require choosing or reapplying a map. Missing profile, unchecked route and zero real matches can look the same. The matcher rejects tracks longer than 1,000 km before checking coverage. The 50 state file checks from build 135 establish compatibility on samples. They cannot substantiate nationwide coverage or a one-mph accuracy promise.
-- **Held.** Offer in-app downloads for only the missing regions with useful mapped speeds, show remaining size, reuse saved maps, match locally and distinguish unchecked, downloading, failed, partial and zero matches. Process long drives in overlapping sections without counting overlaps twice. Keep stretch overrides separate from coverage. No routine ZIP or external file hunt.
+- **Driving plan → Summary → Road limits.** Suggest states from a bundled coarse index of recorded road cells. Show the names and total download size first. Ask for the missing files only after a tap. Reuse downloaded maps on fresh driving drafts. Preserve explicit Off for the current draft. **Map settings & credits** contains manual import, attribution and removal. Keep the original Files selection separate.
+- **Limits by distance** shows actual matches. The coverage percentage measures route distance. A downloaded state can still have gaps. Keep the target and any stretch edits until the user changes them. At short gaps up to 250 m, show adjacent limits only as context when both exist. Never count a chosen speed or an estimate as recorded coverage. Read [the 50-state gap check](ROAD-GAP-CHECK.md).
+- **Limits.** Checks run locally for routes up to 10,000 km with work and zone limits. Use the [data branch](https://github.com/N3moStudio/Elsepin/tree/data/us-road-limits-20260810) for the separate 50-state ODbL files. A state download reveals the requested region to GitHub. Route coordinates stay on the phone for matching. MapKit directions and place searches still use Apple’s services.
 - **Held.** Simplify experimental features. Protect a working connection, recovery and clearing before removing access. Avoid silently switching providers. Keep direct Wi-Fi, integrated tunnel experiments and experimental diagnostics out of the proposed short list. Do not reintroduce live traffic or signal research, a paid service or a computer dependency.
 - **Held.** Improve automatic widget group selection only when signing already grants a dedicated compatible group. Preserve user data and working extensions. If access fails, explain the specific problem, offer a signing check and let users continue without widgets. Do not use a generic shared group. Real access after signing, the Control Center return delay and provider-specific recovery remain device checks.
 
@@ -279,7 +263,7 @@ Use a disposable public place and a draft. These actions are available in the re
 
 1. **Search → result → Route here.** Confirm the selected pin. Inspect both endpoints, the leg’s target, preview camera and Retry directions if a request fails. Directions may need internet access.
 2. **Settings → Appearance.** Compare Ultra compact and Standard on a disposable profile. Check the same sheet, then restore the original choice. Keep theme and icon independent. **Settings → Usual speeds → Restore starting presets → Cancel** should leave the original settings intact.
-3. **Library → Areas → +.** Check text and the map size. Try three corners on a sample area, Undo, Redo and discard the unsaved draft. Build 135 still uses Edit corners. Pull down in each Library category to check the title.
+3. **Library → Areas → +.** Check text and the map size. Try three corners on a sample area, Undo, Redo and discard the unsaved draft. Hold and drag a corner on both map sizes. Pull down in each Library category to check the title.
 4. **Settings → Home Screen widgets → My widgets** and **a saved route → ••• → Manage reminders**. Inspect available layouts and weekday selection. A real widget reading a saved layout needs working shared storage. Receiving a reminder needs notification permission.
 
 ## 8 · Website and README
@@ -304,13 +288,14 @@ For the README, use the matching assets under `screenshots/readme/`, phone and w
 
 **Project map.** Start at `Elsepin/Features/`. Look in `Map/RootView.swift` for the shell and tray, `Map/MapHomeView.swift` for the map, `Map/SketchMapView.swift` and `Map/MapPinAdjustment.swift` for gestures. Settings and Library share `Settings/SettingsView.swift`. Other owners include `Settings/SessionSafetyView.swift`, `Settings/NamedAreasView.swift`, `Settings/MyWidgetsView.swift`, `Settings/HomeWidgetsSettingsView.swift` and `Settings/ConnectionDoctorView.swift`. For planning see `Routes/RoutePlannerSheet.swift`, `Routes/TravelControls.swift`, `Routes/MapsRouteImportView.swift`, `Routes/TripViews.swift`, `Routes/RouteReminderView.swift` and `Routes/PathEditorSheet.swift`. For motion and path selection inspect `Elsepin/Engine/` and `Shared/RouteDirectionsPolicy.swift`. Reuse `Elsepin/Support/ElsepinDesign.swift` before inventing a new control.
 
-**Evidence and scope.** See `docs/PHONE-135.md`, `docs/CHANGE-LEDGER.md`, `docs/BUILDING.md`, `docs/DEV-MODE.md`, `docs/BACKUPS.md` and `docs/ENERGY-REVIEW.md`. Build 135’s eight focused simulator checks passed across two recorded runs. Those checks predate the held changes. Preserve bundle IDs, signing and privacy boundaries, backup compatibility and original authorship. Keep test builds private and public releases separate. This guide grants no permission to publish, push, change signing or delete anything.
+**Evidence and scope.** See `docs/PHONE-136.md`, `docs/CHANGE-LEDGER.md`, `docs/BUILDING.md`, `docs/DEV-MODE.md`, `docs/BACKUPS.md` and `docs/ENERGY-REVIEW.md`. Build 135’s eight focused simulator checks passed across two recorded runs. Those checks predate the held changes. Preserve bundle IDs, signing and privacy boundaries, backup compatibility and original authorship. Keep test builds private and public releases separate. This guide grants no permission to publish, push, change signing or delete anything.
 
 **Keep it current.** When a decision changes, replace the superseded advice, date the update and record the source build. Keep each pending issue here until its status changes. Name the affected screen, existing behavior, intended behavior and verification step. Move a held item to Built only after checking the implementation. Keep a short trace of what changed in `docs/CURRENT-WORK.md` and detailed test evidence in `docs/CHANGE-LEDGER.md`. Keep the repository self-contained for new chats. A portable copy is optional.
 
 | Date | Decision | Status |
 | --- | --- | --- |
 | 18 Dec 2026 | Build 135 baseline. Retain native type, five-second teleport undo and independent widget colors. | Built |
-| 19 Dec 2026 | Settings A short list with the Session safety grouping. Preserve build 135 row styling. | Chosen, held |
+| 19 Dec 2026 | Settings A short list with the Session safety grouping. Preserve build 135 row styling. | Review 136 |
 | 19 Dec 2026 | Stay on the map for connection recovery, with concise actions and technical detail in Connection Doctor. | Chosen direction |
-| 19 Dec 2026 | Library scrolling, clearer Add, fewer Routes links, area corner gestures, cycling feedback and deliberate editing. | Held, causes and final treatments vary |
+| 19 Dec 2026 | Library scrolling, clearer Add, fewer Routes links, area corner gestures, cycling feedback and deliberate editing. | Review 136. Check actual cycling availability on device. |
+| 19 Dec 2026 | State downloads, local reuse, adjacent limits as context, direct GPX import and an open black crosshair. | Review 136 |

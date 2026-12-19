@@ -1,14 +1,13 @@
 # Current work
 
-## Design handoff · 19 December 2026
+## Phone fixes and state maps · 19 December 2026
 
-Start with [Elsepin style and decisions](ELSEPIN-STYLE.md). It covers the native controls, defaults, accepted designs, pending feedback and exact screen paths. Keep it current whenever a decision or issue changes.
+Read [Elsepin style and decisions](ELSEPIN-STYLE.md) and the [screen-by-screen phone checklist](PHONE-136.md) before editing these screens. Keep both up to date. Check the project and build number on the actual branch before describing an installed version.
 
-At this checkpoint, `main` contains 2.7.4 (131). The [review branch](https://github.com/N3moStudio/Elsepin/tree/review/drive-traffic-and-route-ui) contains 2.7.8 (135). The guide describes 135. Check the current `project.yml` and the [review evidence](https://github.com/N3moStudio/Elsepin/blob/7b957a7bdfe9ef76950ede8dfc9d910883b38872/docs/CHANGE-LEDGER.md) before reporting what is available on a branch or phone.
-
-- **Chosen for a later pass.** Keep the original typography and full row heights in [Settings A](design/Settings-order-A.png) and its [Session safety detail](design/Session-safety-A.png). Use the short on-map recovery approach.
-- **Still open.** The Areas recording confirms the Library title crosses the selector. Review Add visibility, the Routes list, direct area-corner dragging, the cycling fallback and unintended entry into the planner from the active trip. Section 7 of the guide records these and the held data and connection requests.
-- **Scope.** This handoff changes documentation and the two linked sketches only. No app change or new release. Keep suggestions on hold until requested.
+- **Branch.** The [review branch](https://github.com/N3moStudio/Elsepin/tree/review/drive-traffic-and-route-ui) contains the 2.7.9 (136) changes. The app on main remains 2.7.4 (131). Updating this guide does not publish the test app or change the website.
+- **Built for review.** Settings A, Session safety, a scrolling Library selector, direct GPX import, corner drags with Undo, an open black crosshair, passive active-trip text and cycling response handling. The chosen connection recovery direction is still Stay on the map.
+- **Maps.** A driving preview can download and reuse recorded limits from the [50-state data branch](https://github.com/N3moStudio/Elsepin/tree/data/us-road-limits-20260810). All 50 public files matched their pinned SHA-256 checksums. The Newport sample matched 2,201 of 2,311 m using the recorded California map. [Gap study](ROAD-GAP-CHECK.md) covers 1,076,803 groups of federal road sections. Neighboring speeds are context only. A gap uses the chosen target and stays out of the mapped percentage.
+- **Evidence and open checks.** Follow the [review ledger](https://github.com/N3moStudio/Elsepin/blob/review/drive-traffic-and-route-ui/docs/CHANGE-LEDGER.md) for exact runs and exceptions. Verify the original cycling route, signing, connection recovery and return from Control Center on a physical phone. Keep unrelated experimental and widget requests on hold.
 
 ## Test build 135 · 18 December 2026
 
