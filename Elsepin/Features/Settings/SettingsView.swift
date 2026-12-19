@@ -55,17 +55,11 @@ struct SettingsView: View {
     private var directory: some View {
             List {
                 if search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    if let release = updates.notice {
-                        Section { AppUpdateNotice(release: release) { updates.dismiss(release) } }
-                            .elsepinSettingsRows()
-                    }
                     settingsIdentity
                         .id(SettingsDestination.appearance)
-                    directorySection("Safety & guidance") {
+                    directorySection("Safety & connection") {
                         safetyLink
-                        TeleportUndoSetting().id(AppDataWorkspace.shared.context.generation)
-                        setting(.safetyNotice)
-                        if guide != nil { replayTutorial }
+                        connectionLink
                     }
                     Section {
                         let layout = typeSize >= .xxxLarge
@@ -82,9 +76,9 @@ struct SettingsView: View {
                         setting(.shortcuts)
                         LowPowerModeStatus()
                     } header: {
-                        directoryHeading("Map & movement")
+                        SettingsSectionHeading("Map & movement")
                     }.elsepinSettingsRows()
-                    directorySection("Widgets & alerts") {
+                    directorySection("Widgets & notifications") {
                         setting(.widgets)
                         setting(.activity)
                         setting(.notifications)
@@ -93,25 +87,8 @@ struct SettingsView: View {
                         setting(.privacy)
                         setting(.backup)
                     }
-                    directorySection("Device connections") {
-                        Button { selectedShortcut = .connection } label: {
-                            HStack {
-                                SettingsConnectionSummary()
-                                Image(systemName: "chevron.right").font(.footnote.bold()).foregroundStyle(.tertiary)
-                            }.contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .settingsIconSeparator()
-                        .accessibilityIdentifier("settings.connection")
-                        .listRowBackground(highlight(.connection))
-                        .id(SettingsDestination.connection)
-                        setting(.recovery)
-                        #if ELSEPIN_TUNNEL_SIGNING_CHECK
-                        developmentVPNLink
-                        #endif
-                        setting(.remoteFindMy)
-                    }
-                    directorySection("Troubleshooting") {
+                    directorySection("Help, updates & about") {
+                        if guide != nil { replayTutorial }
                         setting(.report)
                         setting(.diagnostics)
                         if demo.enabled {
@@ -119,9 +96,9 @@ struct SettingsView: View {
                                 SettingsRowLabel("Dev Mode · Demo data", systemImage: "hammer")
                             }.settingsIconSeparator()
                         }
-                        setting(.experimental)
-                    }
-                    directorySection("App information") {
+                        if let release = updates.notice {
+                            AppUpdateNotice(release: release) { updates.dismiss(release) }
+                        }
                         setting(.updates)
                         setting(.about)
                     }
@@ -146,6 +123,7 @@ struct SettingsView: View {
                             ForEach(matches) { item in
                                 if item == .tutorial { if guide != nil { replayTutorial } }
                                 else if item == .sessionSafety { safetyLink }
+                                else if item == .connection { connectionLink }
                                 else { setting(item) }
                             }
                         }
@@ -183,6 +161,20 @@ struct SettingsView: View {
         }.buttonStyle(.plain).settingsIconSeparator().accessibilityIdentifier("settings.sessionSafety")
             .listRowBackground(highlight(.sessionSafety))
             .id(SettingsDestination.sessionSafety)
+    }
+
+    private var connectionLink: some View {
+        Button { selectedShortcut = .connection } label: {
+            HStack {
+                SettingsConnectionSummary()
+                Image(systemName: "chevron.right").font(.footnote.bold()).foregroundStyle(.tertiary)
+            }.contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .settingsIconSeparator()
+        .accessibilityIdentifier("settings.connection")
+        .listRowBackground(highlight(.connection))
+        .id(SettingsDestination.connection)
     }
 
     private var replayTutorial: some View {
@@ -225,16 +217,9 @@ struct SettingsView: View {
         Section {
             rows()
         } header: {
-            directoryHeading(title)
+            SettingsSectionHeading(title)
         }
         .elsepinSettingsRows()
-    }
-
-    private func directoryHeading(_ title: LocalizedStringKey) -> some View {
-        Text(title)
-            .font(.headline.weight(.semibold))
-            .foregroundStyle(.primary)
-            .textCase(nil)
     }
 
     #if ELSEPIN_TUNNEL_SIGNING_CHECK
@@ -373,13 +358,33 @@ struct SettingsView: View {
         case .remoteFindMy: FindMyChecksView()
         case .report: ProblemReportView()
         case .diagnostics:
-            List { DeveloperLogExportSection() }.elsepinSettingsScreen()
+            List {
+                DeveloperLogExportSection()
+                Section {
+                    NavigationLink { ExperimentalFeaturesView() } label: {
+                        SettingsRowLabel(SettingsDestination.experimental.title, systemImage: SettingsDestination.experimental.symbol)
+                    }.settingsIconSeparator()
+                }.elsepinSettingsRows()
+            }.elsepinSettingsScreen()
                 .loggedNavigationTitle("Diagnostics").navigationBarTitleDisplayMode(.inline)
         case .about: ElsepinAboutSettingsView()
         case .backup: LibraryBackupView()
         }
     }
 
+}
+
+struct SettingsSectionHeading: View {
+    let title: LocalizedStringKey
+
+    init(_ title: LocalizedStringKey) { self.title = title }
+
+    var body: some View {
+        Text(title)
+            .font(.headline.weight(.semibold))
+            .foregroundStyle(.primary)
+            .textCase(nil)
+    }
 }
 
 private struct LowPowerModeStatus: View {
@@ -555,6 +560,9 @@ struct ConnectionSettingsView: View {
                         Text("\(preferences.connectionCheckSeconds) seconds").elsepinSupportingText()
                     }
                 }.frame(minHeight: 44)
+                NavigationLink { FindMyChecksView() } label: {
+                    SettingsRowLabel(SettingsDestination.remoteFindMy.title, systemImage: SettingsDestination.remoteFindMy.symbol)
+                }.settingsIconSeparator()
             }.elsepinSettingsRows()
         }
         .elsepinSettingsScreen().loggedNavigationTitle("Connection").navigationBarTitleDisplayMode(.inline)
@@ -867,7 +875,6 @@ private struct ElsepinAboutSettingsView: View {
 
 struct PlacesView: View {
     @Environment(\.interfaceScale) private var scale
-    @Environment(\.elsepinVisualStyle) private var style
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -880,6 +887,7 @@ struct PlacesView: View {
     var onTrip: (SavedTrip, PlannedRoute) -> Void = { _, _ in }
     var onPlace: (SavedPlace) -> Void = { _ in }
     var onCreateRoute: (() -> Void)? = nil
+    var onImportGPX: ((URL) -> Void)? = nil
 
     private enum Category: String, CaseIterable {
         case favorites = "Favorites", pins = "Pins", routes = "Routes", areas = "Areas"
@@ -914,6 +922,8 @@ struct PlacesView: View {
     @State private var pinEditor: PinDraft?
     @State private var areaEditor: NamedAreaDraft?
     @State private var deletingPlace: SavedPlace?
+    @State private var choosingGPX = false
+    @State private var gpxPickerError: String?
 
     private var favoriteCount: Int {
         session.favorites.count + library.trips.lazy.filter(\.isFavorite).count + session.namedAreas.lazy.filter { $0.favorite == true }.count
@@ -930,7 +940,6 @@ struct PlacesView: View {
                 .background { ElsepinCanvas() }
                 .listRowSpacing(0)
                 .listSectionSpacing(16 + scale.extraTextSpacing)
-                .safeAreaInset(edge: .top, spacing: 0) { libraryHeader }
                 .safeAreaInset(edge: .bottom, spacing: 0) { addControl }
                 .loggedNavigationTitle("Library")
                 .onChange(of: category) { _, _ in library.cancelSelection() }
@@ -942,6 +951,17 @@ struct PlacesView: View {
                     }
                 }
                 .toolbar {
+                    if category == .routes, onImportGPX != nil {
+                        ToolbarItem(placement: .topBarTrailing) {
+                            Button("Import GPX") {
+                                library.cancelSelection()
+                                choosingGPX = true
+                            }
+                            .disabled(!canCreateRoute)
+                            .accessibilityIdentifier("library.importGPX")
+                            .accessibilityHint("Choose a downloaded route to review before starting.")
+                        }
+                    }
                     if category == .favorites && library.isReady && favoriteCount > 1 {
                         ToolbarItem(placement: .topBarTrailing) {
                             Button("Edit order") { editingOrder = true }
@@ -951,6 +971,20 @@ struct PlacesView: View {
                     if !isRoot {
                         ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
                     }
+                }
+                .fileImporter(isPresented: $choosingGPX, allowedContentTypes: ImportFileTypes.gpxImport) { result in
+                    guard library.isCurrentWorkspace else { return }
+                    switch result {
+                    case .success(let url): onImportGPX?(url)
+                    case .failure(let error): gpxPickerError = error.localizedDescription
+                    }
+                }
+                .loggedAlert("Couldn’t open GPX file", isPresented: Binding(
+                    get: { gpxPickerError != nil }, set: { if !$0 { gpxPickerError = nil } }
+                )) {
+                    Button("OK", role: .cancel) { gpxPickerError = nil }
+                } message: {
+                    Text(gpxPickerError ?? "")
                 }
                 .fullScreenCover(item: $pinEditor) { draft in PinEditor(draft: draft) }
                 .fullScreenCover(item: $areaEditor) { draft in
@@ -974,6 +1008,14 @@ struct PlacesView: View {
 
     private var content: some View {
         List {
+            // The category strip and the rows share one scroll offset, including
+            // a pull past the large title on a short or empty list.
+            Section {
+                categoryNavigation
+                    .listRowInsets(EdgeInsets())
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
+            }
             if (category == .favorites || category == .pins) && session.savedPinRecoveryCount > 0 {
                 Section {
                     NavigationLink { SavedPlaceRecoveryView() } label: {
@@ -1007,13 +1049,6 @@ struct PlacesView: View {
                 }.elsepinSettingsRows()
             }
         }
-    }
-
-    private var libraryHeader: some View {
-        categoryNavigation
-            .padding(.horizontal, 16)
-            .padding(.bottom, 8)
-            .background(ElsepinPalette.color(.canvas, style: style), ignoresSafeAreaEdges: [])
     }
 
     @ViewBuilder private var categoryNavigation: some View {
@@ -1137,10 +1172,11 @@ struct PlacesView: View {
 
     private var addIcon: some View {
         Image(systemName: "plus")
-            .font(.body.weight(.semibold))
-            .foregroundStyle(ElsepinTheme.accent)
+            .font(.system(size: 20, weight: .semibold))
+            .foregroundStyle(ElsepinTheme.onAccent)
             .frame(width: 48, height: 48)
-            .elsepinGlass(.interactive, allowInLowPower: false, in: Circle())
+            .background(ElsepinTheme.accent, in: Circle())
+            .contentShape(Rectangle())
     }
 
     private var addTitle: String {
@@ -1353,7 +1389,7 @@ private struct FavoriteOrderEditor: View {
     }
 }
 
-private struct TeleportUndoSetting: View {
+struct TeleportUndoSetting: View {
     @AppStorage(TeleportUndo.key, store: AppDataWorkspace.defaults) private var seconds = TeleportUndo.defaultSeconds
     var body: some View {
         Picker(selection: Binding(get: { TeleportUndo.seconds(seconds) }, set: { seconds = $0 })) {
@@ -1361,11 +1397,9 @@ private struct TeleportUndoSetting: View {
                 Text("\(duration) seconds").tag(duration)
             }
         } label: {
-            HStack(spacing: SettingsColumn.gap) {
-                SettingsDirectoryIcon(symbol: "arrow.uturn.backward")
-                Text("Teleport undo")
-            }
+            SettingsRowLabel("Teleport undo", systemImage: "arrow.uturn.backward")
         }
+        .pickerStyle(.menu)
         .settingsIconSeparator()
         .accessibilityHint("How long the Undo button stays on the map after a second teleport.")
         .accessibilityIdentifier("settings.teleportUndo")

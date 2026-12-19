@@ -120,7 +120,7 @@ final class AppResetTests: XCTestCase {
     }
     func testResetSearchIsDiscoverable() {
         for query in ["reset", "wipe", "restore defaults", "erase data"] {
-            XCTAssertTrue(SettingsDestination.results(for: query).contains(.experimental))
+            XCTAssertEqual(SettingsDestination.results(for: query), [.privacy])
         }
     }
 }

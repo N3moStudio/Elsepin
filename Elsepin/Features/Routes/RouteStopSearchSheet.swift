@@ -797,9 +797,7 @@ private final class RouteStopSearchModel: ObservableObject {
         switch network {
         case .walking: return .walking
         case .driving: return .automobile
-        case .cycling:
-            if #available(iOS 26, *) { return .cycling }
-            return nil
+        case .cycling: return .cycling
         }
     }
 
@@ -813,7 +811,9 @@ private final class RouteStopSearchModel: ObservableObject {
         request.transportType = transport
         request.requestsAlternateRoutes = false
         let response = try await RouteDirectionsRequest(request).calculate(seconds: seconds)
-        guard let leg = response.routes.first(where: { $0.transportType == transport }),
+        guard let leg = response.routes.first(where: {
+            transport == .cycling ? $0.cyclingPathSource != nil : $0.transportType == transport
+        }),
               leg.distance.isFinite, leg.distance > 0, leg.expectedTravelTime.isFinite, leg.expectedTravelTime > 0,
               leg.polyline.pointCount > 1 else { throw URLError(.cannotParseResponse) }
         let points = leg.polyline.points()

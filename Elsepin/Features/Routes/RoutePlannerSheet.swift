@@ -7,6 +7,7 @@ struct RoutePlannerSheet: View {
     var onDraw: () -> Void = {}
     var nextRouteMode = false
     var onPrepared: ((PreparedRoute) -> Void)? = nil
+    @State private var checkingMapID: UUID?
     @State private var showNextRoute = false
     @State private var showRecalculateRoute = false
     @State private var pendingRecalculation: RouteLegChoice?
@@ -163,6 +164,9 @@ struct RoutePlannerSheet: View {
             }
             .onChange(of: planner.selectedID) { _, _ in
                 if !hasJourney && !nextRouteMode { planner.rememberDraft(in: session) }
+            }
+            .task(id: driveMapID) {
+                await checkDownloadedMaps()
             }
             .task(id: route?.id) {
                 if let route { _ = await route.prepareSnapIndex() }
@@ -891,7 +895,7 @@ struct RoutePlannerSheet: View {
                     .accessibilityHint("Keeps your chosen places and requests a new preview. Does not start movement.")
                 }
                 if let route {
-                    if let note = route.source.playbackNote(mode: route.travelSections.first?.mode ?? displayMode) {
+                    if let note = route.cyclingWarning ?? route.source.playbackNote(mode: route.travelSections.first?.mode ?? displayMode) {
                         Text(note).font(.caption.weight(.medium)).foregroundStyle(ElsepinTheme.statusWarn)
                     }
                 }
@@ -1009,13 +1013,48 @@ struct RoutePlannerSheet: View {
         }
     }
 
+    private var driveMapID: UUID? {
+        guard !hasJourney, !nextRouteMode, displayMode == .drive, !planner.isLoading else { return nil }
+        return route?.id
+    }
+
+    /// Reuse downloaded state files on each new driving preview. A user's
+    /// explicit Off, manual selection or live journey always wins a race.
+    @MainActor private func checkDownloadedMaps() async {
+        guard let draft = route, driveMapID == draft.id, draft.mapCheck == .unchecked,
+              draft.roadLimits == nil, library.isCurrentWorkspace else { return }
+        let workspace = AppDataWorkspace.shared.context
+        guard RouteRoadMaps.hasDownloads(in: workspace) else { return }
+        checkingMapID = draft.id
+        defer { if checkingMapID == draft.id { checkingMapID = nil } }
+        func stillCurrent() -> Bool {
+            !Task.isCancelled && library.isCurrentWorkspace && driveMapID == draft.id
+                && route?.mapCheck == .unchecked && route?.roadLimits == nil
+        }
+        do {
+            let maps = RouteRoadMaps.shared
+            let options = try await maps.selection(for: draft.track, in: workspace)
+            guard !options.installed.isEmpty, stillCurrent() else { return }
+            let result = try await maps.match(draft.track, maps: options.installed, in: workspace)
+            guard stillCurrent() else { return }
+            let state: PlannedRoute.MapCheck = !options.missing.isEmpty ? .partial : result == nil ? .noMatch : .matched
+            planner.setRoadLimits(result, routeID: draft.id, check: state)
+        } catch {
+            if stillCurrent() { planner.setRoadLimits(nil, routeID: draft.id, check: .retry) }
+        }
+    }
+
     private func roadLimitSummary(_ route: PlannedRoute) -> String {
-        let coverage = route.roadLimits?.summary(length: route.track.length) ?? "No data"
+        if checkingMapID == route.id { return "Checking…" }
+        let coverage = route.roadLimits?.summary(length: route.track.length) ?? (hasJourney ? "Using target" : route.mapCheck.rawValue)
         return route.manualDriveMPH == nil ? coverage : coverage + " · Manual"
     }
 
     private func routeSummary(_ route: PlannedRoute) -> some View {
         Section {
+            if hasJourney, let warning = route.cyclingWarning {
+                Text(warning).font(.footnote).foregroundStyle(ElsepinTheme.statusWarn)
+            }
             HStack(alignment: .top, spacing: 20) {
                 VStack(alignment: .leading, spacing: 5) {
                     Text("Distance").font(.caption).foregroundStyle(.secondary)
@@ -1053,7 +1092,7 @@ struct RoutePlannerSheet: View {
                         RoadLimitsView(routeID: route.id)
                     } label: {
                         LabeledContent("Road limits", value: roadLimitSummary(route))
-                    }.disabled(planner.isLoading)
+                    }.disabled(planner.isLoading || checkingMapID == route.id)
                         .accessibilityIdentifier("route.roadLimits")
                 } else {
                     LabeledContent("Road limits", value: roadLimitSummary(route))

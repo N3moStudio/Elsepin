@@ -70,6 +70,14 @@ private enum RoadSpeedBenchmark {
             precondition(reference.zones == native.zones && automatic.zones == native.zones,
                          "Road matching changed for seed \(seed)")
         }
+        // A single uninterrupted run must survive both the 10 km spatial
+        // windows and the 1,000 km work counter. Keep it outside timed runs.
+        let interstate = try RoadBenchmark(cells: 2_500, adjacent: 0, reverse: true)
+        let swiftRun = try interstate.map.match(interstate.track, backend: .swift)
+        let rustRun = try interstate.map.match(interstate.track, backend: .rust)
+        precondition(interstate.track.length > 1_000_000 && swiftRun.zones.count == 1
+                     && swiftRun.zones == rustRun.zones
+                     && abs(swiftRun.coveredMetres - interstate.track.length) < 0.001)
         for (name, cells, adjacent) in [("sparse", 128, 0), ("dense", 128, 128), ("long", 1024, 8)] {
             let fixture = try RoadBenchmark(cells: cells, adjacent: adjacent)
             let expected = try fixture.map.match(fixture.track, backend: .swift)
@@ -100,11 +108,20 @@ private enum RoadSpeedBenchmark {
                                  median(swift), median(rust), swift[18], rust[18])
             print("ROAD_BENCH \(name) metres=\(Int(fixture.track.length)) zones=\(cells) runs=20 \(metrics)")
         }
-        print("ROAD_BENCH status=passed parity_cases=32")
+        print("ROAD_BENCH status=passed parity_cases=33")
     }
 }
 #else
 final class RoadSpeedBenchmarkTests: XCTestCase {
+    func testInterstateRunIsContinuousAcrossTileAndWorkBoundaries() throws {
+        let fixture = try RoadBenchmark(cells: 2_500, adjacent: 0, reverse: true)
+        XCTAssertGreaterThan(fixture.track.length, 1_000_000)
+        let result = try fixture.map.match(fixture.track)
+        XCTAssertEqual(result.zones.count, 1)
+        XCTAssertEqual(result.coveredMetres, fixture.track.length, accuracy: 0.001)
+        XCTAssertTrue(result.missingStretches(length: fixture.track.length).isEmpty)
+    }
+
     func testNoisyCellsPreserveLimitsInBothDirections() throws {
         for reverse in [false, true] {
             let fixture = try RoadBenchmark(cells: 16, adjacent: 64, reverse: reverse)

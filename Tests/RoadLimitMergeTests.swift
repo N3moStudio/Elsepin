@@ -135,6 +135,29 @@ final class RoadLimitMergeTests: XCTestCase {
         XCTAssertEqual(store.savedCount, 0)
     }
 
+    func testCrossCountryDriveKeepsBothDistantRegionsWhenReopenedOffline() async throws {
+        let root = try folder()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = RoadLimitFiles(workspace: AppDataWorkspace.shared.context, directory: root)
+        let track = try XCTUnwrap(RouteTrack([.init(latitude: 0.001, longitude: 0.0001),
+                                              .init(latitude: 0.001, longitude: 45.0049)]))
+        XCTAssertGreaterThan(track.length, 5_000_000)
+        let west = try map(root, "west", start: 0, end: 5000, speed: 3600)
+        let east = try map(root, "east", start: 0, end: 5000, speed: 7200, key: 1_296_045_000)
+        let matched = try await store.match(track, importing: [east, west])
+        let result = try XCTUnwrap(matched)
+        XCTAssertTrue(result.isValid(length: track.length))
+        XCTAssertEqual(result.zones.count, 2)
+        XCTAssertEqual(result.limit(at: 100), 10)
+        XCTAssertEqual(result.limit(at: track.length - 100), 20)
+        XCTAssertNil(result.limit(at: track.length / 2))
+        XCTAssertEqual(result.missingStretches(length: track.length).count, 1)
+        XCTAssertEqual(result.coverageLabel(length: track.length), "<1%")
+        for url in [west, east] { try FileManager.default.removeItem(at: url) }
+        let reopened = try await store.match(track, importing: nil)
+        XCTAssertEqual(reopened?.zones, result.zones)
+    }
+
     func testFailedSelectionKeepsPreviousMapAndLeavesNoPartialCache() async throws {
         let root = try folder()
         defer { try? FileManager.default.removeItem(at: root) }

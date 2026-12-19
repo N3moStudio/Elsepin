@@ -46,6 +46,50 @@ final class RoadSpeedLimitsTests: XCTestCase {
         XCTAssertEqual(east.coverageLabel(length: eastbound.length * 2.1), "47%")
     }
 
+    func testLimitSpanningThousandKilometreBoundaryIsCountedOnceInEitherDirection() throws {
+        let map = try RoadLimitMap(data: binary([[0, 1000, 4000, 1000, 3600, 7200]]))
+        let delta = 1_000_000.0 / 6_371_000 * 180 / Double.pi
+        for reverse in [false, true] {
+            let offset = reverse ? -delta : delta
+            let track = try road(start: 0.002 - offset, end: 0.002 + offset)
+            let result = try map.match(track, backend: .swift)
+            XCTAssertEqual(result.zones.count, 1)
+            XCTAssertEqual(result.coveredMetres, 440, accuracy: 10)
+            XCTAssertEqual(result.limit(at: 1_000_000), reverse ? 20 : 10)
+            XCTAssertNil(result.limit(at: 998_000))
+            XCTAssertNil(result.limit(at: 1_002_000))
+            XCTAssertTrue(result.isValid(length: track.length))
+            if RoadLimitMap.hasRust {
+                XCTAssertEqual(try map.match(track, backend: .rust).zones, result.zones)
+            }
+        }
+    }
+
+    func testWindowIncludesTurnsEvenWhenBothEndsFallOutsideTheMap() throws {
+        let map = try RoadLimitMap(data: binary([[0, 1000, 4000, 1000, 3600, 7200]]))
+        let track = try XCTUnwrap(RouteTrack([-0.03, 0.009, -0.03, -0.2].map {
+            RoutePoint(latitude: 0.001, longitude: $0)
+        }))
+        let result = try map.match(track)
+        XCTAssertEqual(result.zones.map(\.metresPerSecond), [10, 20])
+        XCTAssertEqual(result.coveredMetres, 880, accuracy: 20)
+        XCTAssertNil(result.limit(at: track.cumulative[1]))
+    }
+
+    func testExcessiveRouteLengthAndDenseCellStillFailExplicitly() throws {
+        let record = [0, 1000, 4000, 1000, 3600, 7200]
+        let map = try RoadLimitMap(data: binary([record]))
+        do {
+            _ = try map.match(road(end: 100))
+            XCTFail("Unbounded sample count")
+        } catch RoadLimitMap.Problem.tooLong {}
+        let dense = try RoadLimitMap(data: binary(Array(repeating: record, count: 10_001)))
+        do {
+            _ = try dense.match(road())
+            XCTFail("Unbounded tile scan")
+        } catch RoadLimitMap.Problem.tooDense {}
+    }
+
     func testMismatchedDirectionsWrongRoadsAndAmbiguityAreExcluded() throws {
         let main = [0, 1000, 4000, 1000, 5000, 0]
         let roadMap = try RoadLimitMap(data: binary([main]))

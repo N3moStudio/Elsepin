@@ -228,7 +228,7 @@ struct SettingsSpotlight: View {
     private var instruction: String {
         switch step {
         case .appearance: "Tap Appearance at the top of Settings to find your map view."
-        case .connection: "In Device connections, tap Connection to read your iPhone’s status."
+        case .connection: "Tap Connection below Session safety to read your iPhone’s status."
         default: "Tap Session safety to set a time limit and choose how often to check in."
         }
     }

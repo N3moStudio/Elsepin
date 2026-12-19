@@ -64,7 +64,7 @@ private struct ReminderPermissionSection: View {
     }
 }
 
-/// Used both from the route menu and the Library's All reminders link.
+/// The route menu opens its own reminders first. A nil trip shows all saved routes.
 struct RouteReminderList: View {
     let trip: SavedTrip?
     @Environment(\.dismiss) private var dismiss
@@ -113,6 +113,12 @@ struct RouteReminderList: View {
             } footer: {
                 Text("Reminders appear on this iPhone. You start the route yourself.")
             }.elsepinSettingsRows()
+            if trip != nil {
+                Section {
+                    NavigationLink("All reminders") { RouteReminderList(trip: nil) }
+                        .accessibilityIdentifier("routeReminder.all")
+                }.elsepinSettingsRows()
+            }
         }
         .elsepinSettingsScreen()
         .navigationTitle(trip == nil ? "All reminders" : "Manage reminders")

@@ -105,7 +105,7 @@ enum RoutePathSource: Equatable, Codable {
     var title: String {
         switch self {
         case .apple(let network): return "Apple Maps · \(network.title)"
-        case .walkingForCycling(let fallback): return fallback ? "Walking path · cycling unavailable" : "Walking path · selected"
+        case .walkingForCycling(let fallback): return fallback ? "Walking path · no bike route found" : "Walking path · selected"
         case .mixedCyclingWalking: return "Cycling + walking paths"
         case .mixedModes: return "Directions for each travel mode"
         case .drawn: return "Drawn path"
@@ -132,12 +132,26 @@ enum RoutePathSource: Equatable, Codable {
             }
         }
     }
-    func playbackNote(mode: TravelMode) -> String? {
-        if self == .mixedModes { return "This path includes sections with different travel modes." }
-        if self == .mixedCyclingWalking { return "Some legs use walking paths. These may include steps or bike restrictions." }
-        if case .walkingForCycling(let fallback) = self {
-            return "\(fallback ? "Cycling unavailable. " : "")Walking path at \(mode.title.lowercased()) speed; may include steps or bike restrictions."
+    var cyclingWarning: String? {
+        switch self {
+        case .walkingForCycling(let fallback):
+            let reason = fallback ? "No bike route found." : "Walking path selected."
+            return "\(reason) This walking path may include stairs or bike restrictions."
+        case .mixedCyclingWalking:
+            return "Parts of this route use walking paths. Check for stairs or bike restrictions."
+        default: return nil
         }
+    }
+    func trayNote(mode: TravelMode) -> String? {
+        if case .walkingForCycling = self {
+            return mode.routeNetwork == .cycling ? "Walking path · \(mode.title) speed" : "Walking path"
+        }
+        if self == .mixedCyclingWalking { return "Includes walking paths" }
+        return playbackNote(mode: mode)
+    }
+    func playbackNote(mode: TravelMode) -> String? {
+        if let cyclingWarning { return cyclingWarning }
+        if self == .mixedModes { return "This path includes sections with different travel modes." }
         if let network = pathNetwork, network != mode.routeNetwork {
             return "Keeping the \(network.title.lowercased()) at \(mode.title.lowercased()) speed."
         }

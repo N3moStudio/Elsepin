@@ -223,9 +223,10 @@ final class RoutePlanner: ObservableObject {
 
     var selectedRoute: PlannedRoute? { alternatives.first { $0.id == selectedID } }
 
-    func setRoadLimits(_ profile: RoadSpeedProfile?, routeID: UUID) {
+    func setRoadLimits(_ profile: RoadSpeedProfile?, routeID: UUID, check: PlannedRoute.MapCheck = .matched) {
         guard !isLoading, selectedID == routeID, draftMode == .drive,
               let index = alternatives.firstIndex(where: { $0.id == routeID }) else { return }
+        alternatives[index].mapCheck = check
         alternatives[index].roadLimits = profile
         if let traffic = alternatives[index].traffic {
             setTraffic(traffic.pace.level, routeID: routeID, seed: traffic.pace.seed)

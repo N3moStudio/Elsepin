@@ -89,4 +89,15 @@ final class PersonalizationTests: XCTestCase {
         XCTAssertTrue(SettingsDestination.results(for: "   ").isEmpty)
         XCTAssertTrue(SettingsDestination.results(for: "no such preference").isEmpty)
     }
+
+    func testGroupedSettingsKeepTheirDirectSearchResults() {
+        XCTAssertEqual(SettingsDestination.results(for: "auto-stop"), [.sessionSafety])
+        XCTAssertEqual(SettingsDestination.results(for: "check-in"), [.sessionSafety])
+        XCTAssertEqual(SettingsDestination.results(for: "safety notice"), [.safetyNotice])
+        XCTAssertEqual(SettingsDestination.results(for: "trip recovery"), [.recovery])
+        XCTAssertTrue(MovementSettingSearch.undo("session undo"))
+        XCTAssertEqual(SettingsDestination.results(for: "WireGuard"), [.connection])
+        XCTAssertEqual(SettingsDestination.results(for: "connection doctor"), [.connection])
+        XCTAssertEqual(SettingsDestination.results(for: "replay tutorial"), [.tutorial])
+    }
 }

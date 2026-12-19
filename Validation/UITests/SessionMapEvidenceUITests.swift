@@ -103,7 +103,7 @@ final class SessionMapEvidenceUITests: XCTestCase {
         playback("Resume").tap()
         let pause = playback("Pause")
         XCTAssertTrue(undo.waitForNonExistence(timeout: 15))
-        XCTAssertEqual(app.buttons["route.destinationName"].label, "Hudson Greenway")
+        XCTAssertEqual(app.staticTexts["route.destinationName"].label, "Hudson Greenway")
         let actions = app.buttons["route.actions"]
         ready(actions)
         let progress = app.descendants(matching: .any)["Route progress"].firstMatch
@@ -176,7 +176,7 @@ final class SessionMapEvidenceUITests: XCTestCase {
         if !simple {
             app.tabBars.buttons["Settings"].tap()
             let replay = app.buttons["settings.replayTour"]
-            ready(replay)
+            uncoverSettingsRow(replay)
             attachScreenshot("M13-replay-available")
             replay.tap()
             let skip = app.buttons["tour.skip"].firstMatch
@@ -283,9 +283,10 @@ final class SessionMapEvidenceUITests: XCTestCase {
         XCTAssertTrue(app.segmentedControls["appearance.material"].buttons["Liquid Glass"].isSelected)
         snapshot("M29-sand-appearance")
         app.navigationBars["Appearance"].buttons.firstMatch.tap()
-        let replay = app.buttons["settings.replayTour"]
-        ready(replay)
+        ready(appearance)
         snapshot("M30-sand-settings")
+        let replay = app.buttons["settings.replayTour"]
+        uncoverSettingsRow(replay)
         replay.tap()
         let next = app.buttons["tour.next"].firstMatch
         ready(next)

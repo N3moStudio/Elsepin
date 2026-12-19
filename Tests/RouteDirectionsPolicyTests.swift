@@ -7,7 +7,7 @@ final class RouteDirectionsPolicyTests: XCTestCase {
     func testCyclingSuccessDoesNotRequestWalking() async throws {
         var calls: [RouteNetwork] = []
         let source = try await RouteDirectionsPolicy.calculate(mode: .eBike, preferWalkingPaths: false,
-            cyclingAvailable: true, isMissingPath: { _ in true }) { network, source in
+            isMissingPath: { _ in true }) { network, source in
             calls.append(network); return source
         }
         XCTAssertEqual(calls, [.cycling])
@@ -18,7 +18,7 @@ final class RouteDirectionsPolicyTests: XCTestCase {
         for mode in [TravelMode.cycle, .eBike] {
             var calls: [RouteNetwork] = []
             let source = try await RouteDirectionsPolicy.calculate(mode: mode, preferWalkingPaths: false,
-                cyclingAvailable: true, isMissingPath: { ($0 as? Failure) == .missing }) { network, source in
+                isMissingPath: { ($0 as? Failure) == .missing }) { network, source in
                 calls.append(network)
                 if network == .cycling { throw Failure.missing }
                 return source
@@ -35,7 +35,7 @@ final class RouteDirectionsPolicyTests: XCTestCase {
             var calls = 0
             do {
                 let _: RoutePathSource = try await RouteDirectionsPolicy.calculate(mode: .eBike,
-                    preferWalkingPaths: false, cyclingAvailable: true,
+                    preferWalkingPaths: false,
                     isMissingPath: { ($0 as? Failure) == .missing }) { _, _ in
                     calls += 1; throw failure
                 }
@@ -48,23 +48,46 @@ final class RouteDirectionsPolicyTests: XCTestCase {
         }
     }
 
-    func testNoCyclingAPIAndExplicitWalkingPreferenceSkipCycling() async throws {
-        for explicitWalking in [false, true] {
+    func testExplicitWalkingPreferenceSkipsCyclingForBothBikes() async throws {
+        for mode in [TravelMode.cycle, .eBike] {
             var calls: [RouteNetwork] = []
-            let source = try await RouteDirectionsPolicy.calculate(mode: .eBike, preferWalkingPaths: explicitWalking,
-                cyclingAvailable: false, isMissingPath: { _ in false }) { network, source in
+            let source = try await RouteDirectionsPolicy.calculate(mode: mode, preferWalkingPaths: true,
+                isMissingPath: { _ in false }) { network, source in
                 calls.append(network); return source
             }
             XCTAssertEqual(calls, [.walking])
-            XCTAssertEqual(source, .walkingForCycling(fallback: !explicitWalking))
+            XCTAssertEqual(source, .walkingForCycling(fallback: false))
         }
+    }
+
+    func testCyclingKeepsMixedRoutesAndRejectsAmbiguousTransport() {
+        let bike: Set<String> = ["bike"]
+        let walk: Set<String> = ["walk"]
+        let car: Set<String> = ["car"]
+        let any = bike.union(walk).union(car)
+        func resolve(_ type: Set<String>, _ steps: [Set<String>]) -> RoutePathSource? {
+            RouteDirectionsPolicy.cyclingSource(reported: type, movingSteps: steps,
+                cycling: bike, walking: walk, unspecified: any)
+        }
+
+        XCTAssertEqual(resolve(bike, []), .apple(.cycling))
+        XCTAssertEqual(resolve(bike, [bike, walk]), .mixedCyclingWalking)
+        XCTAssertEqual(resolve(bike.union(walk), []), .mixedCyclingWalking)
+        XCTAssertEqual(resolve([], [bike, walk]), .mixedCyclingWalking)
+        XCTAssertEqual(resolve(any, [bike]), .apple(.cycling))
+        XCTAssertNil(resolve(any, []))
+        XCTAssertNil(resolve([], [walk]))
+        XCTAssertNil(resolve(any, [bike, car]))
+        XCTAssertNil(resolve(walk, [walk]))
+        XCTAssertNil(resolve(car, [bike]))
+        XCTAssertNil(resolve(bike.union(car), [bike]))
     }
 
     func testWalkingFailureIsNotReportedAsCyclingOnlyFailure() async {
         var calls = 0
         do {
             let _: RoutePathSource = try await RouteDirectionsPolicy.calculate(mode: .cycle, preferWalkingPaths: false,
-                cyclingAvailable: true, isMissingPath: { ($0 as? Failure) == .missing }) { _, _ in
+                isMissingPath: { ($0 as? Failure) == .missing }) { _, _ in
                 calls += 1; throw Failure.missing
             }
             XCTFail("Expected no usable bike path")
@@ -75,7 +98,7 @@ final class RouteDirectionsPolicyTests: XCTestCase {
     func testNetworkFailureDuringWalkingFallbackIsPreserved() async {
         do {
             let _: RoutePathSource = try await RouteDirectionsPolicy.calculate(mode: .eBike,
-                preferWalkingPaths: false, cyclingAvailable: true,
+                preferWalkingPaths: false,
                 isMissingPath: { ($0 as? Failure) == .missing }) { network, _ in
                 if network == .cycling { throw Failure.missing }
                 throw URLError(.notConnectedToInternet)
@@ -87,7 +110,7 @@ final class RouteDirectionsPolicyTests: XCTestCase {
     func testDrivingDoesNotUseBikeFallbackEvenWithWalkingPreference() async throws {
         var calls: [RouteNetwork] = []
         let source = try await RouteDirectionsPolicy.calculate(mode: .drive, preferWalkingPaths: true,
-            cyclingAvailable: true, isMissingPath: { _ in true }) { network, source in
+            isMissingPath: { _ in true }) { network, source in
             calls.append(network); return source
         }
         XCTAssertEqual(calls, [.driving])

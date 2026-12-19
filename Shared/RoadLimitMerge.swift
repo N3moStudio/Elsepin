@@ -191,8 +191,29 @@ struct RoadLimitFiles: Sendable {
         try await Reader.shared.match(self, track: track, sources: sources)
     }
 
+    /// A downloaded region is already an immutable, verified local file.
+    /// Match in place without copying the files or replacing manual imports.
+    static func matchDownloads(_ track: RouteTrack, urls: [URL]) throws -> RoadSpeedProfile? {
+        guard track.length <= RoadLimitMap.maximumRouteMetres else { throw RoadLimitMap.Problem.tooLong }
+        guard urls.count <= maximumFiles else { throw Problem.selectionSize }
+        let envelope = RoadCellEnvelope(track)
+        let indexes = Indexes()
+        var merge = RoadLimitMerge()
+        var remaining = maximumBytes
+        for url in urls {
+            try Task.checkCancellation()
+            remaining -= try size(of: url, remaining: remaining)
+            let (_, result) = try readOne(url, track: track, envelope: envelope, indexes: indexes)
+            if let result { merge.add(result) }
+        }
+        try Task.checkCancellation()
+        guard let profile = merge.profile else { return nil }
+        guard profile.isValid(length: track.length) else { throw RoadLimitMap.Problem.tooDense }
+        return profile
+    }
+
     private func read(_ track: RouteTrack, importing sources: [URL]?, indexes: Indexes) throws -> RoadSpeedProfile? {
-        guard track.length <= 1_000_000 else { throw RoadLimitMap.Problem.tooLong }
+        guard track.length <= RoadLimitMap.maximumRouteMetres else { throw RoadLimitMap.Problem.tooLong }
         let files = FileManager.default
         var selection: Selection?
         var sources = sources
@@ -258,6 +279,7 @@ struct RoadLimitFiles: Sendable {
         }
         try Task.checkCancellation()
         guard let profile = merge.profile else { return nil }
+        guard profile.isValid(length: track.length) else { throw RoadLimitMap.Problem.tooDense }
         if sources != nil { selection?.extents = extents }
         if sources != nil, let selection {
             try Task.checkCancellation()

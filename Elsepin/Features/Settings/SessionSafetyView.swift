@@ -28,9 +28,24 @@ struct SessionSafetyView: View {
                 durationPicker("Check in", id: "interval", selection: $preferences.reminderMinutes,
                                choices: SessionSafety.checkInOptions)
             } header: {
-                Text("Session limits")
+                SettingsSectionHeading("Session limits")
             } footer: {
                 Text("Time starts with the session and includes pauses and held locations. Check-ins never extend the deadline.")
+            }.elsepinSettingsRows()
+            Section {
+                TeleportUndoSetting().id(AppDataWorkspace.shared.context.generation)
+                NavigationLink { TripRecoveryView() } label: {
+                    SettingsRowLabel(SettingsDestination.recovery.title, systemImage: SettingsDestination.recovery.symbol)
+                }
+                .settingsIconSeparator()
+                .accessibilityIdentifier("safety.recovery")
+                NavigationLink { SafetyNoticeView() } label: {
+                    SettingsRowLabel(SettingsDestination.safetyNotice.title, systemImage: SettingsDestination.safetyNotice.symbol)
+                }
+                .settingsIconSeparator()
+                .accessibilityIdentifier("safety.notice")
+            } header: {
+                SettingsSectionHeading("Recovery & guidance")
             }.elsepinSettingsRows()
             Section {
                 if let next = session.nextCheckIn, session.autoStopDeadline.map({ next < $0 }) ?? true {
@@ -39,10 +54,10 @@ struct SessionSafetyView: View {
                 if !session.notificationPermission {
                     NotificationSettingsActions()
                 } else {
-                    Label("Notifications allowed", systemImage: "bell.badge")
+                    SettingsRowLabel("Notifications allowed", systemImage: "bell.badge")
                 }
             } header: {
-                Text("Away from the app")
+                SettingsSectionHeading("Away from the app")
             } footer: {
                 Text("If iOS suspends Elsepin or the connection drops, Auto-stop may be delayed. Reopen Elsepin to check. If the location is still unconfirmed, use Retry clear.")
             }.elsepinSettingsRows()
@@ -53,9 +68,6 @@ struct SessionSafetyView: View {
                         .disabled(session.isStopping)
                 }.elsepinSettingsRows()
             }
-            Section {
-                NavigationLink("Safety notice") { SafetyNoticeView() }
-            }.elsepinSettingsRows()
         }.elsepinSettingsScreen().loggedNavigationTitle("Session safety")
             .navigationBarTitleDisplayMode(.inline)
     }

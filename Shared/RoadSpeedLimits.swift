@@ -6,6 +6,8 @@ import ElsepinRouteIndexC
 /// A route's immutable, non-overlapping runs in distance order. Unknown gaps
 /// have no limit. No geographic lookup or file access during playback.
 struct RoadSpeedProfile: Codable, Equatable, Sendable {
+    static let maximumZones = 40_000
+
     struct Zone: Codable, Equatable, Sendable {
         let start: Double
         var end: Double
@@ -106,6 +108,21 @@ struct RoadSpeedProfile: Codable, Equatable, Sendable {
         return result
     }
 
+    /// A newly installed region may subdivide a user-edited gap. Keep
+    /// their target on every remaining sub-gap, never on mapped roads.
+    func preservingTargets(from old: Self?, length: Double) -> Self {
+        guard let old, old.stretchSpeeds != nil else { return self }
+        var result = self
+        var speeds: [Int: StretchSpeed] = [:]
+        for index in 0...zones.count {
+            guard let gap = gap(before: index, length: length),
+                  let target = old.stretchSpeed(at: gap.start), target.end >= gap.end else { continue }
+            speeds[index] = StretchSpeed(end: gap.end, mph: target.mph)
+        }
+        if !speeds.isEmpty { result.stretchSpeeds = speeds; result.id = UUID() }
+        return result
+    }
+
     mutating func clearStretchSpeeds() {
         guard stretchSpeeds != nil else { return }
         stretchSpeeds = nil
@@ -130,7 +147,7 @@ struct RoadSpeedProfile: Codable, Equatable, Sendable {
     }
 
     func isValid(length: Double) -> Bool {
-        guard (20000101...29991231).contains(date), (1...40_000).contains(zones.count) else { return false }
+        guard (20000101...29991231).contains(date), (1...Self.maximumZones).contains(zones.count) else { return false }
         var edge = 0.0
         for zone in zones {
             guard zone.start >= edge, zone.end - zone.start >= 25, zone.end <= length + 0.001,
@@ -211,13 +228,14 @@ struct RoadLimitMap: Sendable {
             switch self {
             case .invalidFile: return "Choose a valid Elsepin road limits file (.elspeeds) up to 256 MB."
             case .estimatesOnly: return "This file contains estimates only. Choose a map with recorded speed limits."
-            case .tooLong: return "Use a shorter route to match road limits."
+            case .tooLong: return "Road limits support trips up to 10,000 km. Split this drive into shorter routes."
             case .tooDense: return "This map is too detailed to match reliably. Try a smaller extract."
             }
         }
     }
 
     static let maximumBytes = 256 * 1024 * 1024
+    static let maximumRouteMetres = 10_000_000.0
     private let data: Data
     private let count: Int
     private let records: Int
@@ -309,18 +327,27 @@ struct RoadLimitMap: Sendable {
     // Explicit selection never falls back. Benchmarks must verify the actual backend.
     func match(_ track: RouteTrack, backend: Backend) throws -> RoadSpeedProfile {
         guard backend == .swift || Self.hasRust else { throw RustUnavailable() }
-        guard track.length <= 1_000_000 else { throw Problem.tooLong }
+        guard track.length <= Self.maximumRouteMetres else { throw Problem.tooLong }
         return try data.withUnsafeBytes { (bytes: UnsafeRawBufferPointer) in
             var zones: [RoadSpeedProfile.Zone] = []
             let samples = max(1, Int(ceil(track.length / 10)))
             let stride = track.length / Double(samples)
             var previousKey = -1, range = 0..<0
-            func append(_ i: Int, _ speed: Double) {
+            // Carry a single pending run across window and tile boundaries.
+            // Drop short spurs only once a run ends, before storing the result.
+            var pending: RoadSpeedProfile.Zone?
+            func finishRun() throws {
+                guard let run = pending, run.end - run.start >= 25 else { return }
+                guard zones.count < RoadSpeedProfile.maximumZones else { throw Problem.tooDense }
+                zones.append(run)
+            }
+            func append(_ i: Int, _ speed: Double) throws {
                 let start = Double(i) * stride, end = Double(i + 1) * stride
-                if let last = zones.last, last.end == start, last.metresPerSecond == speed {
-                    zones[zones.count - 1].end = end
+                if let last = pending, last.end == start, last.metresPerSecond == speed {
+                    pending?.end = end
                 } else {
-                    zones.append(.init(start: start, end: end, metresPerSecond: speed))
+                    try finishRun()
+                    pending = .init(start: start, end: end, metresPerSecond: speed)
                 }
             }
             #if canImport(ElsepinRouteIndexC)
@@ -336,7 +363,7 @@ struct RoadLimitMap: Sendable {
                                                size, queries, queries.count, output.baseAddress)
                     guard status == EP_ROUTE_OK else { throw RustUnavailable() }
                     for j in queries.indices where output[j] != 0 {
-                        append(first + j, Double(output[j]) / 360)
+                        try append(first + j, Double(output[j]) / 360)
                     }
                 }
                 queries.removeAll(keepingCapacity: true)
@@ -344,8 +371,25 @@ struct RoadLimitMap: Sendable {
             #endif
             var work = 0
             var previousEnd = track.points[0]
-            for i in 0..<samples {
+            var cursor = 0
+            while cursor < samples {
+                let i = cursor
                 if i.isMultiple(of: 64) { try Task.checkCancellation() }
+                // Preserve the work budget for each 1,000 km. All maps share
+                // the same sample grid, including across state boundaries.
+                if i.isMultiple(of: 100_000) { work = 0 }
+                if samples > 1_000, i.isMultiple(of: 1_000) {
+                    try Task.checkCancellation()
+                    let next = min(i + 1_000, samples)
+                    let endpoint = track.point(at: Double(next) * stride)
+                    if try !intersects(track, from: previousEnd, to: endpoint,
+                                       start: Double(i) * stride, end: Double(next) * stride) {
+                        previousEnd = endpoint
+                        cursor = next
+                        continue
+                    }
+                }
+                cursor += 1
                 let start = Double(i) * stride, end = Double(i + 1) * stride
                 let a = previousEnd, b = track.point(at: end)
                 previousEnd = b
@@ -381,16 +425,37 @@ struct RoadLimitMap: Sendable {
                 }
                 #endif
                 if let speed = self.speed(in: bytes, range: range, dx: dx, dy: dy, xScale: xScale, px: px, py: py) {
-                    append(i, speed)
+                    try append(i, speed)
                 }
             }
             #if canImport(ElsepinRouteIndexC)
             try flush()
             #endif
-            // Isolated crossings and short spurs are too easy to misidentify.
-            zones.removeAll { $0.end - $0.start < 25 }
+            try finishRun()
             return RoadSpeedProfile(date: date, zones: zones)
         }
+    }
+
+    // Exclude whole 10 km windows outside this file before interpolating
+    // 1,000 midpoints. Include every turn between the two shared endpoints.
+    // Mercator segments are monotonic except for date-line wrap, where an
+    // apparent longitude span of 180° or more disables longitude rejection.
+    private func intersects(_ track: RouteTrack, from a: RoutePoint, to b: RoutePoint,
+                            start: Double, end: Double) throws -> Bool {
+        var south = min(a.latitude, b.latitude), north = max(a.latitude, b.latitude)
+        var west = min(a.longitude, b.longitude), east = max(a.longitude, b.longitude)
+        for index in track.firstVertex(after: start)..<track.firstVertex(after: end) {
+            if index.isMultiple(of: 4_096) { try Task.checkCancellation() }
+            let point = track.points[index]
+            south = min(south, point.latitude)
+            north = max(north, point.latitude)
+            west = min(west, point.longitude)
+            east = max(east, point.longitude)
+        }
+        guard Int(floor(south * 200)) + 17_999 <= extent.north,
+              Int(floor(north * 200)) + 18_001 >= extent.south else { return false }
+        return east - west >= 180 || (Int(floor(west * 200)) + 35_999 <= extent.east
+            && Int(floor(east * 200)) + 36_001 >= extent.west)
     }
 
     private func cell(_ key: Int, in bytes: UnsafeRawBufferPointer) -> Range<Int> {

@@ -39,7 +39,7 @@ struct SessionSettingsSections: View {
                     Toggle("Show Find My iPhone status", isOn: $preferences.showFindMyStatus)
                     Toggle("Show Life360 status", isOn: $preferences.showLife360Status)
                 } header: { Text("Service status") } footer: {
-                    Text("Hiding a status keeps its checks running. Manage checks in Find My & Life360.")
+                    Text("Hiding a status keeps its checks running. Manage checks in Connection → Find My & Life360.")
                 }.elsepinSettingsRows()
             }
         }

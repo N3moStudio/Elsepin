@@ -108,33 +108,6 @@ struct SavedTripsSection: View {
     }
 
     @ViewBuilder private var sections: some View {
-        if !favoritesOnly {
-            NavigationLink {
-                CompletedTripHistoryView()
-            } label: {
-                Label("Trip history", systemImage: "clock.arrow.circlepath").frame(minHeight: 44)
-            }
-            .accessibilityIdentifier("library.tripHistory")
-            if library.isReady && !AppDataWorkspace.shared.isDemo {
-                NavigationLink {
-                    RouteReminderList(trip: nil)
-                } label: {
-                    Label {
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text("All reminders")
-                            if reminders.denied {
-                                Text("Notifications off").elsepinSupportingText(.caption)
-                            } else if let next = nextReminder {
-                                Text("\(next.date.formatted(date: .abbreviated, time: .shortened)) · \(next.name)")
-                                    .elsepinSupportingText(.caption).lineLimit(1)
-                            }
-                        }
-                    } icon: { Image(systemName: "bell") }
-                    .frame(minHeight: 44)
-                }
-                .accessibilityIdentifier("library.reminders")
-            }
-        }
         if !library.isReady {
             TripLibraryLoadStatus()
         } else {
@@ -157,15 +130,10 @@ struct SavedTripsSection: View {
         }
     }
 
-    private var nextReminder: (date: Date, name: String)? {
-        let now = Date()
-        return library.trips.compactMap { trip in
-            reminders.date(for: trip.id, after: now).map { (date: $0, name: trip.name) }
-        }.min { $0.date < $1.date }
-    }
-
     private func tripRow(_ trip: SavedTrip) -> some View {
-        let detail = trip.travelSections?.last.map { JourneyText.distance($0.endMetres) } ?? trip.destinationName
+        let endpoints = [trip.originName, trip.destinationName].filter { !$0.isEmpty }.joined(separator: " → ")
+        let detail = trip.travelSections?.last.map { JourneyText.distance($0.endMetres) } ?? endpoints
+        let kind = trip.source == .gpx ? "GPX" : "route"
         let preparing = library.preparingTripID == trip.id
         let layout = typeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
@@ -180,7 +148,7 @@ struct SavedTripsSection: View {
                     }
                     VStack(alignment: .leading, spacing: 4 + scale.extraTextSpacing) {
                         Text(trip.name).elsepinTitle(.body, fallbackWeight: .semibold).foregroundStyle(.primary)
-                        Text("\(trip.mode.title) route · \(detail)")
+                        Text("\(trip.mode.title) \(kind) · \(detail)")
                             .elsepinSupportingText(.subheadline).lineLimit(typeSize.isAccessibilitySize ? nil : 2)
                         if let date = reminders.date(for: trip.id) {
                             Label(reminders.denied ? "Notifications off" : date.formatted(date: .abbreviated, time: .shortened),
@@ -197,8 +165,10 @@ struct SavedTripsSection: View {
                 .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.borderless).disabled(session.journey != nil || session.isBusy)
+            .buttonStyle(ElsepinActionStyle(kind: .row))
+            .disabled(session.journey != nil || session.isBusy)
             .accessibilityValue(preparing ? "Preparing route" : "")
+            .accessibilityHint("Opens the saved path in the planner. You choose when to start.")
             .onDisappear { library.cancelSelection(for: trip.id) }
             Menu { tripActions(trip) } label: {
                 Image(systemName: "ellipsis").font(.body.weight(.medium))
@@ -212,8 +182,7 @@ struct SavedTripsSection: View {
                 }
         }
         .contextMenu { tripActions(trip) }
-        // Only the selected row should present the sheet. The outer builder
-        // also contains the history and reminders links in the Routes tab.
+        // Only the selected row should present the sheet.
         .sheet(isPresented: Binding(
             get: { reminding?.id == trip.id },
             set: { shown in if !shown && reminding?.id == trip.id { reminding = nil } }
@@ -270,7 +239,7 @@ struct SavedTripsSection: View {
     }
 }
 
-private struct CompletedTripHistoryView: View {
+struct CompletedTripHistoryView: View {
     @EnvironmentObject private var session: SpoofSession
     @EnvironmentObject private var preferences: SessionPreferences
     @State private var workspace = AppDataWorkspace.shared.context.generation

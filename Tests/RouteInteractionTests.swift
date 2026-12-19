@@ -69,12 +69,16 @@ final class RouteInteractionTests: XCTestCase {
         let fallback = RoutePathSource.walkingForCycling(fallback: true)
         for mode in [TravelMode.cycle, .eBike] {
             XCTAssertTrue(fallback.supports(mode))
-            XCTAssertTrue(fallback.playbackNote(mode: mode)?.contains("Cycling unavailable") == true)
+            XCTAssertTrue(fallback.playbackNote(mode: mode)?.contains("No bike route found") == true)
+            XCTAssertTrue(fallback.playbackNote(mode: mode)?.contains("stairs or bike restrictions") == true)
+            XCTAssertEqual(fallback.trayNote(mode: mode), "Walking path · \(mode.title) speed")
         }
         XCTAssertFalse(fallback.supports(.drive))
         XCTAssertEqual(fallback.pathNetwork, .walking)
         XCTAssertTrue(fallback.isAutomatic)
-        XCTAssertTrue(RoutePathSource.walkingForCycling(fallback: false).playbackNote(mode: .eBike)?.contains("Cycling unavailable") == false)
+        XCTAssertTrue(RoutePathSource.walkingForCycling(fallback: false).playbackNote(mode: .eBike)?.contains("Walking path selected") == true)
+        XCTAssertEqual(RoutePathSource.mixedCyclingWalking.trayNote(mode: .eBike), "Includes walking paths")
+        XCTAssertNil(RoutePathSource.apple(.cycling).trayNote(mode: .eBike))
     }
 
     func testOnlyCarBoundaryRequiresChoiceAndSpeedOnlyPathRemainsLabeled() {

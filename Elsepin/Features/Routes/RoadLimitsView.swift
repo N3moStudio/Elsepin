@@ -11,15 +11,23 @@ struct RoadLimitsView: View {
     @State private var showMapSettings = false
     @State private var confirmRemoval = false
     @State private var notice: String?
-    @State private var request: Request?
+    @State private var request: Request? = Request(.scan)
+    @State private var selection: RouteRoadMaps.Selection?
+    @State private var hasDownloads = false
+    @State private var progress = "Checking available maps…"
     @State private var stretches: [RoadSpeedProfile.Span] = []
 
     let routeID: UUID
-    private let files = RoadLimitFiles(workspace: AppDataWorkspace.shared.context)
+    private let workspace = AppDataWorkspace.shared.context
+    private var files: RoadLimitFiles { RoadLimitFiles(workspace: workspace) }
 
     private struct Request: Identifiable {
+        enum Action {
+            case scan, download, installed, manual([URL]?), remove
+        }
         let id = UUID()
-        let sources: [URL]?
+        let action: Action
+        init(_ action: Action) { self.action = action }
     }
 
     var body: some View {
@@ -47,10 +55,10 @@ struct RoadLimitsView: View {
                                 Text("Mapped for the entire route").font(.footnote).foregroundStyle(.secondary)
                             }
                         } else {
-                            Label("No speed limit data", systemImage: "road.lanes").font(.headline)
-                            Text("Set a speed below or check a road map.")
-                                .font(.subheadline).foregroundStyle(.secondary)
+                            Label(statusTitle(route), systemImage: "road.lanes").font(.headline)
                                 .accessibilityIdentifier("roadLimits.noData")
+                            Text("Your target speed applies wherever a limit is missing.")
+                                .font(.subheadline).foregroundStyle(.secondary)
                         }
                     }.padding(.vertical, 5)
                     VStack(alignment: .leading, spacing: 4) {
@@ -80,89 +88,24 @@ struct RoadLimitsView: View {
                     }.padding(.vertical, 3)
                 }.elsepinSettingsRows()
 
+                mapControls(route)
+
                 if let profile = route.appliedRoadLimits, !stretches.isEmpty {
                     MissingStretches(route: route, profile: profile, stretches: stretches,
                                     target: planner.draftSpeedMPH, unit: preferences.speedUnit)
                         .disabled(request != nil)
                 }
 
-                Section {
-                    if let profile {
-                        NavigationLink("Limits by distance") {
-                            List {
-                                RoadLimitDistances(profile: profile, length: length,
-                                    target: route.manualDriveMPH ?? planner.draftSpeedMPH,
-                                    unit: preferences.speedUnit, manual: route.manualDriveMPH != nil)
-                            }.elsepinSettingsScreen().navigationTitle("Limits by distance")
-                        }
-                        Button("Turn off for this route") { set(nil) }
-                            .disabled(request != nil)
-                            .accessibilityIdentifier("roadLimits.turnOff")
-                    }
-                    if request != nil {
-                        ProgressView("Matching roads…")
-                    } else {
-                        if cachedCount > 0, profile == nil {
-                            Button {
-                                request = Request(sources: nil)
-                            } label: {
-                                Label(cachedCount == 1 ? "Use saved road map" : "Use \(cachedCount) saved road maps", systemImage: "map")
-                                    .frame(maxWidth: .infinity)
-                            }
-                            .buttonStyle(ElsepinActionStyle(kind: .primary))
-                            .accessibilityIdentifier("roadLimits.useSaved")
-                        } else if cachedCount == 0 {
-                            Button("Choose road map") { showFiles = true }
-                                .accessibilityIdentifier("roadLimits.choose")
-                        }
-                        if let notice { Text(notice).font(.footnote).foregroundStyle(.secondary) }
-                    }
-                    DisclosureGroup("Map settings & credits", isExpanded: $showMapSettings) {
-                        if cachedCount > 0 {
-                            Button("Choose another map") { showFiles = true }
-                                .disabled(request != nil).accessibilityIdentifier("roadLimits.choose")
-                        }
-                        if let profile {
-                            LabeledContent(cachedCount > 1 ? "Oldest map date" : "Map date", value: profile.mapDate)
-                        }
-                        Text("Choose up to 128 .elspeeds files totaling 4 GB. Matching stays on this iPhone. Reapply maps after reopening or rebuilding a route. A successful match replaces saved maps. Keep the originals in Files.")
-                            .font(.footnote).foregroundStyle(.secondary)
-                        Link("MotoSema road data", destination: URL(string: "https://motosema.com/documents-and-data")!)
-                        Link("Open Database License (ODbL)", destination: URL(string: "https://opendatacommons.org/licenses/odbl/1-0/")!)
-                        if cachedCount > 0 {
-                            Button("Remove saved maps", role: .destructive) { confirmRemoval = true }
-                                .disabled(request != nil)
-                                .accessibilityIdentifier("roadLimits.remove")
-                                .confirmationDialog("Remove saved maps from this iPhone?", isPresented: $confirmRemoval, titleVisibility: .visible) {
-                                    Button("Remove saved maps", role: .destructive) {
-                                        guard library.isCurrentWorkspace, request == nil else { return }
-                                        do {
-                                            try files.clear()
-                                            cachedCount = 0
-                                            set(nil)
-                                        } catch {
-                                            cachedCount = files.savedCount
-                                            notice = "Couldn’t remove the saved maps. Try again."
-                                        }
-                                    }
-                                    Button("Cancel", role: .cancel) {}
-                                }
-                        }
-                    }
-                } header: {
-                    Text("Map coverage")
-                } footer: {
-                    VStack(alignment: .leading, spacing: 4) {
-                        if cachedCount == 0 { Text("Choose an .elspeeds file from Files.") }
-                        Link("© OpenStreetMap contributors", destination: URL(string: "https://www.openstreetmap.org/copyright")!)
-                    }
-                }.elsepinSettingsRows()
+                mapSettings(profile)
             } else {
                 Text("The route changed. Return to the planner to match the new route.")
             }
         }
         .elsepinSettingsScreen().navigationTitle("Road limits").navigationBarTitleDisplayMode(.inline)
-        .onAppear { cachedCount = files.savedCount }
+        .onAppear {
+            cachedCount = files.savedCount
+            hasDownloads = RouteRoadMaps.hasDownloads(in: workspace)
+        }
         .onChange(of: planner.selectedRoute?.roadLimits?.id, initial: true) { _, _ in
             guard let route = planner.selectedRoute, route.id == routeID, let profile = route.roadLimits,
                   route.track.length - profile.coveredMetres > 0.001 else { stretches = []; return }
@@ -172,36 +115,192 @@ struct RoadLimitsView: View {
         .fileImporter(isPresented: $showFiles, allowedContentTypes: [.data], allowsMultipleSelection: true) { selection in
             do {
                 let urls = try selection.get()
-                if !urls.isEmpty { request = Request(sources: urls) }
+                if !urls.isEmpty { request = Request(.manual(urls)) }
             } catch { notice = "Couldn’t open that file. Choose a downloaded road map." }
         }
         .task(id: request?.id) {
             guard let request, let route = planner.selectedRoute, route.id == routeID, library.isCurrentWorkspace else { return }
+            await perform(request, route: route)
+        }
+    }
+
+    private func statusTitle(_ route: PlannedRoute) -> String {
+        if route.mapCheck == .off { return "Road limits off" }
+        if route.mapCheck == .noMatch { return "No matching limits" }
+        if let selection, selection.installed.isEmpty && selection.missing.isEmpty {
+            return "No nearby state maps"
+        }
+        return "Using target speed"
+    }
+
+    @ViewBuilder private func mapControls(_ route: PlannedRoute) -> some View {
+        Section {
+            if let request {
+                HStack {
+                    ProgressView()
+                    Text(progress).font(.subheadline)
+                    Spacer()
+                    if case .download = request.action {
+                        Button("Cancel") {
+                            self.request = Request(.scan)
+                            notice = "Download stopped. Completed maps are saved."
+                        }.buttonStyle(.borderless)
+                    }
+                }.accessibilityIdentifier("roadLimits.progress")
+            } else {
+                if let notice {
+                    Text(notice).font(.footnote).foregroundStyle(.secondary)
+                        .accessibilityIdentifier("roadLimits.notice")
+                }
+                if cachedCount > 0, route.roadLimits == nil {
+                    Button {
+                        request = Request(.manual(nil))
+                    } label: {
+                        Label(cachedCount == 1 ? "Use saved road map" : "Use \(cachedCount) saved road maps", systemImage: "map")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(ElsepinActionStyle(kind: .primary))
+                    .accessibilityIdentifier("roadLimits.useSaved")
+                }
+                if let profile = route.roadLimits {
+                    NavigationLink("Limits by distance") {
+                        List {
+                            RoadLimitDistances(profile: profile, length: route.track.length,
+                                target: route.manualDriveMPH ?? planner.draftSpeedMPH,
+                                unit: preferences.speedUnit, manual: route.manualDriveMPH != nil)
+                        }.elsepinSettingsScreen().navigationTitle("Limits by distance")
+                    }
+                    Button("Turn off for this route") { set(nil, check: .off) }
+                        .accessibilityIdentifier("roadLimits.turnOff")
+                }
+                if let selection, !selection.missing.isEmpty {
+                    let bytes = ByteCountFormatter.string(fromByteCount: Int64(selection.bytes), countStyle: .file)
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(selection.missing.map(\.name).joined(separator: ", ")).font(.subheadline.weight(.semibold))
+                        Button {
+                            request = Request(.download)
+                        } label: {
+                            Label("Download · \(bytes)", systemImage: "arrow.down.circle")
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(ElsepinActionStyle(kind: cachedCount == 0 || route.roadLimits != nil ? .primary : .secondary))
+                        .accessibilityIdentifier("roadLimits.download")
+                        Text("State maps from GitHub. Matching stays on your iPhone. Coverage varies by road.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
+                    .padding(.vertical, 4)
+                }
+                if let selection, !selection.installed.isEmpty {
+                    LabeledContent("On this iPhone", value: selection.installed.map(\.name).joined(separator: ", "))
+                        .accessibilityIdentifier("roadLimits.downloaded")
+                    if route.roadLimits == nil {
+                        Button("Use downloaded maps") { request = Request(.installed) }
+                            .accessibilityIdentifier("roadLimits.useDownloaded")
+                    }
+                }
+            }
+        } header: { Text("Maps for this route") }
+            .elsepinSettingsRows()
+    }
+
+    @ViewBuilder private func mapSettings(_ profile: RoadSpeedProfile?) -> some View {
+        Section {
+            DisclosureGroup("Map settings & credits", isExpanded: $showMapSettings) {
+                Button("Import from Files") { showFiles = true }
+                    .disabled(request != nil).accessibilityIdentifier("roadLimits.choose")
+                if let profile {
+                    LabeledContent("Map date", value: profile.mapDate)
+                }
+                Text("Downloaded maps are reused on new driving previews. You can also import .elspeeds files. A matching import replaces your previous Files selection.")
+                    .font(.footnote).foregroundStyle(.secondary)
+                Link("MotoSema road data", destination: URL(string: "https://motosema.com/documents-and-data")!)
+                Link("Open Database License (ODbL)", destination: URL(string: "https://opendatacommons.org/licenses/odbl/1-0/")!)
+                if hasDownloads || cachedCount > 0 {
+                    Button("Remove saved maps", role: .destructive) { confirmRemoval = true }
+                        .disabled(request != nil)
+                        .accessibilityIdentifier("roadLimits.remove")
+                        .confirmationDialog("Remove all downloaded and imported maps from this iPhone?", isPresented: $confirmRemoval, titleVisibility: .visible) {
+                            Button("Remove saved maps", role: .destructive) {
+                                request = Request(.remove)
+                            }
+                            Button("Cancel", role: .cancel) {}
+                        }
+                }
+            }
+        } footer: {
+            Link("© OpenStreetMap contributors", destination: URL(string: "https://www.openstreetmap.org/copyright")!)
+        }.elsepinSettingsRows()
+    }
+
+    @MainActor private func perform(_ work: Request, route: PlannedRoute) async {
+        func current() -> Bool {
+            !Task.isCancelled && request?.id == work.id && library.isCurrentWorkspace && planner.selectedID == routeID
+        }
+        let maps = RouteRoadMaps.shared
+        defer {
+            if request?.id == work.id {
+                request = nil
+                cachedCount = files.savedCount
+                hasDownloads = RouteRoadMaps.hasDownloads(in: workspace)
+            }
+        }
+        do {
+            if case .scan = work.action {
+                progress = "Checking available maps…"
+                let options = try await maps.selection(for: route.track, in: workspace)
+                if current() { selection = options }
+                return
+            }
             notice = nil
-            defer {
-                if self.request?.id == request.id {
-                    self.request = nil
-                    cachedCount = files.savedCount
+            progress = "Matching roads…"
+            let result: RoadSpeedProfile?
+            switch work.action {
+            case .scan: return
+            case .remove:
+                progress = "Removing maps…"
+                try await maps.clear(in: workspace)
+                guard current() else { return }
+                try files.clear()
+                set(nil, check: .off)
+                selection = try await maps.selection(for: route.track, in: workspace)
+                return
+            case .manual(let urls):
+                result = try await files.match(route.track, importing: urls)
+            case .download, .installed:
+                if case .download = work.action, let missing = selection?.missing {
+                    for (index, region) in missing.enumerated() {
+                        guard current() else { return }
+                        progress = missing.count == 1 ? "Downloading \(region.name)…" :
+                            "\(region.name) · \(index + 1) of \(missing.count)"
+                        try await maps.download(region, in: workspace)
+                    }
                 }
+                progress = "Matching roads…"
+                let options = try await maps.selection(for: route.track, in: workspace)
+                guard current() else { return }
+                selection = options
+                guard !options.installed.isEmpty else { throw RoadMapCatalog.Problem.badDownload }
+                result = try await maps.match(route.track, maps: options.installed, in: workspace)
             }
-            do {
-                let result = try await files.match(route.track, importing: request.sources)
-                try Task.checkCancellation()
-                guard self.request?.id == request.id, library.isCurrentWorkspace, planner.selectedID == routeID else { return }
-                if let result {
-                    set(result)
-                } else {
-                    set(nil)
-                    notice = "No speed limit data for this route in the selected maps. Your target speed applies."
-                }
-            } catch {
-                guard !Task.isCancelled, self.request?.id == request.id else { return }
-                if (error as? CocoaError)?.code == .fileWriteOutOfSpace {
-                    notice = "Free up storage or choose fewer maps."
-                } else {
-                    notice = (error as? LocalizedError)?.errorDescription ?? "Couldn’t read the maps. Try another selection."
-                }
+            guard current() else { return }
+            if let result {
+                set(result.preservingTargets(from: route.roadLimits, length: route.track.length))
+            } else if route.roadLimits == nil {
+                set(nil, check: .noMatch)
+                notice = "No limit matched this route in the selected maps."
+            } else {
+                notice = "No new matches. Your current limits are unchanged."
             }
+        } catch {
+            guard current() else { return }
+            if (error as? CocoaError)?.code == .fileWriteOutOfSpace {
+                notice = "Free up storage and try again."
+            } else if error is URLError {
+                notice = "Download interrupted. Check your connection and try again. Completed maps are saved."
+            } else {
+                notice = (error as? LocalizedError)?.errorDescription ?? "Couldn’t read the maps. Try again."
+            }
+            if let options = try? await maps.selection(for: route.track, in: workspace), current() { selection = options }
         }
     }
 
@@ -212,9 +311,9 @@ struct RoadLimitsView: View {
         return String(format: metric ? "%.2f km" : "%.2f mi", value)
     }
 
-    private func set(_ limits: RoadSpeedProfile?) {
+    private func set(_ limits: RoadSpeedProfile?, check: PlannedRoute.MapCheck = .matched) {
         guard library.isCurrentWorkspace else { return }
-        planner.setRoadLimits(limits, routeID: routeID)
+        planner.setRoadLimits(limits, routeID: routeID, check: check)
         notice = nil
     }
 }

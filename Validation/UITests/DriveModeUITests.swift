@@ -15,8 +15,9 @@ final class DriveModeUITests: XCTestCase {
         add(attachment)
     }
 
-    private func openDrive(partial: Bool = false) {
+    private func openDrive(partial: Bool = false, imported: Bool = true) {
         app.launchArguments = ["--elsepin-ui-test", "--stop-wifi", "--tour-simple", "--drive-limit-fixture", "--guided-capture"]
+        if !imported { app.launchArguments.removeAll { $0 == "--drive-limit-fixture" } }
         if partial { app.launchArguments.append("--partial-drive-limits") }
         app.launchEnvironment["ELSEPIN_TEST_SCENARIO"] = "route-pace-steady"
         app.launch()
@@ -87,7 +88,7 @@ final class DriveModeUITests: XCTestCase {
         capture("traffic-04-disabled")
     }
 
-    private func applySavedRoadMap() {
+    private func openRoadLimits() {
         let road = app.buttons["route.roadLimits"]
         for _ in 0..<7 {
             if road.exists, road.isHittable, road.frame.maxY < app.buttons["Show route"].frame.minY { break }
@@ -96,6 +97,24 @@ final class DriveModeUITests: XCTestCase {
         }
         XCTAssertTrue(road.isHittable)
         road.tap()
+        XCTAssertTrue(app.navigationBars["Road limits"].waitForExistence(timeout: 8))
+    }
+
+    func testRouteOffersLocalStateMap() {
+        openDrive(imported: false)
+        defer { app.terminate() }
+        openRoadLimits()
+        let download = app.buttons["roadLimits.download"]
+        XCTAssertTrue(download.waitForExistence(timeout: 10))
+        if !download.isHittable { app.swipeUp() }
+        XCTAssertTrue(download.label.contains("MB"))
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'New York'")).firstMatch.exists)
+        XCTAssertFalse(app.buttons["session.stop"].exists)
+        capture("road-limits-state-download")
+    }
+
+    private func applySavedRoadMap() {
+        openRoadLimits()
         let useMap = app.buttons["roadLimits.useSaved"]
         XCTAssertTrue(useMap.waitForExistence(timeout: 6))
         useMap.tap()

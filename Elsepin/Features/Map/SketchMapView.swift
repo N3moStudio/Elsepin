@@ -12,7 +12,14 @@ struct SketchCameraRequest {
 /// same origin. No safe-area correction is applied to point or corner taps.
 struct SketchMapView: UIViewRepresentable {
     @Environment(\.scenePhase) private var scenePhase
-    enum Tool: Equatable { case points, freehand, pan, edit }
+    enum Tool: Equatable { case points, freehand, pan, edit, corners }
+    struct CornerPreview {
+        let index: Int
+        let coordinate: CLLocationCoordinate2D
+        let anchor: CGPoint
+        let distance: CLLocationDistance
+        let heading: CLLocationDirection
+    }
     enum Outline: Equatable { case route, area }
 
     var points: [RoutePoint]
@@ -29,6 +36,7 @@ struct SketchMapView: UIViewRepresentable {
     var onSelection: (Int) -> Void = { _ in }
     var onMove: (Int, CLLocationCoordinate2D) -> Void = { _, _ in }
     var onMoveEnd: (Bool) -> Void = { _ in }
+    var onCornerPreview: (CornerPreview?) -> Void = { _ in }
     var onStrokeBegan: () -> Void = {}
     var onStrokeEnded: () -> Void = {}
     var onStrokeCancelled: () -> Void = {}
@@ -53,6 +61,13 @@ struct SketchMapView: UIViewRepresentable {
         map.showsUserLocation = scenePhase == .active
         map.pointOfInterestFilter = .excludingAll
         context.coordinator.needsFirstUserFix = initialCamera == nil && initialCenter == nil && points.isEmpty
+        if tool == .corners {
+            canvas.inputSurface.isAccessibilityElement = true
+            canvas.inputSurface.accessibilityIdentifier = "area.canvas"
+            canvas.inputSurface.accessibilityLabel = "Area outline"
+            canvas.inputSurface.accessibilityHint = "Use Corner options to select a corner or enter coordinates."
+            canvas.inputSurface.accessibilityTraits = .image
+        }
         context.coordinator.installGestures(on: canvas)
         context.coordinator.cursor = canvas.drawCursor
         canvas.configureViewport = { map in
@@ -81,6 +96,9 @@ struct SketchMapView: UIViewRepresentable {
             map.setRegion(MKCoordinateRegion(center: request.center, latitudinalMeters: 1800, longitudinalMeters: 1800), animated: false)
         }
         context.coordinator.updateTool(tool)
+        if tool == .corners {
+            canvas.inputSurface.accessibilityValue = points.count == 1 ? "1 corner" : "\(points.count) corners"
+        }
         let mapType: MKMapType = mapStyleIndex == 1 ? .hybrid : mapStyleIndex == 2 ? .satellite : .standard
         if map.mapType != mapType { map.mapType = mapType }
         context.coordinator.renderReferenceAreas(referenceAreas, on: map)
@@ -134,6 +152,10 @@ struct SketchMapView: UIViewRepresentable {
             input.delaysTouchesBegan = false
             input.delaysTouchesEnded = false
             input.onPointer = { [weak self] point in self?.showPointer(point) }
+            input.canHoldCorner = { [weak self] point in
+                guard let self, let map = self.map else { return false }
+                return self.nearestIndex(point, on: map) != nil
+            }
             surface.addGestureRecognizer(input)
             self.input = input
 
@@ -181,6 +203,10 @@ struct SketchMapView: UIViewRepresentable {
             guard parent.tool != .pan else {
                 if strokeOpen { parent.onStrokeCancelled() }
                 strokeOpen = false; lastStrokePoint = nil
+                return
+            }
+            if parent.tool == .corners {
+                handleCorner(input, on: map)
                 return
             }
             if parent.tool == .edit {
@@ -235,6 +261,51 @@ struct SketchMapView: UIViewRepresentable {
                 lastStrokePoint = nil
             default: break
             }
+        }
+
+        // The draft stays unchanged during a hold. A cancelled gesture, a
+        // second finger or a release outside the map discards the preview.
+        private func handleCorner(_ input: SketchInputRecognizer, on map: MKMapView) {
+            switch input.state {
+            case .began:
+                dragIndex = nearestIndex(input.startPoint, on: map)
+                guard let index = dragIndex else { return }
+                let anchor = map.convert(parent.points[index].coordinate, toPointTo: map)
+                grabOffset = CGPoint(x: anchor.x - input.startPoint.x, y: anchor.y - input.startPoint.y)
+                parent.onSelection(index)
+                UISelectionFeedbackGenerator().selectionChanged()
+                parent.onCornerPreview(cornerPreview(input.currentPoint, on: map))
+            case .changed:
+                parent.onCornerPreview(cornerPreview(input.currentPoint, on: map))
+            case .ended:
+                if dragIndex != nil {
+                    let preview = cornerPreview(input.currentPoint, on: map)
+                    parent.onCornerPreview(nil)
+                    if let preview, hypot(input.currentPoint.x - input.startPoint.x,
+                                          input.currentPoint.y - input.startPoint.y) >= 2 {
+                        parent.onMove(preview.index, preview.coordinate)
+                    }
+                } else if let index = nearestIndex(input.startPoint, on: map) {
+                    parent.onSelection(index)
+                } else {
+                    sendPoint(input.startPoint, on: map)
+                }
+                dragIndex = nil
+            case .cancelled, .failed:
+                dragIndex = nil
+                parent.onCornerPreview(nil)
+            default: break
+            }
+        }
+
+        private func cornerPreview(_ touch: CGPoint, on map: MKMapView) -> CornerPreview? {
+            guard let dragIndex, map.bounds.contains(touch) else { return nil }
+            let anchor = CGPoint(x: touch.x + grabOffset.x, y: touch.y + grabOffset.y)
+            guard map.bounds.contains(anchor) else { return nil }
+            let coordinate = map.convert(anchor, toCoordinateFrom: map)
+            guard CLLocationCoordinate2DIsValid(coordinate) else { return nil }
+            return CornerPreview(index: dragIndex, coordinate: coordinate, anchor: anchor,
+                                 distance: map.camera.centerCoordinateDistance, heading: map.camera.heading)
         }
 
         private func nearestIndex(_ touch: CGPoint, on map: MKMapView) -> Int? {
@@ -646,6 +717,8 @@ final class SketchInputSurface: UIView {
 final class SketchInputRecognizer: UIGestureRecognizer {
     var tool = SketchMapView.Tool.points
     var onPointer: ((CGPoint?) -> Void)?
+    var canHoldCorner: ((CGPoint) -> Bool)?
+    private var cornerTimer: Timer?
     private(set) var startPoint = CGPoint.zero
     private(set) var currentPoint = CGPoint.zero
     private(set) var samples: [CGPoint] = []
@@ -663,6 +736,23 @@ final class SketchInputRecognizer: UIGestureRecognizer {
         currentPoint = startPoint
         samples = [startPoint]
         onPointer?(currentPoint)
+        if tool == .corners, canHoldCorner?(startPoint) == true {
+            let timer = Timer(timeInterval: 0.28, target: self, selector: #selector(holdCorner(_:)),
+                              userInfo: nil, repeats: false)
+            cornerTimer = timer
+            RunLoop.main.add(timer, forMode: .common)
+        }
+    }
+
+    @objc private func holdCorner(_ timer: Timer) {
+        guard timer === cornerTimer, !rejected, finger != nil, state == .possible,
+              tool == .corners, view?.window != nil else { return }
+        state = .began
+    }
+
+    private func clearHold() {
+        cornerTimer?.invalidate()
+        cornerTimer = nil
     }
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
@@ -671,7 +761,7 @@ final class SketchInputRecognizer: UIGestureRecognizer {
         samples = (event.coalescedTouches(for: finger) ?? [finger]).map { $0.location(in: view) }
         onPointer?(currentPoint)
         let distance = hypot(currentPoint.x - startPoint.x, currentPoint.y - startPoint.y)
-        if tool == .points {
+        if tool == .points || (tool == .corners && state == .possible) {
             if distance > 8 { rejectSequence() }
         } else if state == .possible {
             if distance >= 3 { state = .began }
@@ -679,6 +769,7 @@ final class SketchInputRecognizer: UIGestureRecognizer {
     }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
+        clearHold()
         onPointer?(nil)
         guard !rejected, let finger, touches.contains(finger) else { return }
         currentPoint = finger.location(in: view)
@@ -688,6 +779,7 @@ final class SketchInputRecognizer: UIGestureRecognizer {
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) { rejectSequence() }
 
     override func reset() {
+        clearHold()
         super.reset()
         onPointer?(nil)
         finger = nil
@@ -696,6 +788,7 @@ final class SketchInputRecognizer: UIGestureRecognizer {
     }
 
     private func rejectSequence() {
+        clearHold()
         onPointer?(nil)
         rejected = true
         state = state == .began || state == .changed ? .cancelled : .failed

@@ -1,28 +1,44 @@
 import Foundation
 
-/// Drawing's Undo still removes the last corner, including a previously saved
-/// corner. Redo belongs only to this editor draft and is cleared by a new edit.
+/// Draft-only snapshots. A corner drag previews on the map and commits once on
+/// release, so Undo restores the outline rather than removing a different point.
 struct AreaCornerHistory {
     private(set) var points: [RoutePoint]
-    private var removed: [RoutePoint] = []
-    var canUndo: Bool { !points.isEmpty }
-    var canRedo: Bool { !removed.isEmpty }
+    private var past: [[RoutePoint]] = []
+    private var future: [[RoutePoint]] = []
+    private var canUndoSavedCorners = true
+    var canUndo: Bool { !past.isEmpty || (canUndoSavedCorners && !points.isEmpty) }
+    var canRedo: Bool { !future.isEmpty }
 
     init(_ points: [RoutePoint]) { self.points = points }
 
-    mutating func replace(_ points: [RoutePoint]) {
-        guard points != self.points else { return }
-        self.points = points
-        removed = []
+    mutating func replace(_ next: [RoutePoint]) {
+        guard next != points, next.count <= 200, next.allSatisfy(\.isValid) else { return }
+        rememberCurrent()
+        points = next
+        future.removeAll()
     }
 
     mutating func undo() {
-        guard let point = points.popLast() else { return }
-        removed.append(point)
+        guard canUndo else { return }
+        future.append(points)
+        // Preserve the existing ability to undo a saved outline one corner at
+        // a time, only once we are back at the original draft.
+        if let previous = past.popLast() { points = previous }
+        else { points.removeLast() }
     }
 
     mutating func redo() {
-        guard let point = removed.popLast() else { return }
-        points.append(point)
+        guard let next = future.popLast() else { return }
+        rememberCurrent()
+        points = next
+    }
+
+    private mutating func rememberCurrent() {
+        past.append(points)
+        if past.count > 200 {
+            past.removeFirst()
+            canUndoSavedCorners = false
+        }
     }
 }

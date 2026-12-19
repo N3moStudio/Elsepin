@@ -29,6 +29,16 @@ final class SessionSafetyUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [wait], timeout: timeout), .completed, element.description)
     }
 
+    private func revealSettingsRow(_ row: XCUIElement) {
+        let list = app.collectionViews.firstMatch
+        XCTAssertTrue(list.waitForExistence(timeout: 5))
+        for _ in 0..<5 {
+            if row.exists && row.isHittable { break }
+            list.swipeUp()
+        }
+        ready(row)
+    }
+
     private func capture(_ name: String) {
         Thread.sleep(forTimeInterval: 0.7)
         let shot = XCTAttachment(data: app.screenshot().pngRepresentation, uniformTypeIdentifier: "public.png")
@@ -91,7 +101,7 @@ final class SessionSafetyUITests: XCTestCase {
         ready(app.tabBars.buttons["Settings"])
         app.tabBars.buttons["Settings"].tap()
         let replay = app.buttons["settings.replayTour"]
-        ready(replay)
+        revealSettingsRow(replay)
         replay.tap()
         ready(app.buttons["tour.skip"])
         app.buttons["tour.skip"].tap()
@@ -155,18 +165,20 @@ final class SessionSafetyUITests: XCTestCase {
         }
         ready(limits)
         capture("settings-safety-directory")
-        // NavigationLink may be exposed as a cell, a link or its text by iOS.
-        let notice = app.descendants(matching: .any)
-            .matching(NSPredicate(format: "label CONTAINS[c] %@", "Safety notice")).firstMatch
-        if notice.waitForExistence(timeout: 4), notice.isHittable {
-            notice.tap()
-        } else {
-            // The visible notice is the middle row between these two controls.
-            let replay = app.buttons["settings.replayTour"]
-            ready(replay)
-            let point = CGPoint(x: limits.frame.midX, y: (limits.frame.maxY + replay.frame.minY) / 2)
-            app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: point.x, dy: point.y)).tap()
-        }
+        limits.tap()
+        XCTAssertTrue(app.navigationBars["Session safety"].waitForExistence(timeout: 5))
+        let rows = app.descendants(matching: .any)
+        let recovery = rows["safety.recovery"].firstMatch
+        revealSettingsRow(recovery)
+        capture("settings-safety-recovery")
+        recovery.tap()
+        let trip = app.navigationBars["Trip recovery"]
+        XCTAssertTrue(trip.waitForExistence(timeout: 5))
+        trip.buttons.firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["Session safety"].waitForExistence(timeout: 5))
+        let notice = rows["safety.notice"].firstMatch
+        revealSettingsRow(notice)
+        notice.tap()
         ready(app.staticTexts["safety.title"])
         XCTAssertFalse(app.buttons["safety.acknowledge"].exists)
         XCTAssertFalse(app.buttons["safety.continue"].exists)

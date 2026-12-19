@@ -217,7 +217,7 @@ struct RoutePracticeSheet: View {
                 .elsepinSupportingText(.footnote)
             if currentMode == .drive || route.roadLimits != nil {
                 HStack {
-                    Text(route.roadLimits?.summary(length: length) ?? "No road limit data")
+                    Text(route.roadLimits?.summary(length: length) ?? "Using target speed")
                     Spacer()
                     Text(limitText)
                 }.font(.caption).foregroundStyle(.secondary)

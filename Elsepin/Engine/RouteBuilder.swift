@@ -59,6 +59,17 @@ struct PlannedRoute: Identifiable {
     let geometry = PlannedRouteGeometry()
     let timingCache = RouteTimingCache()
     // Bound to this preview's exact geometry. Rebuilding a road requires a fresh match.
+    // This state belongs to the draft geometry. Never carry an unchecked
+    // result or a transient download failure into a different trip.
+    enum MapCheck: String {
+        case unchecked = "Check maps"
+        case off = "Off"
+        case noMatch = "No match"
+        case retry = "Try again"
+        case partial = "More maps available"
+        case matched = "Checked"
+    }
+    var mapCheck: MapCheck = .unchecked
     var roadLimits: RoadSpeedProfile? {
         didSet { if roadLimits?.zones.isEmpty != false { manualDrive = nil } }
     }
@@ -114,6 +125,12 @@ struct PlannedRoute: Identifiable {
     func supports(_ mode: TravelMode) -> Bool {
         if !travelSections.isEmpty { return RouteTravelSection.valid(travelSections, length: track.length) }
         return source.supports(mode) || storedMode == mode
+    }
+    var cyclingWarning: String? {
+        if let warning = source.cyclingWarning { return warning }
+        // A Drive + E-bike itinerary can still contain a walking fallback.
+        guard pathSpans.contains(where: { $0.source.cyclingWarning != nil }) else { return nil }
+        return RoutePathSource.mixedCyclingWalking.cyclingWarning
     }
     func pathFamily(to stopID: UUID) -> String {
         guard let range = RouteLegEditing.range(to: stopID, stops: stops, length: track.length) else {
@@ -254,6 +271,16 @@ private struct ProjectedRouteLines: Sendable {
     }
 }
 
+extension MKRoute {
+    var cyclingPathSource: RoutePathSource? {
+        RouteDirectionsPolicy.cyclingSource(
+            reported: transportType,
+            movingSteps: steps.compactMap { $0.distance > 0 ? $0.transportType : nil },
+            cycling: .cycling, walking: .walking, unspecified: .any
+        )
+    }
+}
+
 enum RouteBuilder {
     /// Request each leg in order. Never replace a failed leg with a straight line.
     static func itinerary(from start: RoutePlace, to end: RoutePlace, via stops: [TripWaypoint],
@@ -337,11 +364,9 @@ enum RouteBuilder {
         mode: TravelMode,
         preferWalkingPaths: Bool = false
     ) async throws -> [PlannedRoute] {
-        let cyclingAvailable: Bool
-        if #available(iOS 26, *) { cyclingAvailable = true } else { cyclingAvailable = false }
         do {
             return try await RouteDirectionsPolicy.calculate(mode: mode, preferWalkingPaths: preferWalkingPaths,
-                cyclingAvailable: cyclingAvailable, isMissingPath: { error in
+                isMissingPath: { error in
                     let nsError = error as NSError
                     return error is MissingRoute || (nsError.domain == MKErrorDomain && nsError.code == MKError.Code.directionsNotFound.rawValue)
                 }, request: { network, source in
@@ -361,16 +386,15 @@ enum RouteBuilder {
     }
 
     private static func requestRoutes(from start: RoutePlace, to end: RoutePlace,
-                                      network: RouteNetwork, source: RoutePathSource) async throws -> [PlannedRoute] {
+                                      network: RouteNetwork, source requestedSource: RoutePathSource) async throws -> [PlannedRoute] {
         guard CLLocationCoordinate2DIsValid(start.coordinate), CLLocationCoordinate2DIsValid(end.coordinate) else { throw MissingRoute() }
         let request = MKDirections.Request()
         request.source = MKMapItem(placemark: MKPlacemark(coordinate: start.coordinate))
         request.destination = MKMapItem(placemark: MKPlacemark(coordinate: end.coordinate))
         switch network {
         case .walking: request.transportType = .walking
-        case .cycling:
-            if #available(iOS 26, *) { request.transportType = .cycling }
-            else { throw MissingRoute() }
+        // MapKit declares cycling available from iOS 14, before our iOS 18 minimum.
+        case .cycling: request.transportType = .cycling
         case .driving: request.transportType = .automobile
         }
         request.requestsAlternateRoutes = true
@@ -378,14 +402,33 @@ enum RouteBuilder {
 
         DeveloperLogStore.shared.record("directions_request_started", ["network": network.title])
         let directions = await RouteDirectionsRequest(request)
-        let response = try await directions.calculate()
+        let response: MKDirections.Response
+        do {
+            response = try await directions.calculate()
+        } catch {
+            DeveloperLogStore.shared.record("directions_request_failed", ["network": network.title,
+                "domain": (error as NSError).domain, "code": String((error as NSError).code)])
+            throw error
+        }
         try Task.checkCancellation()
-        DeveloperLogStore.shared.record("directions_response_received", ["network": network.title, "routes": String(response.routes.count)])
-        let matches = response.routes.filter { $0.transportType == request.transportType }
-        guard !matches.isEmpty else { throw MissingRoute() }
-        let plans = matches.prefix(3).enumerated().compactMap { alternative, route -> PlannedRoute? in
+        DeveloperLogStore.shared.record("directions_response_received", ["network": network.title,
+            "routes": String(response.routes.count),
+            "transport_types": response.routes.map { String($0.transportType.rawValue) }.joined(separator: ",")])
+        var plans: [PlannedRoute] = []
+        var matched = 0
+        for (alternative, route) in response.routes.enumerated() {
+            try Task.checkCancellation()
+            let source: RoutePathSource
+            if network == .cycling {
+                guard let bikePath = route.cyclingPathSource else { continue }
+                source = bikePath
+            } else {
+                guard route.transportType == request.transportType else { continue }
+                source = requestedSource
+            }
+            matched += 1
             let coordinates = sample(polyline: route.polyline, every: 12)
-            guard let track = RouteTrack(coordinates.map(RoutePoint.init)) else { return nil }
+            guard let track = RouteTrack(coordinates.map(RoutePoint.init)) else { continue }
             let metres = track.length
             let steps = route.steps
             let stepTotal = steps.reduce(0.0) { $0 + max(0, $1.distance) }
@@ -427,12 +470,14 @@ enum RouteBuilder {
                                 appleTravelTime: route.expectedTravelTime > 0 ? route.expectedTravelTime : nil,
                                 instructions: instructions, calculatedAt: Date())
             DeveloperLogStore.shared.record("directions_anchor_route",
-                ["route_alternative": String(alternative), "route": plan.id.uuidString])
-            return plan
+                ["route_alternative": String(alternative), "route": plan.id.uuidString, "source": source.title])
+            plans.append(plan)
+            if plans.count == 3 { break }
         }
-        guard !plans.isEmpty else { throw MissingRoute() }
         DeveloperLogStore.shared.record("directions_paths_decoded", ["network": network.title,
+            "matching_transport": String(matched),
             "routes": String(plans.count), "points": String(plans.reduce(0) { $0 + $1.coordinates.count })])
+        guard !plans.isEmpty else { throw MissingRoute() }
         return plans
     }
 

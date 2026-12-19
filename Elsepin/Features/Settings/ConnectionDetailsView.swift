@@ -39,7 +39,6 @@ struct ExperimentalFeaturesView: View {
                     "Find My checks Devices only. They do not check the People tab."
                 ])
             }.elsepinSettingsRows()
-            AppResetSection()
         }.elsepinSettingsScreen().loggedNavigationTitle("Advanced & experimental").navigationBarTitleDisplayMode(.inline)
     }
     private func experiment(_ title: String, detail: String, icon: String) -> some View {

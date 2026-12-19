@@ -27,6 +27,7 @@ struct PrivacySettingsView: View {
             appPrivacy
             recentHistory
             savedLibrary
+            AppResetSection()
         }
         .elsepinSettingsScreen()
         .loggedNavigationTitle(SettingsDestination.privacy.title)
@@ -91,6 +92,8 @@ struct PrivacySettingsView: View {
                 Picker("Delete recents", selection: $preferences.recentHistoryRetention) {
                     ForEach(RecentHistoryRetention.allCases) { option in Text(option.title).tag(option) }
                 }
+                NavigationLink("Trip history") { CompletedTripHistoryView() }
+                    .accessibilityIdentifier("privacy.tripHistory")
             }
             Button("Clear recent pins & routes", role: .destructive) { deletion = .recents }
                 .disabled(historyError == nil && !hasStoredSummaries && session.recents.isEmpty &&
@@ -104,7 +107,7 @@ struct PrivacySettingsView: View {
                 "Choosing a time limit also clears old entries that have no date.",
                 "Elsepin has no account or analytics. Apple Maps uses Apple services for maps, search and routes.",
                 "Reviewing a short Google Maps link contacts Google to expand it. Full directions links are read locally. Place searches and route planning use Apple Maps.",
-                "Road limits are matched on this phone. Only the imported map is cached. You can remove it in Road limits."
+                "Downloading a road map tells GitHub which state you requested. Your route stays on this phone for matching. Remove maps in Road limits."
             ])
         } header: {
             Text("Recent history")

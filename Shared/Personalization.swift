@@ -60,21 +60,21 @@ enum SettingsDestination: String, CaseIterable, Identifiable {
     }
     private var aliases: String {
         switch self {
-        case .sessionSafety: return "auto stop limit check in reminders timeout"
-        case .safetyNotice: return "emergency 911 terms of service agreement risks"
+        case .sessionSafety: return "auto stop auto-stop limits check in check-in reminders timeout"
+        case .safetyNotice: return "session emergency 911 terms of service agreement risks guidance"
         case .tutorial: return "tour spotlight map guide onboarding help"
         case .minimizeMap: return "minimal hide display map layout controls quiet presets"
         case .updates: return "check force manual software update updates latest release version download"
-        case .connection: return "wifi wi-fi vpn localdevvpn pair pairing tunnel retry reconnect connection lost check clear"
+        case .connection: return "wifi wi-fi vpn wireguard localdevvpn pair pairing tunnel retry reconnect connection lost check clear doctor setup checklist"
         case .appearance: return "text size interface layout scale spacing density smaller larger typography material frosted solid opaque transparency liquid glass panel theme light dark system style glacier afterhours porcelain ion ember bloom blueprint titanium prism jumpgate switchpath icon icons logo tinted"
         case .activity: return "lock screen lockscreen dynamic island hide location progress timer"
         case .notifications: return "alert alerts warning warnings reminders sound"
-        case .privacy: return "face id passcode app switcher contents recent locations trip history completed retention"
+        case .privacy: return "face id passcode app switcher contents recent locations trip history completed retention reset restore defaults wipe erase delete data"
         case .speeds: return "walk walking run running bike bicycle ebike e-bike car driving mph km/h kmh kilometers miles units speed"
         case .shortcuts: return "bottom menu buttons controls"
         case .widgets: return "home screen shortcuts favorite favorites saved places routes my widgets repair tile layouts"
-        case .recovery: return "recover restore interrupted route session trip"
-        case .experimental: return "dev mode demo dataset testing find my life360 life 360 companion computer checks verification reset restore defaults wipe erase data pairing setup"
+        case .recovery: return "recover restore interrupted route session safety guidance trip"
+        case .experimental: return "dev mode demo dataset testing find my life360 life 360 companion computer checks verification"
         case .remoteFindMy: return "remote find my experimental apple icloud cloud helper server login findmy life360 cron uptime"
         case .report: return "bug bugs issue issues feedback diagnostics"
         case .diagnostics: return "developer dev log logs timeline recording diagnostics export"
@@ -99,7 +99,7 @@ enum SettingsDestination: String, CaseIterable, Identifiable {
 /// Direct controls stay usable in the search results, with no detail screen.
 enum MovementSettingSearch {
     static func undo(_ query: String) -> Bool {
-        SettingsDestination.matches(query, in: "Map movement teleport undo return window timer time duration seconds")
+        SettingsDestination.matches(query, in: "Session safety recovery guidance teleport undo return window timer time duration seconds")
     }
     static func power(_ query: String) -> Bool {
         SettingsDestination.matches(query, in: "Map movement low power mode battery energy saver saving")

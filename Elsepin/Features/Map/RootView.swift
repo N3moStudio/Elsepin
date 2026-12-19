@@ -66,7 +66,9 @@ struct RootView: View {
             if tour?.destination != nil && tab != .settings { tour = nil }
         }
         .onChange(of: session.hasSession) { _, active in if active { tour = nil } }
-        .onReceive(NotificationCenter.default.publisher(for: .elsepinImportGPX), perform: importGPX)
+        .onReceive(NotificationCenter.default.publisher(for: .elsepinImportGPX)) { note in
+            if let url = note.object as? URL { importGPX(url) }
+        }
         .sheet(isPresented: $gpxImport.isPresented, onDismiss: {
             gpxImport.cancel()
             guard let selection = pendingGPX else { return }
@@ -164,9 +166,8 @@ struct RootView: View {
         }
     }
 
-    private func importGPX(_ note: Notification) {
-        guard !reset.isResetting else { return }
-        guard let url = note.object as? URL else { return }
+    private func importGPX(_ url: URL) {
+        guard !reset.isResetting, tripLibrary.isCurrentWorkspace, privacy.canOpenContent else { return }
         guard session.journey == nil, !session.isBusy, !planner.isDrawing, !planner.isPresented else {
             session.lastError = "Close the current editor and end any moving route before importing a GPX file."
             return
@@ -224,7 +225,7 @@ struct RootView: View {
             }
             Tab("Library", systemImage: "square.stack.fill", value: RootTab.library) {
                 PlacesView(isRoot: true, onTrip: openSavedTrip, onPlace: openSavedPin,
-                           onCreateRoute: createRoute)
+                           onCreateRoute: createRoute, onImportGPX: importGPX)
                     .modifier(ElsepinTabBarSurface())
             }
             Tab("Settings", systemImage: "gearshape.fill", value: RootTab.settings) {
@@ -822,8 +823,7 @@ struct BottomControlsView: View {
     }
 
     private func journeyDetails(route: PlannedRoute, trip: JourneyProgress, status: String, remaining: String, showTarget: Bool) -> some View {
-        // The destination stays visible while the route is active, even between
-        // turn instructions. The compact label keeps one line and opens details.
+        // Keep the summary passive. Route details is in the actions menu.
         let simple = preferences.mapInterface.isSimple
         let interrupted = session.restoredRouteAwaitingConnection
         let summaryOnly = simple || routeDetailsCollapsed || interrupted
@@ -835,21 +835,12 @@ struct BottomControlsView: View {
                 if showsDestination || !typeSize.isAccessibilitySize {
                     VStack(alignment: .leading, spacing: 2 + (typeSize.isAccessibilitySize ? 0 : scale.extraTextSpacing)) {
                         if showsDestination {
-                            // Compact name labels use one line and a tail ellipsis.
-                            // Tapping opens the full details without a route command.
-                            Button { planner.isPresented = true } label: {
-                                Text(route.destination.name).elsepinTitle(.headline, fallbackWeight: .semibold)
-                                    .lineLimit(1)
-                                    .truncationMode(.tail)
-                                    .multilineTextAlignment(.leading)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                            .disabled(!controlsEnabled || scenePhase != .active)
-                            .accessibilityLabel(route.destination.name)
-                            .accessibilityHint("Opens the full destination name and route details")
-                            .accessibilityIdentifier("route.destinationName")
+                            Text(route.destination.name).elsepinTitle(.headline, fallbackWeight: .semibold)
+                                .lineLimit(1)
+                                .truncationMode(.tail)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .accessibilityLabel(route.destination.name)
+                                .accessibilityIdentifier("route.destinationName")
                         }
                         if !typeSize.isAccessibilitySize {
                             HStack(spacing: 6) {
@@ -937,8 +928,10 @@ struct BottomControlsView: View {
                 Text("Next: \(next.name)").font(.caption).foregroundStyle(.secondary)
                     .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
             }
-            if let note = route.source.playbackNote(mode: session.travelMode) {
-                Text(note).font(.caption).foregroundStyle(ElsepinTheme.statusWarn)
+            let path = route.pathSpans.first { $0.endMetres > trip.travelledMetres }?.source ?? route.source
+            if let note = path.trayNote(mode: session.travelMode) {
+                Text(note).font(.caption).foregroundStyle(.secondary)
+                    .accessibilityHint(path.cyclingWarning ?? "")
             }
             if !interrupted {
                 RouteExtrasControls(showStopSummary: trip.state != .waiting || session.effectivePhase != .active)
@@ -1436,6 +1429,10 @@ private struct PreparedRouteControls: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
+            if let warning = prepared.route.cyclingWarning {
+                Text(warning).font(.caption).foregroundStyle(ElsepinTheme.statusWarn)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             HStack(spacing: 10) {
                 Button {
                     var linked = prepared

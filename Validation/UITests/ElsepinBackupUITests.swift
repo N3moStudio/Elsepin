@@ -267,6 +267,37 @@ final class ElsepinBackupUITests: XCTestCase {
             "Import selected changes", "backup.review.apply")).firstMatch
     }
 
+    func testDownloadedGPXOpensFromLibraryWithoutStarting() {
+        launchNativeGPX("home-solid-gpx-malformed")
+        let filename = exportValidationFixture(named: "QA-GPX-small.gpx")
+        app.tabBars.buttons["Library"].tap()
+        let routes = app.buttons["library.category.routes"]
+        XCTAssertTrue(routes.waitForExistence(timeout: 10))
+        routes.tap()
+        let choose = app.buttons["library.importGPX"]
+        XCTAssertTrue(choose.waitForExistence(timeout: 10))
+        capture("library-import-gpx")
+        choose.tap()
+        let apply = app.buttons["gpx.apply"]
+        selectFile(named: filename, captureName: "library-gpx-files", until: apply)
+        XCTAssertTrue(app.staticTexts["64 points"].exists)
+        XCTAssertFalse(gpxPlanner.exists)
+        apply.tap()
+        XCTAssertTrue(gpxPlanner.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Show route"].isEnabled)
+        XCTAssertFalse(app.buttons["session.stop"].exists)
+        visible(app.buttons["Save route"]).tap()
+        let save = app.alerts["Save trip"]
+        XCTAssertTrue(save.waitForExistence(timeout: 10))
+        XCTAssertEqual(save.textFields.firstMatch.value as? String, "QA small source")
+        save.buttons["Save"].tap()
+        XCTAssertTrue(app.buttons["Save changes"].waitForExistence(timeout: 10))
+        closeGPXPlanner()
+        openGPXLibraryRoute(named: "QA small source", subtitle: "GPX")
+        XCTAssertTrue(app.buttons["Show route"].isEnabled)
+        XCTAssertFalse(app.buttons["session.stop"].exists)
+    }
+
     func testGPXExportAndImportThroughNativeFiles() throws {
         let exportedName = "Harbor switchback"
         launchNativeGPX("home-solid-gpx-round-trip")
@@ -649,14 +680,14 @@ final class ElsepinBackupUITests: XCTestCase {
             return button
         }
 
+        visible(app.buttons["Privacy & history"]).tap()
+        XCTAssertTrue(app.navigationBars["Privacy & history"].waitForExistence(timeout: 10))
+        _ = bottomControl("Wipe everything…")
+        app.navigationBars.buttons.firstMatch.tap()
+
         bottomControl("About Elsepin").tap()
         XCTAssertTrue(app.navigationBars["About Elsepin"].waitForExistence(timeout: 10))
         _ = bottomControl("Licenses & acknowledgments")
-        app.navigationBars.buttons.firstMatch.tap()
-
-        bottomControl("Advanced & experimental").tap()
-        XCTAssertTrue(app.navigationBars["Advanced & experimental"].waitForExistence(timeout: 10))
-        _ = bottomControl("Wipe everything…")
         app.navigationBars.buttons.firstMatch.tap()
 
         app.swipeDown()

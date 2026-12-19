@@ -155,9 +155,11 @@ final class ScheduleUITests: XCTestCase {
         XCTAssertEqual(edits.count, 2)
         capture("schedule-manage")
         tap(app.buttons["routeReminder.done"])
-        let all = app.buttons["library.reminders"]
-        XCTAssertTrue(all.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.navigationBars["Library"].waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["All reminders"].exists)
         capture("schedule-02-library")
+        manage()
+        let all = app.buttons["routeReminder.all"]
         tap(all)
         XCTAssertTrue(app.navigationBars["All reminders"].waitForExistence(timeout: 10))
         XCTAssertEqual(edits.count, 2)
