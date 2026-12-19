@@ -197,6 +197,7 @@ struct RouteReminderList: View {
 
 /// A draft stays local to this sheet until the user saves.
 private struct RouteReminderEditor: View {
+    @Environment(\.openURL) private var openURL
     let trip: SavedTrip
     let existing: RouteReminder?
     @Environment(\.dismiss) private var dismiss
@@ -345,6 +346,18 @@ private struct RouteReminderEditor: View {
         }
     }
 
+    private func save(_ value: RouteReminder, enabled: Bool) {
+        guard !saving else { return }
+        var draft = value
+        draft.isEnabled = enabled
+        saving = true
+        Task { @MainActor in
+            message = await reminders.save(draft, for: trip, in: library)
+            saving = false
+            if message == nil { dismiss() }
+        }
+    }
+
     private func saveBar(now: Date) -> some View {
         let reminder = proposal(now: now)
         return VStack(spacing: 8) {
@@ -357,15 +370,22 @@ private struct RouteReminderEditor: View {
                     Text(message).font(.footnote).foregroundStyle(ElsepinTheme.statusWarn)
                 }
             }
+            let rejected = message != nil && reminders.rejectedReminderID == reminderID
+            if rejected && !reminders.denied {
+                Button("Open notification settings", systemImage: "bell") {
+                    if let url = URL(string: UIApplication.openNotificationSettingsURLString) { openURL(url) }
+                }.frame(minHeight: 44)
+            }
+            if (rejected || reminders.denied), existing == nil, let reminder {
+                Button("Save with alerts off") { save(reminder, enabled: false) }
+                    .frame(minHeight: 44)
+                    .disabled(saving || !library.isReady)
+                    .accessibilityHint("Keeps this time in Manage reminders. You can turn on its alert later.")
+                    .accessibilityIdentifier("routeReminder.savePaused")
+            }
             Button {
-                guard !saving, var reminder else { return }
-                reminder.isEnabled = existing?.isEnabled ?? true
-                saving = true
-                Task { @MainActor in
-                    message = await reminders.save(reminder, for: trip, in: library)
-                    saving = false
-                    if message == nil { dismiss() }
-                }
+                guard let reminder else { return }
+                save(reminder, enabled: existing?.isEnabled ?? true)
             } label: {
                 if saving {
                     ProgressView().frame(maxWidth: .infinity)
@@ -374,7 +394,7 @@ private struct RouteReminderEditor: View {
                 }
             }
             .buttonStyle(ElsepinActionStyle())
-            .disabled(saving || reminders.denied || !library.isReady || reminder == nil)
+            .disabled(saving || (reminders.denied && existing?.isEnabled != false) || !library.isReady || reminder == nil)
             .accessibilityIdentifier("routeReminder.save")
         }.padding(.horizontal, 20).padding(.vertical, 10).background(.bar)
     }

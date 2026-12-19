@@ -935,6 +935,14 @@ struct RoutePlannerSheet: View {
                     .buttonStyle(.bordered)
                     .accessibilityHint("Turns off the walking path preference for this and future bike trips.")
                     .accessibilityIdentifier("route.useCycling")
+                } else if displayMode.routeNetwork == .cycling, !planner.isLoading, !planner.usesStoredPath,
+                          planner.editableWaypoints.isEmpty, !planner.hasSectionSettings, planner.draftNextRoute == nil,
+                          planner.cyclingUnavailable || route?.source == .walkingForCycling(fallback: true) {
+                    Button("Import bike GPX", systemImage: "square.and.arrow.down") { showImporter = true }
+                        .font(.subheadline.weight(.semibold)).frame(minHeight: 44)
+                        .buttonStyle(.bordered)
+                        .accessibilityHint("Review a saved bike track before replacing this preview. Keeps your riding speed.")
+                        .accessibilityIdentifier("route.importBikeGPX")
                 }
                 if !readiness.offersDirections {
                     Button(action: showRoute) {

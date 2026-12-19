@@ -72,6 +72,35 @@ final class ScheduleUITests: XCTestCase {
         XCTAssertTrue(app.buttons["routeReminder.save"].waitForNonExistence(timeout: 12))
     }
 
+    func testReminderIsActiveOrExplicitlySavedWithAlertsOff() {
+        launch()
+        tap(app.tabBars.buttons["Library"])
+        manage()
+        addReminder()
+        tap(app.buttons["routeReminder.preset.60"])
+        let paused = app.buttons["routeReminder.savePaused"]
+        let submit = app.buttons["routeReminder.save"]
+        if submit.isEnabled { tap(submit) }
+        let edit = app.buttons["routeReminder.edit"].firstMatch
+        let off = paused.waitForExistence(timeout: 10)
+        if off {
+            capture("reminder-alert-blocked")
+            tap(paused)
+        }
+        XCTAssertTrue(edit.waitForExistence(timeout: 12))
+        let toggle = app.switches["routeReminder.toggle"].firstMatch
+        XCTAssertTrue(toggle.waitForExistence(timeout: 8))
+        XCTAssertEqual(toggle.value as? String, off ? "0" : "1")
+        print("REMINDER_STATUS " + (off ? "saved with alerts off" : "scheduled"))
+        capture("reminder-list-after-save")
+        tap(app.buttons["routeReminder.done"])
+        manage()
+        XCTAssertTrue(edit.waitForExistence(timeout: 10))
+        XCTAssertEqual(toggle.value as? String, off ? "0" : "1")
+        tap(edit)
+        deleteInEditor()
+    }
+
     func testArriveByRestoresTimingAndKeepsManualStart() {
         launch()
         tap(app.tabBars.buttons["Library"])

@@ -10,6 +10,7 @@ final class RouteReminderStore: ObservableObject {
     @Published private var items: [UUID: RouteReminder] = [:]
     @Published private(set) var permission: UNAuthorizationStatus = .notDetermined
     @Published private(set) var saving: UUID?
+    private(set) var rejectedReminderID: UUID?
     private let center = UNUserNotificationCenter.current()
     private let pausedKey = "elsepin.route.reminders.paused.v1"
     private let metadataKey = "routeReminder.v1"
@@ -103,6 +104,7 @@ final class RouteReminderStore: ObservableObject {
             !invalidated && workspace.id == nil && workspace.generation == AppDataWorkspace.shared.context.generation
                 && library.isReady && reminder.routeID == trip.id && library.trips.contains(trip)
         }
+        rejectedReminderID = nil
         invalidated = false
         let changed = "The route changed. Reopen it to set a reminder."
         guard current() else { return changed }
@@ -165,8 +167,15 @@ final class RouteReminderStore: ObservableObject {
             update(reminder, in: workspace)
             return nil
         } catch {
-            #if targetEnvironment(simulator)
+            guard current() else { return changed }
             let reason = error as NSError
+            // Some systems report authorization granted but reject the write.
+            // Do not invent a successful alert or discard the user's timing.
+            if reason.domain == UNErrorDomain && (reason.code == 2003 || reason.code == UNError.Code.notificationsNotAllowed.rawValue) {
+                rejectedReminderID = reminder.id
+                return "iOS didn’t allow the alert. Check notification settings and try again."
+            }
+            #if targetEnvironment(simulator)
             #if ELSEPIN_UI_TESTING
             return "Reminder \(operation) failed (\(reason.domain) \(reason.code)). \(reason.localizedDescription)"
             #else
