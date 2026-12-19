@@ -95,6 +95,15 @@ struct RoadSpeedProfile: Codable, Equatable, Sendable {
         (0...zones.count).compactMap { gap(before: $0, length: length) }
     }
 
+    /// Adjacent recorded values are context for the editor only. In particular
+    /// agreement across an intersection does not turn a gap into a match.
+    func borderingLimits(for span: Span, length: Double) -> (before: Double, after: Double)? {
+        guard span.end - span.start <= 250,
+              gap(before: firstIndex(after: span.start), length: length) == span,
+              let before = limit(at: span.start.nextDown), let after = limit(at: span.end) else { return nil }
+        return (before, after)
+    }
+
     func settingStretchMPH(_ mph: Double?, for stretch: Span, length: Double) -> Self? {
         let index = firstIndex(after: stretch.start)
         guard gap(before: index, length: length) == stretch,

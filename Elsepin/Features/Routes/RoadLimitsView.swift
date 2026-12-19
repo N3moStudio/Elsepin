@@ -431,6 +431,13 @@ private struct StretchEditor: View {
                         .frame(height: 276)
                         .clipShape(RoundedRectangle(cornerRadius: 18))
                         .accessibilityLabel("Selected stretch, \(stretch.distanceRange(unit)) from start")
+                    if let adjacent = profile.borderingLimits(for: stretch, length: route.track.length) {
+                        let before = unit.formatted(mph: SpeedConversion.mph(metresPerSecond: adjacent.before))
+                        let after = unit.formatted(mph: SpeedConversion.mph(metresPerSecond: adjacent.after))
+                        Text("Mapped before · \(before)   After · \(after)")
+                            .elsepinSupportingText(.footnote)
+                            .accessibilityIdentifier("roadLimits.borders")
+                    }
                     ElsepinSettingsCard {
                         VStack(alignment: .leading, spacing: 6) {
                             TargetSpeedControl(mph: Binding(get: { mph ?? fallback }, set: { mph = $0 }), mode: .drive)

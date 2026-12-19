@@ -237,6 +237,7 @@ jobs:
           UI_TEST: ${{ inputs.ui_test }}
           SIMULATOR_SUITE: ${{ matrix.suite }}
           TEST_RUNNER_ELSEPIN_HOME_WIDGET: ${{ (inputs.ui_test == 'ElsepinFlowUITests/testWidgetFromHomeScreenGallery' || inputs.ui_test == 'ElsepinFlowUITests/testMyWidgetFromHomeScreenGallery') && '1' || '' }}
+          TEST_RUNNER_ELSEPIN_LIVE_MAP: ${{ contains(inputs.ui_test, 'DriveModeUITests/testLiveStateMapDownloadAndReopen') && '1' || '' }}
           TEST_RUNNER_ELSEPIN_REAL_UNINSTALL: ${{ inputs.ui_focus == 'phone-legal' && '1' || '' }}
         run: |
           set -o pipefail
@@ -552,6 +553,7 @@ jobs:
         if: inputs.ui_focus == 'phone-legal'
         shell: bash
         env:
+          TEST_RUNNER_ELSEPIN_LIVE_MAP: ${{ contains(inputs.ui_test, 'DriveModeUITests/testLiveStateMapDownloadAndReopen') && '1' || '' }}
           TEST_RUNNER_ELSEPIN_REAL_UNINSTALL: '1'
         run: |
           set -euo pipefail

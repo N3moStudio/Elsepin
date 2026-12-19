@@ -156,13 +156,21 @@ struct PinMagnifier: View {
             .mapStyle(style).mapControlVisibility(.hidden)
             .frame(width: 132, height: 132)
             .overlay {
-                ZStack {
-                    Circle().stroke(.white, lineWidth: 5).frame(width: 12, height: 12)
-                    Image(systemName: "plus").font(.system(size: 24, weight: .medium)).foregroundStyle(.black)
+                // Four crisp arms leave the selected coordinate visible.
+                Path { path in
+                    path.move(to: CGPoint(x: 1, y: 9))
+                    path.addLine(to: CGPoint(x: 6, y: 9))
+                    path.move(to: CGPoint(x: 12, y: 9))
+                    path.addLine(to: CGPoint(x: 17, y: 9))
+                    path.move(to: CGPoint(x: 9, y: 1))
+                    path.addLine(to: CGPoint(x: 9, y: 6))
+                    path.move(to: CGPoint(x: 9, y: 12))
+                    path.addLine(to: CGPoint(x: 9, y: 17))
                 }
+                .stroke(.black, style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                .frame(width: 18, height: 18)
             }
             .clipShape(Circle())
-            .overlay(Circle().stroke(.white.opacity(0.95), lineWidth: 3))
             .shadow(color: .black.opacity(0.25), radius: 12, y: 4)
             .allowsHitTesting(false).accessibilityHidden(true)
     }

@@ -305,6 +305,14 @@ enum ValidationFixture {
             }
             let simple = ProcessInfo.processInfo.arguments.contains("--tour-simple")
             var paceRoute = makeRoute(pacePoints, start: "Museum Mile", end: "Riverside Park")
+            if ProcessInfo.processInfo.arguments.contains("--download-drive-preview") {
+                // Public California road segment from the recorded data, not a phone trace.
+                paceRoute = makeRoute([
+                    CLLocationCoordinate2D(latitude: 36.227477, longitude: -119.336133),
+                    CLLocationCoordinate2D(latitude: 36.232461, longitude: -119.339798)
+                ], start: "California sample start", end: "California sample end")
+                try? RoadLimitFiles(workspace: AppDataWorkspace.shared.context).clear()
+            }
             if ProcessInfo.processInfo.arguments.contains("--drive-limit-fixture") { ValidationDriveLimits.seed() }
             if routePaceDwell {
                 paceRoute.stops = [RouteStop(name: "Test four-second stop",

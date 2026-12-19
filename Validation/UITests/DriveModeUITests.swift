@@ -15,9 +15,10 @@ final class DriveModeUITests: XCTestCase {
         add(attachment)
     }
 
-    private func openDrive(partial: Bool = false, imported: Bool = true) {
+    private func openDrive(partial: Bool = false, imported: Bool = true, liveMap: Bool = false) {
         app.launchArguments = ["--elsepin-ui-test", "--stop-wifi", "--tour-simple", "--drive-limit-fixture", "--guided-capture"]
         if !imported { app.launchArguments.removeAll { $0 == "--drive-limit-fixture" } }
+        if liveMap { app.launchArguments.append("--download-drive-preview") }
         if partial { app.launchArguments.append("--partial-drive-limits") }
         app.launchEnvironment["ELSEPIN_TEST_SCENARIO"] = "route-pace-steady"
         app.launch()
@@ -111,6 +112,38 @@ final class DriveModeUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'New York'")).firstMatch.exists)
         XCTAssertFalse(app.buttons["session.stop"].exists)
         capture("road-limits-state-download")
+    }
+
+    func testLiveStateMapDownloadAndReopen() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["ELSEPIN_LIVE_MAP"] == "1",
+                          "A live GitHub download needs an explicitly selected integration run")
+        openDrive(imported: false, liveMap: true)
+        defer { app.terminate() }
+        openRoadLimits()
+        let download = app.buttons["roadLimits.download"]
+        XCTAssertTrue(download.waitForExistence(timeout: 12))
+        if !download.isHittable { app.swipeUp() }
+        XCTAssertTrue(app.staticTexts["California"].exists)
+        capture("california-01-download")
+        download.tap()
+        let coverage = app.staticTexts["roadLimits.coverage"]
+        XCTAssertTrue(coverage.waitForExistence(timeout: 105))
+        let label = coverage.label
+        XCTAssertTrue(label.contains("mapped"))
+        XCTAssertFalse(download.exists)
+        capture("california-02-matched")
+        app.navigationBars["Road limits"].buttons.firstMatch.tap()
+        app.navigationBars["Plan a route"].buttons["Cancel"].tap()
+        let saved = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Test straight drive'")).firstMatch
+        XCTAssertTrue(saved.waitForExistence(timeout: 10))
+        saved.tap()
+        XCTAssertTrue(app.navigationBars["Plan a route"].waitForExistence(timeout: 10))
+        openRoadLimits()
+        XCTAssertTrue(coverage.waitForExistence(timeout: 12))
+        XCTAssertEqual(coverage.label, label)
+        XCTAssertFalse(download.exists)
+        XCTAssertFalse(app.buttons["session.stop"].exists)
+        capture("california-03-reused")
     }
 
     private func applySavedRoadMap() {

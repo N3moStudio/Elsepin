@@ -35,6 +35,23 @@ final class RoadMapCatalogTests: XCTestCase {
         XCTAssertThrowsError(try RoadMapCatalog(data: Data("[]".utf8)))
     }
 
+    func testBorderingLimitsNeverFillTheGapOrApplyAcrossLongGaps() throws {
+        let profile = RoadSpeedProfile(date: 20260810, zones: [
+            .init(start: 30, end: 100, metresPerSecond: 12),
+            .init(start: 200, end: 250, metresPerSecond: 15),
+            .init(start: 600, end: 660, metresPerSecond: 15)
+        ])
+        let spans = profile.missingStretches(length: 710)
+        let context = try XCTUnwrap(profile.borderingLimits(for: spans[1], length: 710))
+        XCTAssertEqual(context.before, 12)
+        XCTAssertEqual(context.after, 15)
+        XCTAssertNil(profile.limit(at: 140))
+        XCTAssertEqual(profile.cruise(at: 140, fallback: 8), 8)
+        for index in [0, 2, 3] {
+            XCTAssertNil(profile.borderingLimits(for: spans[index], length: 710))
+        }
+    }
+
     func testNewLimitsPreserveTargetsOnlyOnRemainingSubgaps() throws {
         let old = RoadSpeedProfile(date: 20260810, zones: [.init(start: 0, end: 40, metresPerSecond: 14)])
         let edited = try XCTUnwrap(old.settingStretchMPH(25, for: XCTUnwrap(old.missingStretches(length: 200).last), length: 200))
