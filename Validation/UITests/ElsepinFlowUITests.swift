@@ -1451,7 +1451,10 @@ final class ElsepinFlowUITests: XCTestCase {
         // instead of loosening what this check is about.
         var adjusted = false
         for _ in 0..<3 where !adjusted {
-            bottom.press(forDuration: 0.35, thenDragTo: bottom.withOffset(CGVector(dx: 65, dy: -35)))
+            // Keep the original recognition threshold. Leave the lens visible
+            // after dragging so the recording also shows the zoomed map tiles.
+            bottom.press(forDuration: 0.35, thenDragTo: bottom.withOffset(CGVector(dx: 65, dy: -35)),
+                         withVelocity: .slow, thenHoldForDuration: 4)
             let moved = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in coordinate.label != before }, object: nil)
             adjusted = XCTWaiter.wait(for: [moved], timeout: 6) == .completed
         }
