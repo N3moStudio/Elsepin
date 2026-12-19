@@ -6,6 +6,23 @@ final class RouteReminderTests: XCTestCase {
     private let now = Date(timeIntervalSince1970: 1_800_000_008)
     private let id = UUID()
 
+    func testNotificationPayloadUsesTextAndReadsExistingBinaryReminders() throws {
+        for days: Set<Int> in [[], [2, 6], Set(1...7)] {
+            let reminder = try XCTUnwrap(RouteReminder(id: UUID(), routeID: id,
+                selected: now.addingTimeInterval(3600), now: now, weekdays: days))
+            let text = try reminder.notificationMetadata()
+            XCTAssertTrue(JSONSerialization.isValidJSONObject(["routeReminder.v1": text]))
+            let old = try JSONEncoder().encode(reminder)
+            for key in reminder.requestIDs {
+                XCTAssertEqual(RouteReminder.fromNotification(text, identifier: key), reminder)
+                XCTAssertEqual(RouteReminder.fromNotification(old, identifier: key), reminder)
+            }
+            XCTAssertNil(RouteReminder.fromNotification(text, identifier: RouteReminder.identifier(for: id)))
+            XCTAssertNil(RouteReminder.fromNotification("{}", identifier: reminder.identifier))
+            XCTAssertNil(RouteReminder.fromNotification(nil, identifier: reminder.identifier))
+        }
+    }
+
     func testArrivalUsesSavedLegSpeedsAndCountsWaitsOnce() throws {
         let points = [RoutePoint(latitude: 0, longitude: 0), RoutePoint(latitude: 0, longitude: 0.01)]
         let track = try XCTUnwrap(RouteTrack(points))

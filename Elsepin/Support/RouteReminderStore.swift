@@ -61,9 +61,7 @@ final class RouteReminderStore: ObservableObject {
         for request in requests {
             guard let routeID = RouteReminder.routeID(in: request.identifier) else { continue }
             let info = request.content.userInfo
-            if let data = info[metadataKey] as? Data,
-               let item = try? JSONDecoder().decode(RouteReminder.self, from: data),
-               item.routeID == routeID, item.requestIDs.contains(request.identifier), item.isEnabled,
+            if let item = RouteReminder.fromNotification(info[metadataKey], identifier: request.identifier),
                !item.weekdays.isEmpty || item.date > now {
                 updated[item.id] = item
             } else if request.identifier == RouteReminder.identifier(for: routeID),
@@ -82,7 +80,7 @@ final class RouteReminderStore: ObservableObject {
         let content = UNMutableNotificationContent()
         content.title = RouteReminder.title
         content.body = RouteReminder.message
-        content.userInfo = [metadataKey: try JSONEncoder().encode(reminder)]
+        content.userInfo = [metadataKey: try reminder.notificationMetadata()]
         content.sound = .default
         if reminder.weekdays.isEmpty {
             // One absolute instant. Avoid passing a calendar and time zone
@@ -169,7 +167,11 @@ final class RouteReminderStore: ObservableObject {
         } catch {
             #if targetEnvironment(simulator)
             let reason = error as NSError
+            #if ELSEPIN_UI_TESTING
+            return "Reminder \(operation) failed (\(reason.domain) \(reason.code)). \(reason.localizedDescription)"
+            #else
             return "Reminder \(operation) failed (\(reason.domain) \(reason.code))."
+            #endif
             #else
             return "iOS couldn’t schedule this reminder. Try again."
             #endif

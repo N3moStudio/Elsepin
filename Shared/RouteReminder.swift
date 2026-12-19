@@ -14,6 +14,27 @@ struct RouteReminder: Identifiable, Equatable, Codable, Sendable {
     private let targetMinute: Int
     var isEnabled = true
 
+    // Notifications cross a process boundary. Send a plain JSON string,
+    // and keep reading binary JSON from previously scheduled requests.
+    func notificationMetadata() throws -> String {
+        String(decoding: try JSONEncoder().encode(self), as: UTF8.self)
+    }
+
+    static func fromNotification(_ value: Any?, identifier: String) -> Self? {
+        let data: Data
+        switch value {
+        case let text as String: data = Data(text.utf8)
+        case let legacy as Data: data = legacy
+        default: return nil
+        }
+        guard let item = try? JSONDecoder().decode(Self.self, from: data),
+              item.isEnabled, item.routeID == routeID(in: identifier),
+              item.weekdays.allSatisfy({ (1...7).contains($0) }),
+              (0..<1440).contains(item.targetMinute),
+              item.requestIDs.contains(identifier) else { return nil }
+        return item
+    }
+
     struct Arrival: Equatable, Codable, Sendable {
         static let preparationRange = 0...120
         let date: Date
