@@ -21,7 +21,7 @@ The separate Newport Beach sample is about 1.44 mi. On the August 2026 Californi
 | Settings → Session safety → Recovery & guidance | Check Teleport undo, Trip recovery and Safety notice. |
 | Library → Favorites, Pins, Routes or Areas | Scroll and pull down. The selector should move with the content and stay below the title. Look for the filled + button. |
 | Settings → Privacy & history → Trip history | Past trips stay accessible outside the Routes list. |
-| Library → Routes → ••• on a route → Manage reminders → All reminders | Open the combined list. |
+| Library → Routes → ••• on a route → Manage reminders → All reminders | Open the combined list. On iOS 27, try a reminder for 15 minutes from now, check that it stays in the list, then delete it. The iOS 27.2 simulator rejected a save. The same check passed on iOS 26.5. |
 | Library → Areas → + | Add three corners. Hold and drag one, undo, then redo. Expand the map and repeat. Two fingers pan and zoom. Discard the draft. |
 | Map → hold a selected pin | Check that the black crosshair has an open center. A hold adjusts the preview. No teleport is needed. |
 | Route planner → Cycle or E-bike | Check the route type. A walking fallback can have steps or restrictions. The chosen pace alone does not turn it into a cycling route. |
