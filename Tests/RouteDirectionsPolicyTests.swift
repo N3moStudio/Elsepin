@@ -48,6 +48,26 @@ final class RouteDirectionsPolicyTests: XCTestCase {
         }
     }
 
+    func testDetoursUseActualPathForEachLegEvenWhenPaceChanges() {
+        let paths = [
+            RoutePathSpan(startMetres: 0, endMetres: 50, source: .apple(.cycling)),
+            RoutePathSpan(startMetres: 50, endMetres: 80, source: .walkingForCycling(fallback: true)),
+            RoutePathSpan(startMetres: 80, endMetres: 100, source: .mixedCyclingWalking)
+        ]
+        func network(_ position: Double) -> RouteNetwork? {
+            RouteDirectionsPolicy.detourNetwork(at: position, source: .mixedModes, spans: paths, legacyNetwork: .driving)
+        }
+        XCTAssertEqual(network(10), .cycling)
+        XCTAssertEqual(network(50), .walking)
+        XCTAssertEqual(network(75), .walking)
+        XCTAssertEqual(network(100), .cycling)
+        XCTAssertNil(network(101))
+        XCTAssertNil(network(.nan))
+        XCTAssertNil(RouteDirectionsPolicy.detourNetwork(at: 1, source: .gpx, spans: paths, legacyNetwork: .cycling))
+        XCTAssertNil(RouteDirectionsPolicy.detourNetwork(at: 1, source: .mixedModes, spans: [], legacyNetwork: .cycling))
+        XCTAssertEqual(RouteDirectionsPolicy.detourNetwork(at: 1, source: .mixedModes, spans: [], legacyNetwork: .walking), .walking)
+    }
+
     func testExplicitWalkingPreferenceSkipsCyclingForBothBikes() async throws {
         for mode in [TravelMode.cycle, .eBike] {
             var calls: [RouteNetwork] = []

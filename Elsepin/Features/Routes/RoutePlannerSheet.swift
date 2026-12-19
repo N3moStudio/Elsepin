@@ -722,7 +722,7 @@ struct RoutePlannerSheet: View {
                         }
                     }
                     if !planner.usesStoredPath && planningCycling {
-                        Toggle("Use walking paths", isOn: Binding(get: { planner.preferWalkingPaths }, set: {
+                        Toggle("Always use walking paths for bikes", isOn: Binding(get: { planner.preferWalkingPaths }, set: {
                             planner.preferWalkingPaths = $0
                             planner.rebuild(mode: displayMode)
                         }))
@@ -924,6 +924,17 @@ struct RoutePlannerSheet: View {
                     if let note = route.cyclingWarning ?? route.source.playbackNote(mode: route.travelSections.first?.mode ?? displayMode) {
                         Text(note).font(.caption.weight(.medium)).foregroundStyle(ElsepinTheme.statusWarn)
                     }
+                }
+                if planningCycling, planner.preferWalkingPaths, !planner.usesStoredPath,
+                   !planner.isLoading, route != nil || readiness.offersDirections {
+                    Button("Use cycling directions", systemImage: "bicycle") {
+                        planner.preferWalkingPaths = false
+                        planner.rebuild(mode: displayMode)
+                    }
+                    .font(.subheadline.weight(.semibold)).frame(minHeight: 44)
+                    .buttonStyle(.bordered)
+                    .accessibilityHint("Turns off the walking path preference for this and future bike trips.")
+                    .accessibilityIdentifier("route.useCycling")
                 }
                 if !readiness.offersDirections {
                     Button(action: showRoute) {

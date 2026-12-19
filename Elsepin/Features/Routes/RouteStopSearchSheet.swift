@@ -784,16 +784,9 @@ private final class RouteStopSearchModel: ObservableObject {
     }
 
     private func transport(at metres: Double) -> MKDirectionsTransportType? {
-        let network: RouteNetwork
-        switch route.source {
-        case .apple(let value): network = value
-        case .walkingForCycling: network = .walking
-        case .mixedModes:
-            guard let section = route.travelSections.first(where: { $0.endMetres >= metres }),
-                  section.mode.routeNetwork != .cycling else { return nil }
-            network = section.mode.routeNetwork
-        case .mixedCyclingWalking, .drawn, .gpx: return nil
-        }
+        let legacy = route.travelSections.first { $0.endMetres >= metres }?.mode.routeNetwork
+        guard let network = RouteDirectionsPolicy.detourNetwork(at: metres, source: route.source,
+                spans: route.pathSpans, legacyNetwork: legacy) else { return nil }
         switch network {
         case .walking: return .walking
         case .driving: return .automobile

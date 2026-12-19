@@ -43,6 +43,27 @@ enum RouteDirectionsPolicy {
         return bike + mixed
     }
 
+    /// A speed edit changes playback, never the street network used for nearby stops.
+    /// The point at a mode change belongs to the outgoing leg.
+    static func detourNetwork(at metres: Double, source: RoutePathSource,
+                              spans: [RoutePathSpan], legacyNetwork: RouteNetwork?) -> RouteNetwork? {
+        guard source.isAutomatic, metres.isFinite, metres >= 0 else { return nil }
+        let path: RoutePathSource
+        if spans.isEmpty {
+            if source == .mixedModes {
+                // Older plans have no evidence to distinguish a ride from a walking fallback.
+                return legacyNetwork == .cycling ? nil : legacyNetwork
+            }
+            path = source
+        } else if let span = spans.last(where: { $0.startMetres <= metres && metres <= $0.endMetres }) {
+            path = span.source
+        } else {
+            return nil
+        }
+        if path == .mixedCyclingWalking { return .cycling }
+        return path.pathNetwork
+    }
+
     static func calculate<Result>(
         mode: TravelMode, preferWalkingPaths: Bool,
         isMissingPath: (Error) -> Bool,
