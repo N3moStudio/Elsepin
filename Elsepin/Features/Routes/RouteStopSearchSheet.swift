@@ -799,8 +799,8 @@ private final class RouteStopSearchModel: ObservableObject {
         let seconds = min(3, deadline - ProcessInfo.processInfo.systemUptime)
         guard seconds > 0.1 else { throw URLError(.timedOut) }
         let request = MKDirections.Request()
-        request.source = MKMapItem(placemark: MKPlacemark(coordinate: from))
-        request.destination = MKMapItem(placemark: MKPlacemark(coordinate: to))
+        request.source = RouteBuilder.directionsItem(from)
+        request.destination = RouteBuilder.directionsItem(to)
         request.transportType = transport
         request.requestsAlternateRoutes = false
         let response = try await RouteDirectionsRequest(request).calculate(seconds: seconds)

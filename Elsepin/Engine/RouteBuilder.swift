@@ -282,6 +282,13 @@ extension MKRoute {
 }
 
 enum RouteBuilder {
+    static func directionsItem(_ point: CLLocationCoordinate2D) -> MKMapItem {
+        if #available(iOS 26.0, *) {
+            return MKMapItem(location: CLLocation(latitude: point.latitude, longitude: point.longitude), address: nil)
+        }
+        return MKMapItem(placemark: MKPlacemark(coordinate: point))
+    }
+
     /// Request each leg in order. Never replace a failed leg with a straight line.
     static func itinerary(from start: RoutePlace, to end: RoutePlace, via stops: [TripWaypoint],
                           mode: TravelMode, preferWalkingPaths: Bool, legChoices: [UUID: RouteLegChoice] = [:],
@@ -389,8 +396,8 @@ enum RouteBuilder {
                                       network: RouteNetwork, source requestedSource: RoutePathSource) async throws -> [PlannedRoute] {
         guard CLLocationCoordinate2DIsValid(start.coordinate), CLLocationCoordinate2DIsValid(end.coordinate) else { throw MissingRoute() }
         let request = MKDirections.Request()
-        request.source = MKMapItem(placemark: MKPlacemark(coordinate: start.coordinate))
-        request.destination = MKMapItem(placemark: MKPlacemark(coordinate: end.coordinate))
+        request.source = directionsItem(start.coordinate)
+        request.destination = directionsItem(end.coordinate)
         switch network {
         case .walking: request.transportType = .walking
         // MapKit declares cycling available from iOS 14, before our iOS 18 minimum.

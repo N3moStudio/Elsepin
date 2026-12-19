@@ -684,12 +684,15 @@ struct ValidationCyclingHarness: View {
                 // Compare a fallback with the minimal request in Apple's example.
                 let request = MKDirections.Request()
                 request.transportType = .cycling
-                request.source = MKMapItem(placemark: MKPlacemark(coordinate: origin))
-                request.destination = MKMapItem(placemark: MKPlacemark(coordinate: destination))
+                request.source = RouteBuilder.directionsItem(origin)
+                request.destination = RouteBuilder.directionsItem(destination)
                 do {
                     let reply = try await RouteDirectionsRequest(request).calculate()
-                    let modes = reply.routes.map { String($0.transportType.rawValue) }.joined(separator: ",")
-                    return "\(name) walking · basic transport \(modes)"
+                    let modes = reply.routes.map { route in
+                        let steps = Set(route.steps.filter { $0.distance > 0 }.map { $0.transportType.rawValue })
+                        return "\(route.transportType.rawValue) steps \(steps.sorted())"
+                    }.joined(separator: ",")
+                    return "\(name) walking · basic transport \(modes) · requested \(request.transportType.rawValue)"
                 } catch {
                     return "\(name) walking · basic error \((error as NSError).code)"
                 }
