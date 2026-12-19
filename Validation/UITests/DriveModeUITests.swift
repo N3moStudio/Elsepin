@@ -134,6 +134,8 @@ final class DriveModeUITests: XCTestCase {
         capture("california-02-matched")
         app.navigationBars["Road limits"].buttons.firstMatch.tap()
         app.navigationBars["Plan a route"].buttons["Cancel"].tap()
+        XCTAssertTrue(app.tabBars.buttons["Library"].waitForExistence(timeout: 10))
+        app.tabBars.buttons["Library"].tap()
         let saved = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Test straight drive'")).firstMatch
         XCTAssertTrue(saved.waitForExistence(timeout: 10))
         saved.tap()

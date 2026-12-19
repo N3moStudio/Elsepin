@@ -1434,10 +1434,15 @@ final class ElsepinFlowUITests: XCTestCase {
         launch("pin-adjustment", narrow: false)
         let pin = app.buttons["Test botanical garden walking route beside the riverside observatory and community orchard"]
         XCTAssertTrue(pin.waitForExistence(timeout: 12))
-        XCTAssertTrue(pin.isHittable)
+        // MapKit can report a visible custom annotation as unhittable.
+        // Exercise the actual gesture surface at the annotation’s lower edge.
+        let frame = pin.frame
+        XCTAssertFalse(frame.isEmpty)
+        XCTAssertTrue(app.frame.contains(frame))
         let coordinate = app.staticTexts["validation.adjustedPin"]
         let before = coordinate.label
-        let bottom = pin.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.85))
+        let bottom = app.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: frame.midX, dy: frame.minY + frame.height * 0.85))
         // A cold simulator can drop the first synthetic long press before the
         // pin's gesture recognizer attaches. Hold the same lower edge again
         // instead of loosening what this check is about.
@@ -3154,18 +3159,25 @@ final class ElsepinFlowUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Name an area"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["Edit corners"].exists)
 
-        func exerciseMap() {
+        func exerciseMap(expanded: Bool) {
             let canvas = app.descendants(matching: .any)["area.canvas"].firstMatch
             XCTAssertTrue(canvas.waitForExistence(timeout: 5))
-            let undo = app.buttons["Undo corner"]
-            let redo = app.buttons["Redo corner"]
-            XCTAssertTrue(app.buttons["Corner options"].exists)
+            // Full-screen covers can retain the disabled controls behind
+            // them. Pick the active toolbar below the current map.
+            func control(_ title: String) -> XCUIElement {
+                let matches = app.buttons.matching(NSPredicate(format: "label == %@", title))
+                return matches.allElementsBoundByIndex.first { $0.frame.minY >= canvas.frame.maxY - 1 } ?? matches.firstMatch
+            }
+            let undo = control("Undo corner")
+            let redo = control("Redo corner")
+            XCTAssertTrue(control("Corner options").exists)
             XCTAssertFalse(undo.isEnabled)
             let first = canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.28, dy: 0.32))
             first.tap()
             canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.72, dy: 0.32)).tap()
             canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.55, dy: 0.71)).tap()
             XCTAssertEqual(canvas.value as? String, "3 corners")
+            capture(expanded ? "area-corners-full" : "area-corners-compact")
             first.press(forDuration: 0.5, thenDragTo: first.withOffset(CGVector(dx: -18, dy: 56)))
             XCTAssertEqual(canvas.value as? String, "3 corners")
             undo.tap()
@@ -3182,10 +3194,10 @@ final class ElsepinFlowUITests: XCTestCase {
             XCTAssertEqual(canvas.value as? String, "0 corners")
         }
 
-        exerciseMap()
+        exerciseMap(expanded: false)
         app.buttons["Expand area map"].tap()
         XCTAssertTrue(app.navigationBars["Draw area"].waitForExistence(timeout: 5))
-        exerciseMap()
+        exerciseMap(expanded: true)
         app.navigationBars["Draw area"].buttons["Done"].tap()
         XCTAssertTrue(app.navigationBars["Name an area"].waitForExistence(timeout: 5))
     }
