@@ -1,0 +1,316 @@
+# Elsepin · Design and decisions
+
+**N3mo Studio · 19 December 2026 · iPhone review build 2.7.8 (135)**
+
+> Start here in a new chat. Preserve Elsepin’s existing SwiftUI components, native type and compact spacing. Make the next useful action obvious. Carry out the current request only. The owner is collecting feedback for later. Choosing a design does not schedule that work.
+
+## 1 · Start here
+
+[Project status](CURRENT-WORK.md) · [Build 135 source](https://github.com/N3moStudio/Elsepin/tree/0690f18da1d6abcdebbd39671b1274faf5c960d7) · [Phone checklist](https://github.com/N3moStudio/Elsepin/blob/7b957a7bdfe9ef76950ede8dfc9d910883b38872/docs/PHONE-135.md) · [Recorded checks](https://github.com/N3moStudio/Elsepin/blob/7b957a7bdfe9ef76950ede8dfc9d910883b38872/docs/CHANGE-LEDGER.md)
+
+This guide follows the **review build**. For a question about the installed version, check the build first. A new decision can be held for later even if its sketch is pictured here.
+
+1. Check the working tree, target branch, `AGENTS.md`, `docs/CURRENT-WORK.md` and the matching views. This reference uses [N3moStudio/Elsepin](https://github.com/N3moStudio/Elsepin), review branch `review/drive-traffic-and-route-ui`. Build 135 packaged `0690f18`. Test-only change `1d40a23` and evidence revision `7b957a7` followed. A fresh checkout of main can differ. Verify before describing anything as shipped.
+2. For appearance, use the current native screen as the starting point. For the chosen Settings order, open [Settings A](design/Settings-order-A.png) and [Session safety A](design/Session-safety-A.png). These are sketches assembled from real screen elements. Their composition is the decision. Their image dimensions, sample values and browser fonts are illustrative.
+3. The latest explicit owner decision governs design intent. Source and observed behavior establish what the app does today. Keep the distinction visible. If they differ, name the difference. A test can describe behavior the owner now wants changed. Historical notes in `docs/UI-POLISH.md` span many builds.
+4. Before drawing anything new, identify the entry point, state, task, primary action and safe exit. Reuse the closest implementation. For an unresolved visual choice, compare the original with meaningful alternatives in that same context. Avoid reopening a settled choice.
+5. Work on a genuine usability, reliability or performance problem. Keep explanations short. When delivering changes, give the exact path to each screen, the expected result, what was tested and any device-only uncertainty. Avoid a list of speculative extras.
+
+| Label in this guide | Meaning |
+| --- | --- |
+| **Built** | Present in the reviewed code. Device behavior may still need confirmation. |
+| **Chosen** | The owner selected this direction. Check whether the exact build contains it. |
+| **Held** | Feedback for a future request. Preserve it without starting a redesign. |
+| **Open** | A suggested implementation or unresolved cause. Never report it as approved or fixed. |
+
+**Fast reference.** Porcelain · Prism Jumpgate · Liquid Glass · Ultra compact · rounded system type · grouped Settings · full-row targets · one main action · accessible Stop · three tabs in the order Map, Library, Settings.
+
+### Decisions that supersede earlier versions
+
+| Earlier direction or recurring mistake | Keep going forward |
+| --- | --- |
+| Bloom and Solid called defaults in the old polish log | Porcelain, Prism Jumpgate, Liquid Glass and Ultra compact on clean installs. Keep existing overrides. |
+| Category-only Settings or a row for every safety tool | **Settings order A** reuses the existing full-height rows and moves detail inside Session safety. |
+| A separate card for every control, muted actions that look disabled, text-only tap targets | One surface per group, aligned separators, a distinct action and feedback across its whole hit area. |
+| Mandatory motion preview, a graph as the first screen, or an extra sheet before the slider | Map with optional playback, Speed details on demand, target directly inside Mode & speed. |
+| Two ambiguous speed tabs labeled Road limits and Manual | A visible target with Follow mapped limits when data exists. Keep a separate action for restoring the usual target. |
+| Repeating Setup or Connection help alongside diagnostics | One Connection Doctor. Keep a specific fix next to the failure. Avoid an automatic detour off the map. |
+| Guessing which visual “A” or “B” means | Store the design name, screen, state and file. B was the welcome page push. A here is the Settings order and its Session safety detail. |
+
+## 2 · The native look
+
+The map is the main content. A short panel answers “Where am I going?” and “What can I do now?” Settings uses generous, consistent rows. Compact means trimming redundant labels and gaps while keeping controls easy to hit. Use one group for related controls and dividers between them. Let iOS own navigation, menus, switches, alerts and edge-swipe Back.
+
+### Palette, shape and material
+
+Use `ElsepinTheme` and `ElsepinPalette.color(_:style:)`. These values identify Porcelain in light mode and help check a capture. Keep the live theme roles in code.
+
+| Role | Reference | Where it belongs |
+| --- | --- | --- |
+| Canvas | `#F6F5F2` | Warm near-white background behind content |
+| Surface | `#FFFFFF` | Grouped rows and editor surfaces |
+| Text / muted | `#202221` / `#60635D` | Primary content and supporting text, alongside native semantic styles |
+| Accent / on accent | `#323B3F` / `#FFFFFF` | Graphite action and high-contrast label |
+| Secondary | `#526777` | Directory symbols |
+| Success / warning / danger | `#237447` / `#8D5100` / `#B52243` | Light status colors, paired with words or symbols |
+| Dark status variants | `#83D7A2` / `#F5C36B` / `#FF9AAD` | Corresponding dark roles |
+
+- **Themes.** Porcelain, Bloom, Blueprint and Sand use light mode. Afterhours, Ion, Ember and Titanium use dark. Glacier follows iOS. Theme, icon, map material, map mode and widget palette remain independent. Changing presentation preserves the live map, camera, active touch, session, draft and navigation stack.
+- **Continuous corners.** Base radii are 13 pt for Porcelain and Sand, 28 for Afterhours and 20 for the other themes. Native groups, capsules and map panels have their own shapes. A custom button radius is honored only for Bloom. Avoid forcing one radius across the app.
+- **Glass.** Use `.elsepinGlass` on floating map controls. On iOS 26+, map labels and controls get the existing 22% light or 25% dark wash behind native glass. Older systems use the material fallback. Solid uses regular material with theme-specific treatment. Reduce Transparency or Increased Contrast uses an opaque surface and a 1 pt outline. Respect each control’s Low Power policy. Keep text-heavy Settings surfaces opaque.
+- **Icons.** Prism Jumpgate is the default icon. There are 13 icon and finish combinations, independent of the nine themes. Keep existing artwork and SF Symbols. A blurry warm map behind glass can tint a panel. Compare with Solid and the same map region before changing the palette.
+
+Source files are `Shared/ElsepinAppearance.swift`, `Shared/ElsepinBrandViews.swift`, `Shared/AppearancePolicy.swift`, `Shared/MapSurfacePolicy.swift` and `Elsepin/Support/Theme.swift`.
+
+### Type and alignment
+
+| Element | Use |
+| --- | --- |
+| App type | `AppearancePresentation` applies `.fontDesign(.rounded)` and scales semantic Dynamic Type. Inherit it through sheets and full-screen covers. |
+| Navigation | Native large title at a root. Inline title and native Back for pushed screens. Preserve edge swipe. Use Cancel and Save or Done for independent editors. |
+| Group heading | `.headline.weight(.semibold)`, primary color, sentence case, `.textCase(nil)` in the directory. |
+| Main row and value | Body primary, secondary value in subheadline. Allow values underneath at accessibility sizes. Use `.monospacedDigit()` for changing numeric speed values. |
+| Appearance heading | `.elsepinTitle(.title2)`, normally bold. `.elsepinSupportingText()` defaults to subheadline and muted ink. Preserve Bloom’s own tracking and spacing rules. |
+| Action | `.subheadline.weight(.semibold)` for standard action surfaces. Let native toolbar controls keep their native hierarchy. |
+
+**Sizing.** Ultra compact, Extra compact, Compact, Small, Standard, Large, Largest. Ultra compact starts five Dynamic Type steps below the system value, clamped at xSmall. Standard is one step below. Accessibility categories pass through unchanged. `Reset to Standard` selects Standard. A fresh install starts at Ultra compact.
+
+Use `interfaceScale`, `compactMetric` and `extraTextSpacing` from `Elsepin/Support/AppearancePresentation.swift`. Apply type scaling once. Check the inherited `systemDynamicTypeSize` before adjusting an editor. Dynamic Type and Elsepin’s size picker are separate. Adapt by wrapping or stacking, preserve the minimum target and avoid a second blanket font reduction.
+
+### Groups, icons and dividers
+
+| Surface | Existing SwiftUI recipe |
+| --- | --- |
+| Settings and planner lists | `.elsepinSettingsScreen()` plus `.elsepinSettingsRows()`. Inset grouped, 56 pt default minimum row, 0 row gap, Porcelain section gap 28 pt or 24 otherwise, plus `extraTextSpacing`. Separator tint uses primary at 10%. |
+| Other inset lists | `.elsepinScreen()` gives 52 pt minimum, 8 pt row spacing, 20 pt section spacing plus the scale adjustment. A custom ScrollView needs explicit spacing. |
+| Library | `PlacesView` uses 0 row gap, sections 16 pt plus scale adjustment. Keep the accessible category menu when the strip cannot fit. |
+| Settings directory | `SettingsRowLabel` and `.settingsIconSeparator()`. Center a 20 × 20 symbol in a 28 × 28 column, then 14 pt to the label. Battery is 23 × 20. Use medium weight and theme secondary ink. Start the divider at the label, 42 pt from the content edge. Text-only rows use their normal leading edge. |
+| Appearance card | One hit area. Two theme swatches behind a 54 pt icon, 15 pt horizontal gap, 20 pt padding. Title above “Theme · Icon” with 5 pt plus scale spacing. Trailing disclosure. Omit the sample at accessibility sizes. |
+| Map & movement | Two shortcuts, Minimize UI then Usual speeds, 16 pt interior padding and a vertical divider. Stack from xxxLarge. Below them place Panel shortcuts, then Low Power Mode. |
+
+On the 402 pt reference phone, the observed icon center is x = 46 pt and text dividers start at x = 32 or x = 74 pt. Use alignment guides to derive those positions on other phones. The 56 pt value is a minimum. Let native insets determine the finished height. Keep unboxed directory icons separate from the 38 pt icon tiles used elsewhere.
+
+## 3 · Choose the right control
+
+Ask what a tap does. Use the existing style in `Elsepin/Support/ElsepinDesign.swift` or the specific native view that already solves it.
+
+| Intent | Treatment | Examples |
+| --- | --- | --- |
+| Advance the main task | `ElsepinActionStyle()`, accent fill with on-accent label | Show route, Start route, Pause, Resume |
+| Navigate | Native `NavigationLink`, full label, trailing disclosure, native Back | Settings drill-downs such as Trip recovery |
+| Select a value | Native menu or picker with current value visible. Use a switch for a binary change. | Teleport undo, Follow mapped limits |
+| Run a secondary command | `.secondary` uses primary ink on 7% primary fill. `.elsepinRowAction()` is the compact full-width command where a visible button helps. | Repair, Retry, an explicit editing action |
+| Act from a plain row | `ElsepinActionStyle(kind: .row)`, rectangular hit area, leading alignment, no permanent fill | Appearance card and selectable rows |
+| Stop or remove | `.destructive` uses danger text on a 9% danger fill. Use the existing destructive role and confirmation for irreversible deletion. | Stop, Delete route |
+| Show status | Plain text or labeled status, no false disclosure. Put one useful recovery action nearby. | Last accepted update, Notifications allowed |
+| Restore a preset | Follow `UsualSpeedsSettingsView`, 44 pt minimum outlined capsule, arrow icon, accent stroke at 45%, native confirmation | Restore starting presets |
+
+**Geometry and feedback.** Standard action surfaces have a 48 pt minimum height and 13 pt horizontal padding. Compact and row minimums are 44 pt. Give standalone icons at least 44 × 44 pt. Make the whole intended label, including trailing whitespace, tappable. Keep adjacent menus, toggles, help, favorite and delete buttons as separate targets. A gray fill on an ordinary link can read as disabled. Reserve disabled styling for a genuine prerequisite.
+
+Rows dim to 62% while pressed. Standard buttons use 78% pressed opacity and 0.975 scale. Disabled opacity is 40%. Standard press motion is 0.16 s. Immediate map feedback applies on touch-down and settles with a 0.24 s damped release. Reduce Motion suppresses scaling and animation. Do not delay the action to finish a visual effect. Preserve `SafetyActionStyle` for 46 pt safety capsules and `PlannerMapControlStyle` for 44 pt map tools.
+
+**Two examples using current components** (names of actions and state are illustrative).
+
+```swift
+Button { selectedShortcut = .sessionSafety } label: {
+    HStack {
+        SettingsRowLabel("Session safety", systemImage: SettingsDestination.sessionSafety.symbol)
+        Spacer()
+        Image(systemName: "chevron.right")
+            .font(.footnote.bold()).foregroundStyle(.tertiary)
+            .accessibilityHidden(true)
+    }
+    .contentShape(Rectangle())
+}
+.buttonStyle(ElsepinActionStyle(kind: .row))
+.settingsIconSeparator()
+
+Button(action: showRoute) {
+    Label("Show route", systemImage: "map")
+        .frame(maxWidth: .infinity, minHeight: 44)
+        .contentShape(Rectangle())
+}
+.buttonStyle(ElsepinActionStyle())
+.disabled(!canShowRoute)
+```
+
+Keep the actual wrapper’s accessibility identifiers, activity state, guides and navigation bindings. For a menu item use a native menu button. Keep related controls together. Avoid extra rounded boxes around every slider, repeated descriptions and invisible hit areas on informational text.
+
+### Motion and language
+
+- **Chosen and built.** Welcome questions use B, the page push. Adjacent pages travel a full page width in 0.34 s with timing curve (⅓, 0, ⅔, 1), reversing on Back. Keep controls stable, block duplicate input and expose only the current page to touch and VoiceOver. Other welcome transitions use 0.18 s ease-out. Reduce Motion skips animation. See `FirstRunView.go(to:)`.
+- **Built.** The quick tour counts nine screens across six topics. Search, place and travel use one each. Appearance, Connection and Session safety each have a find and a detail screen. Keep Skip tour, real destinations and correct numbering. A reordered Settings screen must update tour anchors.
+- **Copy.** Start with the outcome or immediate action. Prefer “Choose a start”, “Retry directions”, “Turn off traffic” and “Retry clear”. Show the consequence where the user decides. Long diagnostic explanations belong in Connection Doctor. Show specific uncertainty and one useful action. Keep a real safety warning even when shortening it.
+- **Loading.** Show progress while work is active. Preserve existing content across a Control Center interruption. Avoid decorative loops, arbitrary delays, blank gray placeholders and a second modal just to change speed. Preserve existing progress exceptions in `docs/NATIVE-PROGRESS.md`.
+
+## 4 · Defaults to preserve
+
+**Built.** These are starting values for the reviewed version. Defaults, saved user choices, restored backups, test fixtures and live measurements are different things. Do not reset an installation to make a screenshot match. Keep migrations and existing compatibility keys.
+
+| Area | Starting state and exceptions |
+| --- | --- |
+| Appearance | Porcelain, Prism Jumpgate standard finish, Liquid Glass, Ultra compact. Sand is optional. A saved material preference wins. Legacy material `theme` decodes as Solid. |
+| First run | Goal, priority and map choice. No map preselection. Save the chosen mode on safety acceptance. Missing or unknown stored mode falls back to Advanced. Simple retains Advanced presets. |
+| Map | Standard flat map. Coordinates, Minimize UI and VPN shortcut off. Minimal preset selected. Saved pins and areas on. Pin visibility uses a one-mile map width, independent of distance from the phone. Automatic markers. Pin diameter 34 pt, range 22–64 pt. |
+| Panel | Joystick only. Up to three unique actions from Joystick, Speed and Pause / Continue. Empty falls back to Joystick. Turn jump lead is 4 seconds, range 2–8. |
+| Power | Low Power Mode follows iPhone. A manual on or off sticks until **Follow iPhone again**. Preserve location accuracy, safety checks and Stop. Reduce optional map work. |
+| Route | Fresh draft starts Walk at 3 mph. Arrival is Stay here. A newly added planner waypoint starts at 60 seconds. Zero means pass through, upper bound 24 hours. Saved trips and individual legs can override this. |
+| Movement | Smooth route movement off after the one-time migration. Subsequent choices persist. Use walking paths off. Simulated traffic off for a new drive. Light, Normal or Heavy are optional for an all-driving trip. |
+| Safety | Auto-stop off, optionally 1–5 hours. Check in every hour, optionally 30 minutes or 1–5 hours. Pauses and holds count toward the deadline. A check-in never extends it. |
+| Undo | Teleport undo 5 seconds, alternatives 10, 15 or 30. It needs a prior accepted teleport in the same session. Route jump undo is separate and lasts 10 seconds. |
+| Recovery | Remember interrupted trips on. One local checkpoint. An eligible recovery may check readiness once. Resume remains deliberate. Turning recovery off discards its saved checkpoint. |
+| Connection | LocalDevVPN fallback provider. Standard build uses an external WireGuard app. Alerts on. Connection check preference 10 seconds, range 3–15. The separate operation deadline is 12 seconds. |
+| Live Activities | On in app preferences. Lock Screen and Dynamic Island progress on, Island timer on. Hide-location toggles off. Both Find My and Life360 status switches off. Remote service checks are separate and initially off. OS permissions are independent. |
+| Privacy | App lock and hide in app switcher off. Save recents on, Keep until I delete. Options are 24 hours, 7 days and 30 days. Protect existing data during changes. Icon, app lock and switcher privacy are device-scoped. |
+| Widgets | Match app and List for built-ins. A new named layout starts blank with Single and inherits the current widget theme, initially Match app. Lock Screen saved names hidden, route action Review. Widget-only palettes are Lagoon, Dusk and Apricot. |
+| Reminders | One-time Remind at, suggested about 15 minutes ahead. Arrive by allows 0–120 minutes of preparation, initially 5. Repeating weekdays refer to the arrival day. Reminders open review and require a separate start. |
+
+### Usual speeds
+
+| Travel mode | Starting mph | Allowed mph | Slider step in selected units |
+| --- | ---: | ---: | ---: |
+| Walk | 3.0 | 1–6 | 0.1 |
+| Run | 6.0 | 1–15 | 0.1 |
+| Cycle | 12.0 | 1–35 | 1 |
+| E-bike | 15.0 | 1–35 | 1 |
+| Drive | 25.0 | 1–90 | 1 |
+
+Start in mph, offer km/h. The quick minus and plus buttons change by one display unit. `UsualSpeedRules.initialMPH` supplies these presets. The internal `EBikeSpeed.defaultMPH` fallback is 20. A fresh usual speed is 15. A 3 mph E-bike setting on a trip can be an individual override. Use `SpeedUnit` at the UI boundary, retain saved mph precision and calculate playback in SI. Keep the 90 mph ceiling. The prior 120 mph idea was deferred.
+
+**Where to recheck.** Start at `Elsepin/Support/SessionPreferences.swift` and `Elsepin/Engine/SpoofSession.swift`. In `Shared/` see `AppearancePolicy.swift`, `MapInterfacePreferences.swift`, `SavedPinVisibility.swift`, `TripRecovery.swift`, `RouteLifecycle.swift`, `RoutePlanning.swift`, `SpeedUnit.swift`, `TripFeatures.swift`, `SessionLifetime.swift`, `SessionPresentation.swift`, `PrivacyRules.swift`, `SavedWidget.swift`, `WidgetLibrary.swift` and `RouteReminder.swift`. For OS-facing behavior check the consuming view and the extension too.
+
+## 5 · Settings A and Session safety
+
+**Chosen, held for implementation.** The correct A is **Settings order · Short list**, file `Settings-order-A.png`. Other early sketches called A showed different structures. Keep build 135’s native typography, Appearance artwork, full row heights, search, colors, proportions and dividers. Shorten the directory by grouping related destinations. Do not shrink the labels or replace rows with a dashboard.
+
+| Order | What the user sees |
+| --- | --- |
+| 1 | **Settings** title and **Find a setting**. Keep the original large **Appearance** card first, with the selected theme and icon. |
+| 2 | **Safety & connection** contains **Session safety** first and **Connection** immediately below with a live status subtitle. Updates must leave these easy to reach. |
+| 3 | **Map & movement** retains the two shortcuts, Panel shortcuts and Low Power Mode. |
+| 4 | **Widgets & notifications** contains Home Screen widgets, Live Activities and Notifications. |
+| 5 | **Data & privacy** contains Privacy & history and Import & export. Retain access to reset and deletion. |
+| 6 | **Help, updates & about** contains Replay tutorial, Report a problem, Diagnostics, Software updates and About Elsepin. |
+
+**Settings → Session safety.** Open a normal pushed screen. Use Session limits with Auto-stop and Check in. Under Recovery & guidance put Teleport undo with its current value and picker, Trip recovery with disclosure, then Safety notice once. Away from the app follows. Keep current session controls and Stop now when active, notification actions when needed and Retry clear when uncertain. The sketch shows an idle, permission-granted example. Update Settings search, tutorial highlights, deep links and accessibility identifiers in the same change.
+
+**Where they are in 135.** Safety & guidance still contains Teleport undo and Replay tutorial. Trip recovery is under Device connections beside Connection. The existing Safety notice appears in multiple places. The chosen sketch has no new road downloader. A possible Road maps entry and the exact placement of reset controls remain separate held work.
+
+## 6 · Screen behavior worth keeping
+
+### Map and route planner
+
+- **Map → Where to? → result.** Focus the selected pin and show the available actions. Teleport here, Route here and saving have different effects. Changing a location requires a deliberate action. Keep Simple’s one search field and short place card. Keep Advanced’s map tools. Map camera and navigation state survive theme changes.
+- **Route here** or **Library → Routes → +** opens planning. Keep the map preview, Stops, **Import from Maps** above Summary, available route choices, Summary, arrival controls and a single Options disclosure as applicable. A second destination search over the map was removed. Tap an endpoint to change it. A planning action must not create a recent pin. Unsaved recent routes use endpoints, saved names remain intact.
+- **Above the preview map.** Start with the overview. The button names the next view, cycling through Start → each stop → Finish → Overview. This is camera focus. **Show route** prepares the route. **Start route** starts it. Keep these meanings distinct.
+- **Between two places.** Show leg mode and speed together with a clear edit action. After directions fail, preserve the endpoints and allow changing mode or retrying. An unavailable walk should never trap the user in Walk. Keep a stored or drawn path when the user chooses to retain it. Confirm before replacing geometry.
+- **Stops → Reorder.** Place the control beside the Stops heading for eligible plans with two to eight intermediate stops. Drag from the right, review and Apply. Preserve the incoming leg and wait for the associated destination. Keep related lines together. The compact-versus-timeline redesign was dropped.
+- **Preview → Speed details.** Show the map and optional playback first. Keep the speed graph secondary. Preview estimates timing, braking and waits locally, and sends no location. Never require a rehearsal to start. Keep real reports distinct from modeled speeds.
+- **Import from Maps → Review stops.** Show the destination, a clear start choice when missing and mode. Use recognizable place names when available. Keep single-place imports easy and individual leg choices available for multi-stop plans. Build route opens the planner. Links can transfer stops without transferring the original directions, ETA, traffic, limits or exact geometry. GPX is a separate path source.
+- **Options.** Make Move places on map and Draw an exact path actionable across the row. Avoid unnecessary empty gaps beside Smooth route movement. Keep Search area contextual to route searches or an active filter. It must not compete with normal idle search.
+
+### Moving, speed and road limits
+
+- **Map → active route.** Preserve the transparent bottom tray above the tabs, short destination, honest state, distance and time, overflow menu, Pause/Resume and Stop. The active journey uses 16 pt horizontal and 14 pt vertical insets, 10 pt content spacing, theme radius + 6 (Porcelain 19, Bloom override 27) and a subtle shadow. Let optional detail scroll when necessary. Keep essential controls and recovery reachable.
+- **••• → Mode & speed.** Put the current target and slider with minus and plus within immediate reach. Use the existing More options disclosure for less common choices. Keep the current target, recent measured speed, modeled playback and mapped limit distinguishable. A quick speed change needs no itinerary edit. The sheet uses medium and large heights with a mode menu in the leading toolbar and Done on the right. Keep the slider thumb stable during a drag. In a multi-leg trip, speed can affect this section while a mode change can replace the remaining modes. Make that scope visible.
+- **Follow mapped limits on.** A lower mapped limit caps the target. A missing stretch uses the target or its explicit local override. **Off** uses one manual target for driving sections until switched back, overriding mapped and stretch caps. Restoring mapped behavior differs from resetting the usual target. With no attached map, expose a usable target.
+- **Driving plan → Summary → Road limits → Stretches without limits.** Select a distance range, adjust its target, then Done. Use default clears that override. Manual values never count toward mapped coverage. Coverage is a share of distance, independent of accuracy. Do not fill unknown roads with guesses presented as posted limits.
+- **Simulated traffic.** Label it simulated. The optional pace variation and waits are local to a drive. Preview and recovery reuse its pattern. Keep Turn off traffic obvious, preserving planned waits. A mixed-mode plan keeps its leg choices. There is no live signal phase or live road-speed feed.
+
+### Connection recovery · Stay on the map
+
+**Chosen direction.** Keep the route and the last confirmed state in view. Show a short interruption message and the relevant actions in the map panel. Keep Reconnect and Stop easy to reach. After an unconfirmed clear, prioritize Retry clear. Put the technical explanation in Connection Doctor. A restored route waits for an explicit Resume. Avoid a second full-page explanation of the same problem.
+
+### Library, widgets and reminders
+
+- **Library** orders Favorites, Pins, Routes, Areas. Keep separate controls for selection, favoriting and the overflow menu. Distinguish unloaded, empty, filtered and failed states. Keep Recently Deleted and confirmations for data loss.
+- **Saved route → ••• → Manage reminders → +.** Allow more than one time, a familiar weekday checklist, Remind at and Arrive by. Keep reminder notifications separate from active travel. Editing one reminder leaves the others intact.
+- **Settings → Home Screen widgets.** Built-in previews describe standard shortcuts. **My widgets → New widget** creates a separately named layout. Keep visual color tiles and a real preview. A widget theme can differ from the app. Multiple Home Screen copies can select different layouts through Edit Widget. Two copies using the same layout share edits. Use ••• → Duplicate in My widgets for independent edits.
+- **Named widgets.** Mix one to four distinct saved pins and routes. Use full width for one, columns or rows for two, a prominent top/bottom/left/right position for three, and a grid for four. The editor and extension share `WidgetArrangement.frames` with a 7 pt default gap. Preserve slot identity, safe repair for missing items and a 30-character name limit. A built-in medium List shows two, Grid up to four, large up to four. Widget actions open review in Elsepin before movement.
+- **Settings → Connection → Connection Doctor.** Keep one explanation and one relevant recovery action. A detected tunnel, saved pairing, responding service, phone-accepted location and confirmed clear are distinct. An accepted update cannot verify another app’s display. Preserve the last confirmed state on failure. Keep Stop and Retry clear reachable on the map. Discarding progress does not clear the location.
+- **Connection Doctor → Extensions & signing.** Installed, allowed by a profile and actually accessible are different checks. Widgets and Maps sharing use a dedicated shared App Group. An unrelated checker cannot verify Elsepin. A URL, manual identifier, pairing or VPN cannot grant that permission. Avoid blocking ordinary planning if widget storage is unavailable.
+
+## 7 · Feedback to hold for a later request
+
+These observations belong to the next review. Preserve what works. Keep unfinished suggestions out of release notes and screenshots labeled “built”.
+
+| Last checked against review build 135 | Status |
+| --- | --- |
+| Library title crossing the category strip | Observed in Areas. The top inset is still separate from the list. |
+| Add button contrast, Routes shortcuts, direct area editing and spacing | Held. The existing controls and separate corner editor remain. |
+| Cycling and E-bike taking a walking path | Walking fallback confirmed. The reason a cycling path was unavailable is open. |
+| Accidental planner access from the active route | The destination still opens the planner. Moving editing exclusively to Route details is held. |
+| Connection loss, Control Center return and signed widget access | Some handling and diagnostics exist. Verification on the affected phone remains open. |
+
+### Library and area drawing
+
+**Observed.** On pull-down in Areas, the Library title slips behind the fixed category strip, appears underneath it and returns. The empty row moves with the title. Only Areas was recorded. `PlacesView` currently puts `libraryHeader` in a top safe-area inset separate from the list.
+
+**Held.** Keep the title, selector and content in order throughout scrolling and bounce. Move the selector with content. Check all four categories, empty and long lists, scroll reversal and editor dismissal. Give the existing 48 pt Add control clear contrast while enabled. Keep the Favorites menu. The exact visual treatment is open.
+
+**Latest decision for Routes.** Keep **No routes** when genuinely empty. Remove the **Trip history** and **All reminders** entry rows from this list. Preserve saved data, per-route reminders, backups and reminder notifications. No data deletion was requested.
+
+**Library → Areas → + → Name an area.** The built editor uses a fixed 380 pt map, 12 pt stack spacing and a separate Edit corners sheet. The owner wants to tap to add and hold an existing vertex to drag with the familiar pin magnifier on both embedded and expanded maps. Preserve two-finger pan/zoom, search, camera continuity, at least three non-crossing corners, overlap validation, Save, Cancel and discard confirmation. Keep instructions brief. Remove Edit corners, the counter and redundant location disclaimer when direct editing replaces them.
+
+Make Undo/Redo look actionable. One drag should undo as one move. `AreaCornerHistory` currently removes the last point. Reusing that logic unchanged for a move would remove a different vertex. Preserve accessible selection, insertion, deletion and coordinate editing. The pin reference in `MapPinAdjustment.swift` uses a 0.28 s hold and a 132 pt magnifier. Treat these as the starting reference. Test for accidental point insertion after a pinch or cancelled drag. Verify Ultra compact inheritance before adjusting layout.
+
+### Cycling and live edits
+
+**Observed.** An E-bike trip showed automatic walking fallback. Cycle and E-bike both try MapKit cycling on iOS 26+ unless Use walking paths is selected. An unavailable network type or missing usable bike path permits a walking fallback. Network failures and cancellation propagate separately. Bike lanes, stairs, direction restrictions and access rules can make two routes differ. Check the selected target separately when the ETA looks too long.
+
+**Open.** Compare Apple cycling on identical public endpoints with Elsepin Cycle and E-bike. Inspect which network was requested, which transport types survived the exact response filter and whether the geometry was usable. Cover intentional walking, unavailable cycling, no path, failed network and cancellation. A single fallback cannot establish a coverage problem. Consider “Walking path · E-bike speed” on the tray, with stairs and bike restrictions still visible before starting and in details.
+
+**Built.** The destination has a wide button opening the same planner as **••• → Route details**. Distance and ETA are already text. Opening details allows travel to continue. **Add stop** for a detour or an itinerary edit requires **Hold location and edit**. Confirming ends movement, waits for a pending update and holds the last sent location. Starting the revised plan uses its selected origin. **••• → Route details → ••• beside Add stop → Pause on this path** already adds a timed wait ahead without changing geometry. A passed or in-flight point is rejected.
+
+**Held.** Make the summary passive. Keep the full destination and itinerary editing behind **••• → Route details**. Preserve the separate speed action, Pause/Resume, Stop and End route and hold location. The existing `testCompactRouteDestinationNameIsOneLineAndOpensFullDetails` expects the old tap behavior.
+
+**Open.** For off-path edits, a possible design is to draft the remaining stops, validate on Apply from the latest confirmed point, preserve completed stops, waits, leg choices and paused state, and handle pending writes. On failure or cancellation keep the original trip. Never rewind to the old origin silently. Do not advertise this as a current feature.
+
+### Road data, connection and installation
+
+- **Built.** Speed files are separate from the IPA. Current checks require choosing or reapplying a map. Missing profile, unchecked route and zero real matches can look the same. The matcher rejects tracks longer than 1,000 km before checking coverage. The 50 state file checks from build 135 establish compatibility on samples. They cannot substantiate nationwide coverage or a one-mph accuracy promise.
+- **Held.** Offer in-app downloads for only the missing regions with useful mapped speeds, show remaining size, reuse saved maps, match locally and distinguish unchecked, downloading, failed, partial and zero matches. Process long drives in overlapping sections without counting overlaps twice. Keep stretch overrides separate from coverage. No routine ZIP or external file hunt.
+- **Held.** Simplify experimental features. Protect a working connection, recovery and clearing before removing access. Avoid silently switching providers. Keep direct Wi-Fi, integrated tunnel experiments and experimental diagnostics out of the proposed short list. Do not reintroduce live traffic or signal research, a paid service or a computer dependency.
+- **Held.** Improve automatic widget group selection only when signing already grants a dedicated compatible group. Preserve user data and working extensions. If access fails, explain the specific problem, offer a signing check and let users continue without widgets. Do not use a generic shared group. Real access after signing, the Control Center return delay and provider-specific recovery remain device checks.
+
+### Quick checks without pairing
+
+Use a disposable public place and a draft. These actions are available in the reviewed flow. Never start a session as part of a layout review.
+
+1. **Search → result → Route here.** Confirm the selected pin. Inspect both endpoints, the leg’s target, preview camera and Retry directions if a request fails. Directions may need internet access.
+2. **Settings → Appearance.** Compare Ultra compact and Standard on a disposable profile. Check the same sheet, then restore the original choice. Keep theme and icon independent. **Settings → Usual speeds → Restore starting presets → Cancel** should leave the original settings intact.
+3. **Library → Areas → +.** Check text and the map size. Try three corners on a sample area, Undo, Redo and discard the unsaved draft. Build 135 still uses Edit corners. Pull down in each Library category to check the title.
+4. **Settings → Home Screen widgets → My widgets** and **a saved route → ••• → Manage reminders**. Inspect available layouts and weekday selection. A real widget reading a saved layout needs working shared storage. Receiving a reminder needs notification permission.
+
+## 8 · Website and README
+
+The iOS app, web pages and repository artwork have separate jobs. Keep the public identity **Elsepin** by **N3mo Studio**. The site reference is [elsepin.onrender.com](https://elsepin.onrender.com/). Verify the actual deployment source before any future web task. A sparse app checkout may omit the website.
+
+The archived site’s landing and document CSS overrides use near-black `#070707`, off-white `#FAF9F8`, muted `#B9B6B8`, a white line at 16% and pink `#ECA8CC`. The old CSS variable for that pink is named `--mint`. Inspect the final cascade. Sora display headings use 500 weight, tight tracking and short lines. Manrope carries the body. The desktop hero pairs brief copy and a clear primary link with real phone captures. Below 760 px, let the product and actions read in sequence. Keep screenshots unobstructed, the archive easy to navigate and keyboard focus visible. Preserve a usable fallback without effects.
+
+For the README, use the matching assets under `screenshots/readme/`, phone and wide compositions, a concise description, working links and required credits. Check the rendered narrow and wide views. Avoid oversized text over the product or clipping. Do not import web fonts or web colors into SwiftUI. Keep new-code license terms, earlier MIT rights, artwork, website terms and third-party notices distinct. A test build or its images never authorize a release or site update.
+
+## 9 · Before handing it back
+
+| Check | What to confirm |
+| --- | --- |
+| Scope | Identify the exact screen, trigger and previous behavior. Read source and the closest capture. Keep accepted choices. Record any genuinely new decision, uncertainty and rationale. |
+| Visual | Compare the same device, iOS, app size, theme, map region, language, content and state. Use standard iPhone text for routine reviews. Verify Porcelain and a dark theme, Liquid Glass and Solid, narrow width, long names, keyboard, scrolling, top/bottom safe areas, transitions and interruptions. |
+| Touch and accessibility | Tap the label, icon and empty trailing space. Verify separate adjacent actions, enabled/pressed/disabled states, native Back, clear VoiceOver names and values, accessibility menu fallbacks, contrast, Reduce Transparency and Reduce Motion. Follow project guidance for dedicated enlarged-text runs. |
+| Behavior | Check clean preferences, an existing installation and restored choices. Try zero, one and many items, loading, success, cancellation, denial, retry, offline and delayed replies. Preserve stop, session evidence and data. |
+| Performance | Preserve map identity. Avoid duplicate live maps, unnecessary redraws, repeated network checks and writing entire routes on every slider change. Measure before claiming battery or speed improvements. |
+| Evidence | For changed code use the relevant portable tests, native simulator flow and side-by-side captures. Distinguish simulator, physical phone, sketch and source-only conclusions. Real pairing, signed App Group sharing, live routing, touch feel and power need suitable device evidence. |
+| Deliver | Provide the build, exact path, starting condition, expected result, what changed and what remains unverified. Use synthetic public examples. Exclude private addresses, codes, logs, signing material, passwords and certificates from review bundles. |
+
+**Project map.** Start at `Elsepin/Features/`. Look in `Map/RootView.swift` for the shell and tray, `Map/MapHomeView.swift` for the map, `Map/SketchMapView.swift` and `Map/MapPinAdjustment.swift` for gestures. Settings and Library share `Settings/SettingsView.swift`. Other owners include `Settings/SessionSafetyView.swift`, `Settings/NamedAreasView.swift`, `Settings/MyWidgetsView.swift`, `Settings/HomeWidgetsSettingsView.swift` and `Settings/ConnectionDoctorView.swift`. For planning see `Routes/RoutePlannerSheet.swift`, `Routes/TravelControls.swift`, `Routes/MapsRouteImportView.swift`, `Routes/TripViews.swift`, `Routes/RouteReminderView.swift` and `Routes/PathEditorSheet.swift`. For motion and path selection inspect `Elsepin/Engine/` and `Shared/RouteDirectionsPolicy.swift`. Reuse `Elsepin/Support/ElsepinDesign.swift` before inventing a new control.
+
+**Evidence and scope.** See `docs/PHONE-135.md`, `docs/CHANGE-LEDGER.md`, `docs/BUILDING.md`, `docs/DEV-MODE.md`, `docs/BACKUPS.md` and `docs/ENERGY-REVIEW.md`. Build 135’s eight focused simulator checks passed across two recorded runs. Those checks predate the held changes. Preserve bundle IDs, signing and privacy boundaries, backup compatibility and original authorship. Keep test builds private and public releases separate. This guide grants no permission to publish, push, change signing or delete anything.
+
+**Keep it current.** When a decision changes, replace the superseded advice, date the update and record the source build. Keep each pending issue here until its status changes. Name the affected screen, existing behavior, intended behavior and verification step. Move a held item to Built only after checking the implementation. Keep a short trace of what changed in `docs/CURRENT-WORK.md` and detailed test evidence in `docs/CHANGE-LEDGER.md`. Keep the repository self-contained for new chats. A portable copy is optional.
+
+| Date | Decision | Status |
+| --- | --- | --- |
+| 18 Dec 2026 | Build 135 baseline. Retain native type, five-second teleport undo and independent widget colors. | Built |
+| 19 Dec 2026 | Settings A short list with the Session safety grouping. Preserve build 135 row styling. | Chosen, held |
+| 19 Dec 2026 | Stay on the map for connection recovery, with concise actions and technical detail in Connection Doctor. | Chosen direction |
+| 19 Dec 2026 | Library scrolling, clearer Add, fewer Routes links, area corner gestures, cycling feedback and deliberate editing. | Held, causes and final treatments vary |

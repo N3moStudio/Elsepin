@@ -7,10 +7,16 @@ Chats do not automatically share their context. Repository files are the handoff
 
 ## Starting and finishing
 
-Read AGENTS.md and CURRENT-WORK.md, then verify the branch, working-tree changes
+Read [AGENTS.md](../AGENTS.md), [current work](CURRENT-WORK.md) and the
+[design decisions](ELSEPIN-STYLE.md). Verify the branch, working-tree changes
 and relevant source before acting. Read linked specialist docs when the task needs
 them. Preserve unfinished changes; never interpret a handoff as new permission to
 push, build an IPA, publish or delete. The latest human instruction wins.
+
+Keep the design guide current as the owner makes decisions. Mark feedback as
+held until work is requested. Record a fix with its source build and validation
+scope. Treat simulator results, phone confirmation and public releases separately.
+A new chat should be able to pick up the work from this repository alone.
 
 At a meaningful stopping point update CURRENT-WORK.md with the date, objective,
 completed work, pending work, changed paths, test evidence and limitations. Record
