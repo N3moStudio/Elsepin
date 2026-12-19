@@ -32,7 +32,11 @@ struct RoutePlannerSheet: View {
     @State private var pendingGPX: GPXSelection?
     @State private var showExporter = false
     @State private var exportDocument = GPXRouteDocument(text: "")
-    @State private var showPathStop = false
+    private struct PathStopTarget: Hashable {
+        let id: UUID
+        let live: Bool
+    }
+    @State private var pathStop: PathStopTarget?
     @State private var showSaveTrip = false
     @State private var tripName = ""
     @State private var savedNotice: String?
@@ -74,6 +78,7 @@ struct RoutePlannerSheet: View {
         let id: UUID
         let name: String
         let seconds: Double
+        var liveRouteID: UUID? = nil
     }
     private struct TimelinePlace: Identifiable {
         let id: UUID
@@ -220,10 +225,17 @@ struct RoutePlannerSheet: View {
                 planner.reorderWaypoints(pending.ids, routeID: pending.routeID, generation: pending.generation)
             }
             .sheet(item: $editingStop) { item in
-                StopDurationSheet(name: item.name, seconds: item.seconds, stopCount: timelineStops.count) { seconds, all in
-                    guard !hasJourney, !planner.isLoading else { return }
+                StopDurationSheet(name: item.name, seconds: item.seconds,
+                                  stopCount: item.liveRouteID == nil ? timelineStops.count : 1) { seconds, all in
+                    if let liveID = item.liveRouteID {
+                        return session.changeUpcomingWait(routeID: liveID, stopID: item.id, seconds: seconds)
+                    }
+                    guard !hasJourney, !planner.isLoading, timelineStops.contains(where: { $0.id == item.id }) else {
+                        return "The route changed. Reopen the stop to edit it."
+                    }
                     if all { planner.setAllWaits(seconds: seconds) }
                     else { planner.setWait(item.id, seconds: seconds) }
+                    return nil
                 }
             }
             .loggedConfirmationDialog("Edit this route?", isPresented: $confirmLiveEdit, titleVisibility: .visible) {
@@ -238,7 +250,7 @@ struct RoutePlannerSheet: View {
                     pendingLiveSection = nil; pendingLivePlace = nil; pendingLiveAddStop = false
                 }
             } message: {
-                Text("This ends travel and holds your last sent location while you edit. Show route previews the changes. Start route begins again at the chosen start.")
+                Text("Changing the path ends this trip and holds your location. Check the start before restarting. To stay on this path, use Add stop ahead.")
             }
             .onChange(of: hasJourney) { _, active in if !active { finishLiveEditIfReady() } }
             .loggedConfirmationDialog("Recalculate this path?", isPresented: $confirmPathChange, titleVisibility: .visible) {
@@ -291,13 +303,19 @@ struct RoutePlannerSheet: View {
                     planner.recalculateAllLegs(using: choice)
                 }
             }
-            .navigationDestination(isPresented: $showPathStop) {
-                if let route {
-                    AddPathStopSheet(route: route, liveRoute: hasJourney) { name, fraction, wait in
-                        if hasJourney { return session.addRouteStop(routeID: route.id, name: name, fraction: fraction, wait: wait) }
+            .navigationDestination(item: $pathStop) { target in
+                if let route, route.id == target.id, hasJourney == target.live {
+                    AddPathStopSheet(route: route, liveRoute: target.live) { name, fraction, wait in
+                        if target.live {
+                            return session.addRouteStop(routeID: target.id, name: name, fraction: fraction, wait: wait)
+                        }
+                        guard !hasJourney, planner.selectedID == target.id else { return "The route changed. Reopen the stop." }
                         planner.addPathStop(name: name, fraction: fraction, wait: wait)
                         return nil
                     }
+                } else {
+                    ContentUnavailableView("Route changed", systemImage: "map",
+                        description: Text("Go back to review the current route."))
                 }
             }
             .loggedAlert("Save trip", isPresented: $showSaveTrip) {
@@ -425,11 +443,14 @@ struct RoutePlannerSheet: View {
                                 arrivalPicker.font(.subheadline)
                             }
                             if let seconds = place.wait {
-                                if hasJourney {
+                                if hasJourney && !session.canEditUpcomingWait(place.id) {
                                     Label(StopDuration.label(seconds), systemImage: "clock")
                                         .font(.subheadline).foregroundStyle(.secondary).padding(.vertical, 6)
                                 } else {
-                                    Button { editingStop = StopEdit(id: place.id, name: place.name, seconds: seconds) } label: {
+                                    Button {
+                                        editingStop = StopEdit(id: place.id, name: place.name, seconds: seconds,
+                                                               liveRouteID: hasJourney ? route?.id : nil)
+                                    } label: {
                                         HStack(spacing: 6) {
                                             Image(systemName: "clock")
                                             Text(seconds == 0 ? "Pass through" : "Wait \(StopDuration.label(seconds))")
@@ -447,20 +468,25 @@ struct RoutePlannerSheet: View {
             HStack {
                 Button {
                     if hasJourney {
-                        pendingLiveAddStop = true
-                        confirmLiveEdit = true
+                        if let route { pathStop = PathStopTarget(id: route.id, live: true) }
                     } else { openStopSearch() }
                 } label: {
-                    Label("Add stop", systemImage: "plus.circle")
-                        .frame(minHeight: 44)
+                    Label(hasJourney ? "Add stop ahead" : "Add stop", systemImage: "plus.circle")
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .disabled(timelineStops.count >= 8 || (hasJourney && (session.isBusy || session.routeStopping)))
-                Spacer()
+                .disabled(hasJourney ? (!session.canAddRouteStop || timelineStops.count >= 20) : timelineStops.count >= 8)
                 Menu {
-                    Button("Pause on this path", systemImage: "pause.circle") { showPathStop = true }
-                        .disabled(route == nil || timelineStops.count >= 20 || (hasJourney && !session.canAddRouteStop))
-                    if !hasJourney {
+                    if hasJourney {
+                        Button("Add stop off route…", systemImage: "arrow.triangle.branch") {
+                            pendingLiveAddStop = true
+                            confirmLiveEdit = true
+                        }.disabled(timelineStops.count >= 8 || !session.canAddRouteStop)
+                    } else {
+                        Button("Pause on this path", systemImage: "pause.circle") {
+                            if let route { pathStop = PathStopTarget(id: route.id, live: false) }
+                        }.disabled(route == nil || timelineStops.count >= 20)
                         Button("Recalculate with another mode", systemImage: "arrow.triangle.branch") { showRecalculateRoute = true }
                             .disabled(planner.origin == nil || planner.destination == nil)
                         Button("Swap start and destination", systemImage: "arrow.up.arrow.down") { requestRecalculation(swap: true) }

@@ -72,6 +72,28 @@ enum LiveRouteStopInsertion {
             }
         }
     }
+    static func isAhead(_ metres: Double, travelled: Double, pendingMetres: Double?) -> Bool {
+        guard travelled.isFinite, travelled >= 0, metres.isFinite,
+              pendingMetres.map({ $0.isFinite && $0 >= 0 }) ?? true else { return false }
+        return metres > max(travelled, pendingMetres ?? travelled) + 0.5
+    }
+
+    /// A live edit only changes a future wait. Preserve identity, position,
+    /// active countdowns, visited stops and the incoming leg's movement.
+    static func changingWait(in stops: [RouteStop], id: UUID, seconds: Double, progress: RouteStopProgress,
+                             travelled: Double, pendingMetres: Double?) -> Result<[RouteStop], Failure> {
+        guard StopDuration.isValid(seconds), let index = stops.firstIndex(where: { $0.id == id }) else {
+            return .failure(.invalid)
+        }
+        guard progress.currentID != id, !progress.completed.contains(id),
+              isAhead(stops[index].metres, travelled: travelled, pendingMetres: pendingMetres) else {
+            return .failure(.alreadyPassed)
+        }
+        var result = stops
+        result[index].waitSeconds = seconds
+        return .success(result)
+    }
+
     static func make(name: String, metres: Double, waitSeconds: Double, length: Double,
                      travelled: Double, pendingMetres: Double?, existingCount: Int) -> Result<RouteStop, Failure> {
         guard length.isFinite, length > 0, travelled.isFinite, travelled >= 0,
@@ -80,7 +102,7 @@ enum LiveRouteStopInsertion {
         guard existingCount < 20 else { return .failure(.limit) }
         // A command already in flight may land beyond the last confirmed point.
         // Never insert a stop behind either position or silently rewind playback.
-        guard metres > max(travelled, pendingMetres ?? travelled) + 0.5 else { return .failure(.alreadyPassed) }
+        guard isAhead(metres, travelled: travelled, pendingMetres: pendingMetres) else { return .failure(.alreadyPassed) }
         let trimmed = String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(120))
         return .success(RouteStop(name: trimmed.isEmpty ? "Stop \(existingCount + 1)" : trimmed,
                                   metres: metres, waitSeconds: waitSeconds))

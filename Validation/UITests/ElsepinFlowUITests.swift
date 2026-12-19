@@ -5723,6 +5723,40 @@ extension ElsepinFlowUITests {
         XCTAssertTrue(app.buttons["session.stop"].waitForNonExistence(timeout: 10))
     }
 
+    func testPausedRouteCanAddAStopAheadAndChangeItsWait() {
+        launch("moving", narrow: false, cellular: false)
+        let pause = app.buttons["session.pause"]
+        XCTAssertTrue(pause.waitForExistence(timeout: 15))
+        pause.tap()
+        let resume = app.buttons.matching(NSPredicate(format: "identifier == 'session.pause' AND label CONTAINS 'Resume'")).firstMatch
+        XCTAssertTrue(resume.waitForExistence(timeout: 10))
+        app.buttons["route.actions"].tap()
+        let details = app.collectionViews.buttons["Route details"].firstMatch
+        XCTAssertTrue(details.waitForExistence(timeout: 8))
+        details.tap()
+        let trip = app.navigationBars["Your route"]
+        XCTAssertTrue(trip.waitForExistence(timeout: 10))
+        routeControl(app.buttons["Add stop ahead"]).tap()
+        let add = app.navigationBars["Add stop ahead"]
+        XCTAssertTrue(add.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["Hold location and edit"].exists)
+        captureLayout("live-add-ahead", app.screenshot())
+        add.buttons["Add"].tap()
+        XCTAssertTrue(trip.waitForExistence(timeout: 10))
+        let wait = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Wait at Stop '")).firstMatch
+        routeControl(wait).tap()
+        let editor = app.navigationBars["Wait at stop"]
+        XCTAssertTrue(editor.waitForExistence(timeout: 8))
+        app.buttons["Pass through without waiting"].tap()
+        editor.buttons["Done"].tap()
+        let changed = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Wait at Stop ' AND label ENDSWITH 'Pass through'")).firstMatch
+        XCTAssertTrue(changed.waitForExistence(timeout: 8))
+        captureLayout("live-wait-updated", app.screenshot())
+        trip.buttons["Done"].tap()
+        XCTAssertTrue(resume.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["session.stop"].isHittable)
+    }
+
     func testCompactRouteDestinationIsPassiveAndMenuOpensDetails() {
         launch("moving", narrow: false, cellular: false)
         let name = app.staticTexts["route.destinationName"]

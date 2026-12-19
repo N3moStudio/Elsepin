@@ -7,6 +7,44 @@ final class RouteLifecycleTests: XCTestCase {
         LiveRouteStopInsertion.make(name: "  Coffee  ", metres: metres, waitSeconds: wait,
             length: 1000, travelled: travelled, pendingMetres: pending, existingCount: count)
     }
+    func testUpcomingWaitEditPreservesCurrentCountdownAndVisitedStops() throws {
+        let stops = [10.0, 100, 550].map { RouteStop(name: "Stop", metres: $0, waitSeconds: 60) }
+        var progress = RouteStopProgress()
+        progress.arrive(stops[0])
+        progress.finish()
+        progress.arrive(stops[1])
+        progress.tick(0.5)
+        let changed = try LiveRouteStopInsertion.changingWait(in: stops, id: stops[2].id, seconds: 0,
+            progress: progress, travelled: 100, pendingMetres: nil).get()
+        XCTAssertEqual(changed.map(\.id), stops.map(\.id))
+        XCTAssertEqual(changed.map(\.metres), stops.map(\.metres))
+        XCTAssertEqual(changed.map(\.waitSeconds), [60, 60, 0])
+        XCTAssertEqual(progress.remainingWait(in: changed), 59.5)
+        XCTAssertTrue(progress.isValid(for: changed, at: 100))
+        XCTAssertEqual(progress.currentID, stops[1].id)
+        XCTAssertTrue(progress.completed.contains(stops[0].id))
+    }
+
+    func testUpcomingWaitRejectsStaleEditsAndInFlightCommands() {
+        let stop = RouteStop(name: "Coffee", metres: 300, waitSeconds: 60)
+        func edit(_ current: Double, _ pending: Double? = nil, seconds: Double = 30,
+                  state: RouteStopProgress = RouteStopProgress()) -> Result<[RouteStop], LiveRouteStopInsertion.Failure> {
+            LiveRouteStopInsertion.changingWait(in: [stop], id: stop.id, seconds: seconds,
+                progress: state, travelled: current, pendingMetres: pending)
+        }
+        XCTAssertNoThrow(try edit(20, 299).get())
+        XCTAssertEqual(edit(20, 299.5), .failure(.alreadyPassed))
+        XCTAssertEqual(edit(300), .failure(.alreadyPassed))
+        XCTAssertEqual(edit(20, seconds: .nan), .failure(.invalid))
+        var state = RouteStopProgress()
+        state.arrive(stop)
+        XCTAssertEqual(edit(20, state: state), .failure(.alreadyPassed))
+        state.finish()
+        XCTAssertEqual(edit(20, state: state), .failure(.alreadyPassed))
+        XCTAssertEqual(LiveRouteStopInsertion.changingWait(in: [], id: stop.id, seconds: 30,
+            progress: state, travelled: 0, pendingMetres: nil), .failure(.invalid))
+    }
+
     func testLiveStopMustStayAheadOfConfirmedAndInFlightPositions() throws {
         let valid = try make(metres: 301, pending: 300).get()
         XCTAssertEqual(valid.metres, 301)

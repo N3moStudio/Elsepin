@@ -65,12 +65,13 @@ struct StopDurationControl: View {
 struct StopDurationSheet: View {
     let name: String
     let stopCount: Int
-    let onSave: (Double, Bool) -> Void
+    let onSave: (Double, Bool) -> String?
+    @State private var saveError: String?
     @Environment(\.dismiss) private var dismiss
     @State private var seconds: Double
 
     init(name: String, seconds: Double, stopCount: Int,
-         onSave: @escaping (Double, Bool) -> Void) {
+         onSave: @escaping (Double, Bool) -> String?) {
         self.name = name
         self.stopCount = stopCount
         self.onSave = onSave
@@ -82,6 +83,9 @@ struct StopDurationSheet: View {
             Form {
                 Section { StopDurationControl(seconds: $seconds) } header: { Text(name) }
                     .elsepinSettingsRows()
+                if let saveError {
+                    Text(saveError).font(.footnote).foregroundStyle(ElsepinTheme.statusWarn)
+                }
                 if stopCount > 1 {
                     Section {
                         Button("Apply to all \(stopCount) stops") {
@@ -104,7 +108,7 @@ struct StopDurationSheet: View {
     }
 
     private func save(all: Bool) {
-        onSave(StopDuration.normalized(seconds), all)
-        dismiss()
+        saveError = onSave(StopDuration.normalized(seconds), all)
+        if saveError == nil { dismiss() }
     }
 }

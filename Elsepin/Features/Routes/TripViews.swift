@@ -344,10 +344,10 @@ struct AddPathStopSheet: View {
                     StopDurationControl(seconds: $waitSeconds)
                     if let error { Text(error).font(.caption).foregroundStyle(ElsepinTheme.statusWarn) }
                 } footer: { Text(liveRoute
-                    ? "The route keeps moving. Choose a point ahead; if you pass it before tapping Add, choose a later point. Your current pause and progress stay intact."
+                    ? "Choose a point ahead. Adding a stop keeps your path and pause state."
                     : "Adds a pause on this exact path. Use the slider to choose its position.") }
             }
-            .elsepinScreen().loggedNavigationTitle("Pause along path").navigationBarTitleDisplayMode(.inline)
+            .elsepinScreen().loggedNavigationTitle(liveRoute ? "Add stop ahead" : "Pause along path").navigationBarTitleDisplayMode(.inline)
             .navigationDestination(isPresented: $fullMap) {
                 RouteStopMapSelection(route: route, fromMetres: liveRoute ? session.journey?.travelledMetres ?? 0 : 0) { place, metres in
                     fraction = min(1, max(0, metres / route.track.length))

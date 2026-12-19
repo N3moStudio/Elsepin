@@ -1450,8 +1450,41 @@ final class SpoofSession: ObservableObject {
         switch result {
         case .failure(let error): return error.message
         case .success(let stop):
-            activeRoute?.stops.append(stop)
-            activeRoute?.stops.sort { $0.metres < $1.metres }
+            var updated = route
+            if var traffic = updated.traffic {
+                let original = traffic.delays
+                traffic.reserve([stop])
+                let removed = original.filter { !traffic.delays.contains($0) }
+                // Never cancel a wait under the user or invalidate a write already sent.
+                guard removed.allSatisfy({ $0.id != stopProgress.currentID &&
+                    LiveRouteStopInsertion.isAhead($0.metres, travelled: progress.travelledMetres, pendingMetres: pendingRouteTarget)
+                }) else { return "Choose a spot farther ahead of the current traffic stop." }
+                updated.traffic = traffic
+            }
+            updated.stops.append(stop)
+            updated.stops.sort { $0.metres < $1.metres }
+            activeRoute = updated
+            publishActivity(force: true)
+            return nil
+        }
+    }
+
+    func canEditUpcomingWait(_ id: UUID) -> Bool {
+        guard canAddRouteStop, let progress = journey,
+              let stop = activeRoute?.stops.first(where: { $0.id == id }),
+              stopProgress.currentID != id, !stopProgress.completed.contains(id) else { return false }
+        return LiveRouteStopInsertion.isAhead(stop.metres, travelled: progress.travelledMetres, pendingMetres: pendingRouteTarget)
+    }
+
+    func changeUpcomingWait(routeID: UUID, stopID: UUID, seconds: Double) -> String? {
+        guard canAddRouteStop, let route = activeRoute, route.id == routeID, let progress = journey else {
+            return "The trip changed. Reopen Route details to check the stop."
+        }
+        switch LiveRouteStopInsertion.changingWait(in: route.stops, id: stopID, seconds: seconds,
+            progress: stopProgress, travelled: progress.travelledMetres, pendingMetres: pendingRouteTarget) {
+        case .failure(let error): return error.message
+        case .success(let stops):
+            activeRoute?.stops = stops
             publishActivity(force: true)
             return nil
         }
