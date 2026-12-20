@@ -1,5 +1,15 @@
 # Current work
 
+## Cycling, upcoming stops and recovery · 19 December 2026
+
+Read [the 137 screen guide](PHONE-137.md), [style decisions](ELSEPIN-STYLE.md) and [the review ledger](https://github.com/N3moStudio/Elsepin/blob/review/drive-traffic-and-route-ui/docs/CHANGE-LEDGER.md). The [review branch](https://github.com/N3moStudio/Elsepin/tree/review/drive-traffic-and-route-ui) has the [2.7.9 (137) private test build](https://github.com/N3moStudio/Elsepin/actions/runs/50555856666) from `4c65f52`. The app on main stays at 2.7.4 (131). No public release or website change.
+
+- **Cycling.** Prefer a continuous ride over a ride with walking sections. A saved preference for walking can be switched off in the preview. A simple fallback can import a bike GPX. Neither live simulator run obtained cycling directions for the Irvine and New York examples. Apple returned automobile directions and Elsepin chose a labeled walking fallback. Do not claim live cycling is fixed.
+- **On a trip.** Use **••• → Route details → Add stop ahead** to insert a wait on the current path. Change an upcoming wait there. A detour still requires ending movement and checking the new start. [Setup and recovery](https://github.com/N3moStudio/Elsepin/actions/runs/50554604571) passed on the iOS 27.2 simulator. Keep the map and distance in view. Reconnection waits for Resume.
+- **Phone checks.** Actual cycling, delivery of notifications, widgets after signing, tunnel recovery and Control Center return are still open. The standalone road data, GPX and crosshair checks remain in [the previous guide](PHONE-136.md).
+- **Reminders.** iOS 26.5 accepted registration. iOS 27.2 simulator registration still returns “Source is not authorized” even after granting permission. The [test on the packaged source](https://github.com/N3moStudio/Elsepin/actions/runs/50555786575) saved a disabled reminder on request, reopened it with its switch off and deleted it. The same run passed GPX import from the Library.
+- **Verified on a paused trip.** The [iOS 26.5 simulator](https://github.com/N3moStudio/Elsepin/actions/runs/50556186734) added a stop ahead, changed the wait to pass-through and returned to the paused trip with Resume and Stop available. Changes since packaging are tests and documentation only.
+
 ## Phone fixes and state maps · 19 December 2026
 
 Read [Elsepin style and decisions](ELSEPIN-STYLE.md) and the [screen-by-screen phone checklist](PHONE-136.md) before editing these screens. Keep both up to date. Check the project and build number on the actual branch before describing an installed version.

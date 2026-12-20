@@ -2,7 +2,7 @@
 
 Read before changing library, preferences, recovery or widget persistence.
 
-Settings -> Advanced & experimental -> Testing tools -> Dev Mode opens synthetic
+Settings → Diagnostics → Dev Mode opens synthetic
 sample data. Turning it off returns to the personal workspace. Re-enabling starts
 a fresh sample; relaunch while enabled retains the current demo edits.
 
