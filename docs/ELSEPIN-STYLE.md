@@ -200,6 +200,8 @@ Start in mph, offer km/h. The quick minus and plus buttons change by one display
 
 ### Map and route planner
 
+- **After review package 143.** When changing a place on a stored path or replacing saved directions, show **Keep current path** and the recalculation action together in a native alert. A popover can hide the cancel button. Keeping the path discards the new place and preserves both endpoints. No movement starts.
+
 - **Plan a route → Start → Drop a pin on map.** A fresh pin works without a previous drop, a pairing or device location. Keep taps local to the picker. Only **Use this pin** changes the draft. **Cancel** leaves the previous start alone. Offer **Use current pin** only when a preview pin exists.
 - **Use device location.** Offer a usable recent fix immediately. After five seconds without one, show **Try again**. Keep **Drop a pin on map** available during the wait. A permission dialog or a return from Settings must not restart the timer. Preserve the distinction between a saved pre-session reading and the simulated position.
 

@@ -183,7 +183,7 @@ struct RoutePlannerSheet: View {
                 previewLine = (requested.id, line)
                 if previewFocus == nil, !previewPosition.positionedByUser { fitPreview(requested) }
             }
-            .confirmationDialog("Replace this saved path with new directions?", isPresented: $confirmStoredRecalculation, titleVisibility: .visible) {
+            .loggedAlert("Replace this saved path with new directions?", isPresented: $confirmStoredRecalculation) {
                 Button("Recalculate directions") {
                     if swapBeforeRecalculation { planner.swap(mode: displayMode) }
                     else { planner.rebuild(mode: displayMode) }
@@ -253,7 +253,8 @@ struct RoutePlannerSheet: View {
                 Text("Changing the path ends this trip and holds your location. Check the start before restarting. To stay on this path, use Add stop ahead.")
             }
             .onChange(of: hasJourney) { _, active in if !active { finishLiveEditIfReady() } }
-            .loggedConfirmationDialog("Recalculate this path?", isPresented: $confirmPathChange, titleVisibility: .visible) {
+            // A popover can hide the cancel action. Both choices need a visible button.
+            .loggedAlert("Recalculate this path?", isPresented: $confirmPathChange) {
                 Button("Recalculate route") {
                     guard let change = pendingPathChange else { return }
                     pendingPathChange = nil
@@ -261,7 +262,7 @@ struct RoutePlannerSheet: View {
                 }
                 Button("Keep current path", role: .cancel) { pendingPathChange = nil }
             } message: {
-                Text("Visiting a different place replaces the saved or drawn path with new directions. To wait on this exact path, use Pause on this path in the stop options.")
+                Text("New directions will replace this path. Keep the current path to discard the new place.")
             }
             .alert("Label in this route", isPresented: $showRenamePlace) {
                 TextField("Name", text: $placeName)

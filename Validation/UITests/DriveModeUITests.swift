@@ -68,9 +68,17 @@ final class DriveModeUITests: XCTestCase {
         XCTAssertFalse(use.isEnabled)
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.56, dy: 0.48)).tap()
         use.tap()
-        XCTAssertTrue(app.buttons["Recalculate route"].waitForExistence(timeout: 8))
-        app.buttons["Keep current path"].tap()
-        XCTAssertTrue(start.waitForExistence(timeout: 5))
+        let confirmation = app.alerts.firstMatch
+        XCTAssertTrue(confirmation.waitForExistence(timeout: 10))
+        let keep = confirmation.buttons["Keep current path"]
+        XCTAssertTrue(keep.isHittable)
+        XCTAssertTrue(confirmation.buttons["Recalculate route"].isHittable)
+        capture("starting-point-keep-or-recalculate")
+        keep.tap()
+        XCTAssertTrue(confirmation.waitForNonExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["Start, Museum Mile"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["Destination, Riverside Park"].exists)
+        XCTAssertTrue(app.navigationBars["Plan a route"].exists)
         XCTAssertFalse(app.buttons["session.stop"].exists)
     }
 
