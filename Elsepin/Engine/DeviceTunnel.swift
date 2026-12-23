@@ -5,7 +5,7 @@ import ElsepinRouteIndexC
 
 enum TunnelConfig {
     /// LocalDevVPN / SideStore-style loopback tunnel endpoint.
-    static let defaultIP = "10.7.0.1"
+    static let defaultIP = DevelopmentProvider.loopbackIP
     static let defaultsKey = "locus.targetDeviceIP"
 
     static var provider: DevelopmentProvider {
@@ -32,6 +32,8 @@ enum TunnelConfig {
     /// ensure a delayed request never dials a stale Wi-Fi or VPN address.
     static func canOpen(_ address: String, using provider: DevelopmentProvider, wifiInterface: String?) -> Bool {
         if provider == .directWiFi && LocalDevVPN.hasActiveIPv4Tunnel { return false }
+        if provider.external && provider != self.provider { return false }
+        if provider == .clashMi && !LocalDevVPN.hasClashRoute { return false }
         if provider == .wireGuard && !LocalDevVPN.hasWireGuardAddress { return false }
         return !address.isEmpty && address == self.address(for: provider, wifiInterface: wifiInterface)
     }
@@ -111,22 +113,23 @@ enum PhoneLink {
     private static let queue = DispatchQueue(label: "com.n3mostudio.shift.phone-link", qos: .userInitiated)
 
     /// Called before a fresh service, including a clear after relaunch.
-    static func prepare(for address: String, using provider: DevelopmentProvider) -> Bool {
-        guard provider == .wireGuard else { return true }
+    static func prepare(for address: String, using provider: DevelopmentProvider) -> SetupIssue? {
+        guard provider == .wireGuard else { return nil }
         return queue.sync { start(for: address) }
     }
 
-    private static func start(for address: String) -> Bool {
+    private static func start(for address: String) -> SetupIssue? {
         guard TunnelConfig.provider == .wireGuard,
-              address == DevelopmentProvider.deviceIP,
-              LocalDevVPN.hasWireGuardAddress,
-              let keys = try? identity(create: false) else { return false }
-        return keys.server.rawRepresentation.withUnsafeBytes { server in
+              address == DevelopmentProvider.deviceIP else { return .configurationChanged }
+        guard LocalDevVPN.hasWireGuardAddress else { return .wireGuardRoute }
+        guard let keys = try? identity(create: false) else { return .wireGuardProfile }
+        let ready = keys.server.rawRepresentation.withUnsafeBytes { server in
             keys.client.publicKey.rawRepresentation.withUnsafeBytes { client in
                 ep_phone_link_start(server.bindMemory(to: UInt8.self).baseAddress,
                                     client.bindMemory(to: UInt8.self).baseAddress) == 1
             }
         }
+        return ready ? nil : .wireGuardHelper
     }
 
     static func disconnect() {

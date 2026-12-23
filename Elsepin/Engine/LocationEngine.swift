@@ -54,7 +54,9 @@ enum LocationEngineError: LocalizedError {
         case (.wireGuard, .tunnelCreate):
             return "Couldn’t open the paired service. Keep Wi-Fi and WireGuard on and run Connection Doctor."
         case (.wireGuard, .tunnelUnreachable):
-            return "Join Wi-Fi and turn on the Elsepin profile in WireGuard, then try again."
+            return "Turn on this install’s Elsepin profile in WireGuard. Open Connection Doctor to check the profile and local helper."
+        case (.clashMi, .tunnelUnreachable), (.clashMi, .tunnelCreate):
+            return "Connect the Elsepin profile in Clash Mi, then run Connection Doctor."
         case (.builtIn, .tunnelUnreachable), (.builtIn, .tunnelCreate):
             #if ELSEPIN_TUNNEL_SIGNING_CHECK
             return "Reconnect the built-in VPN in Settings → Connection → Development tunnel, then try again."
@@ -187,8 +189,8 @@ enum LocationEngine {
             PhoneLink.endPairing(probeOwner)
         }
         guard !cancellation.isCancelled else { return .cancelled }
-        guard validateTunnel(deviceIP, provider: configuration.provider, wifiInterface: configuration.wifiInterface,
-                             explicit: true) else { return .tunnelUnavailable }
+        if let issue = tunnelIssue(deviceIP, provider: configuration.provider, wifiInterface: configuration.wifiInterface,
+                                   explicit: true) { return issue }
         guard !cancellation.isCancelled else { return .cancelled }
         guard TunnelConfig.canOpen(deviceIP, using: configuration.provider,
                                    wifiInterface: configuration.wifiInterface) else { return .configurationChanged }
@@ -297,16 +299,25 @@ enum LocationEngine {
     /// service always probes, and a live service must answer the next command.
     static func invalidateProbe() {}
 
-    private static func validateTunnel(_ ip: String, provider: DevelopmentProvider,
-                                       wifiInterface: String?, explicit: Bool) -> Bool {
+    private static func tunnelIssue(_ ip: String, provider: DevelopmentProvider,
+                                    wifiInterface: String?, explicit: Bool) -> SetupIssue? {
         let now = ProcessInfo.processInfo.systemUptime
-        guard provider != .directWiFi || DirectWiFiEndpoint.isCurrentWiFi(wifiInterface) else { return false }
-        let reachable = PhoneLink.prepare(for: ip, using: provider)
-            && TunnelConfig.canOpen(ip, using: provider, wifiInterface: wifiInterface)
-            && DeveloperTunnelProbe.reaches(ip, provider: provider)
-        DeveloperLogStore.shared.record("developer_endpoint_check", ["reachable": String(reachable),
+        let issue: SetupIssue?
+        if provider == .directWiFi && !DirectWiFiEndpoint.isCurrentWiFi(wifiInterface) {
+            issue = .directWiFiUnavailable
+        } else if let failure = PhoneLink.prepare(for: ip, using: provider) {
+            issue = failure
+        } else if !TunnelConfig.canOpen(ip, using: provider, wifiInterface: wifiInterface) {
+            issue = provider == .clashMi ? .clashRoute : .configurationChanged
+        } else if !DeveloperTunnelProbe.reaches(ip, provider: provider) {
+            issue = provider == .wireGuard ? .wireGuardNoReply : .tunnelUnavailable
+        } else {
+            issue = nil
+        }
+        DeveloperLogStore.shared.record("developer_endpoint_check", ["reachable": String(issue == nil),
+            "provider": provider.rawValue, "stage": issue?.rawValue ?? "reached",
             "explicit": String(explicit), "duration_ms": String(Int((ProcessInfo.processInfo.systemUptime - now) * 1000))])
-        return reachable
+        return issue
     }
 
     private static func runCommand(pairingPath: String, deviceIP: String, explicit: Bool,
@@ -319,7 +330,7 @@ enum LocationEngine {
                                                 wifiInterface: wifiInterface)
         return DeveloperSessionCommand.run(requested: requested, connected: connected, discard: cleanup, open: {
             guard let requested else { return .failure(.pairingRead) }
-            guard validateTunnel(deviceIP, provider: provider, wifiInterface: wifiInterface, explicit: explicit)
+            guard tunnelIssue(deviceIP, provider: provider, wifiInterface: wifiInterface, explicit: explicit) == nil
                 else { return .failure(.tunnelUnreachable) }
             let code = connectLocked(context: requested)
             return code == ok ? .success(()) : .failure(.from(code: code))

@@ -2527,6 +2527,38 @@ final class ElsepinFlowUITests: XCTestCase {
         capture(dark ? "native-tabs-dark-reduced-motion" : "native-tabs-light")
         diagnosticPhase("capture_complete")
     }
+    func testClashProfileCanBeCancelledWithoutChangingProvider() {
+        capturesFinalState = false
+        launch("empty", narrow: false)
+        app.tabBars.buttons["Settings"].tap()
+        revealLayoutElement(app.buttons["settings.connection"]).tap()
+        revealLayoutElement(app.buttons["settings.developmentTunnel"]).tap()
+        let bar = app.navigationBars["Development tunnel"]
+        XCTAssertTrue(bar.waitForExistence(timeout: 7))
+        #if ELSEPIN_TUNNEL_SIGNING_CHECK
+        revealLayoutElement(app.buttons["developmentTunnel.externalSettings"]).tap()
+        #endif
+        let provider = app.descendants(matching: .any)["developmentTunnel.provider"].firstMatch
+        XCTAssertTrue(provider.waitForExistence(timeout: 6))
+        let before = provider.label
+        revealLayoutElement(app.buttons["developmentTunnel.clashMi"]).tap()
+        let clash = app.navigationBars["Clash Mi"]
+        XCTAssertTrue(clash.waitForExistence(timeout: 8))
+        let export = app.buttons["clash.export"]
+        XCTAssertTrue(export.isHittable)
+        captureLayout("clash-local-profile", app.screenshot())
+        export.tap()
+        let picker = app.navigationBars["FullDocumentManagerViewControllerNavigationBar"]
+        XCTAssertTrue(picker.waitForExistence(timeout: 35))
+        picker.buttons["Cancel"].firstMatch.tap()
+        XCTAssertTrue(picker.waitForNonExistence(timeout: 10))
+        XCTAssertTrue(clash.waitForExistence(timeout: 8))
+        clash.buttons["Done"].tap()
+        XCTAssertTrue(provider.waitForExistence(timeout: 7))
+        XCTAssertEqual(provider.label, before)
+        XCTAssertFalse(app.buttons["session.stop"].exists)
+    }
+
     func testWireGuardProfileExport() {
         capturesFinalState = false
         launch("empty", dark: true, narrow: false, guidedCapture: true)

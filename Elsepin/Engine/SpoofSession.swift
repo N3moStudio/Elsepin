@@ -484,8 +484,8 @@ final class SpoofSession: ObservableObject {
     func resumeSavedTrip(pairing: PairingStore, wifiAvailable: Bool) -> Bool {
         guard recoveryAvailable, let saved = recovery.checkpoint, saved.isValid,
               let plan = saved.recoveredRoute, !isBusy, !routeActive, !stopInFlight else { return false }
-        guard wifiAvailable, pairing.hasPairingFile else {
-            lastError = "Connect to Wi-Fi, turn on your local tunnel, and check pairing before resuming."
+        guard pairing.hasPairingFile, wifiAvailable || (TunnelConfig.provider.external && LocalDevVPN.hasMatchingInterface) else {
+            lastError = "Turn on your local tunnel and check your saved pairing before resuming."
             return false
         }
         cancelRoute(clearJourney: false)
@@ -829,7 +829,7 @@ final class SpoofSession: ObservableObject {
         #else
         let wifi = wifiAvailable
         #endif
-        if fresh && wifi == false {
+        if fresh && wifi == false && !(TunnelConfig.provider.external && LocalDevVPN.hasMatchingInterface) {
             lastError = "Connect to Wi-Fi or a hotspot to start a new Teleport."
             return false
         }

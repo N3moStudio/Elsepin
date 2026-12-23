@@ -64,7 +64,17 @@ enum ConnectionDoctor {
                             prerequisite: SetupIssue?) -> Bool {
         guard retries == 0, sameConfiguration, prerequisite == nil else { return false }
         switch issue {
-        case .tunnelUnavailable, .directWiFiUnavailable, .serviceUnavailable: return true
+        case .tunnelUnavailable, .directWiFiUnavailable, .serviceUnavailable, .wireGuardRoute, .wireGuardNoReply, .clashRoute: return true
+        default: return false
+        }
+    }
+
+    static func shouldRetrySetup(_ issue: SetupIssue?, provider: DevelopmentProvider) -> Bool {
+        guard provider.external else { return false }
+        switch issue {
+        case .tunnelUnavailable: return true
+        case .wireGuardRoute, .wireGuardNoReply: return provider == .wireGuard
+        case .clashRoute: return provider == .clashMi
         default: return false
         }
     }
@@ -76,6 +86,7 @@ enum ConnectionDoctor {
         switch provider {
         case .directWiFi: return "Review Direct Wi-Fi before resuming."
         case .wireGuard: return "Check WireGuard before resuming."
+        case .clashMi: return "Check Clash Mi before resuming."
         case .localDevVPN: return "Check LocalDevVPN before resuming."
         case .builtIn: return "Check Elsepin VPN before resuming."
         }

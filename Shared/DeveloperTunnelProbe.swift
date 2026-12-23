@@ -76,6 +76,14 @@ enum LocalVPNRoute {
         }
     }
 
+    /// A stale profile may leave its interface present while another VPN
+    /// handles this destination. A missing OS hint is inconclusive.
+    static func wireGuardActive(addresses: [String], source: (String) -> String? = sourceAddress) -> Bool {
+        guard addresses.contains(DevelopmentProvider.clientIP) else { return false }
+        guard let selected = source(DevelopmentProvider.deviceIP) else { return true }
+        return selected == DevelopmentProvider.clientIP
+    }
+
     /// An unbound UDP socket selects a local address without sending a packet.
     /// No DNS lookup, pairing data or ongoing background listener is involved.
     static func sourceAddress(for peer: String) -> String? {

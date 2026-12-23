@@ -17,7 +17,7 @@ enum LocalDevVPN {
 
     /// These are bootstrap prerequisites only. A matching interface is never
     /// evidence of a working paired service or needed to reuse a live handle.
-    static var hasWireGuardAddress: Bool { ipv4InterfaceAddresses().contains(DevelopmentProvider.clientIP) }
+    static var hasWireGuardAddress: Bool { LocalVPNRoute.wireGuardActive(addresses: ipv4InterfaceAddresses()) }
 
     static var hasBuiltInAddress: Bool { ipv4InterfaceAddresses().contains(DevelopmentProvider.builtInClientIP) }
 
@@ -31,11 +31,18 @@ enum LocalDevVPN {
         return !ipv4InterfaceAddresses(includeOtherVPNs: true).isEmpty
     }
 
+    static var hasClashRoute: Bool {
+        let addresses = ipv4InterfaceAddresses(includeOtherVPNs: true)
+        guard !addresses.isEmpty, let chosen = LocalVPNRoute.sourceAddress(for: DevelopmentProvider.loopbackIP) else { return false }
+        return addresses.contains(chosen)
+    }
+
     static var hasMatchingInterface: Bool {
         switch TunnelConfig.provider {
         case .directWiFi: return false
         case .builtIn: return hasBuiltInAddress
         case .wireGuard: return hasWireGuardAddress
+        case .clashMi: return hasClashRoute
         case .localDevVPN:
             return LocalVPNRoute.matches(peer: TunnelConfig.externalIP,
                                          vpnAddresses: ipv4InterfaceAddresses(includeOtherVPNs: true))

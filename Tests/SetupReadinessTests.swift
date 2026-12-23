@@ -53,31 +53,31 @@ final class SetupReadinessTests: XCTestCase {
         }
     }
 
-    func testVPNAndPairingNeverReplaceInitialWiFiRequirement() {
+    func testDirectWiFiStillRequiresWiFiWithAVPNAndSavedPairing() {
         XCTAssertEqual(SetupReadiness.prerequisite(wifiAvailable: false, tunnelDetected: true,
-            hasPairing: true, hasSession: false), .wifiRequired)
+            hasPairing: true, hasSession: false, provider: .directWiFi), .wifiRequired)
         XCTAssertEqual(SetupReadiness.prerequisite(wifiAvailable: nil, tunnelDetected: true,
-            hasPairing: true, hasSession: false), .checkingWiFi)
+            hasPairing: true, hasSession: false, provider: .directWiFi), .checkingWiFi)
     }
 
     func testPrerequisitesIdentifyTheFirstMissingStep() {
         XCTAssertEqual(SetupReadiness.prerequisite(wifiAvailable: true, tunnelDetected: false,
-            hasPairing: false, hasSession: false), .pairingRequired)
+            hasPairing: false, hasSession: false, provider: .localDevVPN), .pairingRequired)
         XCTAssertEqual(SetupReadiness.prerequisite(wifiAvailable: true, tunnelDetected: true,
-            hasPairing: false, hasSession: false), .pairingRequired)
+            hasPairing: false, hasSession: false, provider: .localDevVPN), .pairingRequired)
         XCTAssertNil(SetupReadiness.prerequisite(wifiAvailable: true, tunnelDetected: true,
-            hasPairing: true, hasSession: false))
+            hasPairing: true, hasSession: false, provider: .localDevVPN))
     }
 
     func testMissingInterfaceHintDoesNotBlockDeveloperCheck() {
-        XCTAssertNil(SetupReadiness.prerequisite(wifiAvailable: true, tunnelDetected: false, hasPairing: true, hasSession: false))
+        XCTAssertNil(SetupReadiness.prerequisite(wifiAvailable: true, tunnelDetected: false, hasPairing: true, hasSession: false, provider: .localDevVPN))
     }
 
     func testExistingOrUnfinishedSessionBlocksSetupProbe() {
         XCTAssertEqual(SetupReadiness.prerequisite(wifiAvailable: true, tunnelDetected: true,
-            hasPairing: true, hasSession: true), .activeSession)
+            hasPairing: true, hasSession: true, provider: .localDevVPN), .activeSession)
         XCTAssertEqual(SetupReadiness.prerequisite(wifiAvailable: nil, tunnelDetected: false,
-            hasPairing: false, hasSession: true), .activeSession)
+            hasPairing: false, hasSession: true, provider: .localDevVPN), .activeSession)
     }
 
     func testOnlyTheCurrentCheckCanFinish() {
@@ -108,13 +108,13 @@ final class SetupReadinessTests: XCTestCase {
         var check = SetupCheckLifecycle()
         let attempt = check.begin()
         check.invalidate(.wifiRequired)
-        check.wifiDidReconnect()
+        check.networkBecameAvailable()
         XCTAssertEqual(check.state, .idle)
         check.finish(attempt, issue: nil, now: now)
         XCTAssertFalse(check.isVerified(now: now, prerequisite: nil))
 
         check.invalidate(.tunnelUnavailable)
-        check.wifiDidReconnect()
+        check.networkBecameAvailable()
         XCTAssertEqual(check.state, .failed(.tunnelUnavailable))
     }
 
@@ -177,5 +177,79 @@ extension SetupReadinessTests {
         check.finish(id, issue: nil, now: now)
         XCTAssertTrue(check.isVerified(now: now, prerequisite: nil, configuration: local))
         XCTAssertFalse(check.isVerified(now: now, prerequisite: nil, configuration: wg))
+    }
+}
+
+extension SetupReadinessTests {
+    func testSavedPairingCanTryOnlyADetectedExternalVPNWithoutWiFi() {
+        for provider in [DevelopmentProvider.wireGuard, .localDevVPN, .clashMi, .directWiFi, .builtIn] {
+            for wifi: Bool? in [false, nil] {
+                for detected in [false, true] {
+                    for paired in [false, true] {
+                        let issue = SetupReadiness.prerequisite(wifiAvailable: wifi, tunnelDetected: detected,
+                            hasPairing: paired, hasSession: false, provider: provider)
+                        let mayProbe = [.wireGuard, .localDevVPN, .clashMi].contains(provider) && detected && paired
+                        XCTAssertEqual(issue, mayProbe ? nil : (wifi == nil ? .checkingWiFi : .wifiRequired))
+                        XCTAssertEqual(SetupReadiness.prerequisite(wifiAvailable: wifi, tunnelDetected: detected,
+                            hasPairing: paired, hasSession: true, provider: provider), .activeSession)
+                    }
+                }
+            }
+        }
+    }
+
+    func testWrongWireGuardRouteDoesNotPassFromAddressAlone() {
+        let local = DevelopmentProvider.clientIP
+        XCTAssertFalse(LocalVPNRoute.wireGuardActive(addresses: []) { _ in local })
+        XCTAssertFalse(LocalVPNRoute.wireGuardActive(addresses: [local]) { _ in "192.0.2.10" })
+        XCTAssertTrue(LocalVPNRoute.wireGuardActive(addresses: [local]) { _ in nil })
+        XCTAssertTrue(LocalVPNRoute.wireGuardActive(addresses: ["192.0.2.10", local]) {
+            XCTAssertEqual($0, DevelopmentProvider.deviceIP)
+            return local
+        })
+    }
+
+    func testSetupRetriesOnlyTransientProblemsWithSameConfiguration() {
+        for issue in [SetupIssue.wireGuardRoute, .wireGuardNoReply, .clashRoute, .tunnelUnavailable] {
+            let provider: DevelopmentProvider = issue == .clashRoute ? .clashMi : .wireGuard
+            XCTAssertTrue(ConnectionDoctor.shouldRetrySetup(issue, provider: provider))
+            XCTAssertTrue(ConnectionDoctor.shouldRetry(issue, retries: 0, sameConfiguration: true, prerequisite: nil))
+            XCTAssertFalse(ConnectionDoctor.shouldRetry(issue, retries: 1, sameConfiguration: true, prerequisite: nil))
+            XCTAssertFalse(ConnectionDoctor.shouldRetry(issue, retries: 0, sameConfiguration: false, prerequisite: nil))
+            XCTAssertFalse(ConnectionDoctor.shouldRetry(issue, retries: 0, sameConfiguration: true, prerequisite: .activeSession))
+        }
+        for issue in [SetupIssue.wireGuardProfile, .wireGuardHelper, .pairingRejected, .pairingRequired, .cancelled, .timedOut] {
+            XCTAssertFalse(ConnectionDoctor.shouldRetrySetup(issue, provider: .wireGuard))
+            XCTAssertFalse(ConnectionDoctor.shouldRetry(issue, retries: 0, sameConfiguration: true, prerequisite: nil))
+        }
+        XCTAssertFalse(ConnectionDoctor.shouldRetrySetup(.wireGuardRoute, provider: .clashMi))
+        XCTAssertFalse(ConnectionDoctor.shouldRetrySetup(.clashRoute, provider: .localDevVPN))
+    }
+
+    func testClashProfileIsStaticDirectAndSeparateFromAdvancedAddresses() {
+        XCTAssertEqual(DevelopmentProvider.clashMi.targetAddress(localDevVPN: "192.0.2.55", directWiFi: nil), "10.7.0.1")
+        XCTAssertEqual(DevelopmentProvider.clashProfile.split(separator: "\n").map(String.init), [
+            "mode: rule", "proxies: []", "rules:", "  - MATCH,DIRECT", "tun:", "  enable: true",
+            "  stack: gvisor", "  auto-route: true", "  loopback-address:", "    - 10.7.0.1"
+        ])
+        XCTAssertFalse(DevelopmentProvider.clashProfile.contains("://"))
+        XCTAssertNotEqual(DevelopmentProvider.clashMi.rawValue, DevelopmentProvider.localDevVPN.rawValue)
+        XCTAssertNotEqual(DevelopmentProvider.loopbackIP, DevelopmentProvider.deviceIP)
+        let revision = UUID()
+        var check = SetupCheckLifecycle()
+        let local = SetupConfiguration(pairingRevision: revision, tunnelAddress: "10.7.0.1", provider: .localDevVPN)
+        let clash = SetupConfiguration(pairingRevision: revision, tunnelAddress: "10.7.0.1", provider: .clashMi)
+        let id = check.begin(configuration: local)
+        check.finish(id, issue: nil, now: Date())
+        XCTAssertFalse(check.isVerified(now: Date(), prerequisite: nil, configuration: clash))
+    }
+
+    func testVPNFailuresDoNotTellTheUserToReplacePairing() {
+        for issue in [SetupIssue.wireGuardProfile, .wireGuardRoute, .wireGuardHelper, .wireGuardNoReply, .clashRoute] {
+            XCTAssertEqual(issue.step, .vpn)
+            XCTAssertFalse(issue.setupAction.contains("pair again"))
+            XCTAssertFalse(issue.detail.contains("pair again"))
+            XCTAssertFalse(issue.title.isEmpty)
+        }
     }
 }

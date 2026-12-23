@@ -31,7 +31,13 @@ struct TripRecoveryView: View {
                         Text("Resume continues from the saved point with any remaining stops.")
                             .font(.footnote).foregroundStyle(.secondary)
                     }
-                    Label(connection.wifiAvailable == true ? "Wi-Fi ready" : "Connect to Wi-Fi first", systemImage: "wifi")
+                    if connection.wifiAvailable == true {
+                        Label("Wi-Fi ready", systemImage: "wifi")
+                    } else if connection.canTrySavedPairing {
+                        Label("Local tunnel detected", systemImage: "network")
+                    } else {
+                        Label("Connect to Wi-Fi or your local VPN", systemImage: "wifi")
+                    }
                     if TunnelConfig.provider == .directWiFi {
                         Label("Turn off other VPNs for Direct Wi-Fi", systemImage: "network")
                     } else {
@@ -44,7 +50,7 @@ struct TripRecoveryView: View {
                         Label("Resume trip", systemImage: "play.fill")
                             .frame(maxWidth: .infinity, minHeight: 48).contentShape(Rectangle())
                     }.buttonStyle(ElsepinActionStyle(immediatePress: true))
-                        .disabled(connection.wifiAvailable != true || !pairing.hasPairingFile || session.isBusy || scenePhase != .active)
+                        .disabled(!connection.canTrySavedPairing || !pairing.hasPairingFile || session.isBusy || scenePhase != .active)
                         .accessibilityIdentifier("recovery.resume")
                     Button("Discard recovery point", role: .destructive) { confirmDiscard = true }
                         .elsepinRowAction(destructive: true)

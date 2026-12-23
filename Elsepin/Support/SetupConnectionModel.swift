@@ -24,6 +24,10 @@ final class SetupConnectionModel: ObservableObject {
     private var observedProvider: DevelopmentProvider?
     private var observedTunnelAddress: String?
 
+    var canTrySavedPairing: Bool {
+        TunnelConfig.provider.canCheckSavedPairing(wifi: wifiAvailable, detected: tunnelDetected)
+    }
+
     var checking: Bool { lifecycle.state == .checking }
     var issue: SetupIssue? {
         if case .failed(let issue) = lifecycle.state { return issue }
@@ -62,13 +66,11 @@ final class SetupConnectionModel: ObservableObject {
                 let (available, name) = wifi
                 if self.wifiInterfaceName != name {
                     self.wifiInterfaceName = name
-                    self.invalidateIfNeeded(.configurationChanged)
+                    if self.lifecycle.configuration?.provider == .directWiFi {
+                        self.invalidateIfNeeded(.configurationChanged)
+                    }
                 }
-                if self.wifiAvailable != available {
-                    self.wifiAvailable = available
-                    if available { self.lifecycle.wifiDidReconnect() }
-                }
-                if !available { self.invalidateIfNeeded(.wifiRequired) }
+                if self.wifiAvailable != available { self.wifiAvailable = available }
                 self.refreshTunnel()
             }
         }
@@ -132,7 +134,11 @@ final class SetupConnectionModel: ObservableObject {
         }
         let detected = LocalDevVPN.hasMatchingInterface
         if detected != tunnelDetected { tunnelDetected = detected }
-        // A missing interface hint must not cancel a real connection check.
+        if !canTrySavedPairing && wifiAvailable == false {
+            invalidateIfNeeded(.wifiRequired)
+        } else if canTrySavedPairing && issue == .wifiRequired {
+            lifecycle.networkBecameAvailable()
+        }
     }
 
     func expireVerification(_ date: Date) {
@@ -180,7 +186,8 @@ final class SetupConnectionModel: ObservableObject {
 
     private func prerequisite(provider: DevelopmentProvider, pairing: PairingStore, session: SpoofSession) -> SetupIssue? {
         if let issue = SetupReadiness.prerequisite(wifiAvailable: wifiAvailable, tunnelDetected: tunnelDetected,
-            hasPairing: pairing.hasPairingFile, hasSession: session.hasSession || session.isBusy || !session.canChangeTunnelAddress) {
+            hasPairing: pairing.hasPairingFile, hasSession: session.hasSession || session.isBusy || !session.canChangeTunnelAddress,
+            provider: provider) {
             return issue
         }
         if provider == .directWiFi { return directWiFiIssue }
@@ -215,7 +222,7 @@ final class SetupConnectionModel: ObservableObject {
 
     private func beginCheck(provider: DevelopmentProvider, pairing: PairingStore, session: SpoofSession,
                             diagnostic: Bool = false) {
-        DeveloperLogStore.shared.record("setup_check_tapped")
+        DeveloperLogStore.shared.record("setup_check_tapped", ["provider": provider.rawValue, "doctor": String(diagnostic)])
         refreshTunnel()
         guard !nativeCheckOutstanding else {
             lifecycle.invalidate(.previousCheckRunning)
@@ -259,7 +266,7 @@ final class SetupConnectionModel: ObservableObject {
             }
             @MainActor func sameConfiguration() -> Bool {
                 let candidateMatches = self.configuration(provider: provider, revision: pairing.revision) == candidate
-                guard diagnostic || provider == .localDevVPN else { return candidateMatches }
+                guard diagnostic || provider.external else { return candidateMatches }
                 return candidateMatches && TunnelConfig.provider == provider &&
                     (provider != .directWiFi || DirectWiFiEndpoint.selectedInterface == candidate.wifiInterface)
             }
@@ -283,12 +290,14 @@ final class SetupConnectionModel: ObservableObject {
                 guard stillCurrent() else { return }
                 let issue: SetupIssue? = provider == .directWiFi && nativeIssue == .tunnelUnavailable
                     ? .directWiFiUnavailable : nativeIssue
+                DeveloperLogStore.shared.record("setup_probe_result", ["provider": provider.rawValue,
+                    "attempt": String(attempt + 1), "stage": issue?.rawValue ?? "verified"])
                 let matching = sameConfiguration()
                 let problem = prerequisite()
                 resultIssue = matching ? (issue ?? problem) : .configurationChanged
                 // A returned VPN may still be installing its route. Retry just
                 // the transient failure once inside the original deadline.
-                let retrySetup = provider == .localDevVPN && issue == .tunnelUnavailable
+                let retrySetup = ConnectionDoctor.shouldRetrySetup(issue, provider: provider)
                 guard diagnostic || retrySetup, ConnectionDoctor.shouldRetry(issue, retries: attempt,
                     sameConfiguration: matching, prerequisite: problem) else { break }
                 // Share the original deadline and cancellation token. A dismissed

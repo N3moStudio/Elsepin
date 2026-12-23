@@ -9,6 +9,7 @@ enum SetupStage: Int, CaseIterable {
 enum SetupIssue: String, Equatable {
     case checkingWiFi, wifiRequired, vpnRequired, vpnConflict, pairingRequired, activeSession
     case invalidAddress, pairingRejected, tunnelUnavailable, serviceUnavailable
+    case wireGuardProfile, wireGuardRoute, wireGuardHelper, wireGuardNoReply, clashRoute
     case wifiAddressUnavailable, directWiFiUnavailable, developerHandshakeFailed
     case timedOut, cancelled, previousCheckRunning, verificationExpired, configurationChanged
 
@@ -30,7 +31,8 @@ enum SetupIssue: String, Equatable {
     var step: SetupStage {
         switch self {
         case .checkingWiFi, .wifiRequired, .wifiAddressUnavailable: return .wifi
-        case .vpnRequired, .vpnConflict, .invalidAddress, .tunnelUnavailable: return .vpn
+        case .vpnRequired, .vpnConflict, .invalidAddress, .tunnelUnavailable,
+             .wireGuardProfile, .wireGuardRoute, .wireGuardHelper, .wireGuardNoReply, .clashRoute: return .vpn
         case .pairingRequired, .pairingRejected: return .pairing
         default: return .connection
         }
@@ -38,6 +40,11 @@ enum SetupIssue: String, Equatable {
 
     var title: String {
         switch self {
+        case .wireGuardProfile: return "WireGuard profile unavailable"
+        case .wireGuardRoute: return "WireGuard route missing"
+        case .wireGuardHelper: return "Local helper couldn’t start"
+        case .wireGuardNoReply: return "No reply through WireGuard"
+        case .clashRoute: return "Clash Mi loopback unavailable"
         case .checkingWiFi: return "Checking Wi-Fi"
         case .wifiRequired: return "Connect to Wi-Fi first"
         case .wifiAddressUnavailable: return "No Wi-Fi IPv4 address"
@@ -61,13 +68,15 @@ enum SetupIssue: String, Equatable {
 
     var detail: String {
         switch self {
+        case .wireGuardProfile, .wireGuardRoute, .wireGuardHelper, .wireGuardNoReply, .clashRoute:
+            return setupAction
         case .checkingWiFi: return "Wait for the Wi-Fi check, then continue."
-        case .wifiRequired: return "In iPhone Settings, open Wi-Fi and join a network. A fresh connection needs Wi-Fi. Another device’s Wi-Fi hotspot can also work."
+        case .wifiRequired: return "In iPhone Settings, open Wi-Fi and join a network. A Wi-Fi hotspot can also work. With a saved pairing, you can also connect your local VPN and retry."
         case .wifiAddressUnavailable: return "Direct Wi-Fi needs an IPv4 address on this iPhone. Check the network or join another one."
         case .directWiFiUnavailable: return "Elsepin couldn’t reach the paired service at this iPhone’s own Wi-Fi address. Some iPhones may require a VPN."
         case .developerHandshakeFailed: return "Keep your saved pairing. Check Wi-Fi and Developer Mode, then retry the connection."
         case .vpnConflict: return "Turn off the VPN on this iPhone before checking direct Wi-Fi."
-        case .vpnRequired: return "Turn on your selected local tunnel, then return to Elsepin. Wi-Fi must stay connected too."
+        case .vpnRequired: return "Turn on your selected local tunnel, then return to Elsepin."
         case .pairingRequired: return "Create a pairing on this iPhone or import its RPPairing file."
         case .activeSession: return "Return to the map and use Stop spoofing before testing setup. If Stop needs a connection, reconnect there first."
         case .invalidAddress: return "In Elsepin Settings, check the selected tunnel’s device address."
@@ -85,6 +94,11 @@ enum SetupIssue: String, Equatable {
     /// First-run recovery needs an action, not another explanation of setup.
     var setupAction: String {
         switch self {
+        case .wireGuardProfile: return "Unlock this iPhone. If this persists, save a new Elsepin.conf and import it in WireGuard. Keep your iPhone pairing."
+        case .wireGuardRoute: return "Disconnect other VPNs. Turn on this install’s Elsepin profile in WireGuard and check again."
+        case .wireGuardHelper: return "Close other copies of Elsepin, reopen this one and check again. Keep your pairing."
+        case .wireGuardNoReply: return "Reconnect WireGuard and check again on Wi-Fi. If it still fails, import Elsepin.conf from this installation. Keep your iPhone pairing."
+        case .clashRoute: return "Select the Elsepin profile in Clash Mi, connect it and check again."
         case .checkingWiFi: return "Wait a moment."
         case .wifiRequired: return "Open Settings → Wi-Fi and join a network, then return to Elsepin."
         case .wifiAddressUnavailable: return "Join a Wi-Fi network that assigns an IPv4 address."
@@ -108,12 +122,12 @@ enum SetupIssue: String, Equatable {
 /// The connection remains under the user's control. Keep provider selection and
 /// local endpoint separate from any pairing secrets or VPN private keys.
 enum DevelopmentProvider: String, Equatable {
-    case localDevVPN = "LocalDevVPN", wireGuard = "WireGuard"
+    case localDevVPN = "LocalDevVPN", wireGuard = "WireGuard", clashMi = "Clash Mi"
     case directWiFi = "Direct Wi-Fi", builtIn = "Elsepin VPN"
     static let builtInIP = "10.77.43.1"
     static let builtInClientIP = "10.77.43.2"
     /// Retain the exit and recheck for people already on Direct Wi-Fi.
-    /// A standard install only offers the two external VPNs for new setups.
+    /// A standard install only offers external VPNs for new setups.
     static func showsDirectWiFi(selected: String) -> Bool {
         #if ELSEPIN_TUNNEL_SIGNING_CHECK
         return true
@@ -124,6 +138,31 @@ enum DevelopmentProvider: String, Equatable {
 
     static let selectionKey = "elsepin.developmentProvider"
     static let directInterfaceKey = "elsepin.development.directWiFiInterface"
+    static let loopbackIP = "10.7.0.1"
+    var external: Bool { self == .localDevVPN || self == .wireGuard || self == .clashMi }
+
+    /// A matching VPN can support a saved pairing even if Wi-Fi isn't the current
+    /// path. The authenticated service still decides whether the phone is ready.
+    func canCheckSavedPairing(wifi: Bool?, detected: Bool) -> Bool {
+        wifi == true || (external && detected)
+    }
+
+    /// Static local file only. No remote subscription, pairing data or proxy.
+    /// Mihomo's TUN can see traffic even though the sole rule is DIRECT.
+    static let clashProfile = """
+    mode: rule
+    proxies: []
+    rules:
+      - MATCH,DIRECT
+    tun:
+      enable: true
+      stack: gvisor
+      auto-route: true
+      loopback-address:
+        - \(loopbackIP)
+
+    """
+
     static let deviceIP = "10.77.42.1"
     static let clientIP = "10.77.42.2"
     static let localPort = 52183
@@ -136,6 +175,7 @@ enum DevelopmentProvider: String, Equatable {
         switch self {
         case .localDevVPN: return localDevVPN()
         case .wireGuard: return Self.deviceIP
+        case .clashMi: return Self.loopbackIP
         case .directWiFi: return directWiFi()
         case .builtIn: return builtInReady() ? Self.builtInIP : nil
         }
@@ -200,8 +240,9 @@ enum SetupReadiness {
     }
 
     static func prerequisite(wifiAvailable: Bool?, tunnelDetected: Bool, hasPairing: Bool,
-                             hasSession: Bool) -> SetupIssue? {
+                             hasSession: Bool, provider: DevelopmentProvider) -> SetupIssue? {
         if hasSession { return .activeSession }
+        if hasPairing && provider.canCheckSavedPairing(wifi: wifiAvailable, detected: tunnelDetected) { return nil }
         guard let wifiAvailable else { return .checkingWiFi }
         guard wifiAvailable else { return .wifiRequired }
         // Interface enumeration is only a hint; the developer handshake is authoritative.
@@ -240,7 +281,7 @@ struct SetupCheckLifecycle: Equatable {
         configuration = nil
     }
 
-    mutating func wifiDidReconnect() {
+    mutating func networkBecameAvailable() {
         if state == .failed(.wifiRequired) { state = .idle }
     }
 

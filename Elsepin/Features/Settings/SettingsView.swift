@@ -698,6 +698,7 @@ struct DevelopmentTunnelSettingsView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var tunnelIP = TunnelConfig.externalIP
     @State private var showWireGuard = false
+    @State private var showClashMi = false
     @AppStorage(DevelopmentProvider.selectionKey) private var provider = DevelopmentProvider.localDevVPN.rawValue
     @StateObject private var connection = SetupConnectionModel()
     #if ELSEPIN_TUNNEL_SIGNING_CHECK
@@ -714,7 +715,7 @@ struct DevelopmentTunnelSettingsView: View {
             Section {
                 Toggle("Show VPN icon on map", isOn: $preferences.showVPNShortcut)
                     .accessibilityIdentifier("developmentTunnel.showMapShortcut")
-                NavigationLink("WireGuard and LocalDevVPN") {
+                NavigationLink("External VPNs") {
                     List { externalConnectionSettings }
                         .elsepinSettingsScreen().navigationTitle("VPN options").navigationBarTitleDisplayMode(.inline)
                         .onAppear { connection.startMonitoring() }
@@ -734,6 +735,9 @@ struct DevelopmentTunnelSettingsView: View {
             #endif
         }
         .elsepinSettingsScreen().loggedNavigationTitle("Development tunnel").navigationBarTitleDisplayMode(.inline)
+        .sheet(isPresented: $showClashMi, onDismiss: { connection.refreshTunnel() }) {
+            ClashMiSetupView { connection.transportDidChange() }
+        }
         .sheet(isPresented: $showWireGuard, onDismiss: {
             tunnelIP = TunnelConfig.externalIP
             connection.refreshTunnel()
@@ -765,6 +769,13 @@ struct DevelopmentTunnelSettingsView: View {
             .settingsIconSeparator()
             .disabled(!session.canChangeTunnelAddress || session.hasSession)
             LocalDevVPNControlRow()
+            Button { showClashMi = true } label: {
+                SettingsRowLabel("Set up Clash Mi", systemImage: "network")
+            }
+            .buttonStyle(ElsepinActionStyle(kind: .row))
+            .settingsIconSeparator()
+            .accessibilityIdentifier("developmentTunnel.clashMi")
+            .disabled(!session.canChangeTunnelAddress || session.hasSession || session.isBusy)
         } header: {
             Text("VPN options")
         } footer: {

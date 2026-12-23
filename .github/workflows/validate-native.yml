@@ -19,7 +19,7 @@ on:
       simulator_runner:
         description: Simulator toolchain (production compilation always uses Xcode 27)
         type: choice
-        options: [xcode-27, macos-26, macos-15]
+        options: [xcode-27, macos-26, macos-15, macos-26-intel]
         default: xcode-27
       simulator_runtime:
         description: Optional installed iOS version for a focused runtime comparison (for example 27.1)
@@ -372,7 +372,7 @@ jobs:
             test_selection+=("-only-testing:ElsepinValidationUITests/ElsepinFlowUITests/testFirstLaunchCanDeferSetupAndSaveASearchedPin")
             test_selection+=("-only-testing:ElsepinValidationUITests/SessionSafetyUITests/testReviewSafetyNotice")
           elif [[ "$UI_FOCUS" == wireguard ]]; then
-            for method in testWireGuardProfileExport testLocalVPNTunnelWithoutURLHandlerCanFinishSetup testDevelopmentTunnelSettingsHasOneProviderActionAndAdvancedAddress; do
+            for method in testWireGuardProfileExport testClashProfileCanBeCancelledWithoutChangingProvider testLocalVPNTunnelWithoutURLHandlerCanFinishSetup testDevelopmentTunnelSettingsHasOneProviderActionAndAdvancedAddress; do
               test_selection+=("-only-testing:ElsepinValidationUITests/ElsepinFlowUITests/$method")
             done
           elif [[ "$SIMULATOR_SUITE" == onboarding ]]; then

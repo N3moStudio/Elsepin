@@ -40,7 +40,7 @@ struct DeveloperSessionContext: Equatable {
         switch provider {
         case .directWiFi: return wifiInterface != nil
         case .builtIn: return connected.endpoint == DevelopmentProvider.builtInIP
-        case .localDevVPN, .wireGuard: return endpoint == connected.endpoint
+        case .localDevVPN, .wireGuard, .clashMi: return endpoint == connected.endpoint
         }
     }
 }
