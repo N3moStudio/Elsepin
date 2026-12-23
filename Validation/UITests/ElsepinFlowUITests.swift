@@ -130,9 +130,10 @@ final class ElsepinFlowUITests: XCTestCase {
                         traceSpeed: Bool = false, freshCellular: Bool = false, joystickViewport: Bool = false,
                         guidedCapture: Bool = false, welcomePairing: Bool = false, retainedLibraryItem: Bool = false,
                         resetWelcomeInstallationLock: Bool = false, seedLegacyWelcomeLock: Bool = false, routeBrowserFixture: Bool = false,
-                        simpleDrive: Bool = false) {
+                        simpleDrive: Bool = false, missingPairing: Bool = false) {
         app = XCUIApplication()
         app.launchArguments = ["--elsepin-ui-test"]
+        if missingPairing { app.launchArguments.append("--missing-pairing-fixture") }
         if simpleDrive { app.launchArguments.append("--tour-simple") }
         if routeBrowserFixture { app.launchArguments.append("--route-browser-fixture") }
         if guidedCapture { app.launchArguments.append("--guided-capture") }
@@ -4946,8 +4947,47 @@ final class ElsepinFlowUITests: XCTestCase {
         XCTAssertFalse(app.alerts["Stop spoofing?"].exists)
     }
 
-    func testPairingStaysOpenFromSettingsAndDoctor() {
-        launch("first-launch", large: false, narrow: false)
+    func testPairFromBlockedRouteSurvivesHomeAndKeepsPreview() throws {
+        guard #available(iOS 27, *) else { throw XCTSkip("On-device pairing requires iOS 27.") }
+        launch("route-pace-steady", narrow: false, cellular: false, missingPairing: true)
+        openLibrary()
+        let trip = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Test straight drive")).firstMatch
+        XCTAssertTrue(trip.waitForExistence(timeout: 10))
+        trip.tap()
+        XCTAssertTrue(app.navigationBars["Plan a route"].waitForExistence(timeout: 10))
+        app.buttons["Show route"].tap()
+        let start = app.buttons["Start route"]
+        XCTAssertTrue(start.waitForExistence(timeout: 10))
+        start.tap()
+        let details = app.alerts.buttons["Connection details"]
+        XCTAssertTrue(details.waitForExistence(timeout: 7))
+        details.tap()
+        let bar = app.navigationBars["Connection details"]
+        XCTAssertTrue(bar.waitForExistence(timeout: 7))
+        let pair = app.buttons["connection.pairOnDevice"]
+        XCTAssertTrue(pair.waitForExistence(timeout: 8))
+        pair.tap()
+        let pairing = app.navigationBars["Pair on this iPhone"]
+        XCTAssertTrue(pairing.waitForExistence(timeout: 5))
+        app.buttons["Start pairing"].firstMatch.tap()
+        let stop = app.buttons["Stop pairing"]
+        XCTAssertTrue(stop.waitForExistence(timeout: 6))
+        XCUIDevice.shared.press(.home)
+        app.activate()
+        XCTAssertTrue(stop.waitForExistence(timeout: 7))
+        capture("pair-active-after-foreground")
+        stop.tap()
+        XCTAssertTrue(app.buttons["Start pairing"].firstMatch.waitForExistence(timeout: 6))
+        pairing.buttons.firstMatch.tap()
+        XCTAssertTrue(bar.waitForExistence(timeout: 6))
+        bar.buttons["Done"].tap()
+        XCTAssertTrue(start.waitForExistence(timeout: 6))
+        XCTAssertFalse(app.buttons["session.stop"].exists)
+    }
+
+    func testPairingStaysOpenFromSettingsAndDoctor() throws {
+        guard #available(iOS 27, *) else { throw XCTSkip("On-device pairing requires iOS 27.") }
+        launch("first-launch", large: false, narrow: false, missingPairing: true)
         answerWelcomeQuestions(goal: "strictParents", priority: "ease")
         openMapFromComparison()
         app.tabBars.buttons["Settings"].tap()

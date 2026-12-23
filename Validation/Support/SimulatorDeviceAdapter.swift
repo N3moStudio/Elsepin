@@ -182,6 +182,7 @@ enum LocationEngine {
 
 @MainActor final class PairingStore: ObservableObject {
     @Published private(set) var hasPairingFile = ValidationFixture.enabled && !ValidationFixture.firstLaunch
+        && !ProcessInfo.processInfo.arguments.contains("--missing-pairing-fixture")
     @Published private(set) var revision = UUID()
     @Published var lastError: String?
     static let fileName = "NO-REAL-PAIRING-IN-UI-TESTS"
@@ -219,7 +220,7 @@ enum PairingImportError: LocalizedError {
         }
     }
     func start(pairingStore: PairingStore, preferences: SessionPreferences) {
-        phase = ValidationFixture.welcomePairing ? .advertising : .failed("Real pairing requires a physical iPhone.")
+        phase = (ValidationFixture.welcomePairing || ProcessInfo.processInfo.arguments.contains("--missing-pairing-fixture")) ? .advertising : .failed("Real pairing requires a physical iPhone.")
     }
     func advanceFixture(pairingStore: PairingStore) {
         guard ValidationFixture.welcomePairing else { return }
