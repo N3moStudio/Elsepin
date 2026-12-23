@@ -9,8 +9,7 @@ import MetricKit
     private var owner: AnyObject?
     func start() {
         guard owner == nil else { return }
-        if #available(iOS 27.0, *) { owner = ModernSystemDiagnostics() }
-        else { owner = LegacySystemDiagnostics() }
+        owner = LegacySystemDiagnostics()
     }
 
     nonisolated static func save(_ data: Data, kind: String) {
@@ -32,32 +31,6 @@ import MetricKit
     }
 }
 
-@available(iOS 27.0, *)
-@MainActor private final class ModernSystemDiagnostics {
-    private let manager = MetricManager()
-    private var tasks: [Task<Void, Never>] = []
-    init() {
-        let manager = manager
-        tasks = [Task {
-            for await report in manager.diagnosticReports {
-                guard !Task.isCancelled else { return }
-                if let data = try? JSONEncoder().encode(report) {
-                    SystemDiagnosticCollector.save(data, kind: "diagnostic")
-                }
-            }
-        }, Task {
-            for await report in manager.metricReports {
-                guard !Task.isCancelled else { return }
-                if let data = try? JSONEncoder().encode(report) {
-                    SystemDiagnosticCollector.save(data, kind: "daily_metrics")
-                }
-            }
-        }]
-    }
-    deinit { tasks.forEach { $0.cancel() } }
-}
-
-@available(iOS, introduced: 14.0, obsoleted: 27.0)
 private final class LegacySystemDiagnostics: NSObject, MXMetricManagerSubscriber {
     override init() { super.init(); MXMetricManager.shared.add(self) }
     deinit { MXMetricManager.shared.remove(self) }
