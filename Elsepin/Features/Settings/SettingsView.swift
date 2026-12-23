@@ -585,6 +585,9 @@ struct ConnectionPairingSection: View {
     @State private var pairingError: String?
     private var pairingChangeBlocked: Bool { session.hasSession || session.isBusy }
     private var supportsOnDevicePairing: Bool {
+        #if ELSEPIN_UI_TESTING && targetEnvironment(simulator)
+        if ProcessInfo.processInfo.arguments.contains("--missing-pairing-fixture") { return true }
+        #endif
         if #available(iOS 27.0, *) { return true }
         return false
     }
