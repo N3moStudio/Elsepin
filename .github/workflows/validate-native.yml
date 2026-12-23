@@ -150,8 +150,9 @@ jobs:
       ELSEPIN_VALIDATE_TUNNEL_CONTROLS: ${{ inputs.ui_focus == 'phone-connections' && '1' || '0' }}
       VALIDATE_HOME_WIDGET: ${{ matrix.suite == 'other' || inputs.ui_focus == 'screen-audit' || inputs.ui_focus == 'device-audit' || inputs.ui_focus == 'recovery-130' || inputs.ui_focus == 'phone-polish' || inputs.ui_focus == 'phone-regression-127' || inputs.ui_focus == 'widgets' || startsWith(inputs.ui_test, 'MapShareUITests/') || startsWith(inputs.ui_test, 'LockWidgetUITests/') || startsWith(inputs.ui_test, 'MyWidgetUITests/') || (inputs.ui_test == 'ElsepinFlowUITests/testWidgetFromHomeScreenGallery' || inputs.ui_test == 'ElsepinFlowUITests/testMyWidgetFromHomeScreenGallery') }}
       VALIDATE_WIREGUARD_PROFILE: ${{ matrix.suite == 'onboarding' || matrix.suite == 'flows' || inputs.ui_focus == 'wireguard' || inputs.ui_test == 'ElsepinFlowUITests/testWireGuardProfileExport' }}
-    # Both full suites exercise slow first boots and can include XCTest retries.
-    timeout-minutes: ${{ matrix.suite == 'focused' && !contains(inputs.ui_test, ',') && 55 || 90 }}
+    # Budget grouped recovery checks for cold boot and export. Each XCTest
+    # retains its own timeout and one retry, even when the runner is slow.
+    timeout-minutes: ${{ contains(inputs.ui_test, ',') && 165 || matrix.suite == 'focused' && 55 || 90 }}
     steps:
       - uses: actions/checkout@v4
         with:

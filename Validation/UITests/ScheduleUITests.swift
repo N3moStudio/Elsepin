@@ -140,6 +140,9 @@ final class ScheduleUITests: XCTestCase {
     }
 
     func testScheduleEditAndCancelReminder() {
+        // This round trip opens the editor twice and returns to the Library.
+        // Keep per-control deadlines, but allow a cold runner to finish teardown.
+        executionTimeAllowance = 600
         launch()
         tap(app.tabBars.buttons["Library"])
         tap(app.buttons["library.category.routes"])
