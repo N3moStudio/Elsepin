@@ -16,6 +16,8 @@ struct ElsepinActivityBundle: WidgetBundle {
 
 struct ElsepinLiveActivity: Widget {
     var body: some WidgetConfiguration {
+        // Let iOS open the installed containing app for both presentations.
+        // A signer can change URL schemes, and another install may claim one.
         ActivityConfiguration(for: ElsepinActivityAttributes.self) { context in
             let state = context.state
             let now = Date()
@@ -35,7 +37,6 @@ struct ElsepinLiveActivity: Widget {
             .padding(14)
             .activityBackgroundTint(palette.color(.canvas))
             .activitySystemActionForegroundColor(palette.color(.text))
-            .widgetURL(state.pairing == nil ? URL(string: "shift://session") : nil)
         } dynamicIsland: { context in
             let state = context.state
             let now = Date()
@@ -97,7 +98,6 @@ struct ElsepinLiveActivity: Widget {
                         .accessibilityLabel(state.pairing == nil ? phase.title : "Elsepin pairing")
                 }
             }
-            .widgetURL(state.pairing == nil ? URL(string: "shift://session") : nil)
             .keylineTint(palette.color(.accent))
         }
     }

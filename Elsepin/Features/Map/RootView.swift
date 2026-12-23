@@ -1,6 +1,7 @@
 import CoreLocation
 import SwiftUI
 import UIKit
+import WidgetKit
 
 struct RootView: View {
     @Binding private var opensMapAfterWelcome: Bool
@@ -85,6 +86,18 @@ struct RootView: View {
         .onChange(of: reset.isResetting) { _, resetting in if resetting { gpxImport.cancel(); pendingGPX = nil } }
         .onChange(of: reviewingReminder) { _, active in if !active { openShortcutIfAllowed() } }
         .onChange(of: reviewingShare) { _, active in if !active { openShortcutIfAllowed() } }
+        .onContinueUserActivity(NSUserActivityTypeLiveActivity, perform: receiveLiveActivity)
+        #if ELSEPIN_UI_TESTING && targetEnvironment(simulator)
+        .overlay {
+            if ValidationFixture.enabled && ProcessInfo.processInfo.arguments.contains("--activity-handoff-fixture") {
+                Button("Simulate activity tap") {
+                    receiveLiveActivity(NSUserActivity(activityType: NSUserActivityTypeLiveActivity))
+                }
+                .buttonStyle(.borderedProminent)
+                .accessibilityIdentifier("validation.activityTap")
+            }
+        }
+        #endif
         .onChange(of: incomingSessionDetails) { _, _ in openShortcutIfAllowed() }
         .onChange(of: incomingShortcut) { _, _ in openShortcutIfAllowed() }
         .onChange(of: privacy.canOpenContent) { _, _ in openShortcutIfAllowed() }
@@ -256,6 +269,14 @@ struct RootView: View {
         planner.discardDraft()
         planner.savesToLibraryOnCompletion = true
         planner.isPresented = true
+    }
+
+    private func receiveLiveActivity(_ activity: NSUserActivity) {
+        // Pairing and expired cards just bring the app forward. Leave the
+        // current editor, privacy gate and any pending pairing prompts intact.
+        guard activity.activityType == NSUserActivityTypeLiveActivity, session.hasSession,
+              !PairOnDeviceService.nativeWorkOutstanding, !reset.isResetting else { return }
+        incomingSessionDetails = true
     }
 
     private func openShortcutIfAllowed() {

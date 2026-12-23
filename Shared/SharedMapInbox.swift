@@ -39,6 +39,41 @@ enum ElsepinSharedGroup {
         return "Group listed"
     }
 
+    // Only compare group names already accepted by the shared container lookup.
+    // A provisioning profile can list more groups than the installed signature
+    // grants. An unreadable profile alone is never a reason to reinstall.
+    enum WidgetIssue: Equatable {
+        case missingExtension, differentGroups, missingPermission, inaccessible, ambiguous
+
+        var action: String {
+            switch self {
+            case .missingExtension:
+                return "The widget extension is missing. When signing Elsepin, keep app extensions enabled."
+            case .differentGroups:
+                return "Elsepin and Widgets list different App Groups. Ask your signer to use the same Elsepin group for both."
+            case .missingPermission:
+                return "An Elsepin App Group is missing from a signing profile. Ask your signer to enable it for both Elsepin and Widgets."
+            case .inaccessible:
+                return "iOS won’t open the shared folder. Ask your signer to check App Group access for both Elsepin and Widgets."
+            case .ambiguous:
+                return "Several Elsepin groups are listed. If shortcuts are missing, ask your signer to use one matching group for both."
+            }
+        }
+    }
+
+    static func widgetIssue(installed: Bool, accessible: Bool, app: [String]?, widget: [String]?) -> WidgetIssue? {
+        guard installed else { return .missingExtension }
+        let host = app.map { Set($0.filter(isSupported)) }
+        let extensionGroups = widget.map { Set($0.filter(isSupported)) }
+        if extensionGroups?.isEmpty == true || (host?.isEmpty == true && !accessible) { return .missingPermission }
+        if let host, !host.isEmpty, let extensionGroups, host.isDisjoint(with: extensionGroups) {
+            return .differentGroups
+        }
+        guard accessible else { return .inaccessible }
+        if (host?.count ?? 0) > 1 || (extensionGroups?.count ?? 0) > 1 { return .ambiguous }
+        return nil
+    }
+
     #if os(iOS)
     static let containerURL: URL? = {
         var candidates: [String] = []

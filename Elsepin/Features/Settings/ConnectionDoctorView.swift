@@ -10,7 +10,7 @@ struct ConnectionDoctorView: View {
     @StateObject private var connection = SetupConnectionModel()
     @State private var inspected = false
     @State private var visible = false
-    @State private var installedExtensions: [String: URL] = [:]
+    private var installedExtensions: [String: URL] { InstalledExtensions.extensionPoints }
     @State private var showSigning = false
     private var widgetInstalled: Bool { installedExtensions["com.apple.widgetkit-extension"] != nil }
     private var shareInstalled: Bool { installedExtensions["com.apple.share-services"] != nil }
@@ -67,8 +67,11 @@ struct ConnectionDoctorView: View {
                         .accessibilityIdentifier("doctor.group")
                     if showSigning { signingDetails }
                 }
-                if !widgetInstalled || !shareInstalled || !HomeWidgetPublisher.available {
-                    Text("Widgets or sharing may be unavailable. You can still paste links in the planner.")
+                if let issue = InstalledExtensions.widgetIssue {
+                    Text(issue.action).elsepinSupportingText(.footnote)
+                        .accessibilityIdentifier("doctor.widgetIssue")
+                } else if !shareInstalled {
+                    Text("Maps sharing is missing. You can still paste links in the planner.")
                         .elsepinSupportingText(.footnote)
                 }
             }.elsepinSettingsRows()
@@ -89,7 +92,6 @@ struct ConnectionDoctorView: View {
         .navigationDestination(isPresented: $showPairOnDevice) { PairOnDeviceView() }
         .onAppear {
             visible = true
-            installedExtensions = Self.extensionPoints
             if scenePhase == .active { start() }
         }
         .onDisappear { visible = false; connection.leftForeground() }
@@ -186,9 +188,9 @@ struct ConnectionDoctorView: View {
     }
 
     private var signingDetails: some View {
-        let app = Self.profileGroups(at: Bundle.main.bundleURL)
-        let widget = installedExtensions["com.apple.widgetkit-extension"].flatMap { Self.profileGroups(at: $0) }
-        let share = installedExtensions["com.apple.share-services"].flatMap { Self.profileGroups(at: $0) }
+        let app = InstalledExtensions.profileGroups(at: Bundle.main.bundleURL)
+        let widget = installedExtensions["com.apple.widgetkit-extension"].flatMap { InstalledExtensions.profileGroups(at: $0) }
+        let share = installedExtensions["com.apple.share-services"].flatMap { InstalledExtensions.profileGroups(at: $0) }
         return VStack(alignment: .leading, spacing: 10) {
             Text("Signing profiles").font(.subheadline.weight(.semibold))
             LabeledContent("Elsepin", value: ElsepinSharedGroup.profileStatus(app, matching: nil))
@@ -199,38 +201,11 @@ struct ConnectionDoctorView: View {
             if shareInstalled {
                 LabeledContent("Maps sharing", value: ElsepinSharedGroup.profileStatus(share, matching: app))
             }
-            Text("All three need the same App Group. Profiles list permissions the signer can use. Shared App Group above checks whether this app can actually open it.")
+            Text("Shared App Group checks this app’s access. Profiles show what the signer can allow.")
                 .elsepinSupportingText(.footnote)
             Text(ElsepinSharedGroup.group).font(.footnote.monospaced()).textSelection(.enabled)
-            Text("A matching team suffix works too. If access is unavailable, ask your signer to enable this group and keep both extensions. Pairing and VPN settings don’t affect it.")
+            Text("A matching team suffix works too. Changing a VPN or pairing file won’t change these permissions.")
                 .elsepinSupportingText(.footnote)
         }.font(.subheadline)
     }
-
-    // Signed bundles are immutable until the next install. Avoid reading the
-    // same three files on each connection or lifecycle update.
-    private static let profileCache: [URL: [String]] = {
-        var result: [URL: [String]] = [:]
-        for bundle in [Bundle.main.bundleURL] + Array(extensionPoints.values) {
-            let url = bundle.appendingPathComponent("embedded.mobileprovision")
-            if let data = try? Data(contentsOf: url, options: .mappedIfSafe) {
-                result[bundle] = ElsepinSharedGroup.profileGroups(in: data)
-            }
-        }
-        return result
-    }()
-
-    private static func profileGroups(at bundle: URL) -> [String]? { profileCache[bundle] }
-
-    private static let extensionPoints: [String: URL] = {
-        guard let directory = Bundle.main.builtInPlugInsURL,
-              let paths = try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil) else { return [:] }
-        var result: [String: URL] = [:]
-        for url in paths where url.pathExtension == "appex" {
-            guard let attributes = Bundle(url: url)?.object(forInfoDictionaryKey: "NSExtension") as? [String: Any],
-                  let point = attributes["NSExtensionPointIdentifier"] as? String else { continue }
-            result[point] = url
-        }
-        return result
-    }()
 }

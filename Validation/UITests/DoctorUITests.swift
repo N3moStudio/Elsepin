@@ -46,6 +46,31 @@ final class DoctorUITests: XCTestCase {
         add(attachment)
     }
 
+    func testLiveActivityHandoffKeepsSessionAndOpensDetails() {
+        hold(flags: ["--activity-handoff-fixture"])
+        defer { app.terminate() }
+        let tap = app.buttons["validation.activityTap"]
+        ready(tap, checkSize: false)
+        tap.tap()
+        let details = app.navigationBars["Connection details"]
+        XCTAssertTrue(details.waitForExistence(timeout: 8))
+        details.buttons["Done"].tap()
+        XCTAssertTrue(details.waitForNonExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["Holding location"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["session.stop"].exists)
+    }
+
+    func testInactiveActivityHandoffCannotStartASession() {
+        launch("empty", flags: ["--activity-handoff-fixture"])
+        defer { app.terminate() }
+        let tap = app.buttons["validation.activityTap"]
+        ready(tap, checkSize: false)
+        tap.tap()
+        XCTAssertFalse(app.navigationBars["Connection details"].waitForExistence(timeout: 2))
+        XCTAssertFalse(app.buttons["session.stop"].exists)
+        XCTAssertTrue(app.tabBars.buttons["Map"].isSelected)
+    }
+
     private func openDoctor() {
         let button = app.buttons["connection.doctor"]
         XCTAssertTrue(button.waitForExistence(timeout: 8))

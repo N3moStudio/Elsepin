@@ -244,6 +244,9 @@ Start in mph, offer km/h. The quick minus and plus buttons change by one display
 - **Settings → Connection → Connection Doctor.** Keep one explanation and one relevant recovery action. A detected tunnel, saved pairing, responding service, phone-accepted location and confirmed clear are distinct. An accepted update cannot verify another app’s display. Preserve the last confirmed state on failure. Keep Stop and Retry clear reachable on the map. Discarding progress does not clear the location.
 - **Connection Doctor → Extensions & signing.** Installed, allowed by a profile and actually accessible are different checks. Widgets and Maps sharing use a dedicated shared App Group. An unrelated checker cannot verify Elsepin. A URL, manual identifier, pairing or VPN cannot grant that permission. Avoid blocking ordinary planning if widget storage is unavailable.
 
+- **After package 143.** Tapping a Lock Screen or Dynamic Island Live Activity opens its containing app through iOS. An active session opens Connection details. A pairing or expired card keeps the current screen. No signer URL, private install link or movement command is needed. Keep existing saved-widget deep links separate.
+- **Widget signing.** Use the installed extension, profile permissions and real shared-folder access to suggest one next step. The same signing site can issue different profiles. Do not ask users for signing links or automatically trust unrelated App Groups.
+
 ## 7 · Phone feedback and remaining checks
 
 These changes are in review builds 136 and 137. Check the ledger for individual test results. Keep unresolved device behavior out of release claims.

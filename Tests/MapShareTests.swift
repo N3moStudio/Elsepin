@@ -3,6 +3,22 @@ import XCTest
 @testable import SessionPresentation
 
 final class MapShareTests: XCTestCase {
+    func testWidgetSigningGuidanceDistinguishesInstallationFromStorageAccess() {
+        let group = ElsepinSharedGroup.group
+        let team = group + ".TEAM"
+        let issue = ElsepinSharedGroup.widgetIssue(installed:accessible:app:widget:)
+        XCTAssertEqual(issue(false, true, [group], nil), .missingExtension)
+        XCTAssertEqual(issue(true, true, [group], [team]), .differentGroups)
+        XCTAssertEqual(issue(true, false, [group], [team]), .differentGroups)
+        XCTAssertEqual(issue(true, false, [], [team]), .missingPermission)
+        XCTAssertEqual(issue(true, true, [team], ["group.unrelated", group + ".*"]), .missingPermission)
+        XCTAssertEqual(issue(true, false, [team], [team]), .inaccessible)
+        XCTAssertEqual(issue(true, false, nil, nil), .inaccessible)
+        XCTAssertEqual(issue(true, true, [group, team], [team]), .ambiguous)
+        XCTAssertNil(issue(true, true, nil, nil))
+        XCTAssertNil(issue(true, true, [team, "group.unrelated"], [team]))
+    }
+
     func testProfileDiagnosticsDistinguishUnknownAbsentAndMismatchedGroups() throws {
         let group = ElsepinSharedGroup.group
         let team = group + ".TEAM"

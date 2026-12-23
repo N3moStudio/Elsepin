@@ -117,3 +117,41 @@ enum HomeWidgetPublisher {
         } catch { return "Couldn't update the Home Screen widgets. Open Elsepin and try again." }
     }
 }
+
+
+@MainActor
+enum InstalledExtensions {
+    static let widgetIssue = ElsepinSharedGroup.widgetIssue(
+        installed: extensionPoints["com.apple.widgetkit-extension"] != nil,
+        accessible: HomeWidgetPublisher.available,
+        app: profileGroups(at: Bundle.main.bundleURL),
+        widget: extensionPoints["com.apple.widgetkit-extension"].flatMap { profileGroups(at: $0) }
+    )
+
+    // Signed bundles are immutable until the next install. Avoid reading the
+    // same three files on each connection or lifecycle update.
+    private static let profileCache: [URL: [String]] = {
+        var result: [URL: [String]] = [:]
+        for bundle in [Bundle.main.bundleURL] + Array(extensionPoints.values) {
+            let url = bundle.appendingPathComponent("embedded.mobileprovision")
+            if let data = try? Data(contentsOf: url, options: .mappedIfSafe) {
+                result[bundle] = ElsepinSharedGroup.profileGroups(in: data)
+            }
+        }
+        return result
+    }()
+
+    static func profileGroups(at bundle: URL) -> [String]? { profileCache[bundle] }
+
+    static let extensionPoints: [String: URL] = {
+        guard let directory = Bundle.main.builtInPlugInsURL,
+              let paths = try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil) else { return [:] }
+        var result: [String: URL] = [:]
+        for url in paths where url.pathExtension == "appex" {
+            guard let attributes = Bundle(url: url)?.object(forInfoDictionaryKey: "NSExtension") as? [String: Any],
+                  let point = attributes["NSExtensionPointIdentifier"] as? String else { continue }
+            result[point] = url
+        }
+        return result
+    }()
+}

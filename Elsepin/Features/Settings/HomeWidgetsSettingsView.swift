@@ -66,8 +66,14 @@ struct HomeWidgetsSettingsView: View {
                 } footer: {
                     Text("These choices only affect widgets. To customize one, hold it on the Home Screen and choose Edit Widget.")
                 }.elsepinSettingsRows()
-                if let message {
-                    Section(HomeWidgetPublisher.available ? "Widget status" : "Signing permission missing") {
+                if let issue = InstalledExtensions.widgetIssue {
+                    Section("Widget signing") {
+                        Text(issue.action).elsepinSupportingText(.footnote)
+                        Text("See Connection Doctor → Extensions & signing for details.").elsepinSupportingText(.footnote)
+                    }.elsepinSettingsRows()
+                }
+                if let message, message != HomeWidgetPublisher.unavailableMessage {
+                    Section("Widget status") {
                         Text(message).font(.footnote).foregroundStyle(ElsepinTheme.statusWarn)
                     }.elsepinSettingsRows()
                 }
