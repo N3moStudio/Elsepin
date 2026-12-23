@@ -17,9 +17,14 @@ on:
         type: boolean
         default: false
       simulator_runner:
-        description: Simulator toolchain (production compilation always uses Xcode 27)
+        description: Simulator toolchain
         type: choice
         options: [xcode-27, macos-26, macos-15, macos-26-intel]
+        default: xcode-27
+      device_runner:
+        description: Unsigned device compile host when validate_device is enabled
+        type: choice
+        options: [xcode-27, macos-26-intel]
         default: xcode-27
       simulator_runtime:
         description: Optional installed iOS version for a focused runtime comparison (for example 27.1)
@@ -109,8 +114,8 @@ jobs:
           python3 -m unittest discover -s CloudFindMy -p "test_*.py" -v
   regression-device:
     if: github.event_name != 'workflow_dispatch' || inputs.ui_focus == 'all' || inputs.validate_device
-    runs-on: xcode-27
-    timeout-minutes: 35
+    runs-on: ${{ inputs.device_runner == 'macos-26-intel' && 'macos-26-intel' || 'xcode-27' }}
+    timeout-minutes: ${{ inputs.device_runner == 'macos-26-intel' && 55 || 35 }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -122,6 +127,10 @@ jobs:
       - name: Toolchain and native dependencies
         run: |
           xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+          if ! xcrun --sdk iphoneos metal --version; then
+            xcodebuild -downloadComponent MetalToolchain
+          fi
           brew install xcodegen xcbeautify
           mkdir -p .build/validation-evidence
           file Vendor/idevice/libidevice_ffi.a | tee .build/validation-evidence/vendor-library.txt
