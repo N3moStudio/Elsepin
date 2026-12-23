@@ -7,9 +7,17 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import screen_audit as screens
 import simulator_readback as probe
+from validation_startup import failed_before_tests
 
 
 class AuditTests(unittest.TestCase):
+    def test_boot_retry_never_masks_tests(self):
+        error = "Runner failed to initialize for UI testing. Timed out waiting for AX loaded notification"
+        self.assertTrue(failed_before_tests(error))
+        self.assertFalse(failed_before_tests("Test Case 'example' started\n" + error))
+        self.assertFalse(failed_before_tests("Test Suite 'All tests' started\n" + error))
+        self.assertFalse(failed_before_tests("A test timed out"))
+
     def test_screen_selections_resolve_once(self):
         methods = [case for group in screens.JOURNEYS for case in screens.selection(group)]
         self.assertEqual(len(methods), len(set(methods)))

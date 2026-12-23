@@ -566,14 +566,23 @@ jobs:
           if [[ "$VALIDATE_WIREGUARD_PROFILE" == true || "$VALIDATE_HOME_WIDGET" == true ]]; then
             signing=(CODE_SIGNING_ALLOWED=YES 'CODE_SIGN_IDENTITY=-')
           fi
-          xcodebuild -project ElsepinValidation.xcodeproj -scheme Elsepin -configuration Debug \
-            -destination "platform=iOS Simulator,id=$VALIDATION_SIMULATOR" \
-            -derivedDataPath .build/simulator-validation -resultBundlePath .build/simulator-evidence/UI.xcresult \
-            -parallel-testing-enabled NO -test-timeouts-enabled YES \
-            -retry-tests-on-failure -test-iterations 2 \
-            -default-test-execution-time-allowance 600 -maximum-test-execution-time-allowance 900 \
-            "${test_selection[@]}" "${signing[@]}" test-without-building \
-            2>&1 | tee .build/simulator-evidence/ui-tests.log | xcbeautify
+          run_simulator_journeys() {
+            xcodebuild -project ElsepinValidation.xcodeproj -scheme Elsepin -configuration Debug \
+              -destination "platform=iOS Simulator,id=$VALIDATION_SIMULATOR" \
+              -derivedDataPath .build/simulator-validation -resultBundlePath .build/simulator-evidence/UI.xcresult \
+              -parallel-testing-enabled NO -test-timeouts-enabled YES \
+              -retry-tests-on-failure -test-iterations 2 \
+              -default-test-execution-time-allowance 600 -maximum-test-execution-time-allowance 900 \
+              "${test_selection[@]}" "${signing[@]}" test-without-building \
+              2>&1 | tee .build/simulator-evidence/ui-tests.log | xcbeautify
+          }
+          if ! run_simulator_journeys; then
+            # Never retry a failed test here. A video or Files watcher needs its
+            # original simulator session and cannot survive a restart.
+            [[ -z "$video" && -z "${observer_pid:-}" ]] || exit 1
+            python3 scripts/validation_startup.py || exit 1
+            run_simulator_journeys || exit 1
+          fi
       - name: Require successful simulator audit
         if: matrix.suite == 'catalog' || matrix.suite == 'sheets'
         run: test -e .build/simulator-evidence/audit-passed
