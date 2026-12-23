@@ -7,6 +7,41 @@ final class RouteLifecycleTests: XCTestCase {
         LiveRouteStopInsertion.make(name: "  Coffee  ", metres: metres, waitSeconds: wait,
             length: 1000, travelled: travelled, pendingMetres: pending, existingCount: count)
     }
+    func testLateForegroundWakeFinishesOnlyTheScheduledStopTick() {
+        var progress = RouteStopProgress()
+        let stop = RouteStop(name: "Wait", metres: 10, waitSeconds: 4)
+        progress.arrive(stop)
+        for remaining in [3.0, 2, 1, 0] {
+            progress.settleWait(elapsed: 1.4, scheduled: 1, stayedForeground: true)
+            XCTAssertEqual(progress.remainingSeconds, remaining)
+        }
+        XCTAssertTrue(progress.completed.contains(stop.id))
+        XCTAssertNil(progress.currentID)
+    }
+
+    func testShortStopTailCannotRepeatOnBusyForegroundRunLoop() {
+        var progress = RouteStopProgress()
+        progress.arrive(RouteStop(name: "Wait", metres: 20, waitSeconds: 1))
+        progress.settleWait(elapsed: 0.95, scheduled: 1, stayedForeground: true)
+        let tail = progress.remainingSeconds
+        XCTAssertEqual(tail, 0.05, accuracy: 0.0001)
+        progress.settleWait(elapsed: 0.4, scheduled: tail, stayedForeground: true)
+        XCTAssertNil(progress.currentID)
+    }
+
+    func testLateStopWaitDoesNotCreditSuspensionOrBackgroundOverrun() {
+        var progress = RouteStopProgress()
+        progress.arrive(RouteStop(name: "Wait", metres: 10, waitSeconds: 10))
+        for elapsed in [300.0, .infinity, .nan, -1.0] {
+            progress.settleWait(elapsed: elapsed, scheduled: 1, stayedForeground: true)
+        }
+        progress.settleWait(elapsed: 5.4, scheduled: 5, stayedForeground: false)
+        progress.settleWait(elapsed: 1.4, scheduled: 1, stayedForeground: false)
+        XCTAssertEqual(progress.remainingSeconds, 10)
+        progress.settleWait(elapsed: 0.3, scheduled: 1, stayedForeground: true)
+        XCTAssertEqual(progress.remainingSeconds, 9.7, accuracy: 0.001)
+    }
+
     func testUpcomingWaitEditPreservesCurrentCountdownAndVisitedStops() throws {
         let stops = [10.0, 100, 550].map { RouteStop(name: "Stop", metres: $0, waitSeconds: 60) }
         var progress = RouteStopProgress()

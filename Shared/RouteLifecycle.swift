@@ -20,8 +20,10 @@ final class RouteWakeSignal {
         guard observed == revision, !Task.isCancelled else { return }
         let id = UUID()
         let timer: Task<Void, Never>? = timeout.map { duration in
-            Task { @MainActor in
-                do { try await Task.sleep(for: .seconds(max(0, duration))) } catch { return }
+            // Include time queued behind a busy map render in the wait.
+            let deadline = ContinuousClock.now.advanced(by: .seconds(max(0, duration)))
+            return Task { @MainActor in
+                do { try await Task.sleep(until: deadline, clock: .continuous) } catch { return }
                 self.waiters.removeValue(forKey: id)?.resume()
             }
         }

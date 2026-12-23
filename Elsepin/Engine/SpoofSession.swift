@@ -140,7 +140,7 @@ final class SpoofSession: ObservableObject {
     private var waitRevision = 0 {
         didSet { stopInterval = nil; routeControls.signal() }
     }
-    private var stopInterval: (id: UUID, start: TimeInterval, budget: TimeInterval)?
+    private var stopInterval: (id: UUID, start: TimeInterval, scheduled: TimeInterval, foreground: Bool)?
 
     // A pause can arrive partway through a one-second foreground wait. Consume
     // the active fraction once before checkpointing. Never count suspended time.
@@ -150,8 +150,8 @@ final class SpoofSession: ObservableObject {
         guard !routePaused, pendingSeek == nil, effectivePhase == .active,
               stopProgress.currentID == pending.id else { return }
         let elapsed = ProcessInfo.processInfo.systemUptime - pending.start
-        guard elapsed <= pending.budget else { return }
-        stopProgress.tick(elapsed, maximumElapsed: pending.budget)
+        stopProgress.settleWait(elapsed: elapsed, scheduled: pending.scheduled,
+                                stayedForeground: pending.foreground && appActive)
     }
     private var rerouteTask: Task<Void, Never>?
     private var rerouteGeneration = UUID()
@@ -1314,7 +1314,7 @@ final class SpoofSession: ObservableObject {
                         publishActivity(force: false)
                         let interval = DisplayEnergyPolicy.stopWaitInterval(remaining: stopProgress.remainingSeconds,
                             foreground: appActive, constrained: lowPower)
-                        stopInterval = (next.id, ProcessInfo.processInfo.systemUptime, interval + 0.25)
+                        stopInterval = (next.id, ProcessInfo.processInfo.systemUptime, interval, appActive)
                         await routeControls.wait(after: controlRevision, timeout: interval)
                         guard !Task.isCancelled, ticket == epoch, workerID == routeWorkerID else { return }
                         settleStopInterval()
@@ -2313,6 +2313,7 @@ final class SpoofSession: ObservableObject {
 
     func becameInactive() {
         stopRecoveryMonitor()
+        stopInterval?.foreground = false
         appActive = false
         routeControls.signal()
         reliability.setAppActive(false, configuration: reliabilityConfiguration)

@@ -72,6 +72,19 @@ struct RouteStopProgress: Equatable, Codable {
         if remainingSeconds <= 0 { finish() }
     }
 
+    /// A late foreground wake still completed the scheduled wait. Never
+    /// credit the excess delay or count a suspension as time spent waiting.
+    mutating func settleWait(elapsed: Double, scheduled: Double, stayedForeground: Bool) {
+        guard scheduled.isFinite, scheduled > 0, elapsed.isFinite, elapsed > 0 else { return }
+        let budget = scheduled + 0.25
+        if elapsed <= budget {
+            tick(elapsed, maximumElapsed: budget)
+        } else if stayedForeground && elapsed - scheduled <= 1.5 {
+            // Dropping a whole tick here could repeat a short final wait forever.
+            tick(scheduled, maximumElapsed: scheduled)
+        }
+    }
+
     mutating func tick(_ seconds: Double, maximumElapsed: Double = 0.5) {
         guard currentID != nil, seconds.isFinite, seconds > 0,
               maximumElapsed.isFinite, maximumElapsed > 0 else { return }
