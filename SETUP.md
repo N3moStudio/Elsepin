@@ -43,6 +43,17 @@ open **Settings → Connection → Review setup checklist**.
   Elsepin supplies its own local helper. Phone compatibility, behavior while
   locked and reconnection after termination still need real-device testing.
 
+### Clash Mi on review builds 142 and later
+
+Keep a working LocalDevVPN installation. To test another connection, stop any session and wait for an acknowledged clear. Do not replace a working iPhone pairing. Use one VPN at a time.
+
+1. Open **Settings → Connection → Development tunnel → Set up Clash Mi**. You can also tap **Clash Mi** in the setup checklist.
+2. Choose **Save Elsepin.yaml**. The local file contains no account, pairing record, VPN keys or remote subscription. The [Clash Mi app](https://apps.apple.com/app/id6744321968) handles VPN traffic even with direct routing. Use it only if you trust the app.
+3. In Clash Mi, add a profile from Files, select **Elsepin.yaml** and connect. Return to Elsepin and tap **Use Clash Mi**. Cancelling the export leaves the current selection alone.
+4. Go to **Settings → Connection → Connection Doctor**. Check the provider and look for **Developer service reached**. This step never sends a location. If it fails, disconnect Clash Mi and switch back to your previous provider in Development tunnel.
+
+The profile uses Mihomo's loopback address for `10.7.0.1`, as in [BariStore’s example](https://github.com/barismd/BariStore/blob/main/docs/loopback.yaml). It specifies the direct rule with no proxy servers. Both LocalDevVPN and Clash Mi use the same destination by default. Elsepin cannot identify which app owns the route. The choice in Settings names the selected provider. Test the actual phone before relying on it.
+
 ### WireGuard setup
 
 1. In Elsepin choose **WireGuard → Save Elsepin.conf**. Choose **On My iPhone**.
@@ -59,6 +70,8 @@ open **Settings → Connection → Review setup checklist**.
 
 Elsepin’s library backups exclude the tunnel keys. A phone pairing file and
 a WireGuard profile serve separate purposes. Keep both private.
+
+On review builds 142 and later, **Connection Doctor** distinguishes a missing route, an unreadable profile, a helper that could not start and a tunnel with no reply. If the profile belongs to a previous install or signer, export a new Elsepin.conf from the installed copy and import it into WireGuard. Keep your iPhone pairing. A saved pairing and a detected external VPN can try the service without Wi-Fi. If the phone does not respond, join Wi-Fi or a hotspot and retry.
 
 **On-device pairing, where supported (iOS 27):**
 

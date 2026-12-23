@@ -1,6 +1,6 @@
 # Elsepin · Design and decisions
 
-**N3mo Studio · 19 December 2026 · iPhone review build 2.7.9 (137)**
+**N3mo Studio · 23 December 2026 · iPhone review 2.7.9**
 
 > Start here in a new chat. Preserve Elsepin’s existing SwiftUI components, native type and compact spacing. Make the next useful action obvious. Carry out the current request only. Keep suggestions marked Held separate from requested work.
 
@@ -10,7 +10,7 @@
 
 This guide follows the **review build**. For a question about the installed version, check the build first. A new decision can be held for later even if its sketch is pictured here.
 
-1. Check the working tree, target branch, `AGENTS.md`, `docs/CURRENT-WORK.md` and the matching views. This reference uses [N3moStudio/Elsepin](https://github.com/N3moStudio/Elsepin), review branch `review/drive-traffic-and-route-ui`. Use the review branch for the 137 changes. The app on main still has an earlier layout. A fresh checkout of main can differ. Verify before describing anything as shipped.
+1. Check the working tree, target branch, `AGENTS.md`, `docs/CURRENT-WORK.md` and the matching views. This reference uses [N3moStudio/Elsepin](https://github.com/N3moStudio/Elsepin), review branch `review/drive-traffic-and-route-ui`. Use the review branch for changes since build 137. The app on main still has an earlier layout. A fresh checkout of main can differ. Verify before describing anything as shipped.
 2. For appearance, use the current native screen as the starting point. For the chosen Settings order, open [Settings A](design/Settings-order-A.png) and [Session safety A](design/Session-safety-A.png). These are sketches assembled from real screen elements. Their composition is the decision. Their image dimensions, sample values and browser fonts are illustrative.
 3. The latest explicit owner decision governs design intent. Source and observed behavior establish what the app does today. Keep the distinction visible. If they differ, name the difference. A test can describe behavior the owner now wants changed. Historical notes in `docs/UI-POLISH.md` span many builds.
 4. Before drawing anything new, identify the entry point, state, task, primary action and safe exit. Reuse the closest implementation. For an unresolved visual choice, compare the original with meaningful alternatives in that same context. Avoid reopening a settled choice.
@@ -159,7 +159,7 @@ Keep the actual wrapper’s accessibility identifiers, activity state, guides an
 | Safety | Auto-stop off, optionally 1–5 hours. Check in every hour, optionally 30 minutes or 1–5 hours. Pauses and holds count toward the deadline. A check-in never extends it. |
 | Undo | Teleport undo 5 seconds, alternatives 10, 15 or 30. It needs a prior accepted teleport in the same session. Route jump undo is separate and lasts 10 seconds. |
 | Recovery | Remember interrupted trips on. One local checkpoint. An eligible recovery may check readiness once. Resume remains deliberate. Turning recovery off discards its saved checkpoint. |
-| Connection | LocalDevVPN fallback provider. Standard build uses an external WireGuard app. Alerts on. Connection check preference 10 seconds, range 3–15. The separate operation deadline is 12 seconds. |
+| Connection | LocalDevVPN remains the default. WireGuard and Clash Mi are explicit choices. Alerts on. Connection check preference 10 seconds, range 3–15. The separate operation deadline is 12 seconds. |
 | Live Activities | On in app preferences. Lock Screen and Dynamic Island progress on, Island timer on. Hide-location toggles off. Both Find My and Life360 status switches off. Remote service checks are separate and initially off. OS permissions are independent. |
 | Privacy | App lock and hide in app switcher off. Save recents on, Keep until I delete. Options are 24 hours, 7 days and 30 days. Protect existing data during changes. Icon, app lock and switcher privacy are device-scoped. |
 | Widgets | Match app and List for built-ins. A new named layout starts blank with Single and inherits the current widget theme, initially Match app. Lock Screen saved names hidden, route action Review. Widget-only palettes are Lagoon, Dusk and Apricot. |
@@ -222,6 +222,10 @@ Start in mph, offer km/h. The quick minus and plus buttons change by one display
 
 ### Connection recovery · Stay on the map
 
+- **Review 142 and later.** Offer Clash Mi as an optional local file export. No external subscription or automatic switch. LocalDevVPN and Clash Mi share the default destination. iOS can show a route without telling us which app owns it. Keep provider and pairing separate. Preserve the LocalDevVPN advanced address. Dismissing an export never changes providers.
+- **WireGuard.** A selected VPN, an interface, a local peer, the saved pairing and a reachable service are distinct. On failure, give a specific next step for the profile, route, helper or missing reply. Only an explicit pairing rejection calls for re-pairing. Allow at most one retry for a transient route failure, within the original check deadline. Never retry a location command as part of a setup check.
+- **Wi-Fi.** With an existing pairing, a matching external VPN may attempt the authenticated connection on cellular. Initial pairing and Direct Wi-Fi still need Wi-Fi. No automatic travel, no provider fallback and no new check during a session or pending clear.
+- **Pairing code.** Use the Island for progress. The pairing code gets the notification banner. Never send a competing “Generating” alert. Refer to the prompt that asks for a pairing code, since order can vary. When a fresh attempt starts, tell the user to dismiss the system alert, choose **Pair with Elsepin** again and use the new code.
 - **Pair on this iPhone.** Use a navigation push from Connection, Connection details or Connection Doctor. The screen owns presentation, independent of conditional rows. Keep **Stop pairing** available through the handoff to iPhone Settings. Do not dismiss pairing on a transient disappearance or change of probe status. After a disconnect before a code, at most one fresh attempt may start after cleanup. Never accept an old callback, overwrite a newer import or start travel from a pairing success.
 
 **Review 137.** Show the interrupted trip’s destination and remaining distance on the map while reconnecting. Keep the last confirmed state in view. Show a short interruption message and the relevant actions in the map panel. Keep Reconnect and Stop easy to reach. After an unconfirmed clear, prioritize Retry clear. Put the technical explanation in Connection Doctor. A restored route waits for an explicit Resume. Avoid a second full-page explanation of the same problem.
