@@ -3945,6 +3945,7 @@ final class ElsepinFlowUITests: XCTestCase {
         let startedAt: TimeInterval
         let confirmedAt: TimeInterval
         let requestedLatencyMillis: Int
+        let dispatchAt: TimeInterval?
 
         func distance(to other: Self) -> Double {
             CLLocation(latitude: latitude, longitude: longitude)
@@ -4036,6 +4037,11 @@ final class ElsepinFlowUITests: XCTestCase {
         let latencyHigh = steady.filter { $0.requestedLatencyMillis == 145 }.map { $0.confirmedAt - $0.startedAt }
         // Retain the measured pace even when a later UI interaction fails.
         print("PLAYBACK_CHECK steady_mph=\(measuredMPH) duration=\(elapsed) confirmations=\(steady.count)")
+        let queued = steady.compactMap { write in write.dispatchAt.map { write.startedAt - $0 } }
+        let confirmed = steady.compactMap { write in write.dispatchAt.map { write.confirmedAt - $0 } }
+        print("PLAYBACK_CHECK traced=\(queued.count) maxBeforeWrite=\(queued.max() ?? -1) maxThroughAck=\(confirmed.max() ?? -1) overHalfSecond=\(confirmed.filter { $0 > 0.5 }.count)")
+        XCTAssertGreaterThan(queued.count, 10, "Missing dispatch times on accepted route points")
+        XCTAssertTrue(queued.allSatisfy { $0 >= 0 })
         let pause = waitForPlaybackAction("Pause")
         XCTAssertTrue(following.exists, "The route must still be moving when Pause is tapped")
         pause.tap()

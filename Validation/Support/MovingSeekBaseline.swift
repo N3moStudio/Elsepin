@@ -5,7 +5,9 @@ import Foundation
 
 @MainActor
 enum MovingSeekBaseline {
-    static let enabled = ProcessInfo.processInfo.environment["ELSEPIN_MOVING_SEEK_BASELINE"] == "1"
+    // Reading a constant must not send every simulated write back to the
+    // map's main actor before the adapter can start its latency timer.
+    nonisolated static let enabled = ProcessInfo.processInfo.environment["ELSEPIN_MOVING_SEEK_BASELINE"] == "1"
     private static let release = RouteWakeSignal()
     private static var armed = false
     private static var commandNumber = 0

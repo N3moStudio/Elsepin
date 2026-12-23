@@ -44,6 +44,7 @@ enum LocationEngine {
         let startedAt: TimeInterval
         let confirmedAt: TimeInterval
         let requestedLatencyMillis: Int
+        var dispatchAt: TimeInterval?
     }
     private static var playbackWrites: [PlaybackWrite] = []
     private struct DwellDeparture: Encodable {
@@ -79,6 +80,15 @@ enum LocationEngine {
     static func playbackTrace() -> String {
         guard let data = try? JSONEncoder().encode(confirmedPlaybackWrites()) else { return "Trace encoding failed" }
         return String(decoding: data, as: UTF8.self)
+    }
+
+    // Match the actual acknowledgement. A cancelled or superseded write
+    // must never annotate a different command, including a keep-alive.
+    static func recordPlaybackDispatch(at dispatchAt: TimeInterval, confirmedAt: TimeInterval) {
+        lock.lock(); defer { lock.unlock() }
+        guard let last = playbackWrites.indices.last,
+              playbackWrites[last].confirmedAt == confirmedAt else { return }
+        playbackWrites[last].dispatchAt = dispatchAt
     }
 
     private static func playbackLatencyMillis() -> Int {
@@ -155,7 +165,7 @@ enum LocationEngine {
             guard !Task.isCancelled else { return .failure(.notActive) }
             if outcome == "fail" { return .failure(.tunnelUnreachable) }
         }
-        if await MovingSeekBaseline.enabled { await MovingSeekBaseline.interceptWrite() }
+        if MovingSeekBaseline.enabled { await MovingSeekBaseline.interceptWrite() }
         let observePlayback = ValidationFixture.routePace || ValidationFixture.tightTurns || ValidationFixture.scenario == "joystick-presets"
         let latency = observePlayback ? playbackLatencyMillis() : 60
         let startedAt = ProcessInfo.processInfo.systemUptime
