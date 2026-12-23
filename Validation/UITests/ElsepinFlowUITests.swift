@@ -3973,9 +3973,9 @@ final class ElsepinFlowUITests: XCTestCase {
     private func waitForPlaybackAction(_ title: String) -> XCUIElement {
         let control = app.buttons.matching(NSPredicate(
             format: "identifier == 'session.pause' AND label == %@", title)).firstMatch
-        let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            control.exists && control.isEnabled && control.isHittable
-        }, object: control)
+        let ready = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "exists == true AND enabled == true AND hittable == true"),
+            object: control)
         XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 10), .completed,
                        "Expected a visible, enabled \(title) button during the route")
         return control
@@ -4019,26 +4019,12 @@ final class ElsepinFlowUITests: XCTestCase {
 
         let following = app.buttons["route.gapSpeed"]
         XCTAssertTrue(following.waitForExistence(timeout: 10))
-        capture("road-speed-05-advanced")
+        // Walking every map feature in app.debugDescription can occupy the
+        // simulator for seconds during playback. Keep the screenshots and
+        // adapter timestamps without taking full AX dumps in the timed window.
+        captureLayout("road-speed-05-advanced", app.screenshot())
         observePlayback(for: 23)
         let moving = try readPlaybackTrace(attachmentName: "90mph-steady-adapter-confirmations")
-        let pause = waitForPlaybackAction("Pause")
-        XCTAssertTrue(following.exists, "The route must still be moving when Pause is tapped")
-        pause.tap()
-        let resume = waitForPlaybackAction("Resume")
-        let paused = try readPlaybackTrace()
-        let pauseObservedAt = ProcessInfo.processInfo.systemUptime
-        observePlayback(for: 4)
-        let held = try readPlaybackTrace(attachmentName: "90mph-paused-adapter-confirmations")
-        let observedPause = ProcessInfo.processInfo.systemUptime - pauseObservedAt
-        capture("90mph-route-paused")
-        resume.tap()
-        XCTAssertTrue(following.waitForExistence(timeout: 10))
-        observePlayback(for: 3)
-        let resumed = try readPlaybackTrace(attachmentName: "90mph-resumed-adapter-confirmations")
-        confirmStop()
-        XCTAssertTrue(app.buttons["session.stop"].waitForNonExistence(timeout: 10))
-
         let initial = try XCTUnwrap(moving.first)
         let steady = moving.filter { $0.confirmedAt >= initial.confirmedAt + 2 }
         let first = try XCTUnwrap(steady.first)
@@ -4048,6 +4034,25 @@ final class ElsepinFlowUITests: XCTestCase {
         let measuredMPH = metres / elapsed / 0.44704
         let latencyLow = steady.filter { $0.requestedLatencyMillis == 20 }.map { $0.confirmedAt - $0.startedAt }
         let latencyHigh = steady.filter { $0.requestedLatencyMillis == 145 }.map { $0.confirmedAt - $0.startedAt }
+        // Retain the measured pace even when a later UI interaction fails.
+        print("PLAYBACK_CHECK steady_mph=\(measuredMPH) duration=\(elapsed) confirmations=\(steady.count)")
+        let pause = waitForPlaybackAction("Pause")
+        XCTAssertTrue(following.exists, "The route must still be moving when Pause is tapped")
+        pause.tap()
+        let resume = waitForPlaybackAction("Resume")
+        let paused = try readPlaybackTrace()
+        let pauseObservedAt = ProcessInfo.processInfo.systemUptime
+        observePlayback(for: 4)
+        let held = try readPlaybackTrace(attachmentName: "90mph-paused-adapter-confirmations")
+        let observedPause = ProcessInfo.processInfo.systemUptime - pauseObservedAt
+        captureLayout("90mph-route-paused", app.screenshot())
+        resume.tap()
+        XCTAssertTrue(following.waitForExistence(timeout: 10))
+        observePlayback(for: 3)
+        let resumed = try readPlaybackTrace(attachmentName: "90mph-resumed-adapter-confirmations")
+        confirmStop()
+        XCTAssertTrue(app.buttons["session.stop"].waitForNonExistence(timeout: 10))
+
         let pausedPoint = try XCTUnwrap(paused.last)
         let heldPoint = try XCTUnwrap(held.last)
         let pauseMovement = held.dropFirst(paused.count).map { pausedPoint.distance(to: $0) }.max() ?? 0
