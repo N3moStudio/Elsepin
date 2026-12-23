@@ -71,9 +71,11 @@ struct RoadLimitsView: View {
                             }), mode: .drive)
                         if profile?.zones.isEmpty == false {
                             Divider()
-                            DriveSpeedPicker(manual: Binding(get: { route.manualDriveMPH != nil }, set: { enabled in
-                                planner.setManualDriveMPH(enabled ? planner.draftSpeedMPH : nil, routeID: routeID)
-                            }))
+                            DriveSpeedPicker(followsLimits: Binding(
+                                get: { planner.selectedRoute?.manualDriveMPH == nil },
+                                set: { follow in
+                                    planner.setManualDriveMPH(follow ? nil : planner.draftSpeedMPH, routeID: routeID)
+                                }))
                         }
                         if route.manualDriveMPH != nil {
                             Text("Your target replaces mapped limits and stretch speeds on all driving sections.")

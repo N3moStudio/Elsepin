@@ -70,10 +70,11 @@ struct TargetSpeedControl: View {
 }
 
 struct DriveSpeedPicker: View {
-    @Binding var manual: Bool
+    @Binding var followsLimits: Bool
 
     var body: some View {
-        Toggle("Follow mapped limits", isOn: Binding(get: { !manual }, set: { manual = !$0 }))
+        Toggle("Follow mapped limits", isOn: $followsLimits)
+            .toggleStyle(.switch)
             .font(.subheadline.weight(.medium))
             .tint(ElsepinTheme.accent)
             .frame(minHeight: 44)
@@ -133,9 +134,14 @@ struct MovementSpeedControl: View {
             TargetSpeedControl(mph: Binding(get: { session.speedMPH(for: mode) }, set: changeTarget), mode: mode)
             if mode == .drive, let route = session.activeRoute, route.roadLimits?.zones.isEmpty == false {
                 Divider()
-                DriveSpeedPicker(manual: Binding(get: { manual }, set: { enabled in
-                    session.setManualDriveMPH(enabled ? session.speedMPH(for: .drive) : nil, routeID: route.id)
-                }))
+                // Read the session on each request. A switch can read back its value
+                // before SwiftUI rebuilds this row during a live route update.
+                let routeID = route.id
+                DriveSpeedPicker(followsLimits: Binding(
+                    get: { session.activeRoute?.manualDriveMPH == nil },
+                    set: { follow in
+                        session.setManualDriveMPH(follow ? nil : session.speedMPH(for: .drive), routeID: routeID)
+                    }))
                 .disabled(!session.canEditRouteMovement || !session.routeActive)
             }
             if mode == .drive, let trip = session.journey {
