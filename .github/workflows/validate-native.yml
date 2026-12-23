@@ -136,7 +136,7 @@ jobs:
           path: .build/validation-evidence
           retention-days: 7
   simulator:
-    runs-on: ${{ inputs.simulator_runner || 'xcode-27' }}
+    runs-on: macos-26-intel
     strategy:
       fail-fast: false
       matrix:
