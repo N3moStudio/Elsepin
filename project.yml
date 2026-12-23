@@ -88,6 +88,9 @@ targets:
           - "$(PROJECT_DIR)/Vendor/idevice"
           - "$(PROJECT_DIR)/Vendor/RouteIndex/include"
         SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) ELSEPIN_REQUIRE_RUST"
+        # Availability checks cannot resolve declarations missing from the build SDK.
+        OTHER_SWIFT_FLAGS[sdk=iphoneos26*]: "$(inherited) -D ELSEPIN_SDK26"
+        OTHER_SWIFT_FLAGS[sdk=iphonesimulator26*]: "$(inherited) -D ELSEPIN_SDK26"
         LD_GENERATE_MAP_FILE: YES
         ENABLE_USER_SCRIPT_SANDBOXING: NO
         ENABLE_BITCODE: NO

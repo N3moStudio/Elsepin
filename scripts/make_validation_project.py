@@ -2,30 +2,26 @@
 import json
 import os
 from pathlib import Path
-import subprocess
 import yaml
 from validation_entitlements import simulator_entitlements
-from validation_sdk_compatibility import compatibility_sources
 from validation_marker_probe import marker_probe_enabled, marker_probe_sources
 
 ROOT = Path(__file__).resolve().parents[1]
 spec = yaml.safe_load((ROOT / "project.yml").read_text(encoding="utf-8"))
 spec["name"] = "ElsepinValidation"
 app = spec["targets"]["Elsepin"]
-sdk_major = int(subprocess.check_output(['xcrun', '--sdk', 'iphonesimulator', '--show-sdk-version'], text=True).split('.')[0])
-compatibility_excludes, compatibility_files = compatibility_sources(ROOT, sdk_major)
 probe_enabled = marker_probe_enabled(os.environ)
 probe_excludes, probe_files = marker_probe_sources(ROOT, enabled=probe_enabled)
 excluded = ["App/ElsepinApp.swift", "Engine/LocationEngine.swift", "Engine/PairingStore.swift",
             "Engine/PairOnDeviceService.swift", "Support/PlaceSearchRequest.swift",
             "Support/PlaceSearchCompleter.swift"]
-app["sources"][0]["excludes"] += excluded + compatibility_excludes + probe_excludes
+app["sources"][0]["excludes"] += excluded + probe_excludes
 app["sources"] = [s for s in app["sources"] if not s["path"].startswith("Vendor/")]
 support = {"path": "Validation/Support"}
 if not probe_enabled:
     support["excludes"] = ["ValidationMarkerPickerProbe.swift"]
 app["sources"] += [support, {"path": ".build/validation/EngineTypes.swift"}]
-app["sources"] += compatibility_files + probe_files
+app["sources"] += probe_files
 # Exercise the actual extension card with an NSItemProvider on the simulator.
 app["sources"].append({"path": "ElsepinShare/MapShareCard.swift"})
 base = app["settings"]["base"]

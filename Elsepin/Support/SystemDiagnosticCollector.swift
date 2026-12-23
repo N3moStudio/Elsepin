@@ -9,8 +9,12 @@ import MetricKit
     private var owner: AnyObject?
     func start() {
         guard owner == nil else { return }
+#if ELSEPIN_SDK26
+        owner = LegacySystemDiagnostics()
+#else
         if #available(iOS 27.0, *) { owner = ModernSystemDiagnostics() }
         else { owner = LegacySystemDiagnostics() }
+#endif
     }
 
     nonisolated static func save(_ data: Data, kind: String) {
@@ -32,6 +36,7 @@ import MetricKit
     }
 }
 
+#if !ELSEPIN_SDK26
 @available(iOS 27.0, *)
 @MainActor private final class ModernSystemDiagnostics {
     private let manager = MetricManager()
@@ -56,8 +61,11 @@ import MetricKit
     }
     deinit { tasks.forEach { $0.cancel() } }
 }
+#endif
 
+#if !ELSEPIN_SDK26
 @available(iOS, introduced: 14.0, obsoleted: 27.0)
+#endif
 private final class LegacySystemDiagnostics: NSObject, MXMetricManagerSubscriber {
     override init() { super.init(); MXMetricManager.shared.add(self) }
     deinit { MXMetricManager.shared.remove(self) }

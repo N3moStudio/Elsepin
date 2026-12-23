@@ -15,11 +15,16 @@ extension EnvironmentValues {
 /// location command timing, connection recovery, route speed or Stop behavior.
 struct ElsepinResourceUsage: ViewModifier {
     @ViewBuilder func body(content: Content) -> some View {
+#if ELSEPIN_SDK26
+        content
+#else
         if #available(iOS 27, *) { content.modifier(SystemResourceUsage()) }
         else { content }
+#endif
     }
 }
 
+#if !ELSEPIN_SDK26
 @available(iOS 27, *)
 private struct SystemResourceUsage: ViewModifier {
     @Environment(\.systemPrefersReducedResourceUsage) private var reduced
@@ -30,3 +35,4 @@ private struct SystemResourceUsage: ViewModifier {
             }
     }
 }
+#endif
