@@ -5565,10 +5565,12 @@ extension ElsepinFlowUITests {
     private func setMinimizeEnabled(_ enabled: Bool, using toggle: XCUIElement) {
         let value = enabled ? "1" : "0"
         if toggle.value as? String != value {
-            // Use the native switch activation point. The accessibility frame
-            // can span the entire row while the control sits at its trailing edge.
-            XCTAssertTrue(toggle.isHittable && toggle.isEnabled)
-            toggle.tap()
+            // On iOS 26 the identifier belongs to the whole row. Its center
+            // misses the nested UISwitch. Tap that control once and check the row.
+            let child = toggle.descendants(matching: .switch).firstMatch
+            let control = child.exists ? child : toggle
+            XCTAssertTrue(control.isHittable && control.isEnabled)
+            control.tap()
             let changed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", value), object: toggle)
             XCTAssertEqual(XCTWaiter.wait(for: [changed], timeout: 6), .completed)
         }
@@ -6171,15 +6173,17 @@ extension ElsepinFlowUITests {
         expectInterfaceScale("Small", towardTop: true)
         revealLayoutElement(decrease, towardTop: true).tap()
         expectInterfaceScale("Compact", towardTop: true)
+        // Reading the preview scrolls to the top. Its size controls are
+        // farther down the list, sometimes underneath the floating tab bar.
         let compactGap = previewGap()
-        revealLayoutElement(decrease, towardTop: true).tap()
+        revealLayoutElement(decrease).tap()
         expectInterfaceScale("Extra compact", towardTop: true)
         let extraGap = previewGap()
-        revealLayoutElement(decrease, towardTop: true).tap()
+        revealLayoutElement(decrease).tap()
         expectInterfaceScale("Ultra compact", towardTop: true)
         XCTAssertLessThan(extraGap, compactGap)
         XCTAssertLessThan(previewGap(), extraGap)
-        _ = revealLayoutElement(decrease, towardTop: true)
+        _ = revealLayoutElement(decrease)
         XCTAssertFalse(decrease.isEnabled)
         XCTAssertGreaterThanOrEqual(decrease.frame.height, 44)
     }
