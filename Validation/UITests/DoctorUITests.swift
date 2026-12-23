@@ -11,6 +11,10 @@ final class DoctorUITests: XCTestCase {
         app.launchEnvironment["ELSEPIN_TEST_SCENARIO"] = scenario
         app.launch()
         let spring = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        if flags.contains("--prepare-held-session") {
+            let allow = spring.alerts.buttons["Allow"]
+            if allow.waitForExistence(timeout: 6) { allow.tap() }
+        }
         for title in ["Allow While Using App", "Allow Once", "Allow", "Keep Only While Using"] {
             let button = spring.alerts.buttons[title]
             if button.exists && button.isHittable { button.tap() }
@@ -30,12 +34,10 @@ final class DoctorUITests: XCTestCase {
     }
 
     private func hold(simple: Bool = false, flags: [String] = []) {
-        launch("hold-relaunch", flags: flags + (simple ? ["--tour-simple"] : []))
+        launch("hold-relaunch", flags: flags + ["--prepare-held-session"] + (simple ? ["--tour-simple"] : []))
         let teleport = app.buttons[simple ? "simple.teleport" : "Teleport"]
         ready(teleport)
         teleport.tap()
-        let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons["Allow"]
-        if allow.waitForExistence(timeout: 2) { allow.tap() }
         XCTAssertTrue(app.staticTexts["Holding location"].waitForExistence(timeout: 10))
     }
 

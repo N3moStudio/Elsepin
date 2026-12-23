@@ -6342,7 +6342,18 @@ extension ElsepinFlowUITests {
     }
 
     private func expectInterfaceScale(_ title: String, towardTop: Bool = false) {
-        let currentSize = revealLayoutElement(app.staticTexts["appearance.scaleTitle"], towardTop: towardTop)
+        // Resizing can move the title across the screen. A fixed swipe
+        // direction can leave it under the floating tabs on every attempt.
+        let currentSize = app.staticTexts["appearance.scaleTitle"]
+        for _ in 0..<4 {
+            if currentSize.exists && currentSize.isHittable { break }
+            let scrollToTop = currentSize.exists && !currentSize.frame.isEmpty
+                ? currentSize.frame.midY < app.frame.midY : towardTop
+            let list = app.collectionViews.firstMatch
+            if scrollToTop { list.swipeDown(velocity: .slow) }
+            else { list.swipeUp(velocity: .slow) }
+        }
+        XCTAssertTrue(currentSize.exists && currentSize.isHittable, "Interface size is obscured")
         let updated = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", title), object: currentSize)
         XCTAssertEqual(XCTWaiter.wait(for: [updated], timeout: 5), .completed,
                        "Expected \(title), Interface size shows \(currentSize.label)")

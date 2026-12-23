@@ -823,9 +823,12 @@ private struct ValidationHost: View {
                 if ValidationFixture.mapZoomWorkload == "route" {
                     _ = session.followRoute(ValidationFixture.mapZoomRoute(), pairing: pairing, smoothing: false)
                 }
-                // Settle the real system permission before timing the synthetic
-                // connecting state. This never changes production permission flow.
-                if sessionScenario || ValidationFixture.routeReconnect || ValidationFixture.routePace {
+                // A cold SpringBoard prompt can consume the entire first-write
+                // deadline. For held-session checks, prepare the pin only after
+                // the system prompt finishes. Keep the real session timer intact.
+                let preparingHold = ValidationFixture.scenario == "hold-relaunch" &&
+                    ProcessInfo.processInfo.arguments.contains("--prepare-held-session")
+                if sessionScenario || ValidationFixture.routeReconnect || ValidationFixture.routePace || preparingHold {
                     _ = await SessionNotifications.shared.requestPermission()
                     permissionsReady = true
                 }
