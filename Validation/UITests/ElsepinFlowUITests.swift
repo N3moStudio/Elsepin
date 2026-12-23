@@ -2558,6 +2558,20 @@ final class ElsepinFlowUITests: XCTestCase {
         capture(dark ? "native-tabs-dark-reduced-motion" : "native-tabs-light")
         diagnosticPhase("capture_complete")
     }
+    private func cancelProfileExport(capture name: String) {
+        // A cold Files provider can show UIDocumentPickerView before its real
+        // navigation bar arrives. iOS 26 also exposes Cancel as a sibling
+        // accessibility element outside that bar, with type Other.
+        let picker = app.navigationBars["FullDocumentManagerViewControllerNavigationBar"]
+        XCTAssertTrue(picker.waitForExistence(timeout: 90))
+        XCTAssertTrue(picker.buttons["Save"].firstMatch.waitForExistence(timeout: 30))
+        let cancel = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Cancel")).firstMatch
+        XCTAssertTrue(cancel.waitForExistence(timeout: 30))
+        captureLayout(name, app.screenshot())
+        cancel.tap()
+        XCTAssertTrue(picker.waitForNonExistence(timeout: 25))
+    }
+
     func testClashProfileCanBeCancelledWithoutChangingProvider() {
         capturesFinalState = false
         launch("empty", narrow: false)
@@ -2579,10 +2593,7 @@ final class ElsepinFlowUITests: XCTestCase {
         XCTAssertTrue(export.isHittable)
         captureLayout("clash-local-profile", app.screenshot())
         export.tap()
-        let picker = app.navigationBars["FullDocumentManagerViewControllerNavigationBar"]
-        XCTAssertTrue(picker.waitForExistence(timeout: 35))
-        picker.buttons["Cancel"].firstMatch.tap()
-        XCTAssertTrue(picker.waitForNonExistence(timeout: 10))
+        cancelProfileExport(capture: "clash-local-files")
         XCTAssertTrue(clash.waitForExistence(timeout: 8))
         clash.buttons["Done"].tap()
         XCTAssertTrue(provider.waitForExistence(timeout: 7))
@@ -2609,13 +2620,7 @@ final class ElsepinFlowUITests: XCTestCase {
 
         // Exercise real profile generation, Keychain and the Files handoff.
         // The private test profile must never leave the disposable simulator.
-        let picker = app.navigationBars["FullDocumentManagerViewControllerNavigationBar"]
-        XCTAssertTrue(picker.waitForExistence(timeout: 35))
-        let cancel = picker.buttons["Cancel"].firstMatch
-        XCTAssertTrue(cancel.waitForExistence(timeout: 15))
-        captureLayout("W26-wireguard-files", app.screenshot())
-        cancel.tap()
-        XCTAssertTrue(picker.waitForNonExistence(timeout: 10))
+        cancelProfileExport(capture: "W26-wireguard-files")
         XCTAssertTrue(export.waitForExistence(timeout: 8))
         XCTAssertEqual(export.label, "Save Elsepin.conf")
         choose.tap()
