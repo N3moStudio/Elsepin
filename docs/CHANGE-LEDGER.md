@@ -1,5 +1,14 @@
 # Elsepin Change Ledger
 
+## UI test follow-up · 23 December 2026
+
+- The [follow-up results](SCREEN-AUDIT.md) combine the latest recorded attempts across review commits. All 16 previously missing tests now have results. The initial 77 passes below remain a historical count.
+- `13f9015` schedules route wakes against a deadline and credits a scheduled stop interval when a foreground wake is moderately late. It preserves the upper bound on stalls and resets the movement clock on departure. The [four-second stop](https://github.com/N3moStudio/Elsepin/actions/runs/51414334975) passed the original arrival deadline on the first attempt. The steady playback test in that same job failed twice.
+- `3dc9aa4` uploads individual attempts before screenshot export. `aa4a248` targets the native switch for mapped limits and measures the selected timing tests in Release. `d4d5d20` preserves the simulator Keychain and widget group when the same installation needs both. `031cc65` checks the pairing actions for the installed OS and dismisses the correct Files view. `a0181c1` prepares held sessions before timing and scrolls toward the current size label. `9352b06` removes full accessibility hierarchy dumps from the playback timing window while preserving screenshots and the original assertions.
+- `1f4f0c3` covers the car-only response observed in live cycling requests. [Both public routes](https://github.com/N3moStudio/Elsepin/actions/runs/51404453869) still failed the bike directions requirement. The separate walking path retained its fallback label.
+- The [production Release compile](https://github.com/N3moStudio/Elsepin/actions/runs/51414334975/job/158866378921) passed 982 native Swift and 172 script tests. The Linux adapter passed 981 Swift tests locally. The Release job used no signing. No new IPA, release or website change.
+- **98 of the 100 selected UI checks passed and two failed.** The [90 mph test](https://github.com/N3moStudio/Elsepin/actions/runs/51426158528) failed twice. The simulator measured 58.83 and 80.66 mph against the required 84–96 mph. The largest gaps between confirmations were 6.24 and 1.26 seconds. Every adapter write in the measured windows finished in under 0.17 seconds. Pause held the coordinate on both attempts, Resume advanced within the allowed step and Stop cleared the session UI. The [test report](SCREEN-AUDIT.md) compares the full simulator with a separate replay of the same adapter timings.
+
 ## Live Activities and regression checks · 23 December 2026
 
 - Review code through `ef2403b` uses the containing app for a Live Activity tap and provides signing guidance for the installed extensions. The [unsigned production compile](https://github.com/N3moStudio/Elsepin/actions/runs/51295469915/job/158457009947) passed 978 Swift and 170 script tests. No IPA, public release or site change.

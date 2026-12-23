@@ -13,17 +13,28 @@ Run **Validate Elsepin (no IPA)** manually on the review branch. A focused run c
 | `recovery-130` with a comma-separated `ui_test` | Runs selected `Class/testName` cases in one build. Use this for a failed group or for the support flows below. |
 | `single` | One named XCTest. The live California map and cycling tests require explicit selection and use fixed public routes. |
 
-For example, from the review checkout run the report, helper and session checks on one simulator.
+Use short groups on a busy runner. To rerun the first three support checks, list the selectors and submit just those three from the review checkout.
 
 ```sh
-tests=$(python3 scripts/screen_audit.py --suite support | paste -sd, -)
+python3 scripts/screen_audit.py --suite support
+tests=$(python3 scripts/screen_audit.py --suite support | sed -n '1,3p' | paste -sd, -)
 gh workflow run validate-native.yml --ref review/drive-traffic-and-route-ui \
   -f ui_focus=recovery-130 -f simulator_runner=macos-26-intel -f "ui_test=$tests"
 ```
 
+Keep the two playback checks in their own group. Selecting either one explicitly with `single` or `recovery-130` runs that simulator group in Release so timing includes the usual optimizations. Other groups use Debug. The separate unsigned production compile is controlled by `validate_device`.
+
+```sh
+gh workflow run validate-native.yml --ref review/drive-traffic-and-route-ui \
+  -f ui_focus=recovery-130 -f simulator_runner=macos-26-intel \
+  -f ui_test=ElsepinFlowUITests/testConfirmedRoutePlaybackTracksSelectedPaceAndResume,ElsepinFlowUITests/testRouteRestartsMovementClockAfterTimedStop
+```
+
 Use an iOS 27 runtime for **Pair on this iPhone**. The two on-device pairing UI tests skip on older runtimes. They check navigation and the transition away from the app without asking for a real code. The separate `testSimulatedPair…` tests exercise those navigation paths with an explicit validation-only pairing screen and synthetic service on older simulators. They leave the production availability check unchanged. Select an installed version with `simulator_runtime` when comparing OS versions. Capture the actual runtime from the result bundle.
 
-For evidence, inspect `ui-tests.log` and `summary.json`. Separate retries, skips, runner failures and missing results. A cold accessibility startup timeout can trigger one simulator restart only before a test begins. `appeared.json` records navigation title source locations observed on that checkout. Dynamic destinations can share a source location. Untitled overlays and system views are outside that inventory. The catalog in `device-audit/report.json` checks that views opened. Only interaction tests check what tapping the controls does.
+For a focused run, check the **xctest-focused-outcomes** artifact first. It contains `outcomes.json`, which lists the attempts for every selected test in order. An empty list means no attempt was recorded. An incomplete attempt started without a recorded finish. A pass after a failure is a retry. This small artifact uploads before screenshot export so a slow export is less likely to cost the test record. A cancelled runner can still lose all evidence.
+
+For details, inspect `ui-tests.log` and `summary.json`. Separate retries, skips, runner failures and missing results. A cold accessibility startup timeout can trigger one simulator restart only before a test begins. `appeared.json` records navigation title source locations observed on that checkout. Dynamic destinations can share a source location. Untitled overlays and system views are outside that inventory. The catalog in `device-audit/report.json` checks that views opened. Only interaction tests check what tapping the controls does.
 
 The simulator readback uses two fixed public points. After each simulated session acknowledgment the host injects the point through `simctl`. A separate Core Location listener must receive a fresh fix within ten metres. The host clears its override in the cleanup path, including after a failure. This verifies the simulated flow. The developer service, device pairing, actual VPN routing and the return of real GPS after Stop need a dedicated iPhone.
 

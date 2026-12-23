@@ -1,5 +1,13 @@
 # Current work
 
+## Route timing and UI checks · 23 December 2026
+
+The [review branch](https://github.com/N3moStudio/Elsepin/tree/review/drive-traffic-and-route-ui) contains changes after private build 143. The public app is still build 131. **98 of the 100 selected UI checks passed and two failed.** See the [test report](SCREEN-AUDIT.md) for the latest results and earlier attempts.
+
+- **Map → active route.** The four-second stop now passes the original arrival deadline. Ignore long stalls when advancing a planned wait. Keep the movement clock reset on departure.
+- **Settings and widgets.** The simulator covered recovery in Connection Doctor, exporting a WireGuard profile to Files and cancelling it, saved widget shortcuts and Live Activity navigation. Real pairing, VPN routing, extension signing, a signed card tap and restoring live GPS after Stop still need a phone.
+- **Two open failures.** The 90 mph simulator check recorded 58.8 and 80.7 mph. Preserve the stall guard and measure work before each write. Live cycling still received driving directions from MapKit for both sample routes. Keep the walking fallback labeled. Do not treat either issue as resolved.
+
 ## Live Activities and simulator checks · 23 December 2026
 
 These changes are on the [review branch](https://github.com/N3moStudio/Elsepin/tree/review/drive-traffic-and-route-ui) after private build 143. They are absent from the installed 143 package and the public release.
