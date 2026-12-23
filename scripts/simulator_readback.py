@@ -20,6 +20,12 @@ my-widgets recently-deleted
 """.split())
 
 
+ROUTE_SHEETS = set("""
+origin search-region recalculate leg-speed wait route-map add-stop practice continuation
+import reminders trip-history pin area marker clash flag notices
+""".split())
+
+
 def simctl(*args, scenario=None):
     environment = os.environ.copy()
     if scenario:
@@ -61,10 +67,11 @@ def location(simulator, directory, report):
         report.append("simctl cleared the simulated position")
 
 
-def verify_catalog(directory):
-    files = {p.stem: p for p in directory.glob("*.png") if p.stem in EXPECTED}
-    if set(files) != EXPECTED:
-        raise RuntimeError(f"Missing settings screens: {sorted(EXPECTED - set(files))}")
+def verify_catalog(directory, expected=None):
+    expected = EXPECTED if expected is None else expected
+    files = {p.stem: p for p in directory.glob("*.png") if p.stem in expected}
+    if set(files) != expected:
+        raise RuntimeError(f"Missing settings screens: {sorted(expected - set(files))}")
     images = set()
     for name, path in files.items():
         data = path.read_bytes()
@@ -77,7 +84,7 @@ def verify_catalog(directory):
     return sorted(files)
 
 
-def audit(simulator, output):
+def audit(simulator, output, routes=False):
     if not re.fullmatch(r"[a-fA-F0-9-]{36}", simulator) or str(uuid.UUID(simulator)) != simulator.lower():
         raise ValueError("An explicit disposable simulator UUID is required")
     container = Path(simctl("get_app_container", simulator, BUNDLE, "data"))
@@ -90,18 +97,20 @@ def audit(simulator, output):
         raise ValueError("Use a fresh validation simulator")
     output.mkdir(parents=True, exist_ok=True)
     failures, events, screens = [], [], []
+    expected = ROUTE_SHEETS if routes else EXPECTED
+    if not routes:
+        try:
+            location(simulator, directory, events)
+        except (OSError, RuntimeError, subprocess.SubprocessError) as error:
+            failures.append(str(error))
     try:
-        location(simulator, directory, events)
-    except (OSError, RuntimeError, subprocess.SubprocessError) as error:
-        failures.append(str(error))
-    try:
-        launch(simulator, "home-screen-audit")
+        launch(simulator, "home-route-audit" if routes else "home-screen-audit")
         wait_for(directory, "catalog-complete", 240)
-        screens = verify_catalog(directory)
+        screens = verify_catalog(directory, expected)
     except (OSError, RuntimeError, subprocess.SubprocessError) as error:
         failures.append(str(error))
     finally:
-        for name in EXPECTED:
+        for name in expected:
             path = directory / (name + ".png")
             if path.is_file():
                 shutil.copyfile(path, output / path.name)
@@ -116,4 +125,6 @@ def audit(simulator, output):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
-    audit(os.environ["VALIDATION_SIMULATOR"], parser.parse_args().output)
+    parser.add_argument("--routes", action="store_true")
+    args = parser.parse_args()
+    audit(os.environ["VALIDATION_SIMULATOR"], args.output, args.routes)

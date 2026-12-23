@@ -76,6 +76,13 @@ JOURNEYS = {
     WidgetThemeAndLayoutAreIndependentOfTheApp
     RepairMissingTileKeepsOtherSlotsAndExplainsSharedEdits
     """,
+    "sheets": """
+    MapsReviewSavesMixedLegsInOneBuild
+    FirstQuizAllowsMultipleSelectionsBeforeContinuing
+    ReviewAndJumpBeforeUpcomingTurn
+    MovingMarkerUsagePickerRoundTrip
+    DrawnRouteAndCustomLegSurviveRelaunch
+    """,
     "catalog": """
     SettingsEnabledRowsAndDividers
     SettingsEnabledRowsInDarkMode

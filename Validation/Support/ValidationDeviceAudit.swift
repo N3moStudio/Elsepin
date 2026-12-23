@@ -2,6 +2,7 @@
 #error("The location readback probe requires the disposable simulator app")
 #endif
 import CoreLocation
+import MapKit
 import SwiftUI
 import UIKit
 
@@ -92,13 +93,48 @@ struct ValidationLocationAudit: View {
 }
 
 /// A mount check with visual evidence. Separate XCTest journeys cover the taps.
-struct ValidationSettingsCatalog: View {
+struct ValidationScreenCatalog: View {
+    let routes: Bool
+    @EnvironmentObject private var session: SpoofSession
+    @StateObject private var planner = RoutePlanner()
+
     private struct Entry {
         let id: String
-        let view: () -> AnyView
+        let view: @MainActor () -> AnyView
     }
 
-    private var entries: [Entry] {
+    private var entries: [Entry] { routes ? routeEntries : settingsEntries }
+
+    private var routeEntries: [Entry] {
+        let route = ValidationFixture.route
+        let start = route.origin.coordinate
+        let region = MKCoordinateRegion(center: start, latitudinalMeters: 1200, longitudinalMeters: 1200)
+        return [
+            Entry(id: "origin") { AnyView(RoutePlaceSearchSheet(title: "Starting point", allowsDeviceOrigin: true) { _ in }) },
+            Entry(id: "search-region") { AnyView(PlaceSearchAreaPicker(initialRegion: region) { _ in }) },
+            Entry(id: "recalculate") { AnyView(NavigationStack { RouteRecalculationSheet(mode: .drive) { _ in } }) },
+            Entry(id: "leg-speed") {
+                AnyView(RouteSectionChoiceSheet(title: "Start to destination",
+                    choice: .init(mode: .cycle, speedMPH: 12)) { _, _, _ in })
+            },
+            Entry(id: "wait") { AnyView(StopDurationSheet(name: "Test garden", seconds: 30, stopCount: 2) { _, _ in nil }) },
+            Entry(id: "route-map") { AnyView(RouteWaypointEditor(route: route, stops: []) { _, _, _ in }) },
+            Entry(id: "add-stop") { AnyView(AddPathStopSheet(route: route) { _, _, _ in nil }) },
+            Entry(id: "practice") { AnyView(RoutePracticeSheet(route: route, mode: .walk, speed: 1.4, smooth: true)) },
+            Entry(id: "continuation") { AnyView(NextRouteEditor(source: route, existing: nil) { _ in }) },
+            Entry(id: "import") { AnyView(NavigationStack { MapsRouteImportView() }.environmentObject(planner)) },
+            Entry(id: "reminders") { AnyView(NavigationStack { RouteReminderList(trip: nil) }) },
+            Entry(id: "trip-history") { AnyView(NavigationStack { CompletedTripHistoryView() }) },
+            Entry(id: "pin") { AnyView(PinEditor(draft: PinDraft(place: nil, center: start, selectedCoordinate: start))) },
+            Entry(id: "area") { AnyView(NamedAreaEditor(draft: NamedAreaDraft(area: nil, center: start)) { _ in false }) },
+            Entry(id: "marker") { AnyView(NavigationStack { MarkerAppearanceSettings(usage: .moving, mode: .cycle) }) },
+            Entry(id: "clash") { AnyView(NavigationStack { ClashMiSetupView {} }) },
+            Entry(id: "flag") { AnyView(ProblemMomentSheet(moment: ProblemMoment())) },
+            Entry(id: "notices") { AnyView(NavigationStack { ElsepinAcknowledgmentsView() }) },
+        ]
+    }
+
+    private var settingsEntries: [Entry] {
         SettingsDestination.allCases.filter { $0 != .tutorial }.map { item in
             Entry(id: item.rawValue) { AnyView(SettingsView().auditDestination(item)) }
         } + [
@@ -119,38 +155,44 @@ struct ValidationSettingsCatalog: View {
 
     var body: some View {
         let entry = entries[index]
-        NavigationStack {
-            entry.view()
-                .task(id: entry.id) {
-                    guard ValidationFixture.enabled else { return }
-                    do {
-                        try await Task.sleep(for: .milliseconds(1250))
-                        guard let window = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene })
-                            .flatMap({ $0.windows }).first(where: { $0.isKeyWindow }),
-                            window.bounds.width > 0, window.bounds.height > 0 else {
-                            try ValidationDeviceAudit.mark("failed-window-" + entry.id)
-                            return
-                        }
-                        let format = UIGraphicsImageRendererFormat()
-                        format.scale = 1
-                        let render = UIGraphicsImageRenderer(bounds: window.bounds, format: format)
-                        let data = render.pngData { _ in
-                            window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
-                        }
-                        try Task.checkCancellation()
-                        guard entry.id == entries[index].id else { return }
-                        try ValidationDeviceAudit.mark(entry.id + ".png", data: data)
-                        if index + 1 == entries.count {
-                            try ValidationDeviceAudit.mark("catalog-complete")
-                        } else {
-                            index += 1
-                        }
-                    } catch is CancellationError {
-                        return
-                    } catch {
-                        try? ValidationDeviceAudit.mark("failed-capture-" + entry.id)
-                    }
+        Group {
+            if routes { entry.view() }
+            else { NavigationStack { entry.view() } }
+        }
+        .id(entry.id)
+        .task(id: entry.id) {
+            guard ValidationFixture.enabled else { return }
+            do {
+                try await Task.sleep(for: .milliseconds(1250))
+                guard let window = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene })
+                    .flatMap({ $0.windows }).first(where: { $0.isKeyWindow }),
+                    window.bounds.width > 0, window.bounds.height > 0 else {
+                    try ValidationDeviceAudit.mark("failed-window-" + entry.id)
+                    return
                 }
-        }.id(entry.id)
+                let format = UIGraphicsImageRendererFormat()
+                format.scale = 1
+                let render = UIGraphicsImageRenderer(bounds: window.bounds, format: format)
+                let data = render.pngData { _ in
+                    window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+                }
+                try Task.checkCancellation()
+                guard entry.id == entries[index].id else { return }
+                guard !session.hasSession, !session.isBusy else {
+                    try ValidationDeviceAudit.mark("failed-unexpected-session-" + entry.id)
+                    return
+                }
+                try ValidationDeviceAudit.mark(entry.id + ".png", data: data)
+                if index + 1 == entries.count {
+                    try ValidationDeviceAudit.mark("catalog-complete")
+                } else {
+                    index += 1
+                }
+            } catch is CancellationError {
+                return
+            } catch {
+                try? ValidationDeviceAudit.mark("failed-capture-" + entry.id)
+            }
+        }
     }
 }
