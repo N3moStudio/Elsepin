@@ -29,6 +29,8 @@ final class PairOnDeviceService: ObservableObject {
     @Published private(set) var pin: String?
     @Published private(set) var debugPort: UInt16?
 
+    @Published private(set) var retryingPairing = false
+    private var retryNoticeID: String?
     private var worker: Thread?
     private var callbackBox: PairCallbackBox?
     private var restartTask: Task<Void, Never>?
@@ -96,6 +98,7 @@ final class PairOnDeviceService: ObservableObject {
             }
             return
         }
+        retryingPairing = !allowsSRPRetry
         phase = .advertising
         pin = nil
         debugPort = nil
@@ -197,12 +200,11 @@ final class PairOnDeviceService: ObservableObject {
 
     fileprivate func handleConnected() {
         guard isBusy else { return }
+        clearRetryNotice()
         phase = .deviceConnected
+        DeveloperLogStore.shared.record("pairing_peer_connected")
+        // Keep progress in the Island. A second banner can hide the actual code.
         updateActivity(stage: .connected)
-        Self.postPlainNotification(
-            title: "Elsepin connected",
-            body: "Generating pairing code…"
-        )
     }
 
     fileprivate func handlePIN(_ value: String) {
@@ -211,6 +213,8 @@ final class PairOnDeviceService: ObservableObject {
             handleFailure("Pairing did not return a valid six-digit code. Try again.")
             return
         }
+        clearRetryNotice()
+        DeveloperLogStore.shared.record("pairing_code_ready")
         pin = value
         phase = .awaitingPIN(value)
         updateActivity(stage: .code, code: value)
@@ -247,6 +251,7 @@ final class PairOnDeviceService: ObservableObject {
             connected: phase == .deviceConnected, hasCode: pin != nil)
         let retryCode: Bool
         if srpAuthenticationFailed, case .awaitingPIN = phase {
+            DeveloperLogStore.shared.record("pairing_code_check_failed")
             retryCode = box.state.queueSRPRetry()
         } else { retryCode = false }
         if lostBeforeCode || retryCode {
@@ -264,7 +269,7 @@ final class PairOnDeviceService: ObservableObject {
             return
         }
         if srpAuthenticationFailed {
-            handleFailure("Settings did not accept the pairing code. Start again and enter the new six-digit code in the second prompt.")
+            handleFailure("The code check failed. Tap Try again, then Pair with Elsepin. Use only the new code when Settings asks for a pairing code.")
         } else {
             handleFailure(message)
         }
@@ -284,7 +289,7 @@ final class PairOnDeviceService: ObservableObject {
         phase = .idle
         start(pairingStore: store, preferences: preferences, allowsSRPRetry: false)
         if isBusy {
-            Self.postPlainNotification(title: "Pairing restarted",
+            retryNoticeID = Self.postPlainNotification(title: "Pairing restarted",
                 body: "Dismiss the error and tap Pair with Elsepin again in Developer Mode.")
         }
     }
@@ -297,7 +302,17 @@ final class PairOnDeviceService: ObservableObject {
         teardown()
     }
 
+    private func clearRetryNotice() {
+        guard let identifier = retryNoticeID else { return }
+        retryNoticeID = nil
+        let center = UNUserNotificationCenter.current()
+        center.removePendingNotificationRequests(withIdentifiers: [identifier])
+        center.removeDeliveredNotifications(withIdentifiers: [identifier])
+    }
+
     private func teardown() {
+        clearRetryNotice()
+        retryingPairing = false
         callbackBox?.cancel()
         callbackBox?.owner = nil
         callbackBox = nil
@@ -357,13 +372,14 @@ final class PairOnDeviceService: ObservableObject {
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
     }
 
-    private static func postPlainNotification(title: String, body: String) {
+    @discardableResult private static func postPlainNotification(title: String, body: String) -> String {
         let content = UNMutableNotificationContent()
         content.title = title
         content.body = body
         content.sound = .default
         let request = UNNotificationRequest(identifier: "locus.pairing.status.\(UUID().uuidString)", content: content, trigger: nil)
         UNUserNotificationCenter.current().add(request)
+        return request.identifier
     }
 
     nonisolated private static func runBlockingAccept(outputPath: String, box: PairCallbackBox) {

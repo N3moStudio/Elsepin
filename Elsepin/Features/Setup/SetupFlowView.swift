@@ -353,15 +353,20 @@ struct SetupFlowView: View {
         case .advertising:
             VStack(alignment: .leading, spacing: 10) {
                 ProgressView("Waiting for iPhone Settings")
-                Text("In Settings, open Privacy & Security › Developer Mode › Pair with Elsepin. Tap Pair and enter your iPhone passcode.")
-                    .elsepinSupportingText()
+                if pairingHost.retryingPairing {
+                    Text("Dismiss the error and tap Pair with Elsepin again in Developer Mode. The previous code expired.")
+                        .elsepinSupportingText()
+                } else {
+                    Text("In Settings, open Privacy & Security › Developer Mode › Pair with Elsepin. Use your iPhone passcode only if asked for it.")
+                        .elsepinSupportingText()
+                }
                 Text("Touch and hold the Dynamic Island for the code, or check the pairing notification or this screen.")
                     .elsepinSupportingText(.footnote)
             }
         case .deviceConnected: ProgressView("Preparing pairing code")
         case .awaitingPIN(let pin):
             VStack(alignment: .leading, spacing: 8) {
-                Text("Enter this code in the second Settings prompt").font(.headline)
+                Text("Use this when Settings asks for a pairing code").font(.headline)
                 Text(pin).font(.system(.largeTitle, design: .monospaced, weight: .bold))
                     .monospacedDigit().tracking(4).lineLimit(1).minimumScaleFactor(0.5)
                     .foregroundStyle(ElsepinTheme.accent).privacySensitive()

@@ -208,6 +208,7 @@ enum PairingImportError: LocalizedError {
     }
     static var nativeWorkOutstanding: Bool { false }
     static func cancelCurrentAttempt() {}
+    let retryingPairing = false
     @Published private(set) var phase: Phase = .idle
     @Published private(set) var pin: String?
     @Published private(set) var debugPort: UInt16?

@@ -297,7 +297,7 @@ final class SpoofSession: ObservableObject {
     }
     @Published private var stopInFlight = false
     private let bootstrapPath = NWPathMonitor(requiredInterfaceType: .wifi)
-    private var wifiAvailable: Bool?
+    @Published private(set) var wifiAvailable: Bool?
     @Published private var waitingForPhone = false
     private var openingDeadline: Task<Void, Never>?
     private var clearDeadline: Task<Void, Never>?
@@ -382,7 +382,7 @@ final class SpoofSession: ObservableObject {
         }
         bootstrapPath.pathUpdateHandler = { [weak self] path in
             let available = path.status == .satisfied && path.usesInterfaceType(.wifi)
-            Task { @MainActor in self?.wifiAvailable = available }
+            Task { @MainActor in if self?.wifiAvailable != available { self?.wifiAvailable = available } }
         }
         bootstrapPath.start(queue: DispatchQueue(label: "com.n3mostudio.shift.bootstrap-wifi"))
         locationKeeper.acceptDeviceFixes = !requiresClear && !clearUnconfirmed

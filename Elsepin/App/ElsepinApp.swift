@@ -43,7 +43,7 @@ struct ElsepinApp: App {
         }
     }
 
-    private var unlockedContent: some View {
+    private var sceneContent: some View {
         styledContent
             .onChange(of: scenePhase) { _, phase in
                 DeveloperLogStore.shared.record("scene_changed", ["phase": String(describing: phase)])
@@ -104,6 +104,10 @@ struct ElsepinApp: App {
                     if preferences.recentHistoryRetention != .forever { session.refreshRecentHistory() }
                 }
             }
+    }
+
+    private var preferenceContent: some View {
+        sceneContent
             .onChange(of: preferences.visualStyle) { _, _ in session.appearanceChanged() }
             .onChange(of: preferences.iconSelection) { _, _ in session.appearanceChanged() }
             .onChange(of: preferences.liveActivities) { _, _ in session.preferencesChanged() }
@@ -122,6 +126,10 @@ struct ElsepinApp: App {
             .onChange(of: preferences.reminderMinutes) { _, _ in
                 if !reset.isResetting && !session.notificationPermission { session.enableNotifications() }
             }
+    }
+
+    private var unlockedContent: some View {
+        preferenceContent
             .onReceive(NotificationCenter.default.publisher(for: .NSProcessInfoPowerStateDidChange)) { _ in
                 session.updatePowerState()
             }
@@ -131,18 +139,20 @@ struct ElsepinApp: App {
                     notificationNavigation.pendingSessionDetails = true
                 } else { queueIncoming(url) }
             }
-            .onAppear {
-                ElsepinIconController.shared.refresh()
-                preferences.publishAppearance()
-                UIDevice.current.isBatteryMonitoringEnabled = true
-                SessionDiagnostics.shared.observe(session: session, pairing: pairing)
-                DeveloperLogObserver.shared.start(session: session)
-                privacy.sceneChanged(scenePhase)
-                session.refreshSessionSafety(pairing: pairing)
-                session.becameActive(pairing: pairing)
-                session.updateAutomaticRecovery(pairing: pairing, allowed: privacy.canOpenContent && showMap && scenePhase == .active && !reset.isResetting)
-                session.refreshRecentHistory()
-            }
+            .onAppear(perform: activateContent)
+    }
+
+    private func activateContent() {
+        ElsepinIconController.shared.refresh()
+        preferences.publishAppearance()
+        UIDevice.current.isBatteryMonitoringEnabled = true
+        SessionDiagnostics.shared.observe(session: session, pairing: pairing)
+        DeveloperLogObserver.shared.start(session: session)
+        privacy.sceneChanged(scenePhase)
+        session.refreshSessionSafety(pairing: pairing)
+        session.becameActive(pairing: pairing)
+        session.updateAutomaticRecovery(pairing: pairing, allowed: privacy.canOpenContent && showMap && scenePhase == .active && !reset.isResetting)
+        session.refreshRecentHistory()
     }
 
     // Keep the presentation shell separate from lifecycle observers so SwiftUI's

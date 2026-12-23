@@ -2685,7 +2685,7 @@ final class ElsepinFlowUITests: XCTestCase {
         demo.tap()
         snap("W20-simulated-preparation")
         demo.tap()
-        let prompt = app.staticTexts["Enter this code in the second Settings prompt"]
+        let prompt = app.staticTexts["Use this when Settings asks for a pairing code"]
         revealWelcomeElement(prompt)
         snap("W21-simulated-code")
         demo.tap()

@@ -30,6 +30,10 @@ struct PairOnDeviceView: View {
     private var scrollContent: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
+                if session.wifiAvailable == false && !host.isBusy && host.phase != .succeeded {
+                    Label("Join Wi-Fi or another device’s hotspot to start a new connection.", systemImage: "wifi.slash")
+                        .elsepinSupportingText()
+                }
                 status
                 if !host.isBusy && host.phase != .succeeded {
                     steps
@@ -58,11 +62,11 @@ struct PairOnDeviceView: View {
     }
 
     private var settingsInstructions: String {
-        "Go to Privacy & Security › Developer Mode › Pair with Elsepin. Tap Pair and enter your iPhone passcode."
+        "Open Privacy & Security › Developer Mode › Pair with Elsepin. Use your iPhone passcode only if asked for it."
     }
 
     private var codeInstructions: String {
-        "Touch and hold the Dynamic Island for the code, or check the pairing notification or this screen. Enter it in the second Settings prompt."
+        "When Settings asks for a pairing code, use the latest code from Elsepin. Hold the Dynamic Island or return here to see it."
     }
 
     private func step(_ n: Int, title: String, detail: String) -> some View {
@@ -90,14 +94,17 @@ struct PairOnDeviceView: View {
             case .stopping:
                 ProgressView("Finishing the previous pairing attempt…")
             case .advertising:
-                ProgressView("Waiting for iPhone Settings…")
-                Text(settingsInstructions).elsepinSupportingText()
+                ProgressView(host.retryingPairing ? "Waiting for a new attempt…" : "Waiting for iPhone Settings…")
+                if host.retryingPairing {
+                    Text("Dismiss the error and tap Pair with Elsepin again in Developer Mode. The previous code expired.")
+                        .elsepinSupportingText()
+                } else { Text(settingsInstructions).elsepinSupportingText() }
                 Text(codeInstructions).elsepinSupportingText()
                 Text("Keep Elsepin running while you pair.").elsepinSupportingText(.footnote)
             case .deviceConnected:
                 ProgressView("Preparing your pairing code…")
             case .awaitingPIN(let pin):
-                Text("Enter this code in the second Settings prompt").font(.headline)
+                Text("Use this when Settings asks for a pairing code").font(.headline)
                 Text(pin)
                     .font(.system(size: codeSize, weight: .bold, design: .rounded))
                     .lineLimit(1).minimumScaleFactor(0.5).tracking(4)
