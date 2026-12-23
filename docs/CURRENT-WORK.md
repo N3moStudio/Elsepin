@@ -1,5 +1,16 @@
 # Current work
 
+## Pairing and starting points · 23 December 2026
+
+The [review branch](https://github.com/N3moStudio/Elsepin/tree/review/drive-traffic-and-route-ui) contains these changes. The app on main remains 2.7.4 (131). No public release or website change.
+
+- **Current phone tests.** Build 141 was verified for private delivery. It includes the pairing screen and starting point fixes. The new VPN changes are on the [review branch](https://github.com/N3moStudio/Elsepin/tree/review/drive-traffic-and-route-ui) for builds 142 and 143. Build 143 uses the older SDK. Verify delivery against [the change ledger](https://github.com/N3moStudio/Elsepin/blob/review/drive-traffic-and-route-ui/docs/CHANGE-LEDGER.md) before discussing an installed build.
+- **Keep a working connection.** An imported pairing worked with LocalDevVPN in one phone report. Keep the file private. A rejected iPhone pairing, an invalidated iOS Settings connection and a WireGuard profile failure are separate problems. Never ask for a pairing file, code or VPN keys.
+- **Settings → Connection → Development tunnel.** A separate Clash Mi option exports a local YAML profile. Keep LocalDevVPN if it works. Do not switch during travel or before a clear is confirmed. See the [VPN guide](https://github.com/N3moStudio/Elsepin/blob/review/drive-traffic-and-route-ui/SETUP.md#clash-mi-on-review-builds-142-and-later). Check the selected provider in Connection Doctor. A saved pairing with a detected external tunnel can try the service without Wi-Fi. This does not guarantee the phone will accept it. Creating a new pairing still calls for Wi-Fi.
+- **On a test phone without pairing.** Start a prepared route, open **Connection details → Pair on this iPhone** and check the same screen from Connection and Connection Doctor. After the Settings handoff the route should remain in preview. A pairing code takes priority over progress notifications. Older builds can pair through **Review setup checklist** if the other screen closes.
+- **No pairing needed.** In **Plan a route → Start**, choose **Drop a pin on map**. Tap twice to move the marker, cancel, then repeat and confirm. Try **Use device location** with no fix and switch to a pin without waiting. A stored path must still ask before recalculation.
+- **Evidence.** Simulator checks use synthetic responses. Treat pairing, a service check, an accepted location update and an accepted clear separately. Keep the public release and website unchanged.
+
 ## Cycling, upcoming stops and recovery · 19 December 2026
 
 Read [the 137 screen guide](PHONE-137.md), [style decisions](ELSEPIN-STYLE.md) and [the review ledger](https://github.com/N3moStudio/Elsepin/blob/review/drive-traffic-and-route-ui/docs/CHANGE-LEDGER.md). The [review branch](https://github.com/N3moStudio/Elsepin/tree/review/drive-traffic-and-route-ui) has the [2.7.9 (137) private test build](https://github.com/N3moStudio/Elsepin/actions/runs/50555856666) from `4c65f52`. The app on main stays at 2.7.4 (131). No public release or website change.
