@@ -1,0 +1,122 @@
+import Foundation
+protocol ObservableObject {}
+@propertyWrapper struct Published<Value> {
+    var wrappedValue: Value
+}
+struct FakePath {
+    enum Status { case satisfied, unsatisfied }
+    var status: Status
+    func usesInterfaceType(_ type: NWPathMonitor.Kind) -> Bool { status == .satisfied }
+}
+class NWPathMonitor {
+    static var wifi = false
+    enum Kind { case wifi }
+    init(requiredInterfaceType: Kind) {}
+    var pathUpdateHandler: ((FakePath) -> Void)?
+    func start(queue: DispatchQueue) { pathUpdateHandler?(.init(status: Self.wifi ? .satisfied : .unsatisfied)) }
+    func cancel() {}
+}
+struct DeveloperLogStore {
+    static let shared = Self()
+    func record(_ key: String, _ values: [String:String]) {
+        precondition(!values.values.contains("privatepairingpath"))
+    }
+}
+enum SessionPhase { case active, connecting, reconnecting, idle }
+enum PostClearFix { case simulated, device }
+struct LocalDevVPN {
+    static var hasMatchingInterface = true
+    static var hasActiveIPv4Tunnel: Bool { hasMatchingInterface }
+}
+enum DirectWiFiEndpoint {
+    static var selectedInterface: String? { "fixture" }
+    static func interface(on path: FakePath) -> String? { path.status == .satisfied ? "fixture" : nil }
+    static func address(on name: String?) -> String? { name != nil ? "192.0.2.10" : nil }
+}
+enum TunnelConfig {
+    static var provider = DevelopmentProvider.wireGuard
+    static var builtInReady = false
+    static var targetIP: String { address(for: provider, wifiInterface: DirectWiFiEndpoint.selectedInterface) ?? "" }
+    static func address(for p: DevelopmentProvider, wifiInterface: String?) -> String? {
+        p.targetAddress(localDevVPN: "10.7.0.1", directWiFi: DirectWiFiEndpoint.address(on: wifiInterface))
+    }
+}
+class PairingStore {
+    var hasPairingFile = true
+    var pairingPath = "privatepairingpath"
+    var revision = UUID()
+}
+class SpoofSession {
+    var clearUnconfirmed = false
+    var restoredRouteAwaitingConnection = false
+    var isBusy = false
+    var hasSession = false
+    var canChangeTunnelAddress = true
+}
+enum PhoneLink { static func disconnect() { fatalError() } }
+class SetupConnectionCancellation { var isCancelled = false; func cancel() { isCancelled = true } }
+enum LocationEngine {
+    static var outcomes: [SetupIssue?] = []
+    static var requests: [SetupConfiguration] = []
+    @MainActor static func checkConnection(pairingPath: String, configuration: SetupConfiguration, cancellation: SetupConnectionCancellation) async -> SetupIssue? {
+        precondition(configuration.provider == TunnelConfig.provider)
+        precondition(!cancellation.isCancelled)
+        requests.append(configuration)
+        let response = outcomes.removeFirst()
+        try? await Task.sleep(for: .milliseconds(10))
+        return response
+    }
+}
+@main struct Checks {
+    @MainActor static func run(_ provider: DevelopmentProvider, wifi: Bool = false, detected: Bool = true, issue: SetupIssue? = nil, paired: Bool = true, doctor: Bool = false, sessionActive: Bool = false, cancel: Bool = false, swap: Bool = false, forget: Bool = false, clashWithClear: Bool = false, expect: SetupIssue? = nil, calls: Int = 1) async {
+        NWPathMonitor.wifi = wifi
+        LocalDevVPN.hasMatchingInterface = detected
+        TunnelConfig.provider = provider
+        let session = SpoofSession(), pairing = PairingStore(), model = SetupConnectionModel()
+        pairing.hasPairingFile = paired
+        session.hasSession = sessionActive
+        session.clearUnconfirmed = clashWithClear
+        LocationEngine.requests = []
+        LocationEngine.outcomes = [issue,nil]
+        model.startMonitoring(refreshPeriodically: false)
+        await Task.yield()
+        try? await Task.sleep(for: .milliseconds(15))
+        if doctor { model.startDoctorCheck(pairing: pairing, session: session) }
+        else { model.startCheck(pairing: pairing, session: session) }
+        if cancel || swap || forget {
+            try? await Task.sleep(for: .milliseconds(80))
+            if cancel { model.cancelCheck() }
+            if swap { TunnelConfig.provider = .clashMi }
+            if forget { pairing.revision = UUID() }
+        }
+        for _ in 0..<220 where model.nativeCheckOutstanding { try? await Task.sleep(for: .milliseconds(10)) }
+        let name="\(provider) \(String(describing: issue)) got \(model.lifecycle.state) \(LocationEngine.requests.count) attempts"
+        print(name)
+        precondition(!model.nativeCheckOutstanding && LocationEngine.requests.count == calls,name)
+        precondition(model.issue == expect,name)
+        precondition(pairing.hasPairingFile == paired)
+        precondition(model.canFinish(pairing: pairing,session: session) == (expect == nil && calls > 0), name)
+        model.stopMonitoring()
+    }
+    @MainActor static func main() async {
+        for provider in [DevelopmentProvider.clashMi,.localDevVPN,.wireGuard] {
+            await run(provider)
+            await run(provider,detected:false,expect:.wifiRequired,calls:0)
+            await run(provider,wifi:true,detected:false)
+            await run(provider,paired:false,expect:.wifiRequired,calls:0)
+            await run(provider,sessionActive:true,expect:.activeSession,calls:0)
+            await run(provider,doctor:true,clashWithClear:true,calls:0)
+        }
+        await run(.directWiFi,expect:.wifiRequired,calls:0)
+        for issue in [SetupIssue.wireGuardProfile, .wireGuardHelper, .pairingRejected, .developerHandshakeFailed] {
+            await run(.wireGuard,issue:issue,doctor:true,expect:issue)
+        }
+        await run(.wireGuard,issue:.wireGuardNoReply,calls:2)
+        await run(.clashMi,issue:.clashRoute,calls:2)
+        await run(.localDevVPN,issue:.tunnelUnavailable,calls:2)
+        await run(.wireGuard,issue:.wireGuardRoute,cancel:true,expect:.cancelled)
+        await run(.wireGuard,issue:.wireGuardNoReply,swap:true,expect:.configurationChanged)
+        await run(.wireGuard,issue:.wireGuardRoute,forget:true,expect:.configurationChanged)
+        print("All connection model cases passed")
+    }
+}

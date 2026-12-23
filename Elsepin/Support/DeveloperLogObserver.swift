@@ -352,9 +352,14 @@ struct DeveloperTouchAnchor: UIViewRepresentable {
 }
 
 extension View {
-    func loggedNavigationTitle(_ title: String) -> some View {
+    func loggedNavigationTitle(_ title: String, source: String = #fileID, line: Int = #line) -> some View {
         navigationTitle(title)
-            .onAppear { DeveloperLogObserver.shared.recordScreen(title, opened: true) }
+            .onAppear {
+                DeveloperLogObserver.shared.recordScreen(title, opened: true)
+                #if ELSEPIN_UI_TESTING && targetEnvironment(simulator)
+                ValidationScreens.record(source: source, line: line)
+                #endif
+            }
             .onDisappear { DeveloperLogObserver.shared.recordScreen(title, opened: false) }
     }
 

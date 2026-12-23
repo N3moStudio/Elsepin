@@ -6,7 +6,7 @@ on:
       ui_focus:
         description: Run all validation, or a focused simulator recheck
         type: choice
-        options: [all, recovery-130, phone-polish, phone-regression-127, widgets, wireguard, phone-connections, phone-review, question-push, sand, session-safety, safety-recheck, turn-review, pin-and-directions, build-119-map, build-119-files, build-119-motion, search, home, pins, routes, route-search, route-identity, review-fixes, backups, imports, import-text, phone-recheck, route-text, everyday, cellular-stop, map-feedback, route-history-backup, drive-and-import, road-limits, design-review, guided-welcome, native-polish, build-117, phone-settings, phone-trips, phone-legal, phone-regression, route-card, single]
+        options: [all, screen-audit, device-audit, recovery-130, phone-polish, phone-regression-127, widgets, wireguard, phone-connections, phone-review, question-push, sand, session-safety, safety-recheck, turn-review, pin-and-directions, build-119-map, build-119-files, build-119-motion, search, home, pins, routes, route-search, route-identity, review-fixes, backups, imports, import-text, phone-recheck, route-text, everyday, cellular-stop, map-feedback, route-history-backup, drive-and-import, road-limits, design-review, guided-welcome, native-polish, build-117, phone-settings, phone-trips, phone-legal, phone-regression, route-card, single]
         default: all
       ui_test:
         description: Use Class/testMethod for single, or an optional comma-separated subset for recovery-130
@@ -55,6 +55,8 @@ jobs:
           rustup toolchain install "$version" --profile minimal
           echo "RUSTUP_TOOLCHAIN=$version" >> "$GITHUB_ENV"
           echo "CARGO_TARGET_DIR=$PWD/.build/phone-link-check" >> "$GITHUB_ENV"
+      - name: Exercise the Swift setup and Doctor state machine with scripted responses
+        run: bash scripts/check_setup_model.sh
       - name: Test peer authentication, packet limits and clean shutdown
         run: |
           cargo test --locked --manifest-path Vendor/RouteIndex/Cargo.toml
@@ -140,10 +142,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: ${{ fromJSON((!inputs.ui_focus || inputs.ui_focus == 'all') && '["flows","other"]' || inputs.ui_focus == 'session-safety' && '["onboarding","tour","session"]' || '["focused"]') }}
+        suite: ${{ fromJSON((!inputs.ui_focus || inputs.ui_focus == 'all') && '["flows","other"]' || inputs.ui_focus == 'screen-audit' && '["setup","map","library","planner","drive","sharing","widgets"]' || inputs.ui_focus == 'device-audit' && '["catalog"]' || inputs.ui_focus == 'session-safety' && '["onboarding","tour","session"]' || '["focused"]') }}
     env:
       ELSEPIN_VALIDATE_TUNNEL_CONTROLS: ${{ inputs.ui_focus == 'phone-connections' && '1' || '0' }}
-      VALIDATE_HOME_WIDGET: ${{ matrix.suite == 'other' || inputs.ui_focus == 'recovery-130' || inputs.ui_focus == 'phone-polish' || inputs.ui_focus == 'phone-regression-127' || inputs.ui_focus == 'widgets' || startsWith(inputs.ui_test, 'MapShareUITests/') || startsWith(inputs.ui_test, 'LockWidgetUITests/') || startsWith(inputs.ui_test, 'MyWidgetUITests/') || (inputs.ui_test == 'ElsepinFlowUITests/testWidgetFromHomeScreenGallery' || inputs.ui_test == 'ElsepinFlowUITests/testMyWidgetFromHomeScreenGallery') }}
+      VALIDATE_HOME_WIDGET: ${{ matrix.suite == 'other' || inputs.ui_focus == 'screen-audit' || inputs.ui_focus == 'device-audit' || inputs.ui_focus == 'recovery-130' || inputs.ui_focus == 'phone-polish' || inputs.ui_focus == 'phone-regression-127' || inputs.ui_focus == 'widgets' || startsWith(inputs.ui_test, 'MapShareUITests/') || startsWith(inputs.ui_test, 'LockWidgetUITests/') || startsWith(inputs.ui_test, 'MyWidgetUITests/') || (inputs.ui_test == 'ElsepinFlowUITests/testWidgetFromHomeScreenGallery' || inputs.ui_test == 'ElsepinFlowUITests/testMyWidgetFromHomeScreenGallery') }}
       VALIDATE_WIREGUARD_PROFILE: ${{ matrix.suite == 'onboarding' || matrix.suite == 'flows' || inputs.ui_focus == 'wireguard' || inputs.ui_test == 'ElsepinFlowUITests/testWireGuardProfileExport' }}
     # Both full suites exercise slow first boots and can include XCTest retries.
     timeout-minutes: ${{ matrix.suite == 'focused' && 55 || 90 }}
@@ -252,7 +254,13 @@ jobs:
               fi
             done
           }
-          if [[ "$SIMULATOR_SUITE" == flows ]]; then
+          if [[ "$UI_FOCUS" == screen-audit || "$UI_FOCUS" == device-audit ]]; then
+            python3 scripts/screen_audit.py --suite "$SIMULATOR_SUITE" > .build/simulator-evidence/selected-tests.txt || exit 1
+            while read -r method; do
+              test_selection+=("-only-testing:ElsepinValidationUITests/$method")
+            done < .build/simulator-evidence/selected-tests.txt
+            [[ ${#test_selection[@]} -gt 0 ]] || exit 1
+          elif [[ "$SIMULATOR_SUITE" == flows ]]; then
             exclude_other_classes ElsepinFlowUITests
             # Explicit text-size focuses and individual tests can still select these cases.
             enlarged_text_methods=(
@@ -619,6 +627,11 @@ jobs:
         env:
           COLLECT_SCALE: ${{ inputs.ui_focus == 'phone-regression' || (inputs.ui_focus == 'single' && inputs.ui_test == 'ElsepinFlowUITests/testScaleAtReportedZoomLevels') }}
         run: |
+          if test -n "${VALIDATION_SIMULATOR:-}"; then
+            if data=$(xcrun simctl get_app_container "$VALIDATION_SIMULATOR" com.n3mostudio.elsepin.validation data); then
+              python3 scripts/screen_audit.py --appearances "$data/Library/Caches/ValidationScreens" > .build/simulator-evidence/appeared.json
+            fi
+          fi
           if test -f .build/simulator-evidence/UI.xcresult/Info.plist; then
             xcrun xcresulttool export attachments --path .build/simulator-evidence/UI.xcresult --output-path .build/simulator-evidence/attachments
             export_options=()
@@ -659,7 +672,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: ${{ matrix.suite == 'other' && 'simulator-document-evidence' || inputs.ui_focus == 'session-safety' && format('simulator-{0}-evidence', matrix.suite) || 'simulator-validation-evidence' }}
+          name: ${{ (inputs.ui_focus == 'screen-audit' || inputs.ui_focus == 'device-audit') && format('screen-check-{0}', matrix.suite) || matrix.suite == 'other' && 'simulator-document-evidence' || inputs.ui_focus == 'session-safety' && format('simulator-{0}-evidence', matrix.suite) || 'simulator-validation-evidence' }}
           path: |
             .build/simulator-evidence
             !.build/simulator-evidence/UI.xcresult/**
