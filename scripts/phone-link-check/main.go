@@ -80,7 +80,6 @@ func checkPeer() {
 	check(err)
 	client, err := ecdh.X25519().GenerateKey(rand.Reader)
 	check(err)
-	checkProfile(client.Bytes(), server.PublicKey().Bytes())
 	start(server, client)
 	defer C.ep_phone_link_stop()
 	ip := netip.MustParseAddr("10.77.42.2")
@@ -88,9 +87,13 @@ func checkPeer() {
 	check(err)
 	peer := device.NewDevice(tun, conn.NewDefaultBind(), device.NewLogger(device.LogLevelSilent, ""))
 	defer peer.Close()
-	if peer.IpcSet(fmt.Sprintf("private_key=%x\npublic_key=%x\nallowed_ip=10.77.42.1/32\nendpoint=127.0.0.1:52183\n", client.Bytes(), server.PublicKey().Bytes())) != nil {
-		panic("could not configure synthetic client, contents withheld")
+	configure := func(server *ecdh.PrivateKey) {
+		checkProfile(client.Bytes(), server.PublicKey().Bytes())
+		if peer.IpcSet(fmt.Sprintf("private_key=%x\nreplace_peers=true\npublic_key=%x\nallowed_ip=10.77.42.1/32\nendpoint=127.0.0.1:52183\n", client.Bytes(), server.PublicKey().Bytes())) != nil {
+			panic("could not configure synthetic client, contents withheld")
+		}
 	}
+	configure(server)
 	check(peer.Up())
 	local, err := vnet.ListenTCPAddrPort(netip.MustParseAddrPort("10.77.42.2:49152"))
 	check(err)
@@ -111,6 +114,14 @@ func checkPeer() {
 		}(listener)
 	}
 	dst := netip.MustParseAddrPort("10.77.42.1:49152")
+	// Match LocationEngine: open and close the probe before reserving the two service connections.
+	probe := func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 2750*time.Millisecond)
+		defer cancel()
+		link, err := vnet.DialContextTCPAddrPort(ctx, dst)
+		check(err)
+		check(link.Close())
+	}
 	for i := 0; i < 12; i++ {
 		switch i {
 		case 3:
@@ -125,6 +136,7 @@ func checkPeer() {
 			check(peer.Down())
 			check(peer.Up())
 		}
+		probe()
 		owner := C.ep_phone_link_begin()
 		if owner == 0 {
 			panic("paired channel occupied")
@@ -165,10 +177,10 @@ func checkPeer() {
 		C.ep_phone_link_end(owner)
 	}
 	// Changing only the server key must retire the old session immediately.
-	wrong, err := ecdh.X25519().GenerateKey(rand.Reader)
+	replacement, err := ecdh.X25519().GenerateKey(rand.Reader)
 	check(err)
-	start(wrong, client)
-	ctx, cancel := context.WithTimeout(context.Background(), 350*time.Millisecond)
+	start(replacement, client)
+	ctx, cancel := context.WithTimeout(context.Background(), 2750*time.Millisecond)
 	defer cancel()
 	conn, err := vnet.DialContextTCPAddrPort(ctx, dst)
 	if err == nil {
@@ -178,5 +190,26 @@ func checkPeer() {
 	if ctx.Err() != context.DeadlineExceeded {
 		panic("unexpected failure testing revoked profile")
 	}
-	fmt.Println("verified 12 two-stage exchanges of 32 KiB per socket, UDP rebind, helper and client restarts, old profile rejected")
+	// The interface still has the same IP. Reimport the profile for this
+	// synthetic installation, then require an actual bidirectional response.
+	check(peer.Down())
+	configure(replacement)
+	check(peer.Up())
+	probe()
+	ctx3, cancel3 := context.WithTimeout(context.Background(), 2750*time.Millisecond)
+	defer cancel3()
+	recovered, err := vnet.DialContextTCPAddrPort(ctx3, dst)
+	check(err)
+	defer recovered.Close()
+	check(recovered.SetDeadline(time.Now().Add(4 * time.Second)))
+	payload := []byte("current profile")
+	_, err = recovered.Write(payload)
+	check(err)
+	answer := make([]byte, len(payload))
+	_, err = io.ReadFull(recovered, answer)
+	check(err)
+	if !bytes.Equal(payload, answer) {
+		panic("recovery echo changed")
+	}
+	fmt.Println("verified 12 preflights + two-stage exchanges, UDP rebind, helper and client restarts, stale profile timeout and fresh profile recovery")
 }

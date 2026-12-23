@@ -1,3 +1,4 @@
+// Used only by scripts/check_setup_model.sh. No real credentials or network operations.
 import Foundation
 protocol ObservableObject {}
 @propertyWrapper struct Published<Value> {
@@ -68,34 +69,57 @@ enum LocationEngine {
     }
 }
 @main struct Checks {
-    @MainActor static func run(_ provider: DevelopmentProvider, wifi: Bool = false, detected: Bool = true, issue: SetupIssue? = nil, paired: Bool = true, doctor: Bool = false, sessionActive: Bool = false, cancel: Bool = false, swap: Bool = false, forget: Bool = false, clashWithClear: Bool = false, expect: SetupIssue? = nil, calls: Int = 1) async {
+    @MainActor static var scenarios = 0
+
+    @MainActor static func wait(until ready: () -> Bool) async {
+        for _ in 0..<600 {
+            if ready() { return }
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        preconditionFailure("Timed out waiting for setup state")
+    }
+
+    @MainActor static func run(
+        _ provider: DevelopmentProvider, wifi: Bool = false, detected: Bool = true,
+        issue: SetupIssue? = nil, next: SetupIssue? = nil, paired: Bool = true,
+        doctor: Bool = false, sessionActive: Bool = false, cancel: Bool = false,
+        swap: Bool = false, forget: Bool = false, pendingClear: Bool = false,
+        interrupted: Bool = false, expect: SetupIssue? = nil, calls: Int = 1
+    ) async {
+        scenarios += 1
         NWPathMonitor.wifi = wifi
         LocalDevVPN.hasMatchingInterface = detected
         TunnelConfig.provider = provider
         let session = SpoofSession(), pairing = PairingStore(), model = SetupConnectionModel()
         pairing.hasPairingFile = paired
         session.hasSession = sessionActive
-        session.clearUnconfirmed = clashWithClear
+        session.clearUnconfirmed = pendingClear
+        session.restoredRouteAwaitingConnection = interrupted
         LocationEngine.requests = []
-        LocationEngine.outcomes = [issue,nil]
+        LocationEngine.outcomes = [issue, next]
         model.startMonitoring(refreshPeriodically: false)
-        await Task.yield()
-        try? await Task.sleep(for: .milliseconds(15))
+        await wait { model.wifiAvailable == wifi }
         if doctor { model.startDoctorCheck(pairing: pairing, session: session) }
         else { model.startCheck(pairing: pairing, session: session) }
         if cancel || swap || forget {
-            try? await Task.sleep(for: .milliseconds(80))
+            await wait { model.didRetry }
             if cancel { model.cancelCheck() }
             if swap { TunnelConfig.provider = .clashMi }
             if forget { pairing.revision = UUID() }
         }
-        for _ in 0..<220 where model.nativeCheckOutstanding { try? await Task.sleep(for: .milliseconds(10)) }
-        let name="\(provider) \(String(describing: issue)) got \(model.lifecycle.state) \(LocationEngine.requests.count) attempts"
+        await wait { !model.nativeCheckOutstanding }
+        let name = "\(provider) \(String(describing: issue)) got \(model.lifecycle.state) \(LocationEngine.requests.count) attempts"
         print(name)
-        precondition(!model.nativeCheckOutstanding && LocationEngine.requests.count == calls,name)
-        precondition(model.issue == expect,name)
+        precondition(!model.nativeCheckOutstanding && LocationEngine.requests.count == calls, name)
+        precondition(model.issue == expect, name)
         precondition(pairing.hasPairingFile == paired)
         precondition(model.canFinish(pairing: pairing,session: session) == (expect == nil && calls > 0), name)
+        if expect == nil && calls > 0 {
+            // A previous success cannot authorize a changed pairing or an expired session.
+            precondition(!model.canFinish(pairing: pairing, session: session, now: Date().addingTimeInterval(65)))
+            pairing.revision = UUID()
+            precondition(!model.canFinish(pairing: pairing, session: session))
+        }
         model.stopMonitoring()
     }
     @MainActor static func main() async {
@@ -105,7 +129,7 @@ enum LocationEngine {
             await run(provider,wifi:true,detected:false)
             await run(provider,paired:false,expect:.wifiRequired,calls:0)
             await run(provider,sessionActive:true,expect:.activeSession,calls:0)
-            await run(provider,doctor:true,clashWithClear:true,calls:0)
+            await run(provider,doctor:true,pendingClear:true,calls:0)
         }
         await run(.directWiFi,expect:.wifiRequired,calls:0)
         for issue in [SetupIssue.wireGuardProfile, .wireGuardHelper, .pairingRejected, .developerHandshakeFailed] {
@@ -117,6 +141,16 @@ enum LocationEngine {
         await run(.wireGuard,issue:.wireGuardRoute,cancel:true,expect:.cancelled)
         await run(.wireGuard,issue:.wireGuardNoReply,swap:true,expect:.configurationChanged)
         await run(.wireGuard,issue:.wireGuardRoute,forget:true,expect:.configurationChanged)
-        print("All connection model cases passed")
+        await run(.wireGuard, doctor: true, interrupted: true, calls: 0)
+        await run(.wireGuard, issue: .wireGuardNoReply, next: .wireGuardNoReply, expect: .wireGuardNoReply, calls: 2)
+        await run(.wireGuard, issue: .wireGuardNoReply, next: .pairingRejected, expect: .pairingRejected, calls: 2)
+        await run(.wireGuard, issue: .serviceUnavailable, expect: .serviceUnavailable)
+        await run(.wireGuard, issue: .serviceUnavailable, doctor: true, calls: 2)
+        await run(.wireGuard, issue: .timedOut, doctor: true, expect: .timedOut)
+        await run(.wireGuard, wifi: true, paired: false, expect: .pairingRequired, calls: 0)
+        await run(.wireGuard, wifi: true, issue: .tunnelUnavailable, calls: 2)
+        await run(.localDevVPN, wifi: true, issue: .pairingRejected, expect: .pairingRejected)
+        await run(.clashMi, issue: .clashRoute, next: .clashRoute, expect: .clashRoute, calls: 2)
+        print("All \(scenarios) connection model cases passed")
     }
 }
