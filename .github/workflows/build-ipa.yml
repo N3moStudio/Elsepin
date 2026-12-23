@@ -17,12 +17,12 @@ permissions:
 
 jobs:
   build:
-    runs-on: xcode-27
-    timeout-minutes: 30
+    runs-on: macos-26-intel
+    timeout-minutes: 52
     env:
       ELSEPIN_LOCAL_EXTENSION: ${{ inputs.local_extension }}
-      PICKUP_NUMBER: '142'
-      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+      PICKUP_NUMBER: '143'
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
     steps:
       - uses: actions/checkout@v4
         with:
@@ -51,7 +51,14 @@ jobs:
             xcodebuild -downloadComponent MetalToolchain
           fi
       - name: Install project generator
-        run: brew install xcodegen
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          curl --retry 3 -fsSL https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip -o xcodegen.zip
+          echo "85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  xcodegen.zip" | shasum -a 256 -c -
+          unzip -qo xcodegen.zip
+          "$RUNNER_TEMP/xcodegen/bin/xcodegen" --version
+          echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"
       - name: Test Windows and cloud Find My helpers
         run: |
           python3 -m venv "$RUNNER_TEMP/findmy-qa"
