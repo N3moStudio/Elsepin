@@ -59,6 +59,78 @@ final class DoctorUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Connection Doctor"].waitForExistence(timeout: 8))
     }
 
+    private func openSettingsRow(_ label: String) {
+        let button = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", label)).firstMatch
+        for _ in 0..<6 {
+            if button.exists && button.isHittable { break }
+            app.collectionViews.firstMatch.swipeUp(velocity: .slow)
+        }
+        ready(button, checkSize: false)
+        button.tap()
+    }
+
+    func testProblemReportBackDoesNotShareOrStartMovement() {
+        launch("direct-wifi-no-reply")
+        defer { app.terminate() }
+        app.tabBars.buttons["Settings"].tap()
+        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 8))
+        openSettingsRow("Report a problem")
+        XCTAssertTrue(app.navigationBars["Report a problem"].waitForExistence(timeout: 8))
+        openSettingsRow("Preview report")
+        let review = app.navigationBars["Review your report"]
+        XCTAssertTrue(review.waitForExistence(timeout: 8))
+        ready(app.buttons["Share this report"], checkSize: false)
+        review.buttons["Back"].tap()
+        XCTAssertTrue(review.waitForNonExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["Preview report"].isHittable)
+        app.tabBars.buttons["Map"].tap()
+        XCTAssertFalse(app.buttons["session.stop"].exists)
+    }
+
+    private func openHelper(_ title: String) {
+        launch("direct-wifi-no-reply")
+        app.tabBars.buttons["Settings"].tap()
+        let connection = app.buttons["settings.connection"]
+        ready(connection, checkSize: false)
+        connection.tap()
+        XCTAssertTrue(app.navigationBars["Connection"].waitForExistence(timeout: 8))
+        openSettingsRow("Find My & Life360")
+        XCTAssertTrue(app.navigationBars["Find My & Life360"].waitForExistence(timeout: 8))
+        openSettingsRow(title)
+        XCTAssertTrue(app.navigationBars[title].waitForExistence(timeout: 8))
+    }
+
+    func testCloudHelperNeedsBothFieldsAndCanBackOut() {
+        openHelper("Cloud helper")
+        defer { app.terminate() }
+        openSettingsRow("Connect your helper")
+        let setup = app.navigationBars["Connect cloud helper"]
+        XCTAssertTrue(setup.waitForExistence(timeout: 8))
+        let connect = app.buttons["Connect"]
+        XCTAssertTrue(connect.exists)
+        XCTAssertFalse(connect.isEnabled)
+        let endpoint = app.textFields["Helper website URL"]
+        endpoint.tap()
+        endpoint.typeText("https://example.invalid")
+        XCTAssertFalse(connect.isEnabled)
+        setup.buttons.firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["Cloud helper"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["Connect your helper"].exists)
+    }
+
+    func testWindowsHelperCanExitWithoutImportingOrPairing() {
+        openHelper("Windows helper")
+        defer { app.terminate() }
+        openSettingsRow("Set up computer checks")
+        let setup = app.navigationBars["Connect Windows helper"]
+        XCTAssertTrue(setup.waitForExistence(timeout: 8))
+        ready(app.buttons["Import setup file"], checkSize: false)
+        setup.buttons.firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["Windows helper"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["Set up computer checks"].exists)
+        XCTAssertFalse(app.buttons["Disconnect computer"].exists)
+    }
+
     func testDoctorRetriesOnceWithoutSendingLocation() {
         // This adapter returns a transient failure and never opens a real socket.
         launch("direct-wifi-no-reply")

@@ -76,6 +76,19 @@ JOURNEYS = {
     WidgetThemeAndLayoutAreIndependentOfTheApp
     RepairMissingTileKeepsOtherSlotsAndExplainsSharedEdits
     """,
+    "support": """
+    ProblemReportBackDoesNotShareOrStartMovement
+    CloudHelperNeedsBothFieldsAndCanBackOut
+    WindowsHelperCanExitWithoutImportingOrPairing
+    BuiltInVPNMapAndSettingsOpenTheSameServiceStatus
+    FreshCellularTeleportExplainsWiFiBeforeStarting
+    HeldLocationReopensUnverifiedUntilExplicitStop
+    UnconfirmedClearStopsLocallyAndOffersRetryWithoutRepeatAlert
+    SavedRouteStartsFromPreviewAndReconnectsPaused
+    ConfirmedRoutePlaybackTracksSelectedPaceAndResume
+    RouteSearchCoversStartMiddleAndDestination
+    SandWithGlassAndTour
+    """,
     "sheets": """
     MapsReviewSavesMixedLegsInOneBuild
     FirstQuizAllowsMultipleSelectionsBeforeContinuing
