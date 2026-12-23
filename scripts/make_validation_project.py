@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import subprocess
 import yaml
+from validation_entitlements import simulator_entitlements
 from validation_sdk_compatibility import compatibility_sources
 from validation_marker_probe import marker_probe_enabled, marker_probe_sources
 
@@ -34,9 +35,6 @@ for key in list(base):
 base.update(PRODUCT_BUNDLE_IDENTIFIER="com.n3mostudio.elsepin.validation", PRODUCT_NAME="ElsepinValidation",
             CODE_SIGN_ENTITLEMENTS="", SWIFT_ACTIVE_COMPILATION_CONDITIONS="$(inherited) ELSEPIN_UI_TESTING ELSEPIN_REQUIRE_RUST",
             SUPPORTED_PLATFORMS="iphonesimulator", SUPPORTS_MACCATALYST=False)
-if os.environ.get("VALIDATE_WIREGUARD_PROFILE") == "true":
-    # Scope the synthetic Keychain group to the disposable simulator app.
-    base["CODE_SIGN_ENTITLEMENTS"] = "Validation/SimulatorProfile.entitlements"
 tunnel_controls = os.environ.get("ELSEPIN_VALIDATE_TUNNEL_CONTROLS") == "1"
 if tunnel_controls:
     app["sources"] += [{"path": "DevelopmentTunnelCheck/Host"}, {"path": "DevelopmentTunnelCheck/Shared"}]
@@ -52,10 +50,11 @@ extension = spec["targets"]["ElsepinActivity"]["settings"]["base"]
 extension.update(PRODUCT_BUNDLE_IDENTIFIER="com.n3mostudio.elsepin.validation.activity", CODE_SIGN_ENTITLEMENTS="")
 share = spec["targets"]["ElsepinShare"]["settings"]["base"]
 share.update(PRODUCT_BUNDLE_IDENTIFIER="com.n3mostudio.elsepin.validation.share", CODE_SIGN_ENTITLEMENTS="")
-if os.environ.get("VALIDATE_HOME_WIDGET") == "true":
-    # All three processes on a disposable simulator need the same App Group.
-    for settings in [base, extension, share]:
-        settings["CODE_SIGN_ENTITLEMENTS"] = "ElsepinActivity/ElsepinActivity.entitlements"
+host_permissions, extension_permissions = simulator_entitlements(
+    ROOT, keychain=os.environ.get("VALIDATE_WIREGUARD_PROFILE") == "true",
+    widgets=os.environ.get("VALIDATE_HOME_WIDGET") == "true")
+base["CODE_SIGN_ENTITLEMENTS"] = host_permissions
+extension["CODE_SIGN_ENTITLEMENTS"] = share["CODE_SIGN_ENTITLEMENTS"] = extension_permissions
 spec["targets"]["ElsepinValidationUITests"] = {
     "type": "bundle.ui-testing", "platform": "iOS", "sources": ["Validation/UITests"],
     "dependencies": [{"target": "Elsepin"}],
