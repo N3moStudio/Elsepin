@@ -140,17 +140,45 @@ def report(directory):
             "unobserved": sorted(known[key] for key in known.keys() - seen)}
 
 
+def attempts(directory):
+    """Keep partial results, including unfinished retries, even if Xcode hung."""
+    selected = (directory / "selected-tests.txt").read_text().splitlines()
+    if not selected or any(not re.fullmatch(r"\w+UITests/test\w+", test) for test in selected):
+        raise ValueError("Empty or invalid selection")
+    results = {test: [] for test in selected}
+    log = directory / "ui-tests.log"
+    if log.is_file():
+        with log.open(errors="replace") as lines:
+            for line in lines:
+                match = re.search(r"Test Case '-\[(?:\w+\.)?(\w+UITests) (test\w+)\]' (started|passed|skipped|failed)\b", line)
+                if not match:
+                    continue
+                suite, name, result = match.groups()
+                history = results.get(f"{suite}/{name}")
+                if history is None:
+                    continue
+                if result == "started":
+                    history.append("incomplete")
+                elif history and history[-1] == "incomplete":
+                    history[-1] = result
+                else:
+                    history.append(result)
+    return results
+
+
+def record_outcomes(directory):
+    results = attempts(directory)
+    (directory / "outcomes.json").write_text(json.dumps(results, indent=2) + "\n")
+    print("### Selected UI tests\n")
+    for test, history in results.items():
+        print(f"- `{test}` — {' → '.join(history) or 'no result'}")
+
+
 def check_results(directory):
     """Xcode silently ignores -only-testing selectors absent from a compiled bundle."""
-    selected = set((directory / "selected-tests.txt").read_text().splitlines())
-    if not selected or "" in selected:
-        raise ValueError("Empty selection")
-    log = (directory / "ui-tests.log").read_text(errors="replace")
-    outcomes = {}
-    for suite, name, result in re.findall(
-        r"Test Case '-\[(?:\w+\.)?(\w+UITests) (test\w+)\]' (passed|skipped|failed)\b", log
-    ):
-        outcomes[f"{suite}/{name}"] = result
+    histories = attempts(directory)
+    selected = set(histories)
+    outcomes = {name: states[-1] for name, states in histories.items() if states and states[-1] != "incomplete"}
     missing = sorted(selected - outcomes.keys())
     if missing:
         raise ValueError(f"No XCTest result for {missing}")
@@ -167,9 +195,12 @@ if __name__ == "__main__":
     action.add_argument("--suite", choices=JOURNEYS)
     action.add_argument("--appearances", type=Path)
     action.add_argument("--check-results", type=Path)
+    action.add_argument("--outcomes", type=Path)
     args = parser.parse_args()
     if args.check_results:
         check_results(args.check_results)
+    elif args.outcomes:
+        record_outcomes(args.outcomes)
     elif args.suite:
         print(*selection(args.suite), sep="\n")
     else:

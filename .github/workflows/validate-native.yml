@@ -166,9 +166,9 @@ jobs:
       ELSEPIN_VALIDATE_TUNNEL_CONTROLS: ${{ (inputs.ui_focus == 'phone-connections' || contains(inputs.ui_test, 'ElsepinFlowUITests/testDirectWiFiFixture') || contains(inputs.ui_test, 'ElsepinFlowUITests/testBuiltInVPN') || contains(inputs.ui_test, 'ElsepinFlowUITests/testBuiltInTunnel')) && '1' || '0' }}
       VALIDATE_HOME_WIDGET: ${{ matrix.suite == 'other' || inputs.ui_focus == 'screen-audit' || inputs.ui_focus == 'device-audit' || inputs.ui_focus == 'recovery-130' || inputs.ui_focus == 'phone-polish' || inputs.ui_focus == 'phone-regression-127' || inputs.ui_focus == 'widgets' || startsWith(inputs.ui_test, 'MapShareUITests/') || startsWith(inputs.ui_test, 'LockWidgetUITests/') || startsWith(inputs.ui_test, 'MyWidgetUITests/') || (inputs.ui_test == 'ElsepinFlowUITests/testWidgetFromHomeScreenGallery' || inputs.ui_test == 'ElsepinFlowUITests/testMyWidgetFromHomeScreenGallery') }}
       VALIDATE_WIREGUARD_PROFILE: ${{ matrix.suite == 'onboarding' || matrix.suite == 'flows' || inputs.ui_focus == 'wireguard' || contains(inputs.ui_test, 'ElsepinFlowUITests/testWireGuardProfileExport') }}
-    # Budget grouped recovery checks for cold boot and export. Each XCTest
-    # retains its own timeout and one retry, even when the runner is slow.
-    timeout-minutes: ${{ contains(inputs.ui_test, ',') && 165 || matrix.suite == 'focused' && 55 || 90 }}
+    # Leave room after XCTest for a small results upload and the full capture.
+    # The step deadline must expire before GitHub cancels the whole runner.
+    timeout-minutes: ${{ contains(inputs.ui_test, ',') && 165 || matrix.suite == 'focused' && 80 || 105 }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -253,6 +253,7 @@ jobs:
             echo '~~~'
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Run focused native UI checks
+        timeout-minutes: ${{ contains(inputs.ui_test, ',') && 115 || matrix.suite == 'focused' && 35 || 60 }}
         shell: bash
         env:
           UI_FOCUS: ${{ inputs.ui_focus }}
@@ -603,6 +604,18 @@ jobs:
           if [[ -s .build/simulator-evidence/selected-tests.txt ]]; then
             python3 scripts/screen_audit.py --check-results .build/simulator-evidence
           fi
+      - name: Save XCTest outcomes before exporting screenshots
+        if: always() && hashFiles('.build/simulator-evidence/selected-tests.txt') != ''
+        timeout-minutes: 2
+        run: python3 scripts/screen_audit.py --outcomes .build/simulator-evidence | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Upload small test record independently
+        if: always() && hashFiles('.build/simulator-evidence/outcomes.json') != ''
+        uses: actions/upload-artifact@v7
+        timeout-minutes: 3
+        with:
+          name: xctest-${{ matrix.suite }}-outcomes
+          path: .build/simulator-evidence/outcomes.json
+          retention-days: 7
       - name: Require successful simulator audit
         if: matrix.suite == 'catalog' || matrix.suite == 'sheets'
         run: test -e .build/simulator-evidence/audit-passed

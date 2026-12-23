@@ -38,6 +38,21 @@ class AuditTests(unittest.TestCase):
             log.write_text(log.read_text() + case + "passed (3 seconds).\n")
             screens.check_results(root)
 
+    def test_timeout_retains_finished_attempts_and_marks_interrupted_retry(self):
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            one, two, three = ("DoctorUITests/test" + suffix for suffix in ["One", "Two", "Three"])
+            (root / "selected-tests.txt").write_text("\n".join([one, two, three]))
+            self.assertEqual(screens.attempts(root), {one: [], two: [], three: []})
+            prefix = "Test Case '-[ElsepinValidationUITests.DoctorUITests test"
+            (root / "ui-tests.log").write_text("\n".join(prefix + result for result in [
+                "One]' started", "One]' failed", "One]' started", "One]' passed",
+                "Two]' started", "Two]' failed", "Two]' started"
+            ]))
+            self.assertEqual(screens.attempts(root), {one: ["failed", "passed"], two: ["failed", "incomplete"], three: []})
+            with self.assertRaisesRegex(ValueError, "No XCTest result"):
+                screens.check_results(root)
+
     def test_only_known_source_sites_are_collected(self):
         key, site = next(iter(screens.sites().items()))
         with TemporaryDirectory() as temp:
