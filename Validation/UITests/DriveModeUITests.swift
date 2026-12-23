@@ -258,6 +258,19 @@ final class DriveModeUITests: XCTestCase {
         XCTAssertTrue(status.label.contains("Stretch") && status.label.contains(chosen), status.label)
     }
 
+    private func changeMappedLimits(_ row: XCUIElement, to enabled: Bool) {
+        // SwiftUI exposes both the enclosing Form row and the actual switch.
+        // Target the switch even when a compact layout changes the row width.
+        let native = row.descendants(matching: .switch).firstMatch
+        let control = native.exists ? native : row
+        XCTAssertTrue(control.isHittable && control.isEnabled)
+        control.tap()
+        let changed = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "value == %@", enabled ? "1" : "0"), object: row)
+        XCTAssertEqual(XCTWaiter.wait(for: [changed], timeout: 6), .completed,
+                       "Follow mapped limits should switch after one tap")
+    }
+
     func testManualSpeedAndReturnToLimits() {
         openDrive()
         defer { app.terminate() }
@@ -267,7 +280,7 @@ final class DriveModeUITests: XCTestCase {
         let planned = target.label
         capture("speed-mode-01-road-limits")
         XCTAssertEqual(manual.value as? String, "1")
-        manual.coordinate(withNormalizedOffset: CGVector(dx: 0.91, dy: 0.5)).tap()
+        changeMappedLimits(manual, to: false)
         XCTAssertEqual(manual.value as? String, "0")
         app.buttons["Increase speed"].tap()
         let edited = target.label
@@ -294,7 +307,7 @@ final class DriveModeUITests: XCTestCase {
         let limits = app.switches["movement.driveSpeedMode"].firstMatch
         XCTAssertTrue(limits.waitForExistence(timeout: 6))
         XCTAssertEqual(limits.value as? String, "0")
-        limits.coordinate(withNormalizedOffset: CGVector(dx: 0.91, dy: 0.5)).tap()
+        changeMappedLimits(limits, to: true)
         let restored = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", planned), object: target)
         let result = XCTWaiter.wait(for: [restored], timeout: 8)
         XCTAssertEqual(result, .completed, "Follow mapped limits should restore the planned target after a single tap")

@@ -163,6 +163,9 @@ jobs:
       matrix:
         suite: ${{ fromJSON((!inputs.ui_focus || inputs.ui_focus == 'all') && '["flows","other"]' || inputs.ui_focus == 'screen-audit' && '["setup","map","library","planner","drive","sharing","widgets"]' || inputs.ui_focus == 'device-audit' && '["catalog"]' || inputs.ui_focus == 'route-audit' && '["sheets"]' || inputs.ui_focus == 'session-safety' && '["onboarding","tour","session"]' || '["focused"]') }}
     env:
+      # Measure movement against optimized app code, using the same adapter,
+      # route, tolerances and deadline as the Debug checks.
+      SIMULATOR_CONFIGURATION: ${{ (inputs.ui_focus == 'recovery-130' || inputs.ui_focus == 'single') && (contains(inputs.ui_test, 'testConfirmedRoutePlaybackTracksSelectedPaceAndResume') || contains(inputs.ui_test, 'testRouteRestartsMovementClockAfterTimedStop')) && 'Release' || 'Debug' }}
       ELSEPIN_VALIDATE_TUNNEL_CONTROLS: ${{ (inputs.ui_focus == 'phone-connections' || contains(inputs.ui_test, 'ElsepinFlowUITests/testDirectWiFiFixture') || contains(inputs.ui_test, 'ElsepinFlowUITests/testBuiltInVPN') || contains(inputs.ui_test, 'ElsepinFlowUITests/testBuiltInTunnel')) && '1' || '0' }}
       VALIDATE_HOME_WIDGET: ${{ matrix.suite == 'other' || inputs.ui_focus == 'screen-audit' || inputs.ui_focus == 'device-audit' || inputs.ui_focus == 'recovery-130' || inputs.ui_focus == 'phone-polish' || inputs.ui_focus == 'phone-regression-127' || inputs.ui_focus == 'widgets' || startsWith(inputs.ui_test, 'MapShareUITests/') || startsWith(inputs.ui_test, 'LockWidgetUITests/') || startsWith(inputs.ui_test, 'MyWidgetUITests/') || (inputs.ui_test == 'ElsepinFlowUITests/testWidgetFromHomeScreenGallery' || inputs.ui_test == 'ElsepinFlowUITests/testMyWidgetFromHomeScreenGallery') }}
       VALIDATE_WIREGUARD_PROFILE: ${{ matrix.suite == 'onboarding' || matrix.suite == 'flows' || inputs.ui_focus == 'wireguard' || contains(inputs.ui_test, 'ElsepinFlowUITests/testWireGuardProfileExport') }}
@@ -209,7 +212,7 @@ jobs:
             # simulator target gets local ad-hoc signing. No team or certificate.
             signing=(CODE_SIGNING_ALLOWED=YES 'CODE_SIGN_IDENTITY=-')
           fi
-          xcodebuild -project ElsepinValidation.xcodeproj -scheme Elsepin -configuration Debug \
+          xcodebuild -project ElsepinValidation.xcodeproj -scheme Elsepin -configuration "$SIMULATOR_CONFIGURATION" \
             -destination "platform=iOS Simulator,id=$VALIDATION_SIMULATOR" \
             -derivedDataPath .build/simulator-validation \
             -parallel-testing-enabled NO "${signing[@]}" build-for-testing \
@@ -519,7 +522,7 @@ jobs:
           python3 - <<'PY'
           import os, subprocess, time
           udid = os.environ["VALIDATION_SIMULATOR"]
-          app = ".build/simulator-validation/Build/Products/Debug-iphonesimulator/ElsepinValidation.app"
+          app = f".build/simulator-validation/Build/Products/{os.environ['SIMULATOR_CONFIGURATION']}-iphonesimulator/ElsepinValidation.app"
           def simctl(args, seconds):
               try:
                   return subprocess.run(["xcrun", "simctl", *args], timeout=seconds)
@@ -585,7 +588,7 @@ jobs:
             signing=(CODE_SIGNING_ALLOWED=YES 'CODE_SIGN_IDENTITY=-')
           fi
           run_simulator_journeys() {
-            xcodebuild -project ElsepinValidation.xcodeproj -scheme Elsepin -configuration Debug \
+            xcodebuild -project ElsepinValidation.xcodeproj -scheme Elsepin -configuration "$SIMULATOR_CONFIGURATION" \
               -destination "platform=iOS Simulator,id=$VALIDATION_SIMULATOR" \
               -derivedDataPath .build/simulator-validation -resultBundlePath .build/simulator-evidence/UI.xcresult \
               -parallel-testing-enabled NO -test-timeouts-enabled YES \
@@ -637,7 +640,7 @@ jobs:
           xcrun simctl install "$VALIDATION_SIMULATOR" "$app_path"
           fresh_container=$(xcrun simctl get_app_container "$VALIDATION_SIMULATOR" "$bundle" data)
           test ! -f "$fresh_container/$marker"
-          xcodebuild -project ElsepinValidation.xcodeproj -scheme Elsepin -configuration Debug \
+          xcodebuild -project ElsepinValidation.xcodeproj -scheme Elsepin -configuration "$SIMULATOR_CONFIGURATION" \
             -destination "platform=iOS Simulator,id=$VALIDATION_SIMULATOR" -derivedDataPath .build/simulator-validation \
             -parallel-testing-enabled NO -test-timeouts-enabled YES -only-testing:ElsepinValidationUITests/ElsepinFlowUITests/testFreshSystemInstallationOpensWelcome \
             CODE_SIGNING_ALLOWED=NO test-without-building 2>&1 | tee .build/simulator-evidence/reinstall-check.log | xcbeautify
