@@ -1,5 +1,13 @@
 # Current work
 
+## Live Activities and simulator checks · 23 December 2026
+
+These changes are on the [review branch](https://github.com/N3moStudio/Elsepin/tree/review/drive-traffic-and-route-ui) after private build 143. They are absent from the installed 143 package and the public release.
+
+- **Tap a Live Activity.** The Lock Screen and Dynamic Island use iOS to open the containing app. An active session can open Connection details. A pairing or idle card leaves the current screen alone. Keep saved shortcut links and shared widget data separate. No signing link is required.
+- **Settings → Connection → Connection Doctor → Extensions & signing.** Look for the widget extension and shared folder. If access is missing, check the signing advice there. Never collect signing URLs, profiles or pairing files.
+- **[Test record](https://github.com/N3moStudio/Elsepin/blob/review/drive-traffic-and-route-ui/docs/SCREEN-AUDIT.md).** The unsigned Release compile at `ef2403b` passed with 978 Swift tests. See the record for failures, retries, incomplete checks and the difference between simulated handoff and tapping a signed card. Playback timing and a real iPhone connection still need verification. No IPA was packaged.
+
 ## Pairing and starting points · 23 December 2026
 
 The [review branch](https://github.com/N3moStudio/Elsepin/tree/review/drive-traffic-and-route-ui) contains these changes. The app on main remains 2.7.4 (131). No public release or website change.
