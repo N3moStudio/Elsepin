@@ -1,5 +1,12 @@
 # Elsepin Change Ledger
 
+## Pairing and starting points · 23 December 2026
+
+- [138](https://github.com/N3moStudio/Elsepin/actions/runs/51226629415) uses Xcode 27.2 at `cd4148e`. [139](https://github.com/N3moStudio/Elsepin/actions/runs/51227955923) uses the same feature code on a separate Intel pickup branch with the iOS 26.6 SDK and legacy diagnostics. The Intel test build omits the iOS 27 visual resource hint. Keep production on the current SDK and reserve the next package number after both candidates.
+- The phone recording showed **Connection details** and its pairing sheet disappearing together. The new parent-owned navigation survives conditional rows. If the connection fails before the code arrives, a fresh listener can start once after worker cleanup. Cancelling or changing the pairing prevents reinstallation. This does not identify the cause of every iOS Settings error.
+- The place picker supports a new pin, even while waiting for device location. The cache and batch callback share age, accuracy, source and post-clear checks. A single five-second deadline covers a visit until an explicit retry.
+- Local checks passed 971 portable Swift tests with the Linux Combine adapter, 162 script tests, 107 cloud tests and 20 companion tests. One Windows-only check was skipped. The location manager with a local test double accepted recent fixes and rejected old, future, invalid, unknown-source, accessory and simulated samples. The [GitHub checks](https://github.com/N3moStudio/Elsepin/actions/runs/51226795391) include a separate WireGuard loopback test.
+
 ## Review build 137 · 19 December 2026
 
 - [Private package](https://github.com/N3moStudio/Elsepin/actions/runs/50555856666), source [4c65f52](https://github.com/N3moStudio/Elsepin/commit/4c65f5258ac13137b991d8cb56d02fb757f50f36). The build passed 971 Swift tests and 162 + 21 + 107 Python tests. The decrypted 24,674,921-byte IPA matched the build SHA-256 `e7180b6f308f8fc6db3faedf8d3e411ccdd84560f7570665ff0f44182509d49c`. Verified archive integrity, version 2.7.9 (137) for the app and both extensions, state catalog, absence of state payloads and simulator harness markers. No release or site update.

@@ -1,5 +1,12 @@
 # Current work
 
+## Pairing and starting points · 23 December 2026
+
+- **Phone test.** Start a prepared route without a pairing, then open **Connection details → Pair on this iPhone**. Check the same screen from **Settings → Connection** and **Connection Doctor**. Start pairing and switch to **iPhone Settings → Privacy & Security → Developer Mode**. After pairing, return to the route preview. The route must wait for an explicit start.
+- **Earlier builds.** If the pairing sheet closes, **Settings → Connection → Review setup checklist → Pair iPhone** has its own embedded pairing flow. The earlier phone report did not identify a build number. Do not promise a downgrade fixes pairing.
+- **No pairing needed.** In **Plan a route → Start**, try **Drop a pin on map** before using GPS. Tap twice to move the marker, cancel, then repeat and confirm. Try **Use device location** with no fix and switch to the picker without waiting. Confirm a stored path still asks before recalculation.
+- **Evidence.** See [the change ledger](CHANGE-LEDGER.md). Simulated pairing tests verify navigation only. A code, saved pairing, successful service check and accepted location update are distinct outcomes. Keep the website and releases unchanged.
+
 ## Cycling, upcoming stops and recovery · 19 December 2026
 
 Read [the 137 screen guide](PHONE-137.md), [style decisions](ELSEPIN-STYLE.md) and [the review ledger](https://github.com/N3moStudio/Elsepin/blob/review/drive-traffic-and-route-ui/docs/CHANGE-LEDGER.md). The [review branch](https://github.com/N3moStudio/Elsepin/tree/review/drive-traffic-and-route-ui) has the [2.7.9 (137) private test build](https://github.com/N3moStudio/Elsepin/actions/runs/50555856666) from `4c65f52`. The app on main stays at 2.7.4 (131). No public release or website change.

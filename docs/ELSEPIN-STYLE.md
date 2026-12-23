@@ -200,6 +200,9 @@ Start in mph, offer km/h. The quick minus and plus buttons change by one display
 
 ### Map and route planner
 
+- **Plan a route → Start → Drop a pin on map.** A fresh pin works without a previous drop, a pairing or device location. Keep taps local to the picker. Only **Use this pin** changes the draft. **Cancel** leaves the previous start alone. Offer **Use current pin** only when a preview pin exists.
+- **Use device location.** Offer a usable recent fix immediately. After five seconds without one, show **Try again**. Keep **Drop a pin on map** available during the wait. A permission dialog or a return from Settings must not restart the timer. Preserve the distinction between a saved pre-session reading and the simulated position.
+
 - **Map → Where to? → result.** Focus the selected pin and show the available actions. Teleport here, Route here and saving have different effects. Changing a location requires a deliberate action. Keep Simple’s one search field and short place card. Keep Advanced’s map tools. Map camera and navigation state survive theme changes.
 - **Route here** or **Library → Routes → +** opens planning. Keep the map preview, Stops, **Import from Maps** above Summary, available route choices, Summary, arrival controls and a single Options disclosure as applicable. A second destination search over the map was removed. Tap an endpoint to change it. A planning action must not create a recent pin. Unsaved recent routes use endpoints, saved names remain intact.
 - **Above the preview map.** Start with the overview. The button names the next view, cycling through Start → each stop → Finish → Overview. This is camera focus. **Show route** prepares the route. **Start route** starts it. Keep these meanings distinct.
@@ -218,6 +221,8 @@ Start in mph, offer km/h. The quick minus and plus buttons change by one display
 - **Simulated traffic.** Label it simulated. The optional pace variation and waits are local to a drive. Preview and recovery reuse its pattern. Keep Turn off traffic obvious, preserving planned waits. A mixed-mode plan keeps its leg choices. There is no live signal phase or live road-speed feed.
 
 ### Connection recovery · Stay on the map
+
+- **Pair on this iPhone.** Use a navigation push from Connection, Connection details or Connection Doctor. The screen owns presentation, independent of conditional rows. Keep **Stop pairing** available through the handoff to iPhone Settings. Do not dismiss pairing on a transient disappearance or change of probe status. After a disconnect before a code, at most one fresh attempt may start after cleanup. Never accept an old callback, overwrite a newer import or start travel from a pairing success.
 
 **Review 137.** Show the interrupted trip’s destination and remaining distance on the map while reconnecting. Keep the last confirmed state in view. Show a short interruption message and the relevant actions in the map panel. Keep Reconnect and Stop easy to reach. After an unconfirmed clear, prioritize Retry clear. Put the technical explanation in Connection Doctor. A restored route waits for an explicit Resume. Avoid a second full-page explanation of the same problem.
 
