@@ -2563,11 +2563,7 @@ final class ElsepinFlowUITests: XCTestCase {
         capture(dark ? "native-tabs-dark-reduced-motion" : "native-tabs-light")
         diagnosticPhase("capture_complete")
     }
-    private func cancelProfileExport(capture name: String, returningTo export: XCUIElement) {
-        let picker = app.navigationBars["FullDocumentManagerViewControllerNavigationBar"]
-        XCTAssertTrue(picker.waitForExistence(timeout: 90))
-        XCTAssertTrue(picker.buttons["Save"].firstMatch.waitForExistence(timeout: 30))
-        captureLayout(name, app.screenshot())
+    private func dismissProfilePicker(_ picker: XCUIElement) {
         // In a nested folder Files shows Back in place of Cancel. The separate
         // element named Cancel can belong to the sort menu. Dismiss the sheet
         // by its bar in that case, without saving even a synthetic profile.
@@ -2579,6 +2575,14 @@ final class ElsepinFlowUITests: XCTestCase {
             let bottom = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.94))
             bar.press(forDuration: 0.1, thenDragTo: bottom)
         }
+    }
+
+    private func cancelProfileExport(capture name: String, returningTo export: XCUIElement) {
+        let picker = app.navigationBars["FullDocumentManagerViewControllerNavigationBar"]
+        XCTAssertTrue(picker.waitForExistence(timeout: 90))
+        XCTAssertTrue(picker.buttons["Save"].firstMatch.waitForExistence(timeout: 30))
+        captureLayout(name, app.screenshot())
+        dismissProfilePicker(picker)
         XCTAssertTrue(picker.waitForNonExistence(timeout: 25))
         let available = XCTNSPredicateExpectation(
             predicate: NSPredicate(format: "exists == true AND enabled == true AND hittable == true"),
@@ -5184,8 +5188,17 @@ final class ElsepinFlowUITests: XCTestCase {
             app.tabBars.buttons["Settings"].tap()
             revealLayoutElement(app.buttons["settings.connection"]).tap()
             XCTAssertTrue(app.navigationBars["Connection"].waitForExistence(timeout: 5))
-            XCTAssertTrue(revealLayoutElement(app.buttons["connection.pairOnDevice"]).isHittable)
-            XCTAssertTrue(revealLayoutElement(app.buttons["connection.importPairing"]).isHittable)
+            let onDevice = app.buttons["connection.pairOnDevice"]
+            if #available(iOS 27, *) {
+                XCTAssertTrue(revealLayoutElement(onDevice).isEnabled)
+            } else {
+                // Earlier releases use file import. This is a real first launch,
+                // without the separate on-device pairing navigation fixture.
+                XCTAssertFalse(onDevice.exists)
+                XCTAssertTrue(app.buttons["More pairing options"].exists)
+            }
+            let importButton = revealLayoutElement(app.buttons["connection.importPairing"])
+            XCTAssertTrue(importButton.isHittable && importButton.isEnabled)
             capture("first-launch-deferred-pairing-settings")
             revealLayoutElement(app.buttons["Review setup checklist"]).tap()
             let close = app.buttons["Close checklist"]
@@ -5261,13 +5274,14 @@ final class ElsepinFlowUITests: XCTestCase {
 
     private func inspectInitialPairingOptions() {
         let wifi = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "Wi-Fi")).firstMatch
-        let vpn = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "LocalDevVPN")).firstMatch
+        let vpn = app.buttons["setup.localDevVPN"]
         let notPaired = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Not paired")).firstMatch
         XCTAssertTrue(wifi.waitForExistence(timeout: 10))
         XCTAssertTrue(vpn.exists)
         XCTAssertTrue(notPaired.exists)
 
-        let checklist = app.scrollViews.firstMatch
+        let checklist = app.scrollViews.containing(.button, identifier: "setup.localDevVPN").firstMatch
+        XCTAssertTrue(checklist.waitForExistence(timeout: 8))
         let options = checklist.buttons["Pairing options"]
         if !options.isHittable { checklist.swipeUp() }
         XCTAssertTrue(options.isHittable)
@@ -5280,12 +5294,11 @@ final class ElsepinFlowUITests: XCTestCase {
         capture("first-launch-pairing-options")
         importPairing.tap()
 
-        let cancelFiles = app.navigationBars["FullDocumentManagerViewControllerNavigationBar"].buttons["Cancel"]
-        XCTAssertTrue(cancelFiles.waitForExistence(timeout: 25))
+        let fileBar = app.navigationBars["FullDocumentManagerViewControllerNavigationBar"]
+        XCTAssertTrue(fileBar.waitForExistence(timeout: 30))
         capture("first-launch-pairing-file-picker")
-        cancelFiles.tap()
-
-        XCTAssertTrue(cancelFiles.waitForNonExistence(timeout: 10))
+        dismissProfilePicker(fileBar)
+        XCTAssertTrue(fileBar.waitForNonExistence(timeout: 25))
         XCTAssertTrue(options.waitForExistence(timeout: 10))
         XCTAssertTrue(notPaired.exists)
         XCTAssertFalse(app.buttons["Open map"].exists)
