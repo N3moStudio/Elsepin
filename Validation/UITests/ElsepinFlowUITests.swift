@@ -2558,18 +2558,27 @@ final class ElsepinFlowUITests: XCTestCase {
         capture(dark ? "native-tabs-dark-reduced-motion" : "native-tabs-light")
         diagnosticPhase("capture_complete")
     }
-    private func cancelProfileExport(capture name: String) {
-        // A cold Files provider can show UIDocumentPickerView before its real
-        // navigation bar arrives. iOS 26 also exposes Cancel as a sibling
-        // accessibility element outside that bar, with type Other.
+    private func cancelProfileExport(capture name: String, returningTo export: XCUIElement) {
         let picker = app.navigationBars["FullDocumentManagerViewControllerNavigationBar"]
         XCTAssertTrue(picker.waitForExistence(timeout: 90))
         XCTAssertTrue(picker.buttons["Save"].firstMatch.waitForExistence(timeout: 30))
-        let cancel = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Cancel")).firstMatch
-        XCTAssertTrue(cancel.waitForExistence(timeout: 30))
         captureLayout(name, app.screenshot())
-        cancel.tap()
+        // In a nested folder Files shows Back in place of Cancel. The separate
+        // element named Cancel can belong to the sort menu. Dismiss the sheet
+        // by its bar in that case, without saving even a synthetic profile.
+        let cancel = picker.buttons["Cancel"].firstMatch
+        if cancel.exists && cancel.isHittable {
+            cancel.tap()
+        } else {
+            let bar = picker.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            let bottom = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.94))
+            bar.press(forDuration: 0.1, thenDragTo: bottom)
+        }
         XCTAssertTrue(picker.waitForNonExistence(timeout: 25))
+        let available = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "exists == true AND enabled == true AND hittable == true"),
+            object: export)
+        XCTAssertEqual(XCTWaiter.wait(for: [available], timeout: 12), .completed)
     }
 
     func testClashProfileCanBeCancelledWithoutChangingProvider() {
@@ -2593,7 +2602,7 @@ final class ElsepinFlowUITests: XCTestCase {
         XCTAssertTrue(export.isHittable)
         captureLayout("clash-local-profile", app.screenshot())
         export.tap()
-        cancelProfileExport(capture: "clash-local-files")
+        cancelProfileExport(capture: "clash-local-files", returningTo: export)
         XCTAssertTrue(clash.waitForExistence(timeout: 8))
         clash.buttons["Done"].tap()
         XCTAssertTrue(provider.waitForExistence(timeout: 7))
@@ -2620,11 +2629,13 @@ final class ElsepinFlowUITests: XCTestCase {
 
         // Exercise real profile generation, Keychain and the Files handoff.
         // The private test profile must never leave the disposable simulator.
-        cancelProfileExport(capture: "W26-wireguard-files")
+        cancelProfileExport(capture: "W26-wireguard-files", returningTo: export)
         XCTAssertTrue(export.waitForExistence(timeout: 8))
         XCTAssertEqual(export.label, "Save Elsepin.conf")
         choose.tap()
-        XCTAssertTrue(app.staticTexts["wireguard.error"].waitForExistence(timeout: 6))
+        let error = app.staticTexts["wireguard.error"]
+        XCTAssertTrue(error.waitForExistence(timeout: 6))
+        XCTAssertEqual(error.label, "Save your profile before selecting WireGuard.")
         XCTAssertTrue(app.buttons["wireguard.done"].isHittable)
         app.buttons["wireguard.done"].tap()
         XCTAssertTrue(open.waitForExistence(timeout: 8))
