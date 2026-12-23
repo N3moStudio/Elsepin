@@ -6,7 +6,7 @@
   "primaryIcon": "AppIconPrismJumpgate",
   "defaultTheme": "porcelain",
   "version": "2.7.9",
-  "build": 137,
+  "build": 138,
   "releaseState": "development",
   "releaseChannel": "stable",
   "compatibility": {
