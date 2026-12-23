@@ -36,8 +36,11 @@ final class DriveModeUITests: XCTestCase {
 
     func testStartingPointCanDropNewPinAndCancelWithoutChangingRoute() {
         openDrive()
-        let start = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Start,' OR label BEGINSWITH 'Start\n'")).firstMatch
+        let start = app.buttons.matching(NSPredicate(
+            format: "label BEGINSWITH %@ AND label != %@ AND label != %@", "Start", "Start", "Start route"
+        )).firstMatch
         XCTAssertTrue(start.waitForExistence(timeout: 8))
+        if !start.isHittable { app.swipeUp() }
         start.tap()
         let drop = app.buttons["placeSearch.dropPin"]
         XCTAssertTrue(drop.waitForExistence(timeout: 8))
@@ -56,7 +59,11 @@ final class DriveModeUITests: XCTestCase {
         let waiting = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Getting device location'")).firstMatch
         XCTAssertTrue(waiting.waitForNonExistence(timeout: 8))
         capture("starting-point-location-result")
-        app.buttons.matching(NSPredicate(format: "label == 'Drop a pin on map'")).allElementsBoundByIndex.first(where: { $0.isHittable })?.tap()
+        let choices = app.buttons.matching(NSPredicate(format: "label == %@", "Drop a pin on map"))
+        guard let action = choices.allElementsBoundByIndex.first(where: { $0.isHittable }) else {
+            return XCTFail("The map fallback must remain available")
+        }
+        action.tap()
         XCTAssertTrue(app.navigationBars["Drop a pin"].waitForExistence(timeout: 8))
         XCTAssertFalse(use.isEnabled)
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.56, dy: 0.48)).tap()
