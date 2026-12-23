@@ -1416,3 +1416,10 @@ struct TeleportUndoSetting: View {
         .accessibilityIdentifier("settings.teleportUndo")
     }
 }
+
+#if ELSEPIN_UI_TESTING && targetEnvironment(simulator)
+extension SettingsView {
+    // Mount the same destinations as the directory, excluding the tutorial action.
+    func auditDestination(_ item: SettingsDestination) -> some View { destination(for: item) }
+}
+#endif

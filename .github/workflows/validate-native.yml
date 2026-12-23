@@ -540,6 +540,10 @@ jobs:
           # test-without-building run always has a live destination.
           xcrun simctl boot "$VALIDATION_SIMULATOR" 2>/dev/null || true
           xcrun simctl bootstatus "$VALIDATION_SIMULATOR" -b
+          if [[ "$SIMULATOR_SUITE" == catalog ]]; then
+            # Preserve the independent UI journey results even on readback failure.
+            python3 scripts/simulator_readback.py .build/simulator-evidence/device-audit && touch .build/simulator-evidence/audit-passed || echo "::error::Simulator audit failed"
+          fi
           # Capture the magnifier during the hold, before the finger lifts.
           video=
           if [[ "$UI_FOCUS" == question-push ]]; then
@@ -564,6 +568,9 @@ jobs:
             -default-test-execution-time-allowance 600 -maximum-test-execution-time-allowance 900 \
             "${test_selection[@]}" "${signing[@]}" test-without-building \
             2>&1 | tee .build/simulator-evidence/ui-tests.log | xcbeautify
+      - name: Require both simulator readback and the screen catalog
+        if: matrix.suite == 'catalog'
+        run: test -e .build/simulator-evidence/audit-passed
       - name: Uninstall the locked app and check the fresh welcome screen
         if: inputs.ui_focus == 'phone-legal'
         shell: bash

@@ -584,7 +584,9 @@ private struct ValidationHost: View {
 
     var body: some View {
         Group {
-            if ValidationFixture.scenario == "reset-review" { NavigationStack { List { AppResetSection() } } }
+            if ValidationFixture.scenario == "home-core-location-audit" { ValidationLocationAudit() }
+            else if ValidationFixture.scenario == "home-screen-audit" { ValidationSettingsCatalog() }
+            else if ValidationFixture.scenario == "reset-review" { NavigationStack { List { AppResetSection() } } }
             else if ValidationFixture.scenario == "home-appearance-accessibility" { NavigationStack { AppearanceSettingsView() } }
             else if ValidationFixture.scenario == "widget-home-screen" {
                 RootView(incomingShortcut: $shortcut, incomingSessionDetails: $details)

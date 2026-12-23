@@ -1,0 +1,58 @@
+import sys
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import screen_audit as screens
+import simulator_readback as probe
+
+
+class AuditTests(unittest.TestCase):
+    def test_screen_selections_resolve_once(self):
+        methods = [case for group in screens.JOURNEYS for case in screens.selection(group)]
+        self.assertEqual(len(methods), len(set(methods)))
+        self.assertFalse(any("LargestText" in case for case in methods))
+
+    def test_only_known_source_sites_are_collected(self):
+        key, site = next(iter(screens.sites().items()))
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / key).touch()
+            (root / "unknown").touch()
+            self.assertEqual(screens.report(root)["mounted"], [site])
+
+    def test_implicit_or_invalid_simulator_rejected(self):
+        for target in ["booted", "", "all", "0" * 36]:
+            with self.assertRaises(ValueError):
+                probe.audit(target, Path("."))
+
+    def test_ordered_readback(self):
+        calls, events = [], []
+        with patch.object(probe, "simctl", side_effect=lambda *a, **kw: calls.append(a)), \
+             patch.object(probe, "wait_for", side_effect=lambda _, m, s: calls.append(m)):
+            probe.location("sim", Path("."), events)
+        self.assertEqual(calls[2:], ["set-0", ("location", "sim", "set", probe.POINTS[0]),
+                                    "received-0", "set-1", ("location", "sim", "set", probe.POINTS[1]),
+                                    "received-1", "stopped", ("location", "sim", "clear")])
+        self.assertEqual(len(events), 4)
+
+    def test_failure_still_clears_without_false_pass(self):
+        events = []
+        with patch.object(probe, "simctl") as command, \
+             patch.object(probe, "wait_for", side_effect=[None, TimeoutError()]):
+            with self.assertRaises(TimeoutError):
+                probe.location("sim", Path("."), events)
+        command.assert_called_with("location", "sim", "clear")
+        self.assertEqual(len(events), 1)
+
+    def test_missing_and_duplicate_screens_fail(self):
+        with TemporaryDirectory() as temp, patch.object(probe, "EXPECTED", {"a", "b"}):
+            root = Path(temp)
+            (root / "a.png").write_bytes(b"\x89PNG\r\n\x1a\n" + b"x" * 6000)
+            with self.assertRaisesRegex(RuntimeError, "Missing"):
+                probe.verify_catalog(root)
+            (root / "b.png").write_bytes((root / "a.png").read_bytes())
+            with self.assertRaisesRegex(RuntimeError, "Duplicate"):
+                probe.verify_catalog(root)
