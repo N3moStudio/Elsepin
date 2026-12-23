@@ -29,6 +29,33 @@ final class RouteDirectionsPolicyTests: XCTestCase {
         }
     }
 
+    func testAutomobileOnlyReplyToBikeRequestRequiresSeparateWalkingPath() async throws {
+        // The iOS 27.2 simulator returned a drive with only driving steps
+        // for the public New York and Irvine cycling samples.
+        let bike: Set<String> = ["bike"], walk: Set<String> = ["walk"], car: Set<String> = ["car"]
+        for mode in [TravelMode.cycle, .eBike] {
+            var calls: [RouteNetwork] = []
+            let source = try await RouteDirectionsPolicy.calculate(mode: mode, preferWalkingPaths: false,
+                isMissingPath: { ($0 as? Failure) == .missing }) { network, requested in
+                calls.append(network)
+                if network == .cycling {
+                    let options = RouteDirectionsPolicy.orderedBikeRoutes([car]) { reported in
+                        RouteDirectionsPolicy.cyclingSource(reported: reported, movingSteps: [car],
+                            cycling: bike, walking: walk, unspecified: bike.union(walk).union(car))
+                    }
+                    guard let ride = options.first else { throw Failure.missing }
+                    return ride.1
+                }
+                return requested
+            }
+            XCTAssertEqual(calls, [.cycling, .walking])
+            XCTAssertEqual(source, .walkingForCycling(fallback: true))
+            XCTAssertEqual(source.pathNetwork, .walking)
+            XCTAssertEqual(source.trayNote(mode: mode), "Walking path · \(mode.title) speed")
+            XCTAssertNotNil(source.cyclingWarning)
+        }
+    }
+
     func testOfflineAndCancellationDoNotRequestFallback() async {
         let failures: [Error] = [Failure.offline, URLError(.timedOut), CancellationError()]
         for failure in failures {
