@@ -34,6 +34,39 @@ final class DriveModeUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Plan a route"].waitForExistence(timeout: 10))
     }
 
+    func testStartingPointCanDropNewPinAndCancelWithoutChangingRoute() {
+        openDrive()
+        let start = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Start,' OR label BEGINSWITH 'Start\n'")).firstMatch
+        XCTAssertTrue(start.waitForExistence(timeout: 8))
+        start.tap()
+        let drop = app.buttons["placeSearch.dropPin"]
+        XCTAssertTrue(drop.waitForExistence(timeout: 8))
+        XCTAssertTrue(drop.isEnabled)
+        drop.tap()
+        let use = app.buttons["origin.usePin"]
+        XCTAssertTrue(use.waitForExistence(timeout: 8))
+        XCTAssertFalse(use.isEnabled)
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.48, dy: 0.46)).tap()
+        XCTAssertTrue(use.isEnabled)
+        capture("starting-point-fresh-pin")
+        app.navigationBars["Drop a pin"].buttons["Cancel"].tap()
+        XCTAssertTrue(drop.waitForExistence(timeout: 5))
+        app.buttons["Use device location"].firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["Device location"].waitForExistence(timeout: 6))
+        let waiting = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Getting device location'")).firstMatch
+        XCTAssertTrue(waiting.waitForNonExistence(timeout: 8))
+        capture("starting-point-location-result")
+        app.buttons.matching(NSPredicate(format: "label == 'Drop a pin on map'")).allElementsBoundByIndex.first(where: { $0.isHittable })?.tap()
+        XCTAssertTrue(app.navigationBars["Drop a pin"].waitForExistence(timeout: 8))
+        XCTAssertFalse(use.isEnabled)
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.56, dy: 0.48)).tap()
+        use.tap()
+        XCTAssertTrue(app.buttons["Recalculate route"].waitForExistence(timeout: 8))
+        app.buttons["Keep current path"].tap()
+        XCTAssertTrue(start.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["session.stop"].exists)
+    }
+
     private func chooseHeavyTraffic() -> XCUIElement {
         let control = app.descendants(matching: .any)["route.simulatedTraffic"].firstMatch
         for _ in 0..<6 {

@@ -4946,6 +4946,33 @@ final class ElsepinFlowUITests: XCTestCase {
         XCTAssertFalse(app.alerts["Stop spoofing?"].exists)
     }
 
+    func testPairingStaysOpenFromSettingsAndDoctor() {
+        launch("first-launch", large: false, narrow: false)
+        answerWelcomeQuestions(goal: "strictParents", priority: "ease")
+        openMapFromComparison()
+        app.tabBars.buttons["Settings"].tap()
+        revealLayoutElement(app.buttons["settings.connection"]).tap()
+        for fromDoctor in [false, true] {
+            if fromDoctor {
+                revealLayoutElement(app.buttons["connection.doctor"], towardTop: true).tap()
+                XCTAssertTrue(app.navigationBars["Connection Doctor"].waitForExistence(timeout: 8))
+            }
+            revealLayoutElement(app.buttons["connection.pairOnDevice"]).tap()
+            let bar = app.navigationBars["Pair on this iPhone"]
+            XCTAssertTrue(bar.waitForExistence(timeout: 6))
+            let start = app.buttons["Start pairing"].firstMatch
+            XCTAssertTrue(start.waitForExistence(timeout: 6))
+            XCTAssertFalse(bar.waitForNonExistence(timeout: 2))
+            XCUIDevice.shared.press(.home)
+            app.activate()
+            XCTAssertTrue(bar.waitForExistence(timeout: 8))
+            XCTAssertTrue(start.isHittable)
+            capture(fromDoctor ? "pair-from-doctor" : "pair-from-connection")
+            bar.buttons.firstMatch.tap()
+            XCTAssertTrue(app.navigationBars[fromDoctor ? "Connection Doctor" : "Connection"].waitForExistence(timeout: 6))
+        }
+    }
+
     func testFirstLaunchCanDeferSetupAndSaveASearchedPin() {
         exerciseFirstLaunchAndPinSearch(large: false)
     }
