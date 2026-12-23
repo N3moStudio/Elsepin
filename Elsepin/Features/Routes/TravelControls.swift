@@ -130,20 +130,24 @@ struct MovementSpeedControl: View {
     var body: some View {
         let usualSpeed = preferences.speedUnit.formatted(mph: session.usualSpeedMPH(for: mode))
         let manual = mode == .drive && session.activeRoute?.manualDriveMPH != nil
-        VStack(alignment: .leading, spacing: 8) {
-            TargetSpeedControl(mph: Binding(get: { session.speedMPH(for: mode) }, set: changeTarget), mode: mode)
-            if mode == .drive, let route = session.activeRoute, route.roadLimits?.zones.isEmpty == false {
-                Divider()
-                // Read the session on each request. A switch can read back its value
-                // before SwiftUI rebuilds this row during a live route update.
-                let routeID = route.id
-                DriveSpeedPicker(followsLimits: Binding(
-                    get: { session.activeRoute?.manualDriveMPH == nil },
-                    set: { follow in
-                        session.setManualDriveMPH(follow ? nil : session.speedMPH(for: .drive), routeID: routeID)
-                    }))
-                .disabled(!session.canEditRouteMovement || !session.routeActive)
+        // Keep the switch in a dedicated native row. In a shared form cell the
+        // expanded settings and speed controls can intercept its tap.
+        TargetSpeedControl(mph: Binding(get: { session.speedMPH(for: mode) }, set: changeTarget), mode: mode)
+            .tint(ElsepinTheme.accent)
+            .onDisappear {
+                if let editedRoute { session.finishRouteSpeedEdit(routeID: editedRoute) }
+                editedRoute = nil
             }
+        if mode == .drive, let route = session.activeRoute, route.roadLimits?.zones.isEmpty == false {
+            let routeID = route.id
+            DriveSpeedPicker(followsLimits: Binding(
+                get: { session.activeRoute?.manualDriveMPH == nil },
+                set: { follow in
+                    session.setManualDriveMPH(follow ? nil : session.speedMPH(for: .drive), routeID: routeID)
+                }))
+                .disabled(!session.canEditRouteMovement || !session.routeActive)
+        }
+        VStack(alignment: .leading, spacing: 8) {
             if mode == .drive, let trip = session.journey {
                 Text(driveSpeedDetail(at: trip.travelledMetres, manual: manual))
                     .font(.footnote).foregroundStyle(.secondary)
@@ -195,10 +199,6 @@ struct MovementSpeedControl: View {
             }
         }
         .tint(ElsepinTheme.accent)
-        .onDisappear {
-            if let editedRoute { session.finishRouteSpeedEdit(routeID: editedRoute) }
-            editedRoute = nil
-        }
     }
 }
 
