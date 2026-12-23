@@ -350,9 +350,8 @@ enum RouteBuilder {
         }
         guard let track = RouteTrack(points.map(RoutePoint.init)) else { throw MissingRoute() }
         let actualLegs = legs.compactMap { $0 }
-        guard let firstLeg = actualLegs.first else { throw MissingRoute() }
-        let source: RoutePathSource = actualLegs.allSatisfy({ $0.source == firstLeg.source }) ? firstLeg.source
-            : (sections.contains(where: { $0.mode == .drive }) ? .mixedModes : .mixedCyclingWalking)
+        guard !actualLegs.isEmpty else { throw MissingRoute() }
+        let source = RouteDirectionsPolicy.itinerarySource(actualLegs.map(\.source))
         if !sections.isEmpty { sections[sections.count - 1].endMetres = track.length }
         pathSpans[pathSpans.count - 1].endMetres = track.length
         let boundedStops = pauses.map { RouteStop(id: $0.id, name: $0.name, metres: min(track.length, $0.metres), waitSeconds: $0.waitSeconds) }

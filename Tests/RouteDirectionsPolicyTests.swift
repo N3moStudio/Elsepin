@@ -4,6 +4,45 @@ import XCTest
 final class RouteDirectionsPolicyTests: XCTestCase {
     enum Failure: Error, Equatable { case missing, offline }
 
+    func testWalkingAndBikeFallbackNeverClaimACyclingSegment() {
+        let walk = RoutePathSource.apple(.walking)
+        let fallback = RoutePathSource.walkingForCycling(fallback: true)
+        let preferred = RoutePathSource.walkingForCycling(fallback: false)
+        for legs in [[walk, fallback], [fallback, walk], [walk, preferred, fallback]] {
+            XCTAssertEqual(RouteDirectionsPolicy.itinerarySource(legs), fallback)
+        }
+        XCTAssertEqual(RouteDirectionsPolicy.itinerarySource([walk, preferred]), preferred)
+        XCTAssertEqual(RouteDirectionsPolicy.itinerarySource([walk, walk]), walk)
+        XCTAssertEqual(RouteDirectionsPolicy.itinerarySource([.apple(.cycling), fallback]), .mixedCyclingWalking)
+        XCTAssertEqual(RouteDirectionsPolicy.itinerarySource([fallback, .apple(.driving)]), .mixedModes)
+        XCTAssertEqual(RouteDirectionsPolicy.itinerarySource([.apple(.cycling), .apple(.cycling)]), .apple(.cycling))
+    }
+
+    func testLegNoteUsesThePathAndOnlyAppearsForAMismatch() {
+        let paths = [RoutePathSpan(startMetres: 0, endMetres: 100, source: .apple(.driving)),
+                     RoutePathSpan(startMetres: 100, endMetres: 300, source: .walkingForCycling(fallback: true)),
+                     RoutePathSpan(startMetres: 300, endMetres: 400, source: .apple(.cycling))]
+        func note(_ mode: TravelMode, _ start: Double, _ end: Double) -> String? {
+            RoutePathSpan.pathNote(in: paths, from: start, to: end, fallback: .mixedModes, mode: mode)
+        }
+        XCTAssertNil(note(.drive, 0, 100))
+        XCTAssertEqual(note(.cycle, 0, 100), "Driving route")
+        XCTAssertEqual(note(.eBike, 100, 300), "Walking path")
+        XCTAssertNil(note(.walk, 100, 300))
+        XCTAssertNil(note(.cycle, 300, 400))
+        XCTAssertEqual(note(.walk, 300, 400), "Cycling route")
+        XCTAssertEqual(note(.eBike, 100, 400), "Cycling and walking paths")
+        XCTAssertEqual(note(.eBike, 50, 150), "Mixed paths")
+        XCTAssertNil(note(.eBike, 100, 100))
+        XCTAssertNil(note(.eBike, .nan, 100))
+        XCTAssertNil(note(.eBike, 120, 100))
+        for source in [RoutePathSource.gpx, .drawn, .mixedModes] {
+            XCTAssertNil(RoutePathSpan.pathNote(in: [], from: 0, to: 100, fallback: source, mode: .drive))
+        }
+        XCTAssertEqual(RoutePathSpan.pathNote(in: [], from: 0, to: 100, fallback: .apple(.walking),
+                                             mode: .cycle), "Walking path")
+    }
+
     func testCyclingSuccessDoesNotRequestWalking() async throws {
         var calls: [RouteNetwork] = []
         let source = try await RouteDirectionsPolicy.calculate(mode: .eBike, preferWalkingPaths: false,

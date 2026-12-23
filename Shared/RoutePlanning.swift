@@ -177,6 +177,18 @@ struct RoutePathSpan: Codable, Equatable {
         return abs(cursor - length) <= 0.05
     }
 
+    /// Only add a caption when the movement label alone would be misleading.
+    static func pathNote(in spans: [Self], from start: Double, to end: Double,
+                         fallback: RoutePathSource, mode: TravelMode) -> String? {
+        guard start.isFinite, end.isFinite, start >= 0, end > start else { return nil }
+        let sources = spans.filter { $0.startMetres < end && $0.endMetres > start }.map(\.source)
+        let path = sources.isEmpty ? fallback : RouteDirectionsPolicy.itinerarySource(sources)
+        if path == .mixedCyclingWalking { return "Cycling and walking paths" }
+        if path == .mixedModes { return sources.isEmpty ? nil : "Mixed paths" }
+        guard let network = path.pathNetwork, network != mode.routeNetwork else { return nil }
+        return network == .walking ? "Walking path" : network.title
+    }
+
     static func familyTitle(in spans: [Self], for range: ClosedRange<Double>, fallback: RoutePathSource) -> String {
         let families = spans.filter { $0.startMetres < range.upperBound && $0.endMetres > range.lowerBound }
             .map { $0.source.familyTitle }

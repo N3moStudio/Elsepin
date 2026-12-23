@@ -43,6 +43,21 @@ enum RouteDirectionsPolicy {
         return bike + mixed
     }
 
+    /// Summarize the paths actually returned, independent of the selected speeds.
+    /// A walk followed by a bicycle on a walking fallback contains no bike path.
+    static func itinerarySource(_ paths: [RoutePathSource]) -> RoutePathSource {
+        guard let first = paths.first else { return .mixedModes }
+        if paths.allSatisfy({ $0 == first }) { return first }
+        if paths.allSatisfy({ $0.pathNetwork == .walking }) {
+            return .walkingForCycling(fallback: paths.contains(.walkingForCycling(fallback: true)))
+        }
+        if paths.allSatisfy({ $0.pathNetwork == .walking || $0.pathNetwork == .cycling ||
+                             $0 == .mixedCyclingWalking }) {
+            return .mixedCyclingWalking
+        }
+        return .mixedModes
+    }
+
     /// A speed edit changes playback, never the street network used for nearby stops.
     /// The point at a mode change belongs to the outgoing leg.
     static func detourNetwork(at metres: Double, source: RoutePathSource,

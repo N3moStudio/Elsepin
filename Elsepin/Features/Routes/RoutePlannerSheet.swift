@@ -582,6 +582,19 @@ struct RoutePlannerSheet: View {
 
     private func timelineLeg(to place: TimelinePlace, previousMetres: Double?) -> some View {
         let choices = timelineLegChoices(to: place, previousMetres: previousMetres)
+        let pathNote: String? = {
+            guard choices.count == 1, let choice = choices.first, let route,
+                  let start = previousMetres, let end = place.metres else { return nil }
+            return RoutePathSpan.pathNote(in: route.pathSpans, from: start, to: end,
+                                          fallback: route.source, mode: choice.mode)
+        }()
+        let movement: String
+        if choices.count == 1, let choice = choices.first {
+            movement = "\(choice.mode.title) · \(preferences.speedUnit.formatted(mph: choice.speedMPH))"
+        } else {
+            movement = "Mixed travel · \(choices.count) sections"
+        }
+        let spokenValue = pathNote.map { "\(movement), \($0)" } ?? movement
         return HStack(spacing: 12) {
             Rectangle().fill(ElsepinTheme.accent.opacity(0.3)).frame(width: 2).frame(width: 28)
             Button {
@@ -593,21 +606,23 @@ struct RoutePlannerSheet: View {
                 }
             } label: {
                 HStack(spacing: 8) {
-                VStack(alignment: .leading, spacing: 4) {
-                    if choices.count > 1 {
-                        Label("Mixed travel · \(choices.count) sections", systemImage: "point.topleft.down.to.point.bottomright.curvepath")
-                            .font(.subheadline).foregroundStyle(.secondary)
-                    } else if let choice = choices.first {
-                        Label("\(choice.mode.title) · \(preferences.speedUnit.formatted(mph: choice.speedMPH))", systemImage: choice.mode.icon)
-                            .font(.subheadline).foregroundStyle(.secondary)
+                    Label {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(movement)
+                            if let pathNote { Text(pathNote).font(.caption) }
+                        }
+                    } icon: {
+                        Image(systemName: choices.count == 1 ? choices[0].mode.icon :
+                              "point.topleft.down.to.point.bottomright.curvepath")
                     }
-                }
-                Spacer(minLength: 0)
-                Text(readiness.offersDirections ? "Mode & speed" : "Edit speed").font(.caption.weight(.medium)).foregroundStyle(ElsepinTheme.accent)
-                Image(systemName: "chevron.right").font(.caption2).foregroundStyle(.tertiary)
+                    .font(.subheadline).foregroundStyle(.secondary)
+                    Spacer(minLength: 0)
+                    Text(readiness.offersDirections ? "Mode & speed" : "Edit speed").font(.caption.weight(.medium)).foregroundStyle(ElsepinTheme.accent)
+                    Image(systemName: "chevron.right").font(.caption2).foregroundStyle(.tertiary)
                 }.frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
             }.disabled(!hasJourney && route == nil && !readiness.offersDirections)
                 .accessibilityLabel("Movement to \(place.name)")
+                .accessibilityValue(spokenValue)
                 .accessibilityHint(hasJourney ? "Hold the current location before editing this leg" : "Change only this leg's mode and speed")
         }
         .fixedSize(horizontal: false, vertical: true)
