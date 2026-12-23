@@ -39,6 +39,45 @@ struct RootView: View {
     }
 
     var body: some View {
+        tabsWithActivityHandoff
+        .onChange(of: incomingSessionDetails) { _, _ in openShortcutIfAllowed() }
+        .onChange(of: incomingShortcut) { _, _ in openShortcutIfAllowed() }
+        .onChange(of: privacy.canOpenContent) { _, _ in openShortcutIfAllowed() }
+        .loggedAlert("Session needs attention", isPresented: Binding(
+            get: { session.lastError != nil },
+            // Alert actions already clear the error. Don't publish a second
+            // nil while SwiftUI reconciles the native alert's dismissal.
+            set: { if !$0, session.lastError != nil { session.lastError = nil } }
+        )) {
+            Button("Connection details") {
+                session.lastError = nil
+                incomingSessionDetails = true
+            }
+            Button("OK", role: .cancel) { session.lastError = nil }
+        } message: { Text(session.lastError ?? "") }
+        .overlay(alignment: .center) { noticeOverlay }
+        .task(id: noticeID) { await dismissNoticeAfterDelay() }
+    }
+
+    private var tabsWithActivityHandoff: some View {
+        tabsWithPresenters
+        .onContinueUserActivity(NSUserActivityTypeLiveActivity) { activity in
+            receiveLiveActivity(activity)
+        }
+        #if ELSEPIN_UI_TESTING && targetEnvironment(simulator)
+        .overlay {
+            if ValidationFixture.enabled && ProcessInfo.processInfo.arguments.contains("--activity-handoff-fixture") {
+                Button("Simulate activity tap") {
+                    receiveLiveActivity(NSUserActivity(activityType: NSUserActivityTypeLiveActivity))
+                }
+                .buttonStyle(.borderedProminent)
+                .accessibilityIdentifier("validation.activityTap")
+            }
+        }
+        #endif
+    }
+
+    private var tabsWithPresenters: some View {
         presentedTabs
         .modifier(SessionSafetyPresenter(canPresent: !planner.isPresented && !showSessionDetails && !gpxImport.isPresented && !reviewingShare && !reviewingReminder))
         .modifier(RouteReminderPresenter(library: tripLibrary, reviewing: $reviewingReminder, canPresent: !planner.isPresented && !planner.isDrawing && !showSessionDetails && !gpxImport.isPresented && tour == nil && !reviewingShare) { trip in
@@ -86,35 +125,6 @@ struct RootView: View {
         .onChange(of: reset.isResetting) { _, resetting in if resetting { gpxImport.cancel(); pendingGPX = nil } }
         .onChange(of: reviewingReminder) { _, active in if !active { openShortcutIfAllowed() } }
         .onChange(of: reviewingShare) { _, active in if !active { openShortcutIfAllowed() } }
-        .onContinueUserActivity(NSUserActivityTypeLiveActivity, perform: receiveLiveActivity)
-        #if ELSEPIN_UI_TESTING && targetEnvironment(simulator)
-        .overlay {
-            if ValidationFixture.enabled && ProcessInfo.processInfo.arguments.contains("--activity-handoff-fixture") {
-                Button("Simulate activity tap") {
-                    receiveLiveActivity(NSUserActivity(activityType: NSUserActivityTypeLiveActivity))
-                }
-                .buttonStyle(.borderedProminent)
-                .accessibilityIdentifier("validation.activityTap")
-            }
-        }
-        #endif
-        .onChange(of: incomingSessionDetails) { _, _ in openShortcutIfAllowed() }
-        .onChange(of: incomingShortcut) { _, _ in openShortcutIfAllowed() }
-        .onChange(of: privacy.canOpenContent) { _, _ in openShortcutIfAllowed() }
-        .loggedAlert("Session needs attention", isPresented: Binding(
-            get: { session.lastError != nil },
-            // Alert actions already clear the error. Don't publish a second
-            // nil while SwiftUI reconciles the native alert's dismissal.
-            set: { if !$0, session.lastError != nil { session.lastError = nil } }
-        )) {
-            Button("Connection details") {
-                session.lastError = nil
-                incomingSessionDetails = true
-            }
-            Button("OK", role: .cancel) { session.lastError = nil }
-        } message: { Text(session.lastError ?? "") }
-        .overlay(alignment: .center) { noticeOverlay }
-        .task(id: noticeID) { await dismissNoticeAfterDelay() }
     }
 
     private var navigationTabs: some View {
