@@ -69,6 +69,22 @@ jobs:
           go mod verify
           go run -mod=readonly -ldflags="-buildid=$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" .
           echo "Passed 48 probes and two-stage exchanges across four synthetic clients, then verified rejection and recovery after replacing each profile. Physical iPhone pairing and VPN activation still need hardware." >> "$GITHUB_STEP_SUMMARY"
+  windows-companion:
+    name: Windows helper and local profile storage
+    if: inputs.ui_focus == 'transport' || inputs.ui_focus == 'all'
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: Companion
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install -r Companion/requirements.txt
+      - name: Exercise Windows account protection with disposable test data
+        run: python -m unittest discover -s Companion -p "test_*.py" -v
   python-tests:
     runs-on: ubuntu-latest
     steps:
