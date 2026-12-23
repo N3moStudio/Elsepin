@@ -4048,6 +4048,10 @@ final class ElsepinFlowUITests: XCTestCase {
         let pauseMovement = held.dropFirst(paused.count).map { pausedPoint.distance(to: $0) }.max() ?? 0
         let firstResumed = try XCTUnwrap(resumed.dropFirst(held.count).first { heldPoint.distance(to: $0) > 0.01 })
         let resumeStep = heldPoint.distance(to: firstResumed)
+        // Retain aggregate timing even when the runner cannot upload its bundle.
+        let longestWrite = steady.map { $0.confirmedAt - $0.startedAt }.max() ?? 0
+        let gaps = zip(steady, steady.dropFirst()).map { earlier, later in later.confirmedAt - earlier.confirmedAt }
+        print("PLAYBACK_CHECK mph=\(measuredMPH) writes=\(steady.count) longestWrite=\(longestWrite) maxGap=\(gaps.max() ?? 0) pausedMetres=\(pauseMovement) resumeMetres=\(resumeStep)")
         let report = XCTAttachment(string: """
             Pace from adapter-confirmed coordinates and monotonic timestamps: \(measuredMPH) mph
             Distance: \(metres) m. Steady observation time: \(elapsed) s. Confirmed writes: \(steady.count).

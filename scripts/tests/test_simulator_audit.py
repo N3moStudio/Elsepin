@@ -23,6 +23,21 @@ class AuditTests(unittest.TestCase):
         self.assertEqual(len(methods), len(set(methods)))
         self.assertFalse(any("LargestText" in case for case in methods))
 
+    def test_compiled_out_selection_and_final_failure_are_reported(self):
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "selected-tests.txt").write_text("DoctorUITests/testPair\n")
+            log = root / "ui-tests.log"
+            case = "Test Case '-[ElsepinValidationUITests.DoctorUITests testPair]' "
+            log.write_text(case + "started (Iteration 1 of 2).\n")
+            with self.assertRaisesRegex(ValueError, "No XCTest result"):
+                screens.check_results(root)
+            log.write_text(case + "failed (3 seconds).\n")
+            with self.assertRaisesRegex(ValueError, "Last attempt failed"):
+                screens.check_results(root)
+            log.write_text(log.read_text() + case + "passed (3 seconds).\n")
+            screens.check_results(root)
+
     def test_only_known_source_sites_are_collected(self):
         key, site = next(iter(screens.sites().items()))
         with TemporaryDirectory() as temp:

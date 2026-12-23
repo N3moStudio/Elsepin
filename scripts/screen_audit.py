@@ -140,13 +140,37 @@ def report(directory):
             "unobserved": sorted(known[key] for key in known.keys() - seen)}
 
 
+def check_results(directory):
+    """Xcode silently ignores -only-testing selectors absent from a compiled bundle."""
+    selected = set((directory / "selected-tests.txt").read_text().splitlines())
+    if not selected or "" in selected:
+        raise ValueError("Empty selection")
+    log = (directory / "ui-tests.log").read_text(errors="replace")
+    outcomes = {}
+    for suite, name, result in re.findall(
+        r"Test Case '-\[(?:\w+\.)?(\w+UITests) (test\w+)\]' (passed|skipped|failed)\b", log
+    ):
+        outcomes[f"{suite}/{name}"] = result
+    missing = sorted(selected - outcomes.keys())
+    if missing:
+        raise ValueError(f"No XCTest result for {missing}")
+    for name in sorted(selected):
+        if outcomes[name] == "skipped":
+            print(f"::warning::XCTest skipped {name}")
+        elif outcomes[name] != "passed":
+            raise ValueError(f"Last attempt failed for {name}")
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     action = parser.add_mutually_exclusive_group(required=True)
     action.add_argument("--suite", choices=JOURNEYS)
     action.add_argument("--appearances", type=Path)
+    action.add_argument("--check-results", type=Path)
     args = parser.parse_args()
-    if args.suite:
+    if args.check_results:
+        check_results(args.check_results)
+    elif args.suite:
         print(*selection(args.suite), sep="\n")
     else:
         print(json.dumps(report(args.appearances), indent=2))

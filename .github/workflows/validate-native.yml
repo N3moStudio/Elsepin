@@ -163,7 +163,7 @@ jobs:
       matrix:
         suite: ${{ fromJSON((!inputs.ui_focus || inputs.ui_focus == 'all') && '["flows","other"]' || inputs.ui_focus == 'screen-audit' && '["setup","map","library","planner","drive","sharing","widgets"]' || inputs.ui_focus == 'device-audit' && '["catalog"]' || inputs.ui_focus == 'route-audit' && '["sheets"]' || inputs.ui_focus == 'session-safety' && '["onboarding","tour","session"]' || '["focused"]') }}
     env:
-      ELSEPIN_VALIDATE_TUNNEL_CONTROLS: ${{ inputs.ui_focus == 'phone-connections' && '1' || '0' }}
+      ELSEPIN_VALIDATE_TUNNEL_CONTROLS: ${{ (inputs.ui_focus == 'phone-connections' || contains(inputs.ui_test, 'ElsepinFlowUITests/testDirectWiFiFixture') || contains(inputs.ui_test, 'ElsepinFlowUITests/testBuiltInVPN') || contains(inputs.ui_test, 'ElsepinFlowUITests/testBuiltInTunnel')) && '1' || '0' }}
       VALIDATE_HOME_WIDGET: ${{ matrix.suite == 'other' || inputs.ui_focus == 'screen-audit' || inputs.ui_focus == 'device-audit' || inputs.ui_focus == 'recovery-130' || inputs.ui_focus == 'phone-polish' || inputs.ui_focus == 'phone-regression-127' || inputs.ui_focus == 'widgets' || startsWith(inputs.ui_test, 'MapShareUITests/') || startsWith(inputs.ui_test, 'LockWidgetUITests/') || startsWith(inputs.ui_test, 'MyWidgetUITests/') || (inputs.ui_test == 'ElsepinFlowUITests/testWidgetFromHomeScreenGallery' || inputs.ui_test == 'ElsepinFlowUITests/testMyWidgetFromHomeScreenGallery') }}
       VALIDATE_WIREGUARD_PROFILE: ${{ matrix.suite == 'onboarding' || matrix.suite == 'flows' || inputs.ui_focus == 'wireguard' || contains(inputs.ui_test, 'ElsepinFlowUITests/testWireGuardProfileExport') }}
     # Budget grouped recovery checks for cold boot and export. Each XCTest
@@ -310,6 +310,7 @@ jobs:
               [[ "$UI_TEST" =~ ^[A-Za-z0-9_/]+(,[A-Za-z0-9_/]+)*$ ]] || exit 1
               IFS=, read -ra selected_tests <<< "$UI_TEST"
             fi
+            printf '%s\n' "${selected_tests[@]}" > .build/simulator-evidence/selected-tests.txt
             for test_path in "${selected_tests[@]}"; do
               if [[ ! "$test_path" =~ ^((Elsepin(Flow|Backup|Import)|Session(Safety|MapEvidence)|LockWidget|MyWidget|MapShare|DriveMode|Doctor|PlannerPolish|Schedule)UITests)/(test[A-Za-z0-9_]+)$ ]]; then
                 echo "Choose an Elsepin UI test as Class/testMethod"; exit 1
@@ -598,6 +599,9 @@ jobs:
             [[ -z "$video" && -z "${observer_pid:-}" ]] || exit 1
             python3 scripts/validation_startup.py || exit 1
             run_simulator_journeys || exit 1
+          fi
+          if [[ -s .build/simulator-evidence/selected-tests.txt ]]; then
+            python3 scripts/screen_audit.py --check-results .build/simulator-evidence
           fi
       - name: Require successful simulator audit
         if: matrix.suite == 'catalog' || matrix.suite == 'sheets'
