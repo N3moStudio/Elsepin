@@ -681,21 +681,29 @@ struct ValidationCyclingHarness: View {
             case .apple(.cycling), .mixedCyclingWalking:
                 return "\(name) ride \(route.source.title) · \(routes.count) options"
             case .walkingForCycling(fallback: true):
-                // Compare a fallback with the minimal request in Apple's example.
-                let request = MKDirections.Request()
-                request.transportType = .cycling
-                request.source = RouteBuilder.directionsItem(origin)
-                request.destination = RouteBuilder.directionsItem(destination)
-                do {
-                    let reply = try await RouteDirectionsRequest(request).calculate()
-                    let modes = reply.routes.map { route in
-                        let steps = Set(route.steps.filter { $0.distance > 0 }.map { $0.transportType.rawValue })
-                        return "\(route.transportType.rawValue) steps \(steps.sorted())"
-                    }.joined(separator: ",")
-                    return "\(name) walking · basic transport \(modes) · requested \(request.transportType.rawValue)"
-                } catch {
-                    return "\(name) walking · basic error \((error as NSError).code)"
+                // Only run these comparisons on the two fixed public pairs.
+                // No probe can replace the production result or satisfy "ride".
+                var observations = [name + " walking"]
+                for variant in ["basic", "depart", "any"] {
+                    try Task.checkCancellation()
+                    let request = MKDirections.Request()
+                    request.transportType = variant == "any" ? .any : .cycling
+                    request.source = RouteBuilder.directionsItem(origin)
+                    request.destination = RouteBuilder.directionsItem(destination)
+                    if variant == "depart" { request.departureDate = Date() }
+                    request.requestsAlternateRoutes = variant == "any"
+                    do {
+                        let reply = try await RouteDirectionsRequest(request).calculate(seconds: 6)
+                        let modes = reply.routes.map { route in
+                            let steps = Set(route.steps.filter { $0.distance > 0 }.map { $0.transportType.rawValue })
+                            return "\(route.transportType.rawValue) steps \(steps.sorted())"
+                        }.joined(separator: ",")
+                        observations.append("\(variant) \(request.transportType.rawValue)→\(modes)")
+                    } catch {
+                        observations.append("\(variant) error \((error as NSError).code)")
+                    }
                 }
+                return observations.joined(separator: " · ")
             default: return name + " unexpected source"
             }
         } catch {
