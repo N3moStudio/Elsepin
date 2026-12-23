@@ -90,6 +90,11 @@ final class BackgroundKeepAlive: NSObject, CLLocationManagerDelegate {
 
     func requestPreciseFix() {
         guard acceptDeviceFixes else { return }
+        // A newly opened planner may have missed the manager's last callback.
+        // Apply the same provenance, age and post-clear checks to cached readings.
+        if let cached = manager.location, let fix = usableFix(cached) {
+            onDeviceLocation?(fix)
+        }
         precisionTask?.cancel()
         precisionTask = Task { @MainActor [weak self] in
             do { try await Task.sleep(nanoseconds: 15_000_000_000) } catch { return }
@@ -105,15 +110,19 @@ final class BackgroundKeepAlive: NSObject, CLLocationManagerDelegate {
         if acceptDeviceFixes, let sample = locations.last, CLLocationCoordinate2DIsValid(sample.coordinate) {
             onPostClearSample?(sample)
         }
-        guard acceptDeviceFixes, let fix = locations.last,
+        guard let fix = locations.reversed().compactMap({ usableFix($0) }).first else { return }
+        onDeviceLocation?(fix)
+        if precisionTask != nil, fix.horizontalAccuracy <= 50 { cancelPreciseFix() }
+    }
+
+    private func usableFix(_ fix: CLLocation) -> CLLocation? {
+        guard acceptDeviceFixes,
               fix.timestamp >= minimumDeviceFixDate,
               Date().timeIntervalSince(fix.timestamp) >= 0, Date().timeIntervalSince(fix.timestamp) < 30,
               fix.horizontalAccuracy.isFinite, fix.horizontalAccuracy >= 0,
               CLLocationCoordinate2DIsValid(fix.coordinate),
               fix.sourceInformation?.isSimulatedBySoftware == false,
-              fix.sourceInformation?.isProducedByAccessory == false else { return }
-        onDeviceLocation?(fix)
-        // Finish the bounded precise request as soon as a useful fix arrives.
-        if precisionTask != nil, fix.horizontalAccuracy <= 50 { cancelPreciseFix() }
+              fix.sourceInformation?.isProducedByAccessory == false else { return nil }
+        return fix
     }
 }

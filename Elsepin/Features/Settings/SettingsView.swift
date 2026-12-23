@@ -529,6 +529,7 @@ struct SettingsHelp: View {
 }
 
 struct ConnectionSettingsView: View {
+    @State private var showPairOnDevice = false
     @EnvironmentObject private var pairing: PairingStore
     @EnvironmentObject private var session: SpoofSession
     @EnvironmentObject private var preferences: SessionPreferences
@@ -537,7 +538,7 @@ struct ConnectionSettingsView: View {
     var body: some View {
         List {
             SessionSettingsSections(category: .connection)
-            ConnectionPairingSection()
+            ConnectionPairingSection(showPairOnDevice: $showPairOnDevice)
             Section {
                 Button { showSetupChecklist = true } label: {
                     SettingsRowLabel("Review setup checklist", systemImage: "checklist")
@@ -566,6 +567,7 @@ struct ConnectionSettingsView: View {
             }.elsepinSettingsRows()
         }
         .elsepinSettingsScreen().loggedNavigationTitle("Connection").navigationBarTitleDisplayMode(.inline)
+        .navigationDestination(isPresented: $showPairOnDevice) { PairOnDeviceView() }
         .sheet(isPresented: $showSetupChecklist) {
             SetupFlowView(initialStep: SetupGate.initialStep(hasPairingFile: pairing.hasPairingFile), isReview: true, onFinished: {
                 SetupGate.markComplete(); showSetupChecklist = false
@@ -578,7 +580,7 @@ struct ConnectionPairingSection: View {
     @EnvironmentObject private var pairing: PairingStore
     @EnvironmentObject private var session: SpoofSession
     @State private var showImporter = false
-    @State private var showPairOnDevice = false
+    @Binding var showPairOnDevice: Bool
     @State private var confirmRemovePairing = false
     @State private var pairingError: String?
     private var pairingChangeBlocked: Bool { session.hasSession || session.isBusy }
@@ -649,10 +651,6 @@ struct ConnectionPairingSection: View {
                 catch { pairingError = error.localizedDescription }
             }
         } message: { Text("You’ll need to pair this iPhone again before sending another location. Saved places and routes stay here.") }
-        .sheet(isPresented: $showPairOnDevice) { PairOnDeviceView().environmentObject(pairing) }
-        .onChange(of: pairingChangeBlocked) { _, blocked in
-            if blocked { showPairOnDevice = false }
-        }
     }
 
     private var pairOnDevice: some View {

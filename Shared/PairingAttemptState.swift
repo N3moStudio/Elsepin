@@ -42,6 +42,13 @@ struct PairingAttemptState {
         (code == 103 && subCode == 6) || message == "RemotePairing(SrpAuthFailed)"
     }
 
+    // One shared retry budget. A disconnect before a code exists cannot
+    // install a pairing or reuse the previous connection.
+    mutating func queueRetryBeforeCode(connected: Bool, hasCode: Bool) -> Bool {
+        guard connected, !hasCode else { return false }
+        return queueSRPRetry()
+    }
+
     mutating func queueSRPRetry() -> Bool {
         guard acceptsCallbacks, allowsSRPRetry else { return false }
         queuedSRPRetry = true

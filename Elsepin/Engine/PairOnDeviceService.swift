@@ -243,7 +243,16 @@ final class PairOnDeviceService: ObservableObject {
 
     private func handleNativeFailure(_ message: String, srpAuthenticationFailed: Bool, box: PairCallbackBox) {
         guard callbackBox === box, box.state.acceptsCallbacks else { return }
-        if srpAuthenticationFailed, case .awaitingPIN = phase, box.state.queueSRPRetry() {
+        let lostBeforeCode = !srpAuthenticationFailed && box.state.queueRetryBeforeCode(
+            connected: phase == .deviceConnected, hasCode: pin != nil)
+        let retryCode: Bool
+        if srpAuthenticationFailed, case .awaitingPIN = phase {
+            retryCode = box.state.queueSRPRetry()
+        } else { retryCode = false }
+        if lostBeforeCode || retryCode {
+            if lostBeforeCode {
+                DeveloperLogStore.shared.record("pairing_disconnected_before_code")
+            }
             phase = .stopping
             pin = nil
             debugPort = nil
@@ -274,6 +283,10 @@ final class PairOnDeviceService: ObservableObject {
         teardown()
         phase = .idle
         start(pairingStore: store, preferences: preferences, allowsSRPRetry: false)
+        if isBusy {
+            Self.postPlainNotification(title: "Pairing restarted",
+                body: "Dismiss the error and tap Pair with Elsepin again in Developer Mode.")
+        }
     }
 
     fileprivate func handleFailure(_ message: String) {

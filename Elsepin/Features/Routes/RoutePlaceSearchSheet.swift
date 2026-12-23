@@ -44,6 +44,8 @@ struct RoutePlaceSearchSheet: View {
     @State private var selectedPlace: PlaceSearchResult?
     @State private var pendingAction: (PlaceAction, PlaceSearchResult)?
     @State private var showDeviceLocation = false
+    @State private var showMapPin = false
+    @State private var switchToMapPin = false
     @State private var pendingDeviceOrigin: RoutePlace?
     @State private var searchResults: [PlaceSearchResult]?
     @State private var searchArea: MKCoordinateRegion?
@@ -82,6 +84,7 @@ struct RoutePlaceSearchSheet: View {
                     Section("Use a location") {
                         if allowsDeviceOrigin {
                             Button {
+                                searchFocused = false
                                 showDeviceLocation = true
                             } label: { Label("Use device location", systemImage: "location.fill") }
                         }
@@ -89,12 +92,15 @@ struct RoutePlaceSearchSheet: View {
                             Button { choose(current) } label: { Label(current.name, systemImage: "location") }
                         }
                         Button {
-                            guard session.pinIsPreview, let pin = session.pin else { return }
-                            choose(RoutePlace(name: session.suggestedFavoriteName(for: pin), coordinate: pin))
-                        } label: {
-                            Label("Currently dropped pin", systemImage: "mappin")
+                            searchFocused = false
+                            showMapPin = true
+                        } label: { Label("Drop a pin on map", systemImage: "mappin.and.ellipse") }
+                        .accessibilityIdentifier("placeSearch.dropPin")
+                        if session.pinIsPreview, let pin = session.pin {
+                            Button {
+                                choose(RoutePlace(name: session.suggestedFavoriteName(for: pin), coordinate: pin))
+                            } label: { Label("Use current pin", systemImage: "mappin") }
                         }
-                        .disabled(!session.pinIsPreview || session.pin == nil)
                     }
                     if !session.recents.isEmpty {
                         Section("Recent pins") {
@@ -237,10 +243,22 @@ struct RoutePlaceSearchSheet: View {
                 Text(NameLimit.route.blockingFeedback(tripName, replacing: selectedTrip?.name) ?? NameLimit.route.countHint(tripName) ?? "Saves to your Library.")
             }
             .sheet(isPresented: $showDeviceLocation, onDismiss: {
-                if let place = pendingDeviceOrigin { pendingDeviceOrigin = nil; choose(place) }
+                if switchToMapPin {
+                    switchToMapPin = false
+                    showMapPin = true
+                } else { finishOriginChoice() }
             }) {
-                DeviceOriginSheet { place in pendingDeviceOrigin = place; showDeviceLocation = false }
+                DeviceOriginSheet(onDropPin: {
+                    switchToMapPin = true
+                    showDeviceLocation = false
+                }) { place in pendingDeviceOrigin = place; showDeviceLocation = false }
                     .presentationDetents([.medium, .large])
+            }
+            .sheet(isPresented: $showMapPin, onDismiss: finishOriginChoice) {
+                RouteOriginPinPicker(region: nearbySearchRegion, center: session.defaultRouteOrigin?.coordinate ?? session.pin) { place in
+                    pendingDeviceOrigin = place
+                    showMapPin = false
+                }
             }
             .dynamicTypeSize(typeSize)
             .environment(\.interfaceScale, scale)
@@ -417,6 +435,12 @@ struct RoutePlaceSearchSheet: View {
     private func selectSuggestion(_ suggestion: PlaceSearchSuggestion) {
         guard resolvingSuggestion != suggestion.id else { return }
         resolve(suggestion: suggestion, makeRequest: suggestion.makeRequest)
+    }
+
+    private func finishOriginChoice() {
+        guard let place = pendingDeviceOrigin else { return }
+        pendingDeviceOrigin = nil
+        choose(place)
     }
 
     private func choose(_ place: RoutePlace, address: String = "") {
@@ -664,11 +688,53 @@ struct PlaceSearchSuggestion: Identifiable {
     var id: ID { ID(label: label, occurrence: occurrence) }
 }
 
+private struct RouteOriginPinPicker: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var position: MapCameraPosition
+    @State private var pin: CLLocationCoordinate2D?
+    let onChoose: (RoutePlace) -> Void
+
+    init(region: MKCoordinateRegion?, center: CLLocationCoordinate2D?, onChoose: @escaping (RoutePlace) -> Void) {
+        let initial = region ?? center.map { MKCoordinateRegion(center: $0, latitudinalMeters: 1800, longitudinalMeters: 1800) }
+        _position = State(initialValue: initial.map { MapCameraPosition.region($0) } ?? .automatic)
+        self.onChoose = onChoose
+    }
+
+    var body: some View {
+        NavigationStack {
+            MapReader { proxy in
+                Map(position: $position, interactionModes: [.pan, .zoom]) {
+                    if let pin { Marker("Dropped pin", coordinate: pin).tint(ElsepinTheme.accent) }
+                }
+                .onTapGesture(coordinateSpace: .named("originMap")) { point in
+                    guard let coordinate = proxy.convert(point, from: .named("originMap")),
+                          CLLocationCoordinate2DIsValid(coordinate) else { return }
+                    pin = coordinate
+                }
+                .coordinateSpace(name: "originMap")
+                .accessibilityIdentifier("origin.map")
+            }
+            .loggedNavigationTitle("Drop a pin").navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+            .safeAreaInset(edge: .bottom) {
+                Button(pin == nil ? "Tap the map to drop a pin" : "Use this pin") {
+                    if let pin { onChoose(RoutePlace(name: "Dropped pin", coordinate: pin)) }
+                }
+                .buttonStyle(ElsepinActionStyle(compact: true)).disabled(pin == nil)
+                .accessibilityIdentifier("origin.usePin")
+                .padding(12).background { ElsepinSettingsCanvas() }
+            }
+        }
+    }
+}
+
 private struct DeviceOriginSheet: View {
     @EnvironmentObject private var session: SpoofSession
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
+    @State private var deadline = Date().addingTimeInterval(5)
     @State private var waitedForFix = false
+    let onDropPin: () -> Void
     let onChoose: (RoutePlace) -> Void
 
     var body: some View {
@@ -702,20 +768,34 @@ private struct DeviceOriginSheet: View {
                             Text("No earlier location is available. Search for your starting address.")
                                 .foregroundStyle(.secondary)
                         } else if waitedForFix {
-                            Text("No recent location. Check Elsepin’s location access in Settings, or search for an address.")
+                            Text("No recent location. Check location access in Settings or drop a pin.")
                                 .foregroundStyle(.secondary)
                         } else { ProgressView("Getting device location…") }
+                    }
+                }
+                Section {
+                    Button("Drop a pin on map", systemImage: "mappin.and.ellipse", action: onDropPin)
+                    if waitedForFix && !session.hasSession {
+                        Button("Try again") {
+                            waitedForFix = false
+                            deadline = Date().addingTimeInterval(5)
+                        }
                     }
                 }
             }
             .elsepinScreen().loggedNavigationTitle("Device location").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
-            .task(id: scenePhase) {
-                guard scenePhase == .active else { session.cancelDeviceLocationRefresh(); return }
-                waitedForFix = false
-                session.refreshDeviceLocation()
-                do { try await Task.sleep(nanoseconds: 15_000_000_000) } catch { return }
+            .task(id: deadline) {
+                guard !session.hasSession else { return }
+                if scenePhase == .active { session.refreshDeviceLocation() }
+                do { try await Task.sleep(for: .seconds(max(0, deadline.timeIntervalSinceNow))) }
+                catch { return }
+                guard !Task.isCancelled else { return }
                 waitedForFix = true
+                session.cancelDeviceLocationRefresh()
+            }
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .active && deadline > Date() { session.refreshDeviceLocation() }
             }
             .onDisappear { session.cancelDeviceLocationRefresh() }
         }

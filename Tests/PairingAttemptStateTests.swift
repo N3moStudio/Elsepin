@@ -2,6 +2,24 @@ import XCTest
 @testable import SessionPresentation
 
 final class PairingAttemptStateTests: XCTestCase {
+    func testLostConnectionCanRearmOnlyOnceBeforeCodeAndAfterCleanup() {
+        let revision = UUID()
+        var attempt = PairingAttemptState()
+        XCTAssertFalse(attempt.queueRetryBeforeCode(connected: false, hasCode: false))
+        XCTAssertFalse(attempt.queueRetryBeforeCode(connected: true, hasCode: true))
+        XCTAssertTrue(attempt.queueRetryBeforeCode(connected: true, hasCode: false))
+        XCTAssertFalse(attempt.acceptsCallbacks)
+        XCTAssertFalse(attempt.canRestartAfterCleanup(startingRevision: revision, currentRevision: revision))
+        attempt.finish()
+        XCTAssertTrue(attempt.canRestartAfterCleanup(startingRevision: revision, currentRevision: revision))
+        XCTAssertFalse(attempt.canRestartAfterCleanup(startingRevision: revision, currentRevision: UUID()))
+        var replacement = PairingAttemptState(allowsSRPRetry: false)
+        XCTAssertFalse(replacement.queueRetryBeforeCode(connected: true, hasCode: false))
+        var cancelled = PairingAttemptState()
+        _ = cancelled.cancel()
+        XCTAssertFalse(cancelled.queueRetryBeforeCode(connected: true, hasCode: false))
+    }
+
     func testPINNotificationExpiresFiveMinutesAfterPosting() {
         let start = ContinuousClock().now
         let notification = PairingPINNotification(startedAt: start)

@@ -1,13 +1,6 @@
 import SwiftUI
 
 struct PairOnDeviceView: View {
-    enum Mode {
-        /// Settings sheet — Close toolbar, dismiss on Done.
-        case sheet
-        /// First-run setup — no toolbar; calls `onFinished` after success.
-        case embedded
-    }
-
     @EnvironmentObject private var pairing: PairingStore
     @EnvironmentObject private var preferences: SessionPreferences
     @EnvironmentObject private var session: SpoofSession
@@ -16,35 +9,22 @@ struct PairOnDeviceView: View {
     @ScaledMetric(relativeTo: .largeTitle) private var codeSize: CGFloat = 44
     @StateObject private var host = PairOnDeviceService()
 
-    var mode: Mode = .sheet
-    var onFinished: (() -> Void)?
-
+    // Push from the stable parent, never present another sheet from a lazy list row.
     var body: some View {
-        Group {
-            if mode == .sheet {
-                NavigationStack {
-                    scrollContent
-                        .elsepinScreen().loggedNavigationTitle("Pair on this iPhone")
-                        .navigationBarTitleDisplayMode(.inline)
-                        .toolbar {
-                            ToolbarItem(placement: .cancellationAction) {
-                                Button("Close") {
-                                    host.resetToIdle()
-                                    dismiss()
-                                }
-                            }
-                        }
-                }
-            } else {
-                scrollContent
-            }
+        scrollContent
+        .elsepinScreen().loggedNavigationTitle("Pair on this iPhone")
+        .navigationBarTitleDisplayMode(.inline)
+        .interactiveDismissDisabled(host.isBusy)
+        .navigationBarBackButtonHidden(host.isBusy)
+        .onChange(of: session.hasSession) { _, active in
+            if active { host.resetToIdle() }
         }
         .onChange(of: host.phase) { _, phase in
             if case .succeeded = phase {
                 pairing.refresh()
             }
         }
-        .onDisappear { host.resetToIdle() }
+
     }
 
     private var scrollContent: some View {
@@ -55,7 +35,7 @@ struct PairOnDeviceView: View {
                     steps
                 }
             }
-            .padding(mode == .embedded ? 16 : 20)
+            .padding(20)
             .frame(maxWidth: 560)
             .frame(maxWidth: .infinity, alignment: .center)
         }
@@ -160,13 +140,9 @@ struct PairOnDeviceView: View {
             .disabled(session.hasSession || session.isBusy)
         case .succeeded:
             Button {
-                if let onFinished {
-                    onFinished()
-                } else {
-                    dismiss()
-                }
+                dismiss()
             } label: {
-                Text(mode == .embedded ? "Continue" : "Done")
+                Text("Done")
                     .frame(maxWidth: .infinity, minHeight: 52)
             }
             .buttonStyle(ElsepinActionStyle())

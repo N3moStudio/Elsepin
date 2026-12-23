@@ -3,6 +3,7 @@ import SwiftUI
 /// An explicit visit checks setup once. Active, interrupted and uncleared
 /// sessions show existing evidence and retain their own manual controls.
 struct ConnectionDoctorView: View {
+    @State private var showPairOnDevice = false
     @EnvironmentObject private var session: SpoofSession
     @EnvironmentObject private var pairing: PairingStore
     @Environment(\.scenePhase) private var scenePhase
@@ -73,7 +74,7 @@ struct ConnectionDoctorView: View {
             }.elsepinSettingsRows()
 
             if !pairing.hasPairingFile || connection.issue == .pairingRejected {
-                ConnectionPairingSection()
+                ConnectionPairingSection(showPairOnDevice: $showPairOnDevice)
             }
             Section {
                 NavigationLink { DevelopmentTunnelSettingsView() } label: {
@@ -85,6 +86,7 @@ struct ConnectionDoctorView: View {
             }.elsepinSettingsRows()
         }
         .elsepinSettingsScreen().loggedNavigationTitle("Connection Doctor").navigationBarTitleDisplayMode(.inline)
+        .navigationDestination(isPresented: $showPairOnDevice) { PairOnDeviceView() }
         .onAppear {
             visible = true
             installedExtensions = Self.extensionPoints
@@ -178,7 +180,7 @@ struct ConnectionDoctorView: View {
     }
 
     private func inspectIfReady() {
-        guard enabled, !inspected, connection.wifiAvailable != nil else { return }
+        guard !showPairOnDevice, enabled, !inspected, connection.wifiAvailable != nil else { return }
         inspected = true
         if evidence.canProbe { connection.startDoctorCheck(pairing: pairing, session: session) }
     }
