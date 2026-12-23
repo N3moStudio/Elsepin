@@ -50,7 +50,10 @@ final class DriveModeUITests: XCTestCase {
         XCTAssertTrue(use.waitForExistence(timeout: 8))
         XCTAssertFalse(use.isEnabled)
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.48, dy: 0.46)).tap()
-        XCTAssertTrue(use.isEnabled)
+        // A map tap waits for the double-tap recognizer. Require the actual
+        // selection to appear after one gesture, including on faster runtimes.
+        let selected = NSPredicate(format: "exists == true AND enabled == true AND label == 'Use this pin'")
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: selected, object: use)], timeout: 6), .completed)
         capture("starting-point-fresh-pin")
         app.navigationBars["Drop a pin"].buttons["Cancel"].tap()
         XCTAssertTrue(drop.waitForExistence(timeout: 5))
@@ -67,6 +70,7 @@ final class DriveModeUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Drop a pin"].waitForExistence(timeout: 8))
         XCTAssertFalse(use.isEnabled)
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.56, dy: 0.48)).tap()
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: selected, object: use)], timeout: 6), .completed)
         use.tap()
         let confirmation = app.alerts.firstMatch
         XCTAssertTrue(confirmation.waitForExistence(timeout: 10))

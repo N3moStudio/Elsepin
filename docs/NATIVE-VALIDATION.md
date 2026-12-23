@@ -1,24 +1,33 @@
 # Native validation without IPA packaging
 
-`Validate Elsepin (no IPA)` is separate from `Build Elsepin IPA`. It runs Swift
-regressions, resource checks, a Release build of the production app and extension,
-and focused XCUITests. It uploads logs, xcresult evidence and screenshots only.
-It does not archive, package, sign for distribution, publish a release or deploy.
-Changes on `codex/pins-search-69` to the scoped source/workflow paths trigger it;
-manual dispatch is available on that branch. Its default `all` focus runs both jobs.
-The `search` focus reruns the four search cases; `home` runs the solid/glass idle
-tray cases; `pins` runs the live zoom/rotation visibility case; `routes` runs the
-three Usual speeds/saved-itinerary cases. The `backups` focus exercises settings
-file export, selective import, cancellation, relaunch persistence and paste, plus the
-Swift backup/import-rule tests. These focused runs
-compile the isolated simulator app and skip the production job,
-so already validated production code need not be rebuilt for fixture-only checks.
-`validate_device=true` also runs the full production job for a focused dispatch.
-The optional `simulator_runner=macos-26` uses the stable SDK 26 image when the
-preview Xcode 27 simulator cannot start. Production compilation remains Xcode 27.
-`simulator_runtime` can request an exact installed iOS version for a focused
-comparison. An unavailable requested version fails rather than silently choosing
-another runtime. The default still selects the newest general-purpose runtime.
+Run **Validate Elsepin (no IPA)** manually on the review branch. A focused run compiles a separate app with synthetic phone data. It cannot sign, install a VPN, pair with a physical iPhone or publish an app. Use `validate_device=true` for a production Release compile with signing disabled. The transport-only selection also accepts this flag.
+
+## Connection and screen checks
+
+| Selection | Evidence |
+| --- | --- |
+| `transport` | Linux runs the Swift setup model with scripted responses, the Rust tests and independent WireGuard peers on loopback. Windows runs Companion tests, including local profile storage. No simulator is requested. |
+| `screen-audit` | Seven parallel groups cover setup, map, planner, driving, library, sharing and widgets. The workflow saves selected XCTest names, results and any screenshots. |
+| `device-audit` | Two simulated moves, Core Location readback, a stop and simulator cleanup. A separate pass opens the Settings destinations and nested views, then runs Settings interaction tests. |
+| `route-audit` | Opens route and editor sheets on synthetic data, checks for a nonempty distinct capture per screen and runs additional interaction tests. |
+| `recovery-130` with a comma-separated `ui_test` | Runs selected `Class/testName` cases in one build. Use this for a failed group or for the support flows below. |
+| `single` | One named XCTest. The live California map and cycling tests require explicit selection and use fixed public routes. |
+
+For example, from the review checkout run the report, helper and session checks on one simulator.
+
+```sh
+tests=$(python3 scripts/screen_audit.py --suite support | paste -sd, -)
+gh workflow run validate-native.yml --ref review/drive-traffic-and-route-ui \
+  -f ui_focus=recovery-130 -f simulator_runner=macos-26-intel -f "ui_test=$tests"
+```
+
+Use an iOS 27 runtime for **Pair on this iPhone**. The two on-device pairing UI tests skip on older runtimes. They check navigation and the transition away from the app without asking for a real code. Select an installed version with `simulator_runtime` when comparing OS versions. Capture the actual runtime from the result bundle.
+
+For evidence, inspect `ui-tests.log` and `summary.json`. Separate retries, skips, runner failures and missing results. A cold accessibility startup timeout can trigger one simulator restart only before a test begins. `appeared.json` records navigation title source locations observed on that checkout. Dynamic destinations can share a source location. Untitled overlays and system views are outside that inventory. The catalog in `device-audit/report.json` checks that views opened. Only interaction tests check what tapping the controls does.
+
+The simulator readback uses two fixed public points. After each simulated session acknowledgment the host injects the point through `simctl`. A separate Core Location listener must receive a fresh fix within ten metres. The host clears its override in the cleanup path, including after a failure. This verifies the simulated flow. The developer service, device pairing, actual VPN routing and the return of real GPS after Stop need a dedicated iPhone.
+
+## Historical validation records
 
 ## Build 87 route checks - simulator repair
 

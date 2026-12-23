@@ -15,6 +15,7 @@ struct RoutePlaceSearchSheet: View {
     private let reviewingImport: Bool
     let onPreviewTeleport: ((RoutePlace) -> Void)?
     let allowsDeviceOrigin: Bool
+    private let originPinCenter: CLLocationCoordinate2D?
     let onChooseTrip: ((SavedTrip) -> Void)?
     let nearbySearchRegion: MKCoordinateRegion?
     let hasPreparedRoute: Bool
@@ -61,6 +62,7 @@ struct RoutePlaceSearchSheet: View {
 
     init(title: String, importQuery: String? = nil, nearbySearchRegion: MKCoordinateRegion? = nil,
          onPreviewTeleport: ((RoutePlace) -> Void)? = nil, allowsDeviceOrigin: Bool = false,
+         originPinCenter: CLLocationCoordinate2D? = nil,
          onChooseTrip: ((SavedTrip) -> Void)? = nil, hasPreparedRoute: Bool = false,
          directPreview: Bool = false, onSaveFixedPin: ((PinDraft) -> Void)? = nil,
          onChoose: @escaping (RoutePlace) -> Void) {
@@ -70,6 +72,7 @@ struct RoutePlaceSearchSheet: View {
         self.onChooseTrip = onChooseTrip
         self.onPreviewTeleport = onPreviewTeleport
         self.allowsDeviceOrigin = allowsDeviceOrigin
+        self.originPinCenter = originPinCenter
         self.onChoose = onChoose
         self.nearbySearchRegion = nearbySearchRegion
         self.hasPreparedRoute = hasPreparedRoute
@@ -255,7 +258,8 @@ struct RoutePlaceSearchSheet: View {
                     .presentationDetents([.medium, .large])
             }
             .sheet(isPresented: $showMapPin, onDismiss: finishOriginChoice) {
-                RouteOriginPinPicker(region: nearbySearchRegion, center: session.defaultRouteOrigin?.coordinate ?? session.pin) { place in
+                RouteOriginPinPicker(region: nearbySearchRegion,
+                                     center: originPinCenter ?? session.defaultRouteOrigin?.coordinate ?? session.pin) { place in
                     pendingDeviceOrigin = place
                     showMapPin = false
                 }

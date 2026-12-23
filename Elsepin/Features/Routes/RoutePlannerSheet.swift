@@ -200,7 +200,9 @@ struct RoutePlannerSheet: View {
                     .dynamicTypeSize(typeSize)
                 } else {
                     RoutePlaceSearchSheet(title: endpoint == .origin ? "Starting point" : endpoint == .stop ? "Add stop" : "Destination",
-                                          allowsDeviceOrigin: endpoint == .origin, hasPreparedRoute: planner.preparedRoute != nil) { place in
+                                          allowsDeviceOrigin: endpoint == .origin,
+                                          originPinCenter: planner.origin?.coordinate,
+                                          hasPreparedRoute: planner.preparedRoute != nil) { place in
                         pendingSearchChoice = (endpoint, place, nil, planner.selectedID)
                     }
                     .dynamicTypeSize(typeSize)
