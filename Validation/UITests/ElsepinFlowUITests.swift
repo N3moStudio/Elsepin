@@ -5872,6 +5872,25 @@ extension ElsepinFlowUITests {
         XCTAssertTrue(app.buttons["session.stop"].waitForNonExistence(timeout: 10))
     }
 
+    private func tapRouteDetailsMenuItem() {
+        // The map has a second "Route details" action. Restrict the target to the
+        // presented menu and tap the rendered cell center. UIKit can report an
+        // invalid activation point while its menu is tracking the moving card.
+        let details = app.collectionViews.buttons["Route details"].firstMatch
+        guard details.waitForExistence(timeout: 15) else {
+            XCTFail("Route menu did not open")
+            return
+        }
+        let cell = details.frame
+        let bounds = app.frame
+        guard !cell.isEmpty, bounds.contains(cell), details.isEnabled else {
+            XCTFail("Route details is not visible and enabled")
+            return
+        }
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0))
+            .withOffset(CGVector(dx: cell.midX - bounds.minX, dy: cell.midY - bounds.minY)).tap()
+    }
+
     func testPausedRouteCanAddAStopAheadAndChangeItsWait() {
         launch("moving", narrow: false, cellular: false)
         let pause = app.buttons["session.pause"]
@@ -5880,9 +5899,7 @@ extension ElsepinFlowUITests {
         let resume = app.buttons.matching(NSPredicate(format: "identifier == 'session.pause' AND label CONTAINS 'Resume'")).firstMatch
         XCTAssertTrue(resume.waitForExistence(timeout: 10))
         app.buttons["route.actions"].tap()
-        let details = app.collectionViews.buttons["Route details"].firstMatch
-        XCTAssertTrue(details.waitForExistence(timeout: 8))
-        details.tap()
+        tapRouteDetailsMenuItem()
         let trip = app.navigationBars["Your route"]
         XCTAssertTrue(trip.waitForExistence(timeout: 10))
         let ahead = routeControl(app.buttons["Add stop ahead"])
@@ -5929,9 +5946,7 @@ extension ElsepinFlowUITests {
         XCTAssertTrue(app.buttons["session.pause"].isHittable)
         XCTAssertTrue(app.buttons["session.stop"].isHittable)
         app.buttons["route.actions"].tap()
-        let details = app.collectionViews.buttons["Route details"].firstMatch
-        XCTAssertTrue(details.waitForExistence(timeout: 5))
-        details.tap()
+        tapRouteDetailsMenuItem()
         XCTAssertTrue(app.navigationBars["Your route"].waitForExistence(timeout: 10),
                       "Only Route details opens the planner from the active card")
         XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", full)).firstMatch.exists,
