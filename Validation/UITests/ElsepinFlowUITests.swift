@@ -130,9 +130,10 @@ final class ElsepinFlowUITests: XCTestCase {
                         traceSpeed: Bool = false, freshCellular: Bool = false, joystickViewport: Bool = false,
                         guidedCapture: Bool = false, welcomePairing: Bool = false, retainedLibraryItem: Bool = false,
                         resetWelcomeInstallationLock: Bool = false, seedLegacyWelcomeLock: Bool = false, routeBrowserFixture: Bool = false,
-                        simpleDrive: Bool = false, missingPairing: Bool = false, extendedUndo: Bool = false) {
+                        simpleDrive: Bool = false, missingPairing: Bool = false, extendedUndo: Bool = false, pairingUIFixture: Bool = false) {
         app = XCUIApplication()
         app.launchArguments = ["--elsepin-ui-test"]
+        if pairingUIFixture { app.launchArguments.append("--pairing-ui-fixture") }
         if extendedUndo { app.launchArguments += ["-locus.teleportUndoSeconds", "30"] }
         if missingPairing { app.launchArguments.append("--missing-pairing-fixture") }
         if simpleDrive { app.launchArguments.append("--tour-simple") }
@@ -5036,7 +5037,15 @@ final class ElsepinFlowUITests: XCTestCase {
 
     func testPairFromBlockedRouteSurvivesHomeAndKeepsPreview() throws {
         guard #available(iOS 27, *) else { throw XCTSkip("On-device pairing requires iOS 27.") }
-        launch("route-pace-steady", narrow: false, cellular: false, missingPairing: true)
+        checkBlockedRoutePairing(fixture: false)
+    }
+
+    func testSimulatedPairFromBlockedRouteSurvivesHomeAndKeepsPreview() {
+        checkBlockedRoutePairing(fixture: true)
+    }
+
+    private func checkBlockedRoutePairing(fixture: Bool) {
+        launch("route-pace-steady", narrow: false, cellular: false, missingPairing: true, pairingUIFixture: fixture)
         openLibrary()
         let trip = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Test straight drive")).firstMatch
         XCTAssertTrue(trip.waitForExistence(timeout: 10))
@@ -5074,7 +5083,15 @@ final class ElsepinFlowUITests: XCTestCase {
 
     func testPairingStaysOpenFromSettingsAndDoctor() throws {
         guard #available(iOS 27, *) else { throw XCTSkip("On-device pairing requires iOS 27.") }
-        launch("first-launch", large: false, narrow: false, missingPairing: true)
+        checkPairingNavigation(fixture: false)
+    }
+
+    func testSimulatedPairingStaysOpenFromSettingsAndDoctor() {
+        checkPairingNavigation(fixture: true)
+    }
+
+    private func checkPairingNavigation(fixture: Bool) {
+        launch("first-launch", large: false, narrow: false, missingPairing: true, pairingUIFixture: fixture)
         answerWelcomeQuestions(goal: "strictParents", priority: "ease")
         openMapFromComparison()
         app.tabBars.buttons["Settings"].tap()

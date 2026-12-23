@@ -21,7 +21,7 @@ gh workflow run validate-native.yml --ref review/drive-traffic-and-route-ui \
   -f ui_focus=recovery-130 -f simulator_runner=macos-26-intel -f "ui_test=$tests"
 ```
 
-Use an iOS 27 runtime for **Pair on this iPhone**. The two on-device pairing UI tests skip on older runtimes. They check navigation and the transition away from the app without asking for a real code. Select an installed version with `simulator_runtime` when comparing OS versions. Capture the actual runtime from the result bundle.
+Use an iOS 27 runtime for **Pair on this iPhone**. The two on-device pairing UI tests skip on older runtimes. They check navigation and the transition away from the app without asking for a real code. The separate `testSimulatedPair…` tests exercise those navigation paths with an explicit validation-only pairing screen and synthetic service on older simulators. They leave the production availability check unchanged. Select an installed version with `simulator_runtime` when comparing OS versions. Capture the actual runtime from the result bundle.
 
 For evidence, inspect `ui-tests.log` and `summary.json`. Separate retries, skips, runner failures and missing results. A cold accessibility startup timeout can trigger one simulator restart only before a test begins. `appeared.json` records navigation title source locations observed on that checkout. Dynamic destinations can share a source location. Untitled overlays and system views are outside that inventory. The catalog in `device-audit/report.json` checks that views opened. Only interaction tests check what tapping the controls does.
 
