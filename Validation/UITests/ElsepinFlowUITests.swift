@@ -130,9 +130,10 @@ final class ElsepinFlowUITests: XCTestCase {
                         traceSpeed: Bool = false, freshCellular: Bool = false, joystickViewport: Bool = false,
                         guidedCapture: Bool = false, welcomePairing: Bool = false, retainedLibraryItem: Bool = false,
                         resetWelcomeInstallationLock: Bool = false, seedLegacyWelcomeLock: Bool = false, routeBrowserFixture: Bool = false,
-                        simpleDrive: Bool = false, missingPairing: Bool = false) {
+                        simpleDrive: Bool = false, missingPairing: Bool = false, extendedUndo: Bool = false) {
         app = XCUIApplication()
         app.launchArguments = ["--elsepin-ui-test"]
+        if extendedUndo { app.launchArguments += ["-locus.teleportUndoSeconds", "30"] }
         if missingPairing { app.launchArguments.append("--missing-pairing-fixture") }
         if simpleDrive { app.launchArguments.append("--tour-simple") }
         if routeBrowserFixture { app.launchArguments.append("--route-browser-fixture") }
@@ -1978,7 +1979,10 @@ final class ElsepinFlowUITests: XCTestCase {
     }
 
     func testUndoTeleportRequiresConfirmationAndDoesNotChain() {
-        launch("home-solid-pin-layout", narrow: false, cellular: false)
+        // Two taps and a cancel can take over five seconds on a loaded simulator.
+        // Use the supported 30-second option for this journey. The Settings
+        // check verifies the real default and TripFeaturesTests covers expiry.
+        launch("home-solid-pin-layout", narrow: false, cellular: false, extendedUndo: true)
         let short = app.buttons["Select short address"]
         XCTAssertTrue(short.waitForExistence(timeout: 12))
         short.tap()
@@ -5540,7 +5544,12 @@ extension ElsepinFlowUITests {
     private func setMinimizeEnabled(_ enabled: Bool, using toggle: XCUIElement) {
         let value = enabled ? "1" : "0"
         if toggle.value as? String != value {
-            toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+            // Use the native switch activation point. The accessibility frame
+            // can span the entire row while the control sits at its trailing edge.
+            XCTAssertTrue(toggle.isHittable && toggle.isEnabled)
+            toggle.tap()
+            let changed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", value), object: toggle)
+            XCTAssertEqual(XCTWaiter.wait(for: [changed], timeout: 6), .completed)
         }
         XCTAssertEqual(toggle.value as? String, value)
     }
@@ -6132,7 +6141,7 @@ extension ElsepinFlowUITests {
         let title = app.staticTexts["appearance.previewTitle"]
         let detail = app.staticTexts["appearance.previewDetail"]
         func previewGap() -> CGFloat {
-            let titleBottom = revealLayoutElement(title).frame.maxY
+            let titleBottom = revealLayoutElement(title, towardTop: true).frame.maxY
             return detail.frame.minY - titleBottom
         }
 
@@ -6185,7 +6194,7 @@ extension ElsepinFlowUITests {
         selectSmallInterfaceScale()
         XCTAssertTrue(settings.isSelected)
         XCTAssertTrue(app.navigationBars["Appearance"].exists)
-        XCTAssertLessThan(previewTitle.frame.height, standardPreviewHeight)
+        XCTAssertLessThan(revealLayoutElement(previewTitle, towardTop: true).frame.height, standardPreviewHeight)
         XCTAssertGreaterThan(previewDetail.frame.minY - previewTitle.frame.maxY, standardGap)
         capture("interface-scale-small-preview")
 
@@ -6212,10 +6221,10 @@ extension ElsepinFlowUITests {
 
         openInterfaceScale()
         expectInterfaceScale("Small")
-        XCTAssertLessThan(previewTitle.frame.height, standardPreviewHeight)
+        XCTAssertLessThan(revealLayoutElement(previewTitle, towardTop: true).frame.height, standardPreviewHeight)
         revealLayoutElement(app.buttons["appearance.resetScale"]).tap()
         expectInterfaceScale("Standard", towardTop: true)
-        XCTAssertEqual(revealLayoutElement(previewTitle).frame.height, standardPreviewHeight, accuracy: 1)
+        XCTAssertEqual(revealLayoutElement(previewTitle, towardTop: true).frame.height, standardPreviewHeight, accuracy: 1)
     }
 
     func testInterfaceScalePreservesAccessibilityTextAndControls() {
