@@ -37,7 +37,7 @@ final class SetupConnectionModel: ObservableObject {
     func startMonitoring(refreshPeriodically: Bool = true) {
         #if ELSEPIN_UI_TESTING && targetEnvironment(simulator)
         if ValidationFixture.welcomePairing || ValidationFixture.localVPNSetup {
-            wifiAvailable = true
+            wifiAvailable = !ValidationFixture.wireGuardSetup
             refreshTunnel()
             return
         }

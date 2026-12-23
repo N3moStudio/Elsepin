@@ -1742,6 +1742,37 @@ final class ElsepinFlowUITests: XCTestCase {
     }
     #endif
 
+    func testSavedWireGuardPairingRetriesSlowRouteWithoutWiFi() {
+        launch("home-wireguard-delay", narrow: false)
+        app.tabBars.buttons["Settings"].tap()
+        revealLayoutElement(app.buttons["settings.connection"]).tap()
+        revealLayoutElement(app.buttons["Review setup checklist"]).tap()
+        let row = app.buttons["setup.wireguard"]
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        XCTAssertTrue(row.label.contains("Tunnel detected"), row.label)
+        let check = app.buttons["Check connection"]
+        XCTAssertTrue(check.waitForExistence(timeout: 6))
+        check.tap()
+        XCTAssertTrue(app.buttons["Finish setup"].waitForExistence(timeout: 12))
+        XCTAssertTrue(row.label.contains("Verified"), row.label)
+        XCTAssertFalse(app.buttons["session.stop"].exists)
+        capture("wireguard-transient-recovered")
+    }
+
+    func testDoctorPreservesPairingWhenWireGuardProfileIsMissing() {
+        launch("home-wireguard-missing", narrow: false)
+        app.tabBars.buttons["Settings"].tap()
+        revealLayoutElement(app.buttons["settings.connection"]).tap()
+        revealLayoutElement(app.buttons["connection.doctor"]).tap()
+        let issue = app.descendants(matching: .any)["doctor.issue"].firstMatch
+        XCTAssertTrue(issue.waitForExistence(timeout: 10))
+        XCTAssertEqual(issue.label, "WireGuard profile unavailable")
+        XCTAssertFalse(app.descendants(matching: .any)["doctor.retried"].firstMatch.exists)
+        XCTAssertFalse(app.buttons["connection.pairOnDevice"].exists)
+        XCTAssertFalse(app.buttons["session.stop"].exists)
+        capture("wireguard-profile-missing")
+    }
+
     func testLocalVPNTunnelWithoutURLHandlerCanFinishSetup() {
         // Simulate a working VPN whose first endpoint check races tunnel startup.
         launch("home-local-vpn-no-url", narrow: false, guidedCapture: true)

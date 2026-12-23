@@ -5,7 +5,10 @@ import Foundation
 import UniformTypeIdentifiers
 
 extension ValidationFixture {
-    static var localVPNSetup: Bool { enabled && scenario == "home-local-vpn-no-url" }
+    static var wireGuardSetup: Bool {
+        enabled && (scenario == "home-wireguard-delay" || scenario == "home-wireguard-missing")
+    }
+    static var localVPNSetup: Bool { enabled && (scenario == "home-local-vpn-no-url" || wireGuardSetup) }
     /// Explicitly opt in only for the synthetic onboarding walkthrough.
     static var welcomePairing: Bool {
         enabled && firstLaunch && ProcessInfo.processInfo.arguments.contains("--welcome-pairing-fixture")
@@ -24,6 +27,10 @@ enum LocationEngine {
         lock.lock()
         defer { lock.unlock() }
         setupAttempts += 1
+        if ValidationFixture.wireGuardSetup {
+            if ValidationFixture.scenario == "home-wireguard-missing" { return .wireGuardProfile }
+            return setupAttempts == 1 ? .wireGuardNoReply : nil
+        }
         return setupAttempts == 1 ? .tunnelUnavailable : nil
     }
     @MainActor private static let welcomeCheck = RouteWakeSignal()
@@ -101,7 +108,10 @@ enum LocationEngine {
     static func checkConnection(pairingPath: String, configuration: SetupConfiguration,
                                 cancellation: SetupConnectionCancellation) async -> SetupIssue? {
         if ValidationFixture.localVPNSetup {
-            guard configuration.provider == .localDevVPN else { return .configurationChanged }
+            let expected: DevelopmentProvider = ValidationFixture.wireGuardSetup ? .wireGuard : .localDevVPN
+            guard configuration.provider == expected,
+                  configuration.tunnelAddress == expected.targetAddress(localDevVPN: DevelopmentProvider.loopbackIP, directWiFi: nil)
+            else { return .configurationChanged }
             return transientSetupReply()
         }
         if ValidationFixture.welcomePairing {
