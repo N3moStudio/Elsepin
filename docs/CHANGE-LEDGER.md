@@ -1,5 +1,10 @@
 # Elsepin Change Ledger
 
+## Private iPhone build 144 · 24 December 2026
+
+- [Package run 51478457069](https://github.com/N3moStudio/Elsepin/actions/runs/51478457069) built 2.7.9 (144) at `619f417` from review `0009e80`. The app source matches `9224a10`. Xcode 26.6 passed 985 Swift tests and 173 script tests. The companion suite ran 21 with one platform skip and the cloud suite passed 107.
+- Verified the encrypted pickup digest and the IPA's app, Live Activity/widget and Share targets, version, ARM64 device binaries, 13 icon choices, shader, embedded helper archives and mixed-route labels. The experimental tunnel provider is excluded. Private Drive readback confirmed 24,706,153 bytes and SHA-256 `a331d164da0acb33144b8bb963be74800aadb39a03c827d10246fcdf135f350d`, identical to the build. Device signing and phone verification remain separate. No public release or website update.
+
 ## Playback and cycling · 24 December 2026
 
 - `5055187` avoids a main actor wait for the disabled simulator seek check. The [test report](SCREEN-AUDIT.md) records dispatch gaps, accepted pace and retries with the same speed and stall limits.

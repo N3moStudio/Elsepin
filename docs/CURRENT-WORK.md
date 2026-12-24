@@ -1,8 +1,14 @@
 # Current work
 
+## Private iPhone build 144 · 24 December 2026
+
+[Elsepin 2.7.9 (144)](https://github.com/N3moStudio/Elsepin/actions/runs/51478457069) was verified and delivered privately. The package commit is `619f417` on `pickup/iphone-144`. It uses the app source tested at `9224a10`, Xcode 26.6 and the iOS 26.5 SDK. The app, widgets and Live Activities, and Share extension require device signing. Keep the external VPN setup. The experimental VPN extension is excluded.
+
+The public release remains build 131. Use a build number above 144 for any new package. The walking fallback is acceptable if clearly labeled. Genuine bike directions and sustained speed on an iPhone remain unverified.
+
 ## Playback and cycling · 24 December 2026
 
-The [review branch](https://github.com/N3moStudio/Elsepin/tree/review/drive-traffic-and-route-ui) contains changes after private build 143. The public release is still build 131. See the [test report](SCREEN-AUDIT.md) for attempts, toolchains and scope.
+The [review branch](https://github.com/N3moStudio/Elsepin/tree/review/drive-traffic-and-route-ui) contains the fixes packaged in build 144. See the [test report](SCREEN-AUDIT.md) for attempts, toolchains and scope.
 
 - **Plan a route → Edit speed → Keep path.** Show the actual path below a mismatched leg’s movement and speed. Use all legs for the summary. Never describe a walking-only itinerary as a cycling route. Reopening a mixed trip and recalculating all three legs both passed.
 - **Cycling.** MapKit again returned driving directions for cycling in New York and Irvine, including a request with a departure time. Keep the labeled walking fallback and the access warning. Never accept a driving route as evidence of cycling.
@@ -19,7 +25,7 @@ These changes are on the [review branch](https://github.com/N3moStudio/Elsepin/t
 
 ## Pairing and starting points · 23 December 2026
 
-- **Latest verified private package.** [Build 143](https://github.com/N3moStudio/Elsepin/actions/runs/51234921861) is 2.7.9 with the pairing and starting point fixes from 141 plus the VPN changes. It uses Xcode 26.6 with older diagnostics. Check [the change ledger](CHANGE-LEDGER.md) for the source, alternate SDK test and simulator jobs. Reserve 144 or later for the next new package.
+- **Earlier private package.** [Build 143](https://github.com/N3moStudio/Elsepin/actions/runs/51234921861) is 2.7.9 with the pairing and starting point fixes from 141 plus the VPN changes. It uses Xcode 26.6 with older diagnostics. Check [the change ledger](CHANGE-LEDGER.md) for the source, alternate SDK test and simulator jobs. Reserve 144 or later for the next new package.
 - **Real phone acceptance.** Keep the working provider. With no session active, run **Settings → Connection → Connection Doctor**. Look for **Developer service reached**. With the owner’s approval, test one non-sensitive point, confirm Apple Maps shows a fresh position there and tap **Stop**. Verify **Simulation cleared** and a new live Maps position. A clear acknowledgement alone proves only that iOS accepted the command. If a clear is pending, restore the same tunnel and retry it before any switch.
 - **Keep a working connection.** An imported pairing worked with LocalDevVPN in one phone report. Keep the file private. A rejected iPhone pairing, an invalidated iOS Settings connection and a WireGuard profile failure are separate problems. Never ask for a pairing file, code or VPN keys.
 - **Settings → Connection → Development tunnel.** A separate Clash Mi option exports a local YAML profile. Keep LocalDevVPN if it works. Do not switch during travel or before a clear is confirmed. See the [VPN guide](https://github.com/N3moStudio/Elsepin/blob/review/drive-traffic-and-route-ui/SETUP.md#clash-mi-on-review-builds-142-and-later). Check the selected provider in Connection Doctor. A saved pairing with a detected external tunnel can try the service without Wi-Fi. This does not guarantee the phone will accept it. Creating a new pairing still calls for Wi-Fi.
