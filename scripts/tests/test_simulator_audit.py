@@ -18,6 +18,17 @@ class AuditTests(unittest.TestCase):
         self.assertFalse(failed_before_tests("Test Suite 'All tests' started\n" + error))
         self.assertFalse(failed_before_tests("A test timed out"))
 
+    def test_only_an_unconnected_ui_runner_can_retry_after_a_bootstrap_kill(self):
+        error = ("ElsepinValidationUITests-Runner (47809) encountered an error "
+                 "(Early unexpected exit, operation never finished bootstrapping "
+                 "- no restart will be attempted. (Underlying Error: Test crashed "
+                 "with signal kill before establishing connection.))")
+        self.assertTrue(failed_before_tests(error))
+        self.assertFalse(failed_before_tests(error.replace("UITests-Runner", "App")))
+        self.assertFalse(failed_before_tests(error.replace("signal kill", "signal abort")))
+        self.assertFalse(failed_before_tests("Test Suite 'UI' started.\n" + error))
+        self.assertFalse(failed_before_tests("Test Case 'example' failed.\n" + error))
+
     def test_screen_selections_resolve_once(self):
         methods = [case for group in screens.JOURNEYS for case in screens.selection(group)]
         self.assertEqual(len(methods), len(set(methods)))
