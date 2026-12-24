@@ -505,6 +505,27 @@ final class ElsepinFlowUITests: XCTestCase {
         XCTAssertEqual(after["directionsRequests"] as? Int, before + 2)
     }
 
+    func testNextRouteAndSmoothingExplainTheirActions() {
+        launchRoutes()
+        app.buttons["Open saved route"].tap()
+        XCTAssertTrue(app.navigationBars["Plan a route"].waitForExistence(timeout: 5))
+        let next = routeControl(app.buttons["route.next"])
+        XCTAssertEqual(next.value as? String, "None")
+        next.tap()
+        let editor = app.navigationBars["Next route"]
+        XCTAssertTrue(editor.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["No wait"].exists)
+        XCTAssertFalse(app.staticTexts["Pass through"].exists)
+        editor.buttons["Cancel"].tap()
+        XCTAssertTrue(app.navigationBars["Plan a route"].waitForExistence(timeout: 5))
+        routeControl(app.buttons["Options"]).tap()
+        routeControl(app.buttons["About smooth route movement"]).tap()
+        let info = app.alerts["Smooth route movement"]
+        XCTAssertTrue(info.waitForExistence(timeout: 4))
+        info.buttons["OK"].tap()
+        XCTAssertTrue(app.navigationBars["Plan a route"].exists)
+    }
+
     func testSecondaryRouteMapsReuseGeometryAndKeepControls() throws {
         launchRoutes()
         let requests = try XCTUnwrap(savedSnapshot()["directionsRequests"] as? Int)
@@ -543,6 +564,22 @@ final class ElsepinFlowUITests: XCTestCase {
         app.buttons["Add stop"].tap()
         XCTAssertTrue(app.staticTexts["Tap the map to add a stop"].exists)
         app.buttons["Cancel add"].tap()
+        let handle = app.descendants(matching: .any)["waypoint.start"].firstMatch
+        XCTAssertTrue(handle.waitForExistence(timeout: 5))
+        let original = handle.frame
+        let center = handle.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        let delta = CGVector(dx: original.midX < app.frame.midX ? 53 : -53,
+                             dy: original.midY < app.frame.midY ? 46 : -46)
+        center.press(forDuration: 0.1, thenDragTo: center.withOffset(delta))
+        XCTAssertEqual(handle.frame.midX, original.midX + delta.dx, accuracy: 6)
+        XCTAssertEqual(handle.frame.midY, original.midY + delta.dy, accuracy: 6)
+        captureLayout("route-map-after-drag", app.screenshot())
+        let undo = app.buttons["Undo"]
+        XCTAssertTrue(undo.isEnabled)
+        undo.tap()
+        XCTAssertEqual(handle.frame.midX, original.midX, accuracy: 3)
+        XCTAssertEqual(handle.frame.midY, original.midY, accuracy: 3)
+        XCTAssertFalse(undo.isEnabled, "A continuous drag should create exactly one edit")
         editor.buttons["Done"].tap()
         XCTAssertTrue(planner.waitForExistence(timeout: 5))
         closeRoute()
@@ -651,7 +688,7 @@ final class ElsepinFlowUITests: XCTestCase {
 
     func testUsualSpeedsApplyToNewRoutesAndPersist() throws {
         launchRoutes()
-        app.buttons["Usual speeds"].tap()
+        app.buttons["Route defaults"].tap()
         // XCUITest's normalized slider drag stops short of the track ends, so this
         // check uses a mid-range usual speed; RouteInteractionTests covers the bounds.
         let walk = try setVisibleSpeed("Walk", position: 0.9)
@@ -867,7 +904,7 @@ final class ElsepinFlowUITests: XCTestCase {
         }
     }
 
-    func testRestorePreviousPathAfterReopeningKeepsNewSpeed() throws {
+    func testReopenedLegKeepsRecalculatedPathAndSpeedWithoutRestoreToggle() throws {
         launchRoutes()
         let original = try savedSnapshot()
         let trip = try XCTUnwrap(original["saved"] as? [String: Any])
@@ -909,37 +946,24 @@ final class ElsepinFlowUITests: XCTestCase {
         let speed = try setVisibleSpeed("Drive", position: 0.6)
         XCTAssertTrue(routeControl(app.buttons["New directions"]).isSelected)
         app.buttons["Done"].tap()
-        // The switch in the reopened editor proves the recalculation finished.
-        // Scrolling to the separate planner action first recycles the café row.
         openCafeLeg("Reopen recalculated leg")
-        let choice = app.switches["leg.switchPath"]
-        XCTAssertTrue(choice.waitForExistence(timeout: 5), app.debugDescription)
-        XCTAssertEqual(choice.label, "Restore previous Walk/Run path")
-        XCTAssertFalse(app.staticTexts["leg.pathFamily"].exists)
-        let restore = routeControl(choice)
+        XCTAssertFalse(app.switches["leg.switchPath"].exists)
+        XCTAssertTrue(app.buttons["Drive"].isSelected)
         captureLayout("route-leg-recalculated-drive", app.screenshot())
-        restore.tap()
         routeControl(app.buttons["Run"]).tap()
-        XCTAssertFalse(choice.exists)
         XCTAssertTrue(routeControl(app.buttons["New directions"]).isSelected)
         routeControl(app.buttons["Keep path"]).tap()
+        XCTAssertTrue(app.buttons["Keep path"].isSelected)
+        captureLayout("route-leg-keep-drive-path", app.screenshot())
         routeControl(app.buttons["Cycle"]).tap()
-        XCTAssertFalse(choice.exists)
         XCTAssertTrue(routeControl(app.buttons["New directions"]).isSelected)
         routeControl(app.buttons["Drive"]).tap()
-        XCTAssertTrue(choice.exists)
-        XCTAssertEqual(choice.value as? String, "0")
-        routeControl(choice).tap()
+        XCTAssertFalse(app.switches["leg.switchPath"].exists)
+        XCTAssertFalse(app.buttons["Keep path"].exists)
+        XCTAssertTrue(app.staticTexts[String(format: "%.1f mph", speed)].exists)
         app.buttons["Done"].tap()
-        XCTAssertFalse(app.buttons["planner.switchPath"].exists)
-        if plannerBar.exists { captureLayout("route-planner-after-path-restore", app.screenshot()) }
-        openCafeLeg("Open restored leg")
-        XCTAssertEqual(app.switches["leg.switchPath"].label, "Use recalculated Drive path")
-        XCTAssertFalse(app.staticTexts["leg.pathFamily"].exists)
-        if app.switches["leg.switchPath"].isHittable {
-            captureLayout("route-leg-restored-walk", app.screenshot())
-        }
-        app.buttons["Done"].tap()
+        XCTAssertTrue(plannerBar.waitForExistence(timeout: 5))
+        captureLayout("route-planner-after-leg-edit", app.screenshot())
         saveRouteChanges()
         closeRoute()
 
@@ -948,7 +972,7 @@ final class ElsepinFlowUITests: XCTestCase {
         XCTAssertEqual(saved["favorite"] as? Bool, true)
         XCTAssertEqual(result["count"] as? Int, original["count"] as? Int)
         XCTAssertEqual(result["directionsRequests"] as? Int, requests + 1)
-        XCTAssertEqual(try XCTUnwrap(saved["points"] as? NSArray), points)
+        XCTAssertNotEqual(try XCTUnwrap(saved["points"] as? NSArray), points)
         let legs = try XCTUnwrap(saved["travelSections"] as? [[String: Any]])
         XCTAssertEqual(legs.first?["mode"] as? String, "drive")
         XCTAssertEqual(try XCTUnwrap(legs.first?["speedMPH"] as? Double), speed, accuracy: 0.11)
@@ -1853,7 +1877,18 @@ final class ElsepinFlowUITests: XCTestCase {
         XCTAssertTrue(row.label.contains("Tunnel detected"), row.label)
         XCTAssertFalse(app.buttons["Finish setup"].exists)
         captureLayout("local-vpn-01-detected", app.screenshot())
+        let wireGuard = app.buttons["setup.wireguard"]
+        let clash = app.buttons["setup.clashMi"]
+        XCTAssertLessThan(row.frame.midY, wireGuard.frame.midY)
+        XCTAssertLessThan(wireGuard.frame.midY, clash.frame.midY)
         row.tap()
+        let local = app.navigationBars["LocalDevVPN"]
+        XCTAssertTrue(local.waitForExistence(timeout: 6))
+        XCTAssertTrue(app.buttons["localvpn.download"].exists)
+        XCTAssertTrue(app.descendants(matching: .any)["localvpn.tunnel"].firstMatch.exists)
+        XCTAssertFalse(app.buttons["localvpn.open"].exists)
+        captureLayout("local-vpn-instructions", app.screenshot())
+        app.buttons["localvpn.check"].tap()
         let finish = app.buttons["Finish setup"]
         XCTAssertTrue(finish.waitForExistence(timeout: 10))
         XCTAssertTrue(row.label.contains("Verified"), row.label)
@@ -1881,7 +1916,7 @@ final class ElsepinFlowUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["developmentTunnel.interface"].firstMatch.exists)
         let actions = app.buttons.matching(identifier: "localDevVPN.openOrInstall")
         XCTAssertEqual(actions.count, 1)
-        XCTAssertTrue(["LocalDevVPN help", "Open LocalDevVPN"].contains(actions.firstMatch.label))
+        XCTAssertEqual(actions.firstMatch.label, "Set up LocalDevVPN")
         XCTAssertTrue(revealLayoutElement(actions.firstMatch).isHittable)
 
         revealLayoutElement(app.buttons["Advanced connection settings"]).tap()
@@ -2104,7 +2139,7 @@ final class ElsepinFlowUITests: XCTestCase {
         let speeds = revealLayoutElement(app.buttons["settings.speeds"])
         XCTAssertTrue(speeds.isEnabled)
         speeds.tap()
-        let usual = app.navigationBars["Usual speeds"]
+        let usual = app.navigationBars["Route defaults"]
         XCTAssertTrue(usual.waitForExistence(timeout: 8))
         let restore = revealLayoutElement(app.buttons["speeds.restore"])
         XCTAssertTrue(restore.isEnabled)
@@ -2672,6 +2707,7 @@ final class ElsepinFlowUITests: XCTestCase {
         export.tap()
         cancelProfileExport(capture: "clash-local-files", returningTo: export)
         XCTAssertTrue(clash.waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["clash.open"].exists)
         clash.buttons["Done"].tap()
         XCTAssertTrue(provider.waitForExistence(timeout: 7))
         XCTAssertEqual(provider.label, before)
@@ -2698,6 +2734,7 @@ final class ElsepinFlowUITests: XCTestCase {
         // Exercise real profile generation, Keychain and the Files handoff.
         // The private test profile must never leave the disposable simulator.
         cancelProfileExport(capture: "W26-wireguard-files", returningTo: export)
+        XCTAssertFalse(app.buttons["wireguard.openIn"].exists)
         XCTAssertTrue(export.waitForExistence(timeout: 8))
         XCTAssertEqual(export.label, "Save Elsepin.conf")
         choose.tap()
@@ -3045,6 +3082,37 @@ final class ElsepinFlowUITests: XCTestCase {
         launch("first-launch", narrow: false, guidedCapture: true)
         assertLockedInstallation()
         XCTAssertFalse(app.staticTexts["welcome.lock.countdown"].exists)
+    }
+
+    func testWelcomeLeftEdgeGoesBackWithoutLosingAnswers() {
+        launch("first-launch", narrow: false, guidedCapture: true, resetWelcomeInstallationLock: true)
+        func swipeBack(to page: String) {
+            let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.006, dy: 0.48))
+            let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.74, dy: 0.48))
+            start.press(forDuration: 0.05, thenDragTo: end)
+            assertWelcomePage(page)
+        }
+
+        assertWelcomePage("intro")
+        captureLayout("welcome-route", app.screenshot())
+        app.buttons["welcome.begin"].tap()
+        assertWelcomePage("goal")
+        let goal = revealWelcomeElement(app.buttons["welcome.goal.testing"])
+        goal.tap()
+        app.buttons["welcome.continue"].tap()
+        assertWelcomePage("priority")
+        let priority = revealWelcomeElement(app.buttons["welcome.priority.ease"])
+        priority.tap()
+        app.buttons["welcome.continue"].tap()
+        assertWelcomePage("map")
+        swipeBack(to: "priority")
+        XCTAssertTrue(priority.isSelected)
+        swipeBack(to: "goal")
+        XCTAssertTrue(goal.isSelected)
+        swipeBack(to: "intro")
+        app.buttons["welcome.begin"].tap()
+        assertWelcomePage("goal")
+        XCTAssertTrue(goal.isSelected)
     }
 
     func testFirstQuizAllowsMultipleSelectionsBeforeContinuing() {
@@ -5527,6 +5595,38 @@ final class ElsepinFlowUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["OBSOLETE TEST RESULT"].waitForExistence(timeout: 4))
         capture("15-search-background-interruption-replaced")
     }
+    func testLibraryCreatesAndMovesPinBeforeSaving() {
+        launch("empty", narrow: false)
+        openLibrary()
+        app.buttons["library.category.pins"].tap()
+        app.buttons["library.add.pins"].tap()
+        let editor = app.navigationBars["Save pin"]
+        XCTAssertTrue(editor.waitForExistence(timeout: 8))
+        XCTAssertFalse(editor.buttons["Save"].isEnabled)
+        app.buttons["Expand map"].tap()
+        let map = app.navigationBars["Place pin"]
+        XCTAssertTrue(map.waitForExistence(timeout: 8))
+        let pin = app.descendants(matching: .any)["pin.editorSelection"].firstMatch
+        XCTAssertFalse(pin.exists)
+        for offset in [CGVector(dx: 0.38, dy: 0.41), CGVector(dx: 0.62, dy: 0.56)] {
+            let tap = app.coordinate(withNormalizedOffset: offset)
+            tap.tap()
+            XCTAssertTrue(pin.waitForExistence(timeout: 5))
+            XCTAssertEqual(pin.frame.midX, tap.screenPoint.x, accuracy: 6)
+            XCTAssertEqual(pin.frame.midY, tap.screenPoint.y, accuracy: 6)
+        }
+        capture("library-pin-position")
+        map.buttons["Done"].tap()
+        let field = app.textFields["Pin name"]
+        XCTAssertTrue(field.waitForExistence(timeout: 6))
+        field.tap()
+        field.typeText("Corner cafe")
+        XCTAssertTrue(editor.buttons["Save"].isEnabled)
+        editor.buttons["Save"].tap()
+        XCTAssertTrue(app.buttons["Corner cafe"].waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["session.stop"].exists)
+    }
+
     func testLibraryEmptyState() {
         launch("empty")
         openLibrary()
@@ -6113,6 +6213,12 @@ extension ElsepinFlowUITests {
                       "Only Route details opens the planner from the active card")
         XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", full)).firstMatch.exists,
                       "The full unabridged name remains available in details")
+        let end = app.buttons["End route"]
+        let pause = app.buttons["Pause route"]
+        XCTAssertTrue(end.waitForExistence(timeout: 4))
+        XCTAssertTrue(pause.waitForExistence(timeout: 4))
+        XCTAssertLessThan(end.frame.midX, pause.frame.midX)
+        XCTAssertGreaterThan(pause.frame.width, end.frame.width)
         captureLayout("compact-route-name-details", app.screenshot())
     }
 

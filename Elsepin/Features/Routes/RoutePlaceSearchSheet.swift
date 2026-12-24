@@ -696,6 +696,7 @@ private struct RouteOriginPinPicker: View {
     @Environment(\.dismiss) private var dismiss
     @State private var position: MapCameraPosition
     @State private var pin: CLLocationCoordinate2D?
+    @State private var camera: MapCamera?
     let onChoose: (RoutePlace) -> Void
 
     init(region: MKCoordinateRegion?, center: CLLocationCoordinate2D?, onChoose: @escaping (RoutePlace) -> Void) {
@@ -706,29 +707,55 @@ private struct RouteOriginPinPicker: View {
 
     var body: some View {
         NavigationStack {
-            MapReader { proxy in
-                Map(position: $position, interactionModes: [.pan, .zoom]) {
-                    if let pin { Marker("Dropped pin", coordinate: pin).tint(ElsepinTheme.accent) }
+            Map(position: $position, interactionModes: [.pan, .zoom]) {
+                if let pin {
+                    Annotation("Dropped pin", coordinate: pin, anchor: .center) {
+                        DroppedPinTarget()
+                    }.annotationTitles(.hidden)
                 }
-                .onTapGesture(coordinateSpace: .named("originMap")) { point in
-                    guard let coordinate = proxy.convert(point, from: .named("originMap")),
-                          CLLocationCoordinate2DIsValid(coordinate) else { return }
-                    pin = coordinate
-                }
-                .coordinateSpace(name: "originMap")
-                .accessibilityIdentifier("origin.map")
             }
+            .onMapCameraChange(frequency: .onEnd) { camera = $0.camera }
+            .gesture(MapPinTapGesture(enabled: true, allowPinRetap: true) { coordinate in
+                // An automatic camera would reframe itself around the first pin.
+                if pin == nil, !position.positionedByUser, let camera { position = .camera(camera) }
+                pin = coordinate
+            })
+            .accessibilityIdentifier("origin.map")
             .loggedNavigationTitle("Drop a pin").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
-            .safeAreaInset(edge: .bottom) {
-                Button(pin == nil ? "Tap the map to drop a pin" : "Use this pin") {
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                Button {
                     if let pin { onChoose(RoutePlace(name: "Dropped pin", coordinate: pin)) }
+                } label: {
+                    Label(pin == nil ? "Tap the map to drop a pin" : "Use this pin",
+                          systemImage: pin == nil ? "mappin.and.ellipse" : "checkmark")
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(Color.primary)
+                        .padding(.horizontal, 24)
+                        .frame(minHeight: 50)
+                        .elsepinGlass(pin == nil ? .mapControl : .mapLabel, in: Capsule())
                 }
-                .buttonStyle(ElsepinActionStyle(compact: true)).disabled(pin == nil)
+                .buttonStyle(.plain)
+                .disabled(pin == nil)
                 .accessibilityIdentifier("origin.usePin")
-                .padding(12).background { ElsepinSettingsCanvas() }
+                .padding(.horizontal, 20).padding(.vertical, 12)
             }
         }
+    }
+}
+
+/// A point at the actual coordinate rather than a marker whose center appears
+/// several millimeters above the finger. The cross remains legible on roads.
+struct DroppedPinTarget: View {
+    var body: some View {
+        Image(systemName: "plus")
+            .font(.system(size: 24, weight: .bold))
+            .foregroundStyle(ElsepinTheme.accent)
+            .shadow(color: .white, radius: 1)
+            .frame(width: 32, height: 32)
+            .allowsHitTesting(false)
+            .accessibilityLabel("Dropped pin")
+            .accessibilityIdentifier("picker.droppedPin")
     }
 }
 

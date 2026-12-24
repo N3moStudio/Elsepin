@@ -603,7 +603,7 @@ struct ValidationRouteHarness: View {
             List {
                 Text(driver.report).accessibilityIdentifier("validation.routeRules")
                 if driver.report == "Passed" {
-                    Button("Usual speeds") { showSettings = true }
+                    Button("Route defaults") { showSettings = true }
                     Button("New drawn route") { newRoute(drawn: true) }
                     Button("New planned route") { newRoute(drawn: false) }
                     Button("Open saved route") { openSaved(driver.trip.id) }

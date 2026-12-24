@@ -12,6 +12,35 @@ final class ElsepinAppearanceTests: XCTestCase {
         XCTAssertFalse(primary.changeSucceeded(reportedError: true, installedName: alternate.assetName))
     }
 
+    func testSystemAlertCanMakeAppInactiveWithoutEnteringBackground() {
+        let choice = ElsepinIconSelection(design: .glacier)
+        var change = ElsepinIconChange(choice: choice, started: 1)
+        change.reportedError = false
+        XCTAssertEqual(change.outcome(installedName: nil, active: false, now: 1.1), .waiting)
+        XCTAssertEqual(change.outcome(installedName: choice.assetName, active: true, now: 1.2), .applied)
+        XCTAssertEqual(change.outcome(installedName: nil, active: true, now: 3), .applied)
+    }
+
+    func testIconReconciliationHandlesAbsentCallbackAndTimeout() {
+        for choice in ElsepinIconSelection.all {
+            let previous = choice == .init() ? "AppIcon" : nil
+            let change = ElsepinIconChange(choice: choice, started: 0)
+            XCTAssertEqual(change.outcome(installedName: previous, active: true, now: 4), .waiting)
+            XCTAssertEqual(change.outcome(installedName: choice.alternateName, active: true, now: 4.1), .applied)
+            XCTAssertEqual(change.outcome(installedName: choice.alternateName, active: false, now: 6), .applied)
+            XCTAssertEqual(change.outcome(installedName: previous, active: true, now: 6), .failed)
+            XCTAssertEqual(change.outcome(installedName: previous, active: false, now: 6), .failed)
+        }
+    }
+
+    func testTransientIconFailureWaitsForSpringBoard() {
+        var change = ElsepinIconChange(choice: .init(), started: 0)
+        change.reportedError = true
+        XCTAssertEqual(change.outcome(installedName: "AppIcon", active: true, now: 0.1), .waiting)
+        XCTAssertEqual(change.outcome(installedName: nil, active: true, now: 0.5), .applied)
+        XCTAssertEqual(change.outcome(installedName: "AppIcon", active: true, now: 2), .failed)
+    }
+
     func testEveryIconResolvesFromItsInstalledName() {
         XCTAssertEqual(ElsepinIconSelection.all.count, 13)
         XCTAssertEqual(Set(ElsepinIconSelection.all.map(\.assetName)).count, 13)

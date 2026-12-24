@@ -253,3 +253,29 @@ extension SetupReadinessTests {
         }
     }
 }
+
+extension SetupReadinessTests {
+    func testLocalVPNArtifactUsesOnlyOfficialSuccessfulPushAndUnexpiredIPA() throws {
+        let runs = Data(#"""
+        {"workflow_runs":[
+          {"id":1,"event":"pull_request","head_branch":"main","conclusion":"success"},
+          {"id":2,"event":"push","head_branch":"other","conclusion":"success"},
+          {"id":3,"event":"push","head_branch":"main","conclusion":"failure"},
+          {"id":4,"event":"push","head_branch":"main","conclusion":"success"}
+        ]}
+        """#.utf8)
+        let id = try XCTUnwrap(LocalDevVPNDownload.runID(runs))
+        XCTAssertEqual(id, 4)
+        let artifacts = Data(#"""
+        {"artifacts":[
+          {"id":5,"name":"LocalDevVPN-IPA.ipa","expired":true},
+          {"id":6,"name":"other.ipa","expired":false},
+          {"id":7,"name":"LocalDevVPN-IPA.ipa","expired":false,"url":"https://example.org/file"}
+        ]}
+        """#.utf8)
+        XCTAssertEqual(try LocalDevVPNDownload.downloadURL(runID: id, artifacts: artifacts)?.absoluteString,
+                       "https://github.com/jkcoxson/LocalDevVPN/actions/runs/4/artifacts/7")
+        XCTAssertNil(try LocalDevVPNDownload.downloadURL(runID: id, artifacts: Data(#"{"artifacts":[]}"#.utf8)))
+        XCTAssertThrowsError(try LocalDevVPNDownload.runID(Data()))
+    }
+}

@@ -26,6 +26,7 @@ private final class StopFilmView: UIView {
     private let player: AVPlayer
     private var observers = Set<AnyCancellable>()
     private var running = false
+    private var previousAudio: (AVAudioSession.Category, AVAudioSession.Mode, AVAudioSession.CategoryOptions)?
     private var watchdog: Task<Void, Never>?
     private weak var session: SpoofSession?
 
@@ -64,8 +65,6 @@ private final class StopFilmView: UIView {
         center.addObserver(self, selector: #selector(dismissFilm), name: AVPlayerItem.failedToPlayToEndTimeNotification, object: item)
         center.addObserver(self, selector: #selector(dismissFilm), name: UIScene.didDisconnectNotification, object: window.windowScene)
         session.$clearUnconfirmed.filter { $0 }.sink { [weak self] _ in self?.dismissFilm() }.store(in: &observers)
-        // Respect the ringer switch and mix with existing audio.
-        try? AVAudioSession.sharedInstance().setCategory(.ambient)
         privacy.$access.map(\.canOpenContent).removeDuplicates().sink { [weak self] allowed in
             self?.setPlaying(allowed)
         }.store(in: &observers)
@@ -105,11 +104,29 @@ private final class StopFilmView: UIView {
     }
 
     private func setPlaying(_ allowed: Bool) {
+        guard running != allowed else { return }
         running = allowed
-        if allowed { player.play() }
-        else {
+        let audio = AVAudioSession.sharedInstance()
+        if allowed {
+            // The film uses media volume, including in Silent Mode. Keep other
+            // apps' audio playing and never change the user's volume.
+            let previous = (audio.category, audio.mode, audio.categoryOptions)
+            do {
+                try audio.setCategory(.playback, mode: .moviePlayback, options: .mixWithOthers)
+                previousAudio = previous
+                try audio.setActive(true)
+            } catch {
+                DeveloperLogStore.shared.record("stop_film_audio_unavailable", [:])
+            }
+            player.play()
+        } else {
             player.pause()
             _ = playback.stalled(at: 0, uptime: 0, playing: false)
+            defer { previousAudio = nil }
+            // Pairing or another player can take over the shared session.
+            guard let previousAudio, audio.category == .playback, audio.mode == .moviePlayback else { return }
+            try? audio.setActive(false, options: .notifyOthersOnDeactivation)
+            try? audio.setCategory(previousAudio.0, mode: previousAudio.1, options: previousAudio.2)
         }
     }
 
@@ -131,7 +148,7 @@ private final class StopFilmView: UIView {
         watchdog?.cancel()
         observers.removeAll()
         NotificationCenter.default.removeObserver(self)
-        player.pause()
+        setPlaying(false)
         player.replaceCurrentItem(with: nil)
         removeFromSuperview()
         UIAccessibility.post(notification: .screenChanged, argument: nil)

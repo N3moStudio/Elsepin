@@ -28,6 +28,16 @@ struct RoutePlaybackControls: View {
             }
             let controlLayout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
             controlLayout {
+                Button {
+                    session.stopRoute()
+                    onStop()
+                } label: {
+                    Label(session.routeStopping ? "Ending route…" : "End route", systemImage: "stop.fill")
+                        .font(compact ? .caption.weight(.semibold) : .subheadline.weight(.semibold))
+                        .frame(maxWidth: typeSize.isAccessibilitySize || !session.routeActive || session.routeStopping ? .infinity : nil, minHeight: 46).contentShape(Rectangle())
+                }
+                .buttonStyle(ElsepinActionStyle(kind: .secondary, immediatePress: true))
+                .disabled(session.isBusy || session.routeStopping)
                 if session.routeActive && !session.routeStopping {
                     Button { session.toggleRoutePause() } label: {
                         Label(pauseTitle, systemImage: session.routePaused ? "play.fill" : "pause.fill")
@@ -37,16 +47,6 @@ struct RoutePlaybackControls: View {
                     .buttonStyle(ElsepinActionStyle())
                     .disabled(!session.canEditRouteMovement || session.journey?.state == .pausing || (session.routePaused && session.effectivePhase != .active))
                 }
-                Button {
-                    session.stopRoute()
-                    onStop()
-                } label: {
-                    Label(session.routeStopping ? "Ending route…" : "End route", systemImage: "stop.fill")
-                        .font(compact ? .caption.weight(.semibold) : .subheadline.weight(.semibold))
-                        .frame(maxWidth: .infinity, minHeight: 46).contentShape(Rectangle())
-                }
-                .buttonStyle(ElsepinActionStyle(kind: .secondary))
-                .disabled(session.isBusy || session.routeStopping)
             }
             if !compact && session.routeStopping {
                 Text("Waiting for the last location update to finish.")

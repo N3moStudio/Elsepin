@@ -12,6 +12,26 @@ enum RouteNetwork: String, Codable {
     }
 }
 
+/// New plans may use different presets for directions and movement. An unset
+/// pair preserves the previous behavior, including the last active mode.
+struct NewRouteDefaults: Equatable {
+    static let pathKey = "shift.newRoutePath"
+    static let movementKey = "shift.newRouteMovement"
+    var path: RouteNetwork?
+    var movement: TravelMode?
+
+    func resolve(last: TravelMode) -> (directions: TravelMode, movement: TravelMode) {
+        let directions: TravelMode
+        switch path {
+        case .walking: directions = .walk
+        case .cycling: directions = .cycle
+        case .driving: directions = .drive
+        case nil: directions = last
+        }
+        return (directions, movement ?? directions)
+    }
+}
+
 enum TravelMode: String, CaseIterable, Identifiable, Codable {
     case walk, run, cycle, eBike, drive
 

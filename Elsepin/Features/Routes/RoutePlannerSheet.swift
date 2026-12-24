@@ -49,10 +49,11 @@ struct RoutePlannerSheet: View {
     @State private var renamePlaceOriginalName = ""
     @State private var showRenamePlace = false
     @State private var confirmLiveEdit = false
+    @State private var showSmoothInfo = false
     @State private var pendingEdit: SavedTrip?
     @State private var pendingEditID: UUID?
     @State private var editingSection: SectionEdit?
-    @State private var pendingSectionChoice: (leg: SectionEdit, choice: RouteLegChoice, path: RouteLegPathChoice, switchPath: Bool)?
+    @State private var pendingSectionChoice: (leg: SectionEdit, choice: RouteLegChoice, path: RouteLegPathChoice)?
     @State private var pendingLiveSection: TimelinePlace?
     @State private var pendingLivePlace: TimelinePlace?
     @State private var liveMovementExpanded = false
@@ -69,8 +70,6 @@ struct RoutePlannerSheet: View {
         let generation: UUID
         let title: String
         let choice: RouteLegChoice
-        let alternatePathID: UUID?
-        let alternatePathTitle: String?
         static func == (lhs: Self, rhs: Self) -> Bool { lhs.id == rhs.id }
         func hash(into hasher: inout Hasher) { hasher.combine(id) }
     }
@@ -134,8 +133,23 @@ struct RoutePlannerSheet: View {
                 if !nextRouteMode, !hasJourney, route != nil {
                     Section("After arrival") {
                         Button { showNextRoute = true } label: {
-                            LabeledContent("Next route", value: planner.draftNextRoute?.summary ?? "None")
+                            LabeledContent("Next route") {
+                                HStack(spacing: 6) {
+                                    Text(planner.draftNextRoute?.summary ?? "None")
+                                        .multilineTextAlignment(.trailing)
+                                    Image(systemName: "chevron.right").font(.caption.weight(.semibold))
+                                }
+                                .font(.subheadline.weight(.medium))
+                                .foregroundStyle(ElsepinTheme.accent)
+                                .padding(.horizontal, 12).padding(.vertical, 8)
+                                .background(ElsepinTheme.accent.opacity(0.09), in: RoundedRectangle(cornerRadius: 12))
+                            }
+                            .frame(minHeight: 44).contentShape(Rectangle())
                         }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Next route")
+                        .accessibilityValue(planner.draftNextRoute?.summary ?? "None")
+                        .accessibilityIdentifier("route.next")
                         if planner.draftNextRoute != nil {
                             Button("Remove next route", role: .destructive) { planner.draftNextRoute = nil }
                         }
@@ -160,7 +174,7 @@ struct RoutePlannerSheet: View {
                 applyPendingSearchChoice()
                 applyPendingSectionChoice()
                 if !hasJourney {
-                    planner.initializeDraftIfNeeded(mode: session.travelMode, speedMPH: session.usualSpeedMPH(for: session.travelMode), smoothMovement: session.smoothMovement)
+                    planner.initializeNewRouteIfNeeded(session: session, smooth: session.smoothMovement)
                 }
                 if !hasJourney, planner.origin == nil, let current = session.defaultRouteOrigin {
                     planner.setOrigin(current, mode: displayMode)
@@ -240,7 +254,7 @@ struct RoutePlannerSheet: View {
                     return nil
                 }
             }
-            .loggedConfirmationDialog("Edit this route?", isPresented: $confirmLiveEdit, titleVisibility: .visible) {
+            .loggedAlert("Edit this route?", isPresented: $confirmLiveEdit) {
                 Button("Hold location and edit") {
                     guard let route, !session.isBusy else { return }
                     pendingEditID = session.activeSavedTripID
@@ -252,7 +266,7 @@ struct RoutePlannerSheet: View {
                     pendingLiveSection = nil; pendingLivePlace = nil; pendingLiveAddStop = false
                 }
             } message: {
-                Text("Changing the path ends this trip and holds your location. Check the start before restarting. To stay on this path, use Add stop ahead.")
+                Text("Editing ends this trip and holds your last location. Check the start before restarting. To change speed while moving, use Mode & speed.")
             }
             .onChange(of: hasJourney) { _, active in if !active { finishLiveEditIfReady() } }
             // A popover can hide the cancel action. Both choices need a visible button.
@@ -286,9 +300,8 @@ struct RoutePlannerSheet: View {
                                         keepsExactPath: route?.source.isAutomatic == false,
                                         hasPath: item.routeID != nil,
                                         pathFamily: planner.selectedRoute?.pathFamily(to: item.id),
-                                        exceedsDirectionsStopLimit: planner.exceedsDirectionsStopLimit,
-                                        alternatePathTitle: item.alternatePathTitle) { choice, path, switchPath in
-                    pendingSectionChoice = (item, choice, path, switchPath)
+                                        exceedsDirectionsStopLimit: planner.exceedsDirectionsStopLimit) { choice, path in
+                    pendingSectionChoice = (item, choice, path)
                 }
             }
             .onChange(of: editingSection) { _, item in
@@ -617,7 +630,7 @@ struct RoutePlannerSheet: View {
                     }
                     .font(.subheadline).foregroundStyle(.secondary)
                     Spacer(minLength: 0)
-                    Text(readiness.offersDirections ? "Mode & speed" : "Edit speed").font(.caption.weight(.medium)).foregroundStyle(ElsepinTheme.accent)
+                    Text(hasJourney ? "Edit leg" : (readiness.offersDirections ? "Mode & speed" : "Edit speed")).font(.caption.weight(.medium)).foregroundStyle(ElsepinTheme.accent)
                     Image(systemName: "chevron.right").font(.caption2).foregroundStyle(.tertiary)
                 }.frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
             }.disabled(!hasJourney && route == nil && !readiness.offersDirections)
@@ -631,12 +644,8 @@ struct RoutePlannerSheet: View {
     private func editTimelineLeg(to place: TimelinePlace) {
         guard !planner.isLoading, planner.selectedID != nil || readiness.offersDirections else { return }
         let choice = planner.sectionChoice(for: place.id, defaultMode: planner.draftMode)
-        let alternate = planner.pathAlternative.flatMap { alternate in
-            alternate.legID == nil || alternate.legID == place.id ? alternate : nil
-        }
         editingSection = SectionEdit(id: place.id, routeID: planner.selectedID, generation: planner.generation,
-                                     title: "To \(place.name)", choice: choice,
-                                     alternatePathID: alternate?.selectedID, alternatePathTitle: alternate?.actionTitle(for: place.id))
+                                     title: "To \(place.name)", choice: choice)
     }
 
     private func timelineLegChoices(to place: TimelinePlace, previousMetres: Double?) -> [RouteLegChoice] {
@@ -721,22 +730,30 @@ struct RoutePlannerSheet: View {
                 }.frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
             }.buttonStyle(.plain)
                 .accessibilityValue(advancedExpanded ? "Expanded" : "Collapsed")
-        }.elsepinSettingsRows()
-        if advancedExpanded {
-            Section {
+            if advancedExpanded {
                 if !hasJourney {
                     if route?.traffic != nil {
                         Label("Simulated traffic includes smooth turns and braking.", systemImage: "car")
                             .font(.footnote).foregroundStyle(.secondary)
                     } else {
-                        Toggle(isOn: $planner.draftSmoothMovement) {
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text("Smooth route movement")
-                                if planner.draftMode == .drive {
-                                    Text("Brake for turns and stops, then speed up gradually.")
-                                        .font(.footnote).foregroundStyle(.secondary)
-                                }
+                        HStack(spacing: 4) {
+                            Text("Smooth route movement")
+                            Button {
+                                showSmoothInfo = true
+                            } label: {
+                                Image(systemName: "info.circle").frame(width: 44, height: 44)
+                                    .contentShape(Rectangle())
                             }
+                            .buttonStyle(.borderless)
+                            .accessibilityLabel("About smooth route movement")
+                            .loggedAlert("Smooth route movement", isPresented: $showSmoothInfo) {
+                                Button("OK", role: .cancel) {}
+                            } message: {
+                                Text("Slow down before turns and stops, then build speed gradually. This changes travel time without changing the path.")
+                            }
+                            Spacer(minLength: 0)
+                            Toggle("Smooth route movement", isOn: $planner.draftSmoothMovement)
+                                .labelsHidden().fixedSize()
                         }
                     }
                     if !planner.usesStoredPath && planningCycling {
@@ -750,8 +767,8 @@ struct RoutePlannerSheet: View {
                     }.disabled(route == nil)
                 }
                 routeFiles
-            }.elsepinSettingsRows().modifier(RouteNestedOptions()).buttonStyle(.borderless).disabled(planner.isLoading)
-        }
+            }
+        }.elsepinSettingsRows().buttonStyle(.borderless).disabled(planner.isLoading)
     }
 
     private var alternatives: some View {
@@ -1066,11 +1083,6 @@ struct RoutePlannerSheet: View {
                 } else {
                     planner.setSectionChoice(pending.choice, for: pending.leg.id, defaultMode: displayMode)
                 }
-            } else if pending.switchPath {
-                guard let alternateID = pending.leg.alternatePathID,
-                      alternateID == planner.pathAlternative?.selectedID else { return }
-                let edit = pending.choice == pending.leg.choice ? nil : pending.choice
-                planner.switchDraftPath(movement: edit, for: pending.leg.id)
             } else {
                 planner.setSectionChoice(pending.choice, for: pending.leg.id, defaultMode: displayMode, pathChoice: pending.path)
             }
@@ -1225,21 +1237,5 @@ private struct GPXRouteDocument: FileDocument {
     }
     func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
         FileWrapper(regularFileWithContents: Data(text.utf8))
-    }
-}
-
-/// A narrow inset/rail makes disclosed settings read as children, retaining
-/// native row sizing, separators and accessibility instead of shrinking text.
-private struct RouteNestedOptions: ViewModifier {
-    @Environment(\.elsepinVisualStyle) private var style
-    func body(content: Content) -> some View {
-        content.listRowInsets(EdgeInsets(top: 5, leading: 32, bottom: 5, trailing: 16))
-            .listRowBackground(
-                HStack(spacing: 0) {
-                    Rectangle().fill(ElsepinTheme.accent.opacity(0.4)).frame(width: 2)
-                    Color.clear
-                }.padding(.leading, 12)
-                    .background(ElsepinPalette.color(style == .porcelain ? .canvas : .surface, style: style))
-            )
     }
 }

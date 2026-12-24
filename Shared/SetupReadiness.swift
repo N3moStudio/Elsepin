@@ -292,3 +292,39 @@ struct SetupCheckLifecycle: Equatable {
         return age >= 0 && age < SetupReadiness.verificationLifetime
     }
 }
+
+/// Only official, successful main pushes qualify. Never follow a URL from a
+/// response. Artifacts expire, so resolve the current IDs on explicit demand.
+enum LocalDevVPNDownload {
+    static let builds = URL(string: "https://github.com/jkcoxson/LocalDevVPN/actions/workflows/build.yml?query=branch%3Amain+event%3Apush+is%3Asuccess")!
+
+    private struct Runs: Decodable {
+        struct Run: Decodable {
+            let id: Int64
+            let event, head_branch, conclusion: String
+        }
+        let workflow_runs: [Run]
+    }
+
+    private struct Artifacts: Decodable {
+        struct Artifact: Decodable {
+            let id: Int64
+            let name: String
+            let expired: Bool
+        }
+        let artifacts: [Artifact]
+    }
+
+    static func runID(_ data: Data) throws -> Int64? {
+        try JSONDecoder().decode(Runs.self, from: data).workflow_runs.first {
+            $0.id > 0 && $0.event == "push" && $0.head_branch == "main" && $0.conclusion == "success"
+        }?.id
+    }
+
+    static func downloadURL(runID: Int64, artifacts: Data) throws -> URL? {
+        guard runID > 0, let file = try JSONDecoder().decode(Artifacts.self, from: artifacts).artifacts.first(where: {
+            $0.id > 0 && !$0.expired && $0.name == "LocalDevVPN-IPA.ipa"
+        }) else { return nil }
+        return URL(string: "https://github.com/jkcoxson/LocalDevVPN/actions/runs/\(runID)/artifacts/\(file.id)")
+    }
+}

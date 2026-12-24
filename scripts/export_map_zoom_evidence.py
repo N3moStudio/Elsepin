@@ -47,8 +47,8 @@ LAYOUT = {
     "ElsepinFlowUITests/testSolidAndGlassChangeRenderedMapControlPreview": {
         "home-map-legacy-appearance", "saved-pin-visibility-settings",
     },
-    "ElsepinFlowUITests/testRestorePreviousPathAfterReopeningKeepsNewSpeed": {
-        "route-planner-after-path-restore", "route-leg-recalculated-drive", "route-leg-restored-walk",
+    "ElsepinFlowUITests/testReopenedLegKeepsRecalculatedPathAndSpeedWithoutRestoreToggle": {
+        "route-planner-after-leg-edit", "route-leg-recalculated-drive", "route-leg-keep-drive-path",
     },
     "ElsepinFlowUITests/testScaleAtReportedZoomLevels": {
         "scale-100-ft", "scale-100-ft-detail", "scale-2-mi", "scale-2-mi-detail",

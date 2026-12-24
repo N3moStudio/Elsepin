@@ -81,3 +81,21 @@ enum LocalDevVPN {
         return results
     }
 }
+
+extension LocalDevVPNDownload {
+    /// GitHub handles sign-in and delivery of the ZIP in the browser.
+    static func currentArtifact() async throws -> URL? {
+        let session = URLSession(configuration: .ephemeral)
+        defer { session.invalidateAndCancel() }
+        func fetch(_ path: String) async throws -> Data {
+            let url = URL(string: "https://api.github.com/repos/jkcoxson/LocalDevVPN/actions/" + path)!
+            let (data, response) = try await session.data(for: URLRequest(url: url, timeoutInterval: 6))
+            guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
+            return data
+        }
+        let runs = try await fetch("workflows/build.yml/runs?branch=main&event=push&status=success&per_page=1")
+        guard let run = try runID(runs) else { return nil }
+        let files = try await fetch("runs/\(run)/artifacts")
+        return try downloadURL(runID: run, artifacts: files)
+    }
+}

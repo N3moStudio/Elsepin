@@ -318,6 +318,7 @@ private struct ThemePickerView: View {
 
 struct AppIconSettingsView: View {
     @StateObject private var icons = ElsepinIconController.shared
+    @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
@@ -327,10 +328,10 @@ struct AppIconSettingsView: View {
                     ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
                     : AnyLayout(HStackLayout(spacing: 16))
                 layout {
-                    ElsepinAppIconPreview(selection: icons.selected, size: 64)
+                    ElsepinAppIconPreview(selection: icons.pending ?? icons.selected, size: 64)
                     VStack(alignment: .leading, spacing: 4) {
                         Text(icons.changing ? "Changing icon…" : "Current icon").font(.headline)
-                        Text(icons.selected.title).elsepinSupportingText()
+                        Text((icons.pending ?? icons.selected).title).elsepinSupportingText()
                     }.fixedSize(horizontal: false, vertical: true)
                     if icons.changing { ProgressView().accessibilityHidden(true) }
                 }.frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 8)
@@ -356,7 +357,9 @@ struct AppIconSettingsView: View {
             }
         }
         .elsepinSettingsScreen().loggedNavigationTitle("App Icon").navigationBarTitleDisplayMode(.inline)
-        .onAppear { icons.refresh() }
+        .onChange(of: scenePhase, initial: true) { _, phase in
+            if phase == .active { icons.refresh() }
+        }
         .alert("Couldn’t change the app icon", isPresented: Binding(get: { icons.error != nil }, set: { if !$0 { icons.error = nil } })) {
             Button("OK", role: .cancel) { icons.error = nil }
         } message: { Text(icons.error ?? "Try again while Elsepin is open.") }

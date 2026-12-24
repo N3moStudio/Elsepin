@@ -115,7 +115,7 @@ struct ValidationScreenCatalog: View {
             Entry(id: "recalculate") { AnyView(NavigationStack { RouteRecalculationSheet(mode: .drive) { _ in } }) },
             Entry(id: "leg-speed") {
                 AnyView(RouteSectionChoiceSheet(title: "Start to destination",
-                    choice: .init(mode: .cycle, speedMPH: 12)) { _, _, _ in })
+                    choice: .init(mode: .cycle, speedMPH: 12)) { _, _ in })
             },
             Entry(id: "wait") { AnyView(StopDurationSheet(name: "Test garden", seconds: 30, stopCount: 2) { _, _ in nil }) },
             Entry(id: "route-map") { AnyView(RouteWaypointEditor(route: route, stops: []) { _, _, _ in }) },

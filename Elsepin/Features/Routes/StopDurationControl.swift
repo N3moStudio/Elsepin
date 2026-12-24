@@ -22,8 +22,8 @@ struct StopDurationControl: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(StopDuration.label(seconds)).font(.headline).monospacedDigit()
-                .accessibilityLabel("Wait: \(StopDuration.label(seconds))")
+            Text(seconds == 0 ? "No wait" : StopDuration.label(seconds)).font(.headline).monospacedDigit()
+                .accessibilityLabel(seconds == 0 ? "No wait" : "Wait: \(StopDuration.label(seconds))")
             if typeSize.isAccessibilitySize {
                 ForEach(StopDuration.Component.allCases, id: \.self) { component in
                     picker(component).pickerStyle(.menu).frame(minHeight: 44)

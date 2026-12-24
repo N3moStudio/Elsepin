@@ -704,6 +704,7 @@ struct DevelopmentTunnelSettingsView: View {
     #endif
     @Environment(\.scenePhase) private var scenePhase
     @State private var tunnelIP = TunnelConfig.externalIP
+    @State private var showLocalDevVPN = false
     @State private var showWireGuard = false
     @State private var showClashMi = false
     @AppStorage(DevelopmentProvider.selectionKey) private var provider = DevelopmentProvider.localDevVPN.rawValue
@@ -742,6 +743,9 @@ struct DevelopmentTunnelSettingsView: View {
             #endif
         }
         .elsepinSettingsScreen().loggedNavigationTitle("Development tunnel").navigationBarTitleDisplayMode(.inline)
+        .sheet(isPresented: $showLocalDevVPN, onDismiss: { connection.refreshTunnel() }) {
+            LocalDevVPNSetupView(connection: connection)
+        }
         .sheet(isPresented: $showClashMi, onDismiss: { connection.refreshTunnel() }) {
             ClashMiSetupView { connection.transportDidChange() }
         }
@@ -769,13 +773,19 @@ struct DevelopmentTunnelSettingsView: View {
                 LabeledContent("VPN tunnel", value: connection.tunnelDetected ? "Detected" : "Not detected")
                     .accessibilityIdentifier("developmentTunnel.interface")
             }
+            Button { showLocalDevVPN = true } label: {
+                SettingsRowLabel("Set up LocalDevVPN", systemImage: "lock.shield")
+            }
+            .buttonStyle(ElsepinActionStyle(kind: .row))
+            .settingsIconSeparator()
+            .accessibilityIdentifier("localDevVPN.openOrInstall")
+            .disabled(!session.canChangeTunnelAddress || session.hasSession || session.isBusy)
             Button { showWireGuard = true } label: {
                 SettingsRowLabel("Set up WireGuard", systemImage: "shield.lefthalf.filled")
             }
             .buttonStyle(ElsepinActionStyle(kind: .row))
             .settingsIconSeparator()
             .disabled(!session.canChangeTunnelAddress || session.hasSession)
-            LocalDevVPNControlRow()
             Button { showClashMi = true } label: {
                 SettingsRowLabel("Set up Clash Mi", systemImage: "network")
             }

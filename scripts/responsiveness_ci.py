@@ -83,7 +83,7 @@ FOCUSES = {
         FLOW + "testDrawnRouteAndCustomLegSurviveRelaunch",
     ],
     "route-editing-directions": [
-        FLOW + "testRestorePreviousPathAfterReopeningKeepsNewSpeed",
+        FLOW + "testReopenedLegKeepsRecalculatedPathAndSpeedWithoutRestoreToggle",
         FLOW + "testReviewAndJumpBeforeUpcomingTurn",
     ],
     "build111-compact": [
@@ -94,7 +94,7 @@ FOCUSES = {
     ],
     "build111-legs": [
         FLOW + "testInlineNewLegDirectionsRecalculatesOnceAndPreservesSavedStops",
-        FLOW + "testRestorePreviousPathAfterReopeningKeepsNewSpeed",
+        FLOW + "testReopenedLegKeepsRecalculatedPathAndSpeedWithoutRestoreToggle",
     ],
     "build111-jumps": [
         SEEK + "testPausedJumpWaitsForAcknowledgementAndKeepsDetailZoom",

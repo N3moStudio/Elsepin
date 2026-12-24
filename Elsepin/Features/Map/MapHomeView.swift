@@ -712,11 +712,8 @@ struct MapHomeView: View {
             guard canPlacePin else { return }
             followMovement = false
             DeveloperLogStore.shared.record("map_pin_input", ["projection": "native map"])
-            var transaction = Transaction(); transaction.disablesAnimations = true
-            withTransaction(transaction) {
-                selectedSavedPin = nil
-                session.selectPin(coordinate)
-            }
+            selectedSavedPin = nil
+            session.selectPin(coordinate)
         }
     }
 
@@ -1171,9 +1168,8 @@ struct MapHomeView: View {
             if library.trips.contains(where: { $0.id == trip.id }) { planner.useSaved(trip) }
             else { planner.useRecent(trip) }
         } else if let destination = pendingDestination {
-            planner.initializeDraftIfNeeded(mode: session.travelMode,
-                speedMPH: session.usualSpeedMPH(for: session.travelMode), smoothMovement: session.smoothMovement)
-            planner.plan(to: destination, defaultOrigin: session.defaultRouteOrigin, mode: session.travelMode)
+            planner.initializeNewRouteIfNeeded(session: session, smooth: session.smoothMovement)
+            planner.plan(to: destination, defaultOrigin: session.defaultRouteOrigin, mode: planner.draftMode)
             pendingDestination = nil
         }
     }
@@ -1389,7 +1385,7 @@ struct MapHomeView: View {
     private var searchLauncher: some View {
         Button { showSearch = true } label: {
             HStack(spacing: 10) {
-                ElsepinAppIconPreview(selection: preferences.iconSelection, size: compactControls ? 28 : 34)
+                ElsepinMapIcon(selection: preferences.iconSelection, size: compactControls ? 28 : 34)
                 Text("Where do you want to go?")
                     .elsepinTitle(.headline, fallbackWeight: .semibold)
                     .foregroundStyle(.primary)
@@ -1742,9 +1738,21 @@ struct MapHomeView: View {
         guard let route = displayedRoute else { return }
         if let overview = routeOverview {
             routeOverview = nil
-            followMovement = overview.followedLocation
+            if let journey = session.journey, session.activeRoute?.id == route.id {
+                // A pan or a long overview can leave the old camera far behind the route.
+                let point = route.track.point(at: journey.travelledMetres)
+                followMovement = true
+                selection = nil
+                var camera = routeDetailPosition(point.coordinate).camera
+                if overview.followedLocation, let zoom = overview.detail.camera?.distance {
+                    camera?.distance = zoom
+                }
+                position = camera.map { .camera($0) } ?? routeDetailPosition(point.coordinate)
+            } else {
+                followMovement = false
+                position = overview.detail
+            }
             lastCameraUpdate = Date()
-            position = overview.detail
             return
         }
         let detail: MapCameraPosition
@@ -2150,11 +2158,14 @@ private struct RouteMarkerTouchLayer: UIViewRepresentable {
 /// Capture the native map and first-contact point, but project only after a
 /// single tap is recognized. Pinch/pan contacts never need map conversion.
 /// The map owns both coordinate spaces; no SwiftUI converter is retained.
-private struct MapPinTapGesture: UIGestureRecognizerRepresentable {
+struct MapPinTapGesture: UIGestureRecognizerRepresentable {
     var enabled: Bool
-    var heldLocation: CLLocationCoordinate2D?
+    var heldLocation: CLLocationCoordinate2D? = nil
+    var allowPinRetap = false
     var onTap: (CLLocationCoordinate2D) -> Void
-    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator(heldLocation: heldLocation) }
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator {
+        Coordinator(heldLocation: heldLocation, allowPinRetap: allowPinRetap)
+    }
     func makeUIGestureRecognizer(context: Context) -> PinTapRecognizer {
         let tap = PinTapRecognizer()
         tap.numberOfTouchesRequired = 1
@@ -2168,20 +2179,29 @@ private struct MapPinTapGesture: UIGestureRecognizerRepresentable {
     }
     func updateUIGestureRecognizer(_ tap: PinTapRecognizer, context: Context) {
         context.coordinator.heldLocation = heldLocation
+        context.coordinator.allowPinRetap = allowPinRetap
         if tap.isEnabled != enabled { tap.isEnabled = enabled }
     }
     func handleUIGestureRecognizerAction(_ tap: PinTapRecognizer, context: Context) {
         guard enabled, tap.state == .ended, let coordinate = tap.coordinate else { return }
-        onTap(coordinate)
+        // Commit the selection on the first recognized tap, without waiting for a
+        // SwiftUI map gesture or animating the marker from its previous position.
+        var transaction = Transaction(animation: nil)
+        transaction.disablesAnimations = true
+        withTransaction(transaction) { onTap(coordinate) }
     }
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
         var heldLocation: CLLocationCoordinate2D?
-        init(heldLocation: CLLocationCoordinate2D?) { self.heldLocation = heldLocation }
+        var allowPinRetap: Bool
+        init(heldLocation: CLLocationCoordinate2D?, allowPinRetap: Bool) {
+            self.heldLocation = heldLocation
+            self.allowPinRetap = allowPinRetap
+        }
 
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
             var view = touch.view
             while let candidate = view {
-                if candidate is UIControl || candidate is MKAnnotationView { return false }
+                if candidate is UIControl || (!allowPinRetap && candidate is MKAnnotationView) { return false }
                 if let map = candidate as? MKMapView {
                     let finger = touch.location(in: map)
                     if let heldLocation, let anchor = NativeRouteTouch(map: map, point: finger).project(heldLocation),

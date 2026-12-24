@@ -35,7 +35,7 @@ enum SettingsDestination: String, CaseIterable, Identifiable {
         case .updates: return "Software updates"
         case .connection: return "Connection"; case .appearance: return "Appearance"
         case .activity: return "Live Activities"; case .notifications: return "Notifications"
-        case .privacy: return "Privacy & history"; case .speeds: return "Usual speeds"
+        case .privacy: return "Privacy & history"; case .speeds: return "Route defaults"
         case .shortcuts: return "Panel shortcuts"; case .widgets: return "Home Screen widgets"
         case .recovery: return "Trip recovery"; case .demo: return "Dev Mode"
         case .remoteFindMy: return "Find My & Life360"; case .report: return "Report a problem"

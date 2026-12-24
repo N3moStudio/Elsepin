@@ -295,31 +295,33 @@ private struct RouteStopMapPicker: View {
     @State private var position: MapCameraPosition = .automatic
     @State private var pin: RouteStopChoice?
     @State private var center: CLLocationCoordinate2D?
+    @State private var camera: MapCamera?
     @FocusState private var searchFocused: Bool
 
     var body: some View {
-        MapReader { proxy in
-            Map(position: $position, interactionModes: [.pan, .zoom]) {
-                if let line = model.line { MapPolyline(line).stroke(ElsepinTheme.accent, lineWidth: 4) }
-                ForEach(model.results) { result in
-                    Annotation(result.place.name, coordinate: result.place.coordinate) {
-                        Button { select(result.choice) } label: {
-                            Image(systemName: "mappin.circle.fill").font(.title).foregroundStyle(ElsepinTheme.accent)
-                                .frame(width: 44, height: 44)
-                        }.buttonStyle(.plain).accessibilityLabel(result.place.name)
-                    }
+        Map(position: $position, interactionModes: [.pan, .zoom]) {
+            if let line = model.line { MapPolyline(line).stroke(ElsepinTheme.accent, lineWidth: 4) }
+            ForEach(model.results) { result in
+                Annotation(result.place.name, coordinate: result.place.coordinate) {
+                    Button { select(result.choice) } label: {
+                        Image(systemName: "mappin.circle.fill").font(.title).foregroundStyle(ElsepinTheme.accent)
+                            .frame(width: 44, height: 44)
+                    }.buttonStyle(.plain).accessibilityLabel(result.place.name)
                 }
-                if let pin { Marker(pin.place.name, coordinate: pin.place.coordinate).tint(ElsepinTheme.accent) }
             }
-            .mapStyle(.standard(elevation: .flat)).mapControlVisibility(.hidden)
-            .onTapGesture(coordinateSpace: .named("stopPickerMap")) { point in
-                guard let coordinate = proxy.convert(point, from: .named("stopPickerMap")) else { return }
-                drop(at: coordinate)
+            if let pin {
+                Annotation(pin.place.name, coordinate: pin.place.coordinate) {
+                    DroppedPinTarget()
+                }.annotationTitles(.hidden)
             }
-            .coordinateSpace(name: "stopPickerMap")
-            .onMapCameraChange(frequency: .onEnd) { center = $0.region.center }
-            .overlay(alignment: .top) { searchResults }
         }
+        .mapStyle(.standard(elevation: .flat)).mapControlVisibility(.hidden)
+        .gesture(MapPinTapGesture(enabled: true, onTap: drop))
+        .onMapCameraChange(frequency: .onEnd) {
+            center = $0.region.center
+            camera = $0.camera
+        }
+        .overlay(alignment: .top) { searchResults }
         .loggedNavigationTitle("Choose stop").navigationBarTitleDisplayMode(.inline)
         .safeAreaInset(edge: .top, spacing: 0) {
             RouteSearchField(query: $model.query, focused: $searchFocused, prompt: "Place, address, or category") {
@@ -365,6 +367,7 @@ private struct RouteStopMapPicker: View {
     }
 
     private func drop(at coordinate: CLLocationCoordinate2D) {
+        if pin == nil, !position.positionedByUser, let camera { position = .camera(camera) }
         pin = model.choice(for: RoutePlace(name: "Dropped pin", coordinate: coordinate))
         searchFocused = false
     }

@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import UniformTypeIdentifiers
 
 /// One connection checklist. Verification still uses a temporary handshake;
@@ -16,8 +17,7 @@ struct SetupFlowView: View {
     @AppStorage(DevelopmentProvider.selectionKey) private var provider = DevelopmentProvider.localDevVPN.rawValue
     @State private var showWireGuard = false
     @State private var showClashMi = false
-    @State private var showVPNHelp = false
-    @State private var canLaunchVPN = LocalDevVPN.canLaunch
+    @State private var showLocalDevVPN = false
     #if ELSEPIN_TUNNEL_SIGNING_CHECK
     @State private var showLocal = false
     @ObservedObject private var localVPN = DevelopmentTunnelController.shared
@@ -68,28 +68,10 @@ struct SetupFlowView: View {
         return "Needs connection"
     }
 
-    private var localVPNRow: LocalVPNSetup {
-        LocalVPNSetup.resolve(selected: provider == DevelopmentProvider.localDevVPN.rawValue,
-            verified: verified, detected: connection.tunnelDetected, canLaunch: canLaunchVPN, paired: !needsPairing)
-    }
-
-    private func useLocalVPN() {
-        guard !changingProviderBlocked, !localVPNBusy else { return }
-        switch localVPNRow {
-        case .select:
-            provider = DevelopmentProvider.localDevVPN.rawValue
-            PhoneLink.disconnect()
-            connection.transportDidChange()
-            connection.refreshTunnel()
-        case .launch:
-            LocalDevVPN.open { canLaunchVPN = false; showVPNHelp = true }
-        case .instructions:
-            showVPNHelp = true
-        case .detected, .check:
-            if !needsPairing { connection.startCheck(pairing: pairing, session: session) }
-            else { showVPNHelp = true }
-        case .verified: break
-        }
+    private func checkLocalVPN() {
+        guard !changingProviderBlocked, !localVPNBusy, !needsPairing,
+              provider == DevelopmentProvider.localDevVPN.rawValue else { return }
+        connection.startCheck(pairing: pairing, session: session)
     }
 
     private var directStatus: String {
@@ -145,27 +127,28 @@ struct SetupFlowView: View {
                         onPhoneOptions
                         rowDivider
                     }
+                    Button { showLocalDevVPN = true } label: {
+                        connectionRow("LocalDevVPN",
+                            status: provider == DevelopmentProvider.localDevVPN.rawValue ? vpnStatus : "Set up LocalDevVPN",
+                            symbol: "lock.shield", complete: verified && provider == DevelopmentProvider.localDevVPN.rawValue,
+                            disclosure: true)
+                    }
+                    .buttonStyle(ElsepinActionStyle(kind: .row))
+                    .accessibilityIdentifier("setup.localDevVPN")
+                    .disabled(changingProviderBlocked || localVPNBusy)
+                    rowDivider
                     Button { showWireGuard = true } label: {
                         connectionRow("WireGuard",
                             status: provider == DevelopmentProvider.wireGuard.rawValue ? vpnStatus : "Set up a local tunnel",
-                            symbol: "shield.lefthalf.filled", complete: verified && provider == DevelopmentProvider.wireGuard.rawValue)
+                            symbol: "shield.lefthalf.filled", complete: verified && provider == DevelopmentProvider.wireGuard.rawValue, disclosure: true)
                     }
                     .buttonStyle(ElsepinActionStyle(kind: .row))
                     .accessibilityIdentifier("setup.wireguard")
                     .disabled(changingProviderBlocked || localVPNBusy)
                     rowDivider
-                    Button(action: useLocalVPN) {
-                        connectionRow("LocalDevVPN", status: localVPNRow.label,
-                                      symbol: "lock.shield", complete: localVPNRow == .verified,
-                                      opensApp: localVPNRow == .launch)
-                    }
-                    .buttonStyle(ElsepinActionStyle(kind: .row))
-                    .accessibilityIdentifier("setup.localDevVPN")
-                    .disabled(changingProviderBlocked || localVPNBusy || localVPNRow == .verified)
-                    rowDivider
                     Button { showClashMi = true } label: {
                         connectionRow("Clash Mi", status: provider == DevelopmentProvider.clashMi.rawValue ? vpnStatus : "Optional loopback profile",
-                            symbol: "network", complete: verified && provider == DevelopmentProvider.clashMi.rawValue)
+                            symbol: "network", complete: verified && provider == DevelopmentProvider.clashMi.rawValue, disclosure: true)
                     }
                     .buttonStyle(ElsepinActionStyle(kind: .row))
                     .accessibilityIdentifier("setup.clashMi")
@@ -265,16 +248,12 @@ struct SetupFlowView: View {
             if !SetupGate.isComplete { SetupGate.markInProgress() }
             if scenePhase == .active { connection.startMonitoring() }
         }
-        .alert("Use LocalDevVPN", isPresented: $showVPNHelp) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text(connection.tunnelDetected
-                 ? "The tunnel is visible. Pair this iPhone, then tap Check connection."
-                 : "Turn on LocalDevVPN on this iPhone. Return to Elsepin, finish pairing and tap Check connection.")
+        .sheet(isPresented: $showLocalDevVPN, onDismiss: { connection.refreshTunnel() }) {
+            LocalDevVPNSetupView(connection: connection, check: needsPairing || verified ? nil : checkLocalVPN)
         }
         .onDisappear { connection.stopMonitoring(); pairingHost.resetToIdle() }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { canLaunchVPN = LocalDevVPN.canLaunch; connection.startMonitoring() }
+            if phase == .active { connection.startMonitoring() }
             else if phase == .background { connection.leftForeground() }
         }
         .onChange(of: pairingHost.phase) { _, phase in
@@ -335,7 +314,7 @@ struct SetupFlowView: View {
     private var rowDivider: some View { Divider().padding(.leading, 16 + 38 + 12) }
 
     private func connectionRow(_ title: String, status: String, symbol: String,
-                               complete: Bool, opensApp: Bool = false) -> some View {
+                               complete: Bool, disclosure: Bool = false) -> some View {
         HStack(spacing: 12) {
             ElsepinRowIcon(symbol: symbol)
             VStack(alignment: .leading, spacing: 4) {
@@ -346,8 +325,8 @@ struct SetupFlowView: View {
             if complete {
                 Image(systemName: "checkmark.circle.fill").foregroundStyle(ElsepinTheme.accent).accessibilityHidden(true)
             }
-            if opensApp {
-                Image(systemName: "arrow.up.forward.app").foregroundStyle(.secondary).accessibilityHidden(true)
+            if disclosure {
+                Image(systemName: "chevron.forward").font(.footnote.weight(.semibold)).foregroundStyle(.secondary).accessibilityHidden(true)
             }
         }
         .padding(.horizontal, 16).padding(.vertical, 8)
@@ -469,6 +448,110 @@ enum SetupGate {
 }
 
 
+struct LocalDevVPNSetupView: View {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
+    @Environment(\.scenePhase) private var scenePhase
+    @EnvironmentObject private var session: SpoofSession
+    @ObservedObject var connection: SetupConnectionModel
+    var check: (() -> Void)? = nil
+    @AppStorage(DevelopmentProvider.selectionKey) private var provider = DevelopmentProvider.localDevVPN.rawValue
+    @State private var canLaunch = LocalDevVPN.canLaunch
+    @State private var lookup = false
+    @State private var lookupFailed = false
+    @State private var launchFailed = false
+    private var selected: Bool { provider == DevelopmentProvider.localDevVPN.rawValue }
+    private var blocked: Bool {
+        session.hasSession || session.isBusy || !session.canChangeTunnelAddress ||
+        connection.checking || connection.nativeCheckOutstanding
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    if selected {
+                        LabeledContent("VPN tunnel", value: connection.tunnelDetected ? "Tunnel detected" : "Not detected")
+                            .accessibilityIdentifier("localvpn.tunnel")
+                    }
+                    if canLaunch {
+                        Button {
+                            guard !blocked else { return }
+                            LocalDevVPN.open { launchFailed = true }
+                        } label: {
+                            Label("Open LocalDevVPN", systemImage: "arrow.up.forward.app")
+                        }
+                        .accessibilityIdentifier("localvpn.open")
+                        .disabled(blocked)
+                    }
+                    if !canLaunch || launchFailed {
+                        Text("Open LocalDevVPN from your Home Screen. Turn it on, then come back to Elsepin.")
+                    }
+                    if !selected {
+                        Button("Use LocalDevVPN") {
+                            guard !blocked else { return }
+                            provider = DevelopmentProvider.localDevVPN.rawValue
+                            PhoneLink.disconnect()
+                            connection.transportDidChange()
+                            connection.refreshTunnel()
+                            dismiss()
+                        }
+                        .accessibilityIdentifier("localvpn.select")
+                        .disabled(blocked)
+                    } else if let check {
+                        Button("Check connection") {
+                            guard !blocked else { return }
+                            dismiss()
+                            check()
+                        }
+                        .accessibilityIdentifier("localvpn.check")
+                        .disabled(blocked)
+                    }
+                } header: {
+                    Text("Connect on this iPhone")
+                } footer: {
+                    Text("Only turn on one VPN. LocalDevVPN and Clash Mi can use the same tunnel address. Finish pairing in setup, then check the connection.")
+                }.elsepinSettingsRows()
+                Section {
+                    Text("If you already had LocalDevVPN, look in your App Store purchases first.")
+                    Button {
+                        lookupFailed = false
+                        lookup = true
+                    } label: {
+                        Label(lookup ? "Finding the latest build…" : "Download IPA from GitHub", systemImage: "arrow.down.circle")
+                    }
+                    .accessibilityIdentifier("localvpn.download")
+                    .disabled(lookup)
+                    if lookupFailed {
+                        Text("No download found. Open the latest successful build and look under Artifacts.")
+                        Link("View developer builds", destination: LocalDevVPNDownload.builds)
+                    }
+                } header: {
+                    Text("Get LocalDevVPN")
+                } footer: {
+                    Text("Sign in to GitHub in Safari. Unzip the download in Files and sign the IPA with its VPN extension. This needs a paid Apple Developer account with VPN access.")
+                }.elsepinSettingsRows()
+            }
+            .elsepinSettingsScreen().loggedNavigationTitle("LocalDevVPN").navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } } }
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .active {
+                    canLaunch = LocalDevVPN.canLaunch
+                    connection.refreshTunnel()
+                }
+            }
+            .task(id: lookup) {
+                guard lookup else { return }
+                let link = try? await LocalDevVPNDownload.currentArtifact()
+                guard !Task.isCancelled else { return }
+                lookup = false
+                if let link { openURL(link) { accepted in lookupFailed = !accepted } }
+                else { lookupFailed = true }
+            }
+        }
+    }
+}
+
 /// A private client configuration created only on an explicit export.
 private struct PhoneProfileDocument: FileDocument {
     static let type = UTType(filenameExtension: "conf", conformingTo: .data) ?? .data
@@ -481,6 +564,63 @@ private struct PhoneProfileDocument: FileDocument {
     }
 }
 
+/// WireGuard on iOS registers com.wireguard.config.quick documents rather
+/// than a launch scheme. Let the user choose the recipient of the private
+/// file in Open In. Do not create another key file or put it on the clipboard.
+private struct WireGuardOpenIn: UIViewRepresentable {
+    let file: URL
+    let unavailable: () -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeUIView(context: Context) -> UIButton {
+        let button = UIButton(type: .system)
+        button.setTitle("Open profile in…", for: .normal)
+        button.accessibilityIdentifier = "wireguard.openIn"
+        button.addTarget(context.coordinator, action: #selector(Coordinator.open(_:)), for: .touchUpInside)
+        return button
+    }
+
+    func updateUIView(_ button: UIButton, context: Context) {
+        context.coordinator.file = file
+        context.coordinator.unavailable = unavailable
+        button.isEnabled = context.environment.isEnabled
+    }
+
+    static func dismantleUIView(_ button: UIButton, coordinator: Coordinator) { coordinator.finish() }
+
+    @MainActor
+    final class Coordinator: NSObject, UIDocumentInteractionControllerDelegate {
+        var file: URL?
+        var unavailable: (() -> Void)?
+        private var controller: UIDocumentInteractionController?
+        private var scoped: URL?
+
+        @objc func open(_ sender: UIButton) {
+            guard controller == nil, let file else { return }
+            if file.startAccessingSecurityScopedResource() { scoped = file }
+            let menu = UIDocumentInteractionController(url: file)
+            menu.uti = "com.wireguard.config.quick"
+            menu.delegate = self
+            controller = menu
+            if !menu.presentOpenInMenu(from: sender.bounds, in: sender, animated: true) {
+                finish()
+                unavailable?()
+            }
+        }
+
+        func documentInteractionControllerDidDismissOpenInMenu(_ controller: UIDocumentInteractionController) {
+            finish()
+        }
+
+        func finish() {
+            scoped?.stopAccessingSecurityScopedResource()
+            scoped = nil
+            controller = nil
+        }
+    }
+}
+
 struct WireGuardSetupView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
@@ -489,7 +629,7 @@ struct WireGuardSetupView: View {
     @State private var document: PhoneProfileDocument?
     @State private var exporting = false
     @State private var preparing = false
-    @State private var saved = false
+    @State private var savedFile: URL?
     @State private var errorMessage: String?
     @State private var seenInterface = LocalDevVPN.hasWireGuardAddress
     var didSelect: () -> Void
@@ -532,13 +672,22 @@ struct WireGuardSetupView: View {
                         Text("Choose On My iPhone. This file contains a private key. Delete it from Files after importing.")
                             .font(.subheadline).foregroundStyle(.secondary)
                         Button(action: exportProfile) {
-                            Label(saved ? "Save again" : "Save Elsepin.conf", systemImage: "square.and.arrow.down")
+                            Label(savedFile != nil ? "Save again" : "Save Elsepin.conf", systemImage: "square.and.arrow.down")
                                 .frame(maxWidth: .infinity, minHeight: 44)
                         }.buttonStyle(ElsepinActionStyle(kind: .secondary, compact: true))
                             .accessibilityIdentifier("wireguard.export").disabled(blocked)
                         Divider()
                         Label("Import and connect", systemImage: "lock.shield").font(.headline)
-                        Text("In WireGuard, tap + and import this copy of Elsepin.conf. Turn it on and return here. After reinstalling or changing signers, an older profile may no longer match. Keep your iPhone pairing.")
+                        if let savedFile {
+                            Text("Choose only WireGuard in Open In. Your file contains a private key.")
+                                .font(.subheadline).foregroundStyle(.secondary)
+                            WireGuardOpenIn(file: savedFile) {
+                                errorMessage = "Open WireGuard, tap + and import the file you just saved."
+                            }
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .disabled(blocked)
+                        }
+                        Text("You can also tap + in WireGuard and import Elsepin.conf. Turn it on and return here. After reinstalling or changing signers, export a fresh profile. Keep your iPhone pairing.")
                             .font(.subheadline).foregroundStyle(.secondary)
                     }
                     .padding(18).background(ElsepinPalette.surface, in: RoundedRectangle(cornerRadius: 24))
@@ -555,7 +704,7 @@ struct WireGuardSetupView: View {
                           defaultFilename: "Elsepin.conf") { result in
                 document = nil
                 switch result {
-                case .success: saved = true
+                case .success(let url): savedFile = url
                 case .failure(let error):
                     if (error as? CocoaError)?.code != .userCancelled { errorMessage = "Couldn’t save the profile. Try again." }
                 }
@@ -565,7 +714,7 @@ struct WireGuardSetupView: View {
                 Button {
                     guard !blocked else { return }
                     // Generating keys before a cancelled export does not set up a tunnel.
-                    guard saved || (seenInterface && PhoneLink.hasIdentity) else {
+                    guard savedFile != nil || (seenInterface && PhoneLink.hasIdentity) else {
                         errorMessage = "Save your profile before selecting WireGuard."
                         return
                     }
@@ -598,7 +747,9 @@ struct WireGuardSetupView: View {
 /// subscription URL or changes the selected connection on a cancelled export.
 struct ClashMiSetupView: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
     @EnvironmentObject private var session: SpoofSession
+    @State private var saved = false
     @AppStorage(DevelopmentProvider.selectionKey) private var provider = DevelopmentProvider.localDevVPN.rawValue
     @State private var exporting = false
     @State private var error: String?
@@ -619,6 +770,18 @@ struct ClashMiSetupView: View {
                     .buttonStyle(ElsepinActionStyle(kind: .row))
                     .accessibilityIdentifier("clash.export")
                     .disabled(blocked)
+                    if saved {
+                        Button {
+                            // Opening the app must not connect the user's previous profile.
+                            openURL(URL(string: "clashmi://")!) { accepted in
+                                if !accepted { error = "Open Clash Mi from your Home Screen and import Elsepin.yaml from Files." }
+                            }
+                        } label: {
+                            Label("Open Clash Mi", systemImage: "arrow.up.forward.app")
+                        }
+                        .accessibilityIdentifier("clash.open")
+                        .disabled(blocked)
+                    }
                 } header: {
                     Text("Optional VPN")
                 } footer: {
@@ -655,8 +818,10 @@ struct ClashMiSetupView: View {
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } } }
             .fileExporter(isPresented: $exporting, document: PhoneProfileDocument(data: Data(DevelopmentProvider.clashProfile.utf8)),
                           contentType: .yaml, defaultFilename: "Elsepin.yaml") { result in
-                if case .failure(let failure) = result, (failure as? CocoaError)?.code != .userCancelled {
-                    error = "Couldn’t save Elsepin.yaml. Try again."
+                switch result {
+                case .success: saved = true
+                case .failure(let failure):
+                    if (failure as? CocoaError)?.code != .userCancelled { error = "Couldn’t save Elsepin.yaml. Try again." }
                 }
             }
         }

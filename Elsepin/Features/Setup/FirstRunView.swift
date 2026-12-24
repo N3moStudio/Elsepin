@@ -175,8 +175,38 @@ struct FirstRunView: View {
     }
 }
 
+// These pages share fixed controls instead of a NavigationStack. Only a
+// deliberate edge gesture may go Back. Ordinary scrolling never changes pages.
+private struct WelcomeBackGesture: UIGestureRecognizerRepresentable {
+    let rightToLeft: Bool
+    let enabled: Bool
+    let back: () -> Void
+
+    func makeUIGestureRecognizer(context: Context) -> UIScreenEdgePanGestureRecognizer {
+        let gesture = UIScreenEdgePanGestureRecognizer()
+        gesture.edges = rightToLeft ? .right : .left
+        gesture.isEnabled = enabled
+        return gesture
+    }
+
+    func updateUIGestureRecognizer(_ gesture: UIScreenEdgePanGestureRecognizer, context: Context) {
+        gesture.isEnabled = enabled
+    }
+
+    func handleUIGestureRecognizerAction(_ gesture: UIScreenEdgePanGestureRecognizer, context: Context) {
+        guard enabled, gesture.state == .ended else { return }
+        let offset = gesture.translation(in: gesture.view)
+        let direction: CGFloat = rightToLeft ? -1 : 1
+        let distance = direction * offset.x
+        let speed = direction * gesture.velocity(in: gesture.view).x
+        guard distance > abs(offset.y), distance > 56 || (distance > 24 && speed > 500) else { return }
+        back()
+    }
+}
+
 private struct WelcomeQuizView: View {
     let onFinish: () -> Void
+    @Environment(\.layoutDirection) private var layoutDirection
     @State private var slide = WelcomeSlide.intro
     @State private var pushingQuestion = false
     @State private var mapChoice: MapViewMode?
@@ -235,6 +265,9 @@ private struct WelcomeQuizView: View {
         }
         .safeAreaInset(edge: .bottom, spacing: 0) { footer }
         .allowsHitTesting(!pushingQuestion)
+        .gesture(WelcomeBackGesture(rightToLeft: layoutDirection == .rightToLeft,
+                                    enabled: !isIntro && !pushingQuestion && legalDocument == nil,
+                                    back: back))
         .background {
             if isIntro { welcomeBackground }
             else { canvas.ignoresSafeArea() }
@@ -260,24 +293,18 @@ private struct WelcomeQuizView: View {
     }
 
     private var welcomeBackground: some View {
-        GeometryReader { proxy in
-            ZStack {
-                LinearGradient(colors: [Color(red: 0.07, green: 0.09, blue: 0.15), .black],
-                               startPoint: .top, endPoint: .bottom)
-                Image("WelcomeCoast")
-                    .resizable()
-                    .scaledToFill()
-                    .frame(width: proxy.size.width, height: proxy.size.height)
-                    .clipped()
-                LinearGradient(stops: [
-                    .init(color: .black.opacity(0.16), location: 0),
-                    .init(color: .black.opacity(0.25), location: 0.43),
-                    .init(color: .black.opacity(0.18), location: 0.62),
-                    .init(color: .black.opacity(0.88), location: 1)
-                ], startPoint: .top, endPoint: .bottom)
-            }
+        ZStack {
+            LinearGradient(colors: [Color(red: 0.08, green: 0.12, blue: 0.23),
+                                    Color(red: 0.035, green: 0.045, blue: 0.09), .black],
+                           startPoint: .top, endPoint: .bottom)
+            RadialGradient(colors: [.mint.opacity(0.27), .clear], center: .topLeading,
+                           startRadius: 0, endRadius: 380)
+            RadialGradient(colors: [.indigo.opacity(0.55), .clear], center: UnitPoint(x: 1, y: 0.48),
+                           startRadius: 0, endRadius: 360)
+            WelcomeRouteArtwork()
         }
         .ignoresSafeArea()
+        .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
 
@@ -573,6 +600,54 @@ private struct WelcomeQuizView: View {
                 UIAccessibility.post(notification: .screenChanged, argument: nil)
             } else {
                 titleFocus = destination
+            }
+        }
+    }
+}
+
+// Draw the route above the wordmark, leaving its center and footer clear
+// on compact phones, in landscape and when the legal links wrap.
+private struct WelcomeRouteArtwork: View {
+    var body: some View {
+        Canvas { context, size in
+            let width = min(600, size.width)
+            let height = size.height
+            let left = (size.width - width) / 2
+            func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+                CGPoint(x: left + width * x, y: height * y)
+            }
+            let mint = Color(red: 0.62, green: 1, blue: 0.89)
+            let lilac = Color(red: 0.78, green: 0.72, blue: 1)
+            for index in 0..<22 {
+                let step = CGFloat(index) * 0.014
+                var contour = Path()
+                contour.move(to: point(-1, 0.02 + step))
+                contour.addCurve(to: point(0.51, 0.07 + step),
+                                 control1: point(0.02, -0.13 + step),
+                                 control2: point(0.17, 0.33 + step))
+                contour.addCurve(to: point(2, 0.2 + step),
+                                 control1: point(0.94, -0.28 + step * 1.5),
+                                 control2: point(0.96, 0.46 + step))
+                context.stroke(contour, with: .color(.white.opacity(index.isMultiple(of: 4) ? 0.14 : 0.065)),
+                               lineWidth: 0.8)
+            }
+            guard height > 480 else { return }
+            let start = point(0.18, 0.28)
+            let end = point(0.81, 0.17)
+            var route = Path()
+            route.move(to: start)
+            route.addCurve(to: point(0.54, 0.23), control1: point(0.4, 0.32), control2: point(0.36, 0.18))
+            route.addCurve(to: end, control1: point(0.74, 0.29), control2: point(0.7, 0.16))
+            context.stroke(route, with: .color(.black.opacity(0.28)), lineWidth: 8)
+            context.stroke(route, with: .linearGradient(Gradient(colors: [mint, lilac]), startPoint: start, endPoint: end),
+                           lineWidth: 4)
+            for (center, color) in [(start, mint), (end, lilac)] {
+                for radius: CGFloat in [25, 17, 10, 5] {
+                    let ring = CGRect(x: center.x - radius, y: center.y - radius, width: 2 * radius, height: 2 * radius)
+                    let fill = radius == 10 ? Color.black : color.opacity(radius == 5 ? 1 : 0.13)
+                    context.fill(Path(ellipseIn: ring), with: .color(fill))
+                    if radius == 10 { context.stroke(Path(ellipseIn: ring), with: .color(color), lineWidth: 2) }
+                }
             }
         }
     }

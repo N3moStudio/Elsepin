@@ -45,7 +45,7 @@ JOURNEYS = {
     PausedRouteCanAddAStopAheadAndChangeItsWait
     DragStopsAndPreviewMotion
     InlineNewLegDirectionsRecalculatesOnceAndPreservesSavedStops
-    RestorePreviousPathAfterReopeningKeepsNewSpeed
+    ReopenedLegKeepsRecalculatedPathAndSpeedWithoutRestoreToggle
     """,
     "drive": """
     SimulatedTrafficBeforeStarting

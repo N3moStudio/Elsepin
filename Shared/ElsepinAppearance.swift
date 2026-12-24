@@ -136,6 +136,28 @@ struct ElsepinIconSelection: Codable, Equatable, Hashable, Identifiable, Sendabl
     }
 }
 
+/// SpringBoard can apply an icon before UIKit calls back, or while its alert
+/// makes the scene inactive. Never require both signals or resubmit a change.
+struct ElsepinIconChange {
+    enum Outcome { case waiting, applied, failed }
+    let id = UUID()
+    let choice: ElsepinIconSelection
+    let started: TimeInterval
+    var reportedError: Bool?
+
+    func outcome(installedName: String?, active: Bool, now: TimeInterval) -> Outcome {
+        let elapsed = now - started
+        let timedOut = elapsed >= 6
+        guard active || timedOut else { return .waiting }
+        if ElsepinIconSelection.installed(named: installedName) == choice { return .applied }
+        // Allow time for the installed name to converge on a sideloaded app,
+        // even when iOS reports a transient error or still returns the old name.
+        guard timedOut || (reportedError != nil && elapsed >= 2) else { return .waiting }
+        return choice.changeSucceeded(reportedError: reportedError ?? true, installedName: installedName)
+            ? .applied : .failed
+    }
+}
+
 struct ElsepinAppearanceSelection: Codable, Equatable, Sendable {
     var style: ElsepinVisualStyle = ElsepinVisualStyle.defaultStyle
     var icon: ElsepinIconSelection = .init()

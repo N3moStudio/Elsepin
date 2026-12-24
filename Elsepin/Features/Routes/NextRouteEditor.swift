@@ -38,7 +38,9 @@ struct NextRouteEditor: View {
                 Section {
                     Toggle("Start next route automatically", isOn: $automatically)
                 } footer: {
-                    Text("When on, the next route starts after this wait without another tap. Stop or a connection interruption cancels it. Otherwise, tap Start next route after arrival.")
+                    Text(automatically
+                        ? (waitSeconds == 0 ? "Leave as soon as you arrive. Stopping or losing connection cancels the next route." : "Leave after the wait. Stopping or losing connection cancels the next route.")
+                        : "After the wait, tap Start next route to leave.")
                 }
                 if let error { Text(error).foregroundStyle(ElsepinTheme.statusWarn) }
             }
@@ -56,8 +58,7 @@ struct NextRouteEditor: View {
                     _ = nextPlanner.prepareSelectedRoute(mode: existing.mode, speedMPH: existing.speedMPH, smoothMovement: existing.smoothMovement)
                     waitSeconds = existing.waitSeconds; automatically = existing.automatically
                 } else {
-                    nextPlanner.initializeDraftIfNeeded(mode: session.travelMode,
-                        speedMPH: session.usualSpeedMPH(for: session.travelMode), smoothMovement: session.currentSmoothMovement)
+                    nextPlanner.initializeNewRouteIfNeeded(session: session, smooth: session.currentSmoothMovement)
                 }
             }
             .sheet(isPresented: $showSearch, onDismiss: {

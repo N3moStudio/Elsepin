@@ -7,6 +7,12 @@ final class SessionPreferences: ObservableObject {
     @Published var mapPower: DisplayEnergyPolicy.MapPower {
         didSet { defaults.set(mapPower.rawValue, forKey: DisplayEnergyPolicy.MapPower.key) }
     }
+    @Published var newRouteDefaults: NewRouteDefaults {
+        didSet {
+            defaults.set(newRouteDefaults.path?.rawValue, forKey: NewRouteDefaults.pathKey)
+            defaults.set(newRouteDefaults.movement?.rawValue, forKey: NewRouteDefaults.movementKey)
+        }
+    }
     @Published var speedUnit: SpeedUnit { didSet { defaults.set(speedUnit.rawValue, forKey: "shift.speedUnit") } }
     @Published var turnJumpLeadSeconds: Int {
         didSet {
@@ -142,6 +148,9 @@ final class SessionPreferences: ObservableObject {
         let defaults = suppliedDefaults ?? AppDataWorkspace.defaults
         let device = suppliedDefaults ?? UserDefaults.standard
         mapPower = DisplayEnergyPolicy.MapPower(rawValue: defaults.integer(forKey: DisplayEnergyPolicy.MapPower.key)) ?? .followPhone
+        newRouteDefaults = NewRouteDefaults(
+            path: defaults.string(forKey: NewRouteDefaults.pathKey).flatMap(RouteNetwork.init(rawValue:)),
+            movement: defaults.string(forKey: NewRouteDefaults.movementKey).flatMap(TravelMode.init(rawValue:)))
         speedUnit = SpeedUnit(rawValue: defaults.string(forKey: "shift.speedUnit") ?? "") ?? .mph
         turnJumpLeadSeconds = TurnJumpLead.stored(in: defaults)
         let branding = ElsepinAppearanceSelection(defaults: defaults)
@@ -198,6 +207,7 @@ final class SessionPreferences: ObservableObject {
     func reloadAfterReset() {
         let fresh = SessionPreferences(defaults: injectedDefaults)
         mapPower = fresh.mapPower
+        newRouteDefaults = fresh.newRouteDefaults
         speedUnit = fresh.speedUnit
         turnJumpLeadSeconds = fresh.turnJumpLeadSeconds
         liveActivities = fresh.liveActivities; hideLocation = fresh.hideLocation

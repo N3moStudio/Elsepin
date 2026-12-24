@@ -13,9 +13,13 @@ struct RouteModeMenu: View {
                     Label(mode.title, systemImage: mode == session.travelMode ? "checkmark" : mode.icon)
                 }
             }
-            if session.routeSectionSettingsEnabled {
+            if session.routeSectionSettingsEnabled, let trip = session.journey,
+               session.activeRoute?.travelSections.contains(where: {
+                   $0.startMetres > trip.travelledMetres &&
+                   ($0.mode != session.travelMode || $0.speedMPH != session.speedMPH(for: session.travelMode))
+               }) == true {
                 Divider()
-                Button("Use \(session.travelMode.title.lowercased()) for the rest") {
+                Button("Apply this mode and speed to remaining legs") {
                     session.changeTravelMode(session.travelMode, keepCurrentPath: true)
                 }
             }

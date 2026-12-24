@@ -9,6 +9,24 @@ struct UsualSpeedsSettingsView: View {
     var body: some View {
         List {
             Section {
+                Picker("Default path type", selection: $preferences.newRouteDefaults.path) {
+                    Text("Last used").tag(nil as RouteNetwork?)
+                    Text("Walking").tag(Optional(RouteNetwork.walking))
+                    Text("Cycling").tag(Optional(RouteNetwork.cycling))
+                    Text("Driving").tag(Optional(RouteNetwork.driving))
+                }.accessibilityIdentifier("speeds.path")
+                Picker("Default movement speed", selection: $preferences.newRouteDefaults.movement) {
+                    Text("Match path").tag(nil as TravelMode?)
+                    ForEach(TravelMode.allCases) { mode in
+                        Text(mode.title).tag(Optional(mode))
+                    }
+                }.accessibilityIdentifier("speeds.movement")
+            } footer: {
+                let resolved = preferences.newRouteDefaults.resolve(last: session.travelMode)
+                let speed = preferences.speedUnit.formatted(mph: session.usualSpeedMPH(for: resolved.movement))
+                Text("New routes request \(resolved.directions.routeNetwork.title.lowercased()) and use \(resolved.movement.title) speed (\(speed)). Saved routes keep their settings.")
+            }.elsepinSettingsRows()
+            Section {
                 Picker("Speed units", selection: $preferences.speedUnit) {
                     ForEach(SpeedUnit.allCases) { Text($0.title).tag($0) }
                 }
@@ -29,10 +47,13 @@ struct UsualSpeedsSettingsView: View {
                 .accessibilityIdentifier("speeds.restore")
             }.elsepinSettingsRows()
         }
-        .elsepinSettingsScreen().loggedNavigationTitle("Usual speeds")
+        .elsepinSettingsScreen().loggedNavigationTitle("Route defaults")
         .navigationBarTitleDisplayMode(.inline)
-        .loggedConfirmationDialog("Restore starting speed presets?", isPresented: $restorePresets, titleVisibility: .visible) {
-            Button("Restore presets") { session.restoreStartingUsualSpeeds() }
+        .loggedConfirmationDialog("Restore path and speed defaults?", isPresented: $restorePresets, titleVisibility: .visible) {
+            Button("Restore presets") {
+                preferences.newRouteDefaults = NewRouteDefaults()
+                session.restoreStartingUsualSpeeds()
+            }
             Button("Cancel", role: .cancel) { }
         }
     }

@@ -875,7 +875,7 @@ struct BottomControlsView: View {
                         }
                         if !typeSize.isAccessibilitySize {
                             HStack(spacing: 6) {
-                                if showTarget {
+                                if session.canEditRouteMovement && !interrupted && !session.recoveringRoute {
                                     Button { showMovementSheet = true } label: {
                                         HStack(spacing: 4) {
                                             Text(status).fontWeight(.medium).lineLimit(1)
@@ -1482,6 +1482,10 @@ private struct PreparedRouteControls: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             HStack(spacing: 10) {
+                Button { planner.discardPreparedRoute() } label: {
+                    Image(systemName: "xmark").frame(width: 44, height: 44).contentShape(Rectangle())
+                }.buttonStyle(.plain).accessibilityLabel("Discard route preview")
+                    .disabled(session.isBusy || session.routeActive)
                 Button {
                     var linked = prepared
                     if linked.editingTripID == nil, let id = linked.historyID, library.trips.contains(where: { $0.id == id }) {
@@ -1497,10 +1501,6 @@ private struct PreparedRouteControls: View {
                 }
                 .buttonStyle(ElsepinActionStyle(immediatePress: true, compact: true))
                 .disabled(session.isBusy || session.routeActive || session.status == .stopping)
-                Button { planner.discardPreparedRoute() } label: {
-                    Image(systemName: "xmark").frame(width: 44, height: 44).contentShape(Rectangle())
-                }.buttonStyle(.plain).accessibilityLabel("Discard route preview")
-                    .disabled(session.isBusy || session.routeActive)
             }
             if let note = prepared.continuationNote {
                 Text(note).font(.caption).foregroundStyle(.secondary)

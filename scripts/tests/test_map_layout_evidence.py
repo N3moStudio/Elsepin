@@ -15,8 +15,8 @@ PNG = b64decode(
 CAPTURES = {
     "testHeldLocationReopensUnverifiedUntilExplicitStop": {"held-place-label"},
     "testSolidAndGlassChangeRenderedMapControlPreview": {"saved-pin-visibility-settings"},
-    "testRestorePreviousPathAfterReopeningKeepsNewSpeed": {
-        "route-planner-after-path-restore", "route-leg-recalculated-drive", "route-leg-restored-walk",
+    "testReopenedLegKeepsRecalculatedPathAndSpeedWithoutRestoreToggle": {
+        "route-planner-after-leg-edit", "route-leg-recalculated-drive", "route-leg-keep-drive-path",
     },
     "testSavedPinsCrossCutoffDuringPinchAndStayVisibleWhenRotated": {"moving-route-close", "moving-route-wide"},
 }

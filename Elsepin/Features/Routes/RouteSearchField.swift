@@ -30,8 +30,8 @@ struct RouteSearchField: View {
         .padding(.leading, 12).padding(.trailing, query.isEmpty ? 12 : 0)
         .frame(minHeight: 44)
         .background(ElsepinPalette.color(.surface, style: style), in: RoundedRectangle(cornerRadius: 14))
-        .padding(.horizontal, 16)
-        .padding(.vertical, scale.compactMetric(regular: 8, compact: 6, textSize: typeSize))
+        .padding(.horizontal, 20)
+        .padding(.vertical, scale.compactMetric(regular: 12, compact: 10, textSize: typeSize))
         .background(ElsepinCanvas())
     }
 }

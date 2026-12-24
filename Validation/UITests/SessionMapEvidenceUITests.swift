@@ -328,10 +328,10 @@ final class SessionMapEvidenceUITests: XCTestCase {
         let speeds = app.buttons["settings.speeds"]
         reveal(speeds)
         speeds.tap()
-        XCTAssertTrue(app.navigationBars["Usual speeds"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.navigationBars["Route defaults"].waitForExistence(timeout: 8))
         uncoverSettingsRow(app.buttons["speeds.restore"])
         snapshot("M17-usual-speeds")
-        app.navigationBars["Usual speeds"].buttons.firstMatch.tap()
+        app.navigationBars["Route defaults"].buttons.firstMatch.tap()
         let appearance = app.buttons["settings.appearance"]
         ready(appearance)
         appearance.tap()

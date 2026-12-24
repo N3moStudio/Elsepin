@@ -6,6 +6,28 @@ final class RouteInteractionTests: XCTestCase {
     private let b = RoutePoint(latitude: 0, longitude: 0.01)
     private let c = RoutePoint(latitude: 0.01, longitude: 0.01)
 
+    func testNewPlansPreserveExistingDefaultsUnlessOverridden() {
+        for mode in TravelMode.allCases {
+            let pair = NewRouteDefaults().resolve(last: mode)
+            XCTAssertEqual(pair.movement, mode)
+            XCTAssertEqual(pair.directions, mode)
+        }
+    }
+
+    func testPathDoesNotLimitTheSelectedPacePreset() {
+        for path in [RouteNetwork.walking, .cycling, .driving] {
+            for pace in TravelMode.allCases {
+                let pair = NewRouteDefaults(path: path, movement: pace).resolve(last: .walk)
+                XCTAssertEqual(pair.directions.routeNetwork, path)
+                XCTAssertEqual(pair.movement, pace)
+                XCTAssertEqual(pair.movement.clampedSpeedMPH(100), pace.speedRangeMPH.upperBound)
+            }
+        }
+        let example = NewRouteDefaults(path: .driving, movement: .eBike).resolve(last: .walk)
+        XCTAssertEqual(example.movement.clampedSpeedMPH(20), 20)
+        XCTAssertEqual(example.directions, .drive)
+    }
+
     func testTrackRejectsInvalidAndStationaryPaths() {
         XCTAssertNil(RouteTrack([]))
         XCTAssertNil(RouteTrack([a, a]))

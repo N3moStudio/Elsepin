@@ -1,6 +1,7 @@
 import Foundation
 import MapKit
 import SwiftUI
+import UIKit
 
 /// The markers and controls can render immediately while a cold route prepares
 /// its line. A warm route shares the planner's exact MapKit polyline.
@@ -312,8 +313,6 @@ struct RouteWaypointEditor: View {
     @State private var finish: RoutePoint
     @State private var stops: [TripWaypoint]
     @State private var addingStop = false
-    @State private var position: MapCameraPosition = .automatic
-    @State private var dragOrigin: CGPoint?
     @State private var draggingID: UUID?
     @State private var undoFrames: [Frame] = []
     private static let startID = UUID(uuidString: "A6000000-0000-0000-0000-000000000002")!
@@ -345,42 +344,28 @@ struct RouteWaypointEditor: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal)
-                PreparedRouteMap(route: route, onReady: fitOriginalPath) { line in
-                    MapReader { proxy in
-                        Map(position: $position, interactionModes: [.pan, .zoom]) {
-                            if let line { MapPolyline(line).stroke(.gray.opacity(0.6), lineWidth: 4) }
-                            MapPolyline(coordinates: handles.map { $0.point.coordinate })
-                                .stroke(.orange.opacity(0.6), style: StrokeStyle(lineWidth: 2, dash: [5, 5]))
-                            ForEach(handles) { handle in
-                                Annotation(handle.label, coordinate: handle.point.coordinate) {
-                                    Text(handle.label).font(.headline.monospacedDigit()).foregroundStyle(.white)
-                                        .frame(width: 44, height: 44).background(ElsepinTheme.accent, in: Circle())
-                                        .overlay(Circle().stroke(.white, lineWidth: 2)).contentShape(Circle())
-                                        .highPriorityGesture(handleDrag(handle, proxy: proxy))
-                                        .accessibilityLabel(handle.id == Self.startID ? "Drag start" : handle.id == Self.endID ? "Drag finish" : "Drag stop \(handle.label)")
-                                }
-                            }
-                        }
-                        .mapStyle(.standard(elevation: .flat)).mapControlVisibility(.hidden)
-                        .onTapGesture(coordinateSpace: .named("waypointMap")) { point in
-                            guard addingStop, stops.count < 8, let coordinate = proxy.convert(point, from: .named("waypointMap")) else { return }
-                            remember()
-                            stops.append(TripWaypoint(name: "Map stop \(stops.count + 1)", point: RoutePoint(coordinate), waitSeconds: 0))
-                            addingStop = false
-                        }
-                        .coordinateSpace(name: "waypointMap")
-                    }
+                PreparedRouteMap(route: route) { line in
+                    WaypointMap(line: line, handles: handles, adding: addingStop, onAdd: { coordinate in
+                        guard addingStop, stops.count < 8, draggingID == nil else { return }
+                        remember()
+                        stops.append(TripWaypoint(name: "Map stop \(stops.count + 1)", point: RoutePoint(coordinate), waitSeconds: 0))
+                        addingStop = false
+                    }, onDrag: { id in
+                        draggingID = id
+                        if id != nil { addingStop = false }
+                    }, onMove: move)
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .clipShape(RoundedRectangle(cornerRadius: 16)).padding(.horizontal)
                 HStack {
                     Button { addingStop.toggle() } label: {
                         Label(addingStop ? "Cancel add" : "Add stop", systemImage: "plus.circle")
                             .frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
-                    }.disabled(stops.count >= 8)
+                    }.disabled(stops.count >= 8 || draggingID != nil)
                     Button { undo() } label: {
                         Label("Undo", systemImage: "arrow.uturn.backward")
                             .frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
-                    }.disabled(undoFrames.isEmpty)
+                    }.disabled(undoFrames.isEmpty || draggingID != nil)
                 }.buttonStyle(.borderless).padding(.horizontal)
                 Text("The orange dashed line shows stop order. Reorder or remove stops in the timeline after saving.")
                     .font(.caption).foregroundStyle(.secondary).padding(.horizontal)
@@ -395,12 +380,6 @@ struct RouteWaypointEditor: View {
             }
         }
     }
-    private func fitOriginalPath(_ line: MKPolyline) {
-        guard !position.positionedByUser, draggingID == nil else { return }
-        let rect = line.boundingMapRect
-        position = .rect(rect.insetBy(dx: -max(100, rect.width * 0.2), dy: -max(100, rect.height * 0.2)))
-    }
-
     private func remember() {
         undoFrames.append(Frame(start: start, finish: finish, stops: stops))
         if undoFrames.count > 40 { undoFrames.removeFirst() }
@@ -409,26 +388,176 @@ struct RouteWaypointEditor: View {
         guard let frame = undoFrames.popLast() else { return }
         start = frame.start; finish = frame.finish; stops = frame.stops
     }
-    private func handleDrag(_ handle: Handle, proxy: MapProxy) -> some Gesture {
-        DragGesture(minimumDistance: 1, coordinateSpace: .named("waypointMap"))
-            .onChanged { value in
-                if draggingID == nil {
-                    guard let projected = proxy.convert(handle.point.coordinate, to: .named("waypointMap")) else { return }
-                    remember()
-                    draggingID = handle.id
-                    dragOrigin = projected
-                    addingStop = false
-                }
-                guard draggingID == handle.id, let origin = dragOrigin,
-                      let coordinate = proxy.convert(CGPoint(x: origin.x + value.translation.width,
-                          y: origin.y + value.translation.height), from: .named("waypointMap")) else { return }
-                let point = RoutePoint(coordinate)
-                guard point.isValid else { return }
-                if handle.id == Self.startID { start = point }
-                else if handle.id == Self.endID { finish = point }
-                else if let index = stops.firstIndex(where: { $0.id == handle.id }) { stops[index].point = point }
+    private func move(_ id: UUID, to point: RoutePoint) {
+        guard point.isValid, let old = handles.first(where: { $0.id == id }), old.point != point else { return }
+        remember()
+        if id == Self.startID { start = point }
+        else if id == Self.endID { finish = point }
+        else if let index = stops.firstIndex(where: { $0.id == id }) { stops[index].point = point }
+    }
+
+    /// A handle is a sibling of the map, so dragging it cannot pan the map
+    /// underneath the finger. The dashed guide and handle move locally; only
+    /// a completed drag changes the draft, and it produces a single Undo.
+    private struct WaypointMap: UIViewRepresentable {
+        let line: MKPolyline?
+        let handles: [Handle]
+        let adding: Bool
+        let onAdd: (CLLocationCoordinate2D) -> Void
+        let onDrag: (UUID?) -> Void
+        let onMove: (UUID, RoutePoint) -> Void
+
+        func makeUIView(context: Context) -> Canvas { Canvas(frame: .zero) }
+        func updateUIView(_ canvas: Canvas, context: Context) { canvas.update(self) }
+
+        final class Canvas: UIView, MKMapViewDelegate {
+            private let map = MKMapView()
+            private let guide = CAShapeLayer()
+            private lazy var tap = UITapGestureRecognizer(target: self, action: #selector(addStop(_:)))
+            private var handles: [UUID: UILabel] = [:]
+            private var content: WaypointMap?
+            private var drag: (id: UUID, origin: CGPoint)?
+            private var didFit = false
+
+            override init(frame: CGRect) {
+                super.init(frame: frame)
+                clipsToBounds = true
+                map.delegate = self
+                map.preferredConfiguration = MKStandardMapConfiguration(elevationStyle: .flat)
+                map.isPitchEnabled = false
+                map.isRotateEnabled = false
+                map.showsCompass = false
+                map.showsScale = false
+                addSubview(map)
+                tap.cancelsTouchesInView = false
+                map.addGestureRecognizer(tap)
+                guide.strokeColor = UIColor.systemOrange.withAlphaComponent(0.8).cgColor
+                guide.fillColor = nil
+                guide.lineWidth = 2
+                guide.lineDashPattern = [5, 5]
+                layer.addSublayer(guide)
             }
-            .onEnded { _ in dragOrigin = nil; draggingID = nil }
+
+            required init?(coder: NSCoder) { fatalError("init(coder:) is unsupported") }
+
+            func update(_ value: WaypointMap) {
+                let previous = content
+                content = value
+                tap.isEnabled = value.adding
+                if previous?.line !== value.line {
+                    if let old = previous?.line { map.removeOverlay(old) }
+                    if let line = value.line { map.addOverlay(line) }
+                }
+                for id in Array(handles.keys) where !value.handles.contains(where: { $0.id == id }) {
+                    handles.removeValue(forKey: id)?.removeFromSuperview()
+                }
+                for handle in value.handles where handles[handle.id] == nil {
+                    let label = UILabel(frame: CGRect(x: 0, y: 0, width: 44, height: 44))
+                    label.textAlignment = .center
+                    label.font = .monospacedDigitSystemFont(ofSize: 17, weight: .semibold)
+                    label.backgroundColor = UIColor(ElsepinTheme.accent)
+                    label.textColor = UIColor(ElsepinTheme.onAccent)
+                    label.layer.cornerRadius = 22
+                    label.layer.masksToBounds = true
+                    label.layer.borderColor = UIColor.white.cgColor
+                    label.layer.borderWidth = 2
+                    label.text = handle.label
+                    label.isAccessibilityElement = true
+                    let name = handle.id == RouteWaypointEditor.startID ? "start"
+                        : handle.id == RouteWaypointEditor.endID ? "finish" : "stop \(handle.label)"
+                    label.accessibilityLabel = "Drag \(name)"
+                    label.accessibilityIdentifier = "waypoint.\(name)"
+                    label.isUserInteractionEnabled = true
+                    let pan = UIPanGestureRecognizer(target: self, action: #selector(moveHandle(_:)))
+                    pan.maximumNumberOfTouches = 1
+                    label.addGestureRecognizer(pan)
+                    handles[handle.id] = label
+                    addSubview(label)
+                }
+                setNeedsLayout()
+            }
+
+            override func layoutSubviews() {
+                super.layoutSubviews()
+                guard !bounds.isEmpty else { return }
+                map.frame = bounds
+                guide.frame = bounds
+                if !didFit, bounds.width > 80, bounds.height > 80, let line = content?.line {
+                    didFit = true
+                    map.layoutIfNeeded()
+                    let padding = UIEdgeInsets(top: 40, left: 40, bottom: 40, right: 40)
+                    // North-south and east-west routes can have a zero-width or
+                    // zero-height bounding rect. MapKit needs a nonempty fit.
+                    let rect = line.boundingMapRect.insetBy(dx: -100, dy: -100)
+                    map.setVisibleMapRect(rect, edgePadding: padding, animated: false)
+                }
+                projectHandles()
+            }
+
+            func mapView(_ mapView: MKMapView, rendererFor overlay: MKOverlay) -> MKOverlayRenderer {
+                guard let line = overlay as? MKPolyline else { return MKOverlayRenderer(overlay: overlay) }
+                let renderer = MKPolylineRenderer(polyline: line)
+                renderer.strokeColor = UIColor.gray.withAlphaComponent(0.6)
+                renderer.lineWidth = 4
+                return renderer
+            }
+
+            func mapViewDidChangeVisibleRegion(_ mapView: MKMapView) { projectHandles() }
+
+            private func projectHandles() {
+                guard let content, !map.bounds.isEmpty else { return }
+                let path = CGMutablePath()
+                for handle in content.handles {
+                    guard let label = handles[handle.id] else { continue }
+                    if drag?.id != handle.id {
+                        let point = map.convert(handle.point.coordinate, toPointTo: self)
+                        guard point.x.isFinite, point.y.isFinite else { continue }
+                        label.center = point
+                    }
+                    if path.isEmpty { path.move(to: label.center) } else { path.addLine(to: label.center) }
+                }
+                CATransaction.begin()
+                CATransaction.setDisableActions(true)
+                guide.path = path
+                CATransaction.commit()
+            }
+
+            @objc private func addStop(_ recognizer: UITapGestureRecognizer) {
+                let point = recognizer.location(in: map)
+                guard recognizer.state == .ended, content?.adding == true, map.bounds.contains(point),
+                      let coordinate = NativeRouteTouch(map: map, point: point).coordinate else { return }
+                didFit = true
+                content?.onAdd(coordinate)
+            }
+
+            @objc private func moveHandle(_ pan: UIPanGestureRecognizer) {
+                guard let label = pan.view, let id = handles.first(where: { $0.value === label })?.key else { return }
+                if pan.state == .began, drag == nil {
+                    didFit = true
+                    drag = (id, label.center)
+                    bringSubviewToFront(label)
+                    content?.onDrag(id)
+                }
+                guard let current = drag, current.id == id else { return }
+                let delta = pan.translation(in: self)
+                let point = CGPoint(x: min(bounds.maxX, max(bounds.minX, current.origin.x + delta.x)),
+                                    y: min(bounds.maxY, max(bounds.minY, current.origin.y + delta.y)))
+                if pan.state == .began || pan.state == .changed {
+                    label.center = point
+                    projectHandles()
+                    return
+                }
+                drag = nil
+                content?.onDrag(nil)
+                if pan.state == .ended,
+                   let coordinate = NativeRouteTouch(map: map, point: convert(point, to: map)).coordinate {
+                    label.center = point
+                    content?.onMove(id, RoutePoint(coordinate))
+                } else {
+                    projectHandles()
+                }
+            }
+        }
     }
 }
 
@@ -439,25 +568,19 @@ struct RouteSectionChoiceSheet: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     let title: String
     let original: RouteLegChoice
-    let onSave: (RouteLegChoice, RouteLegPathChoice, Bool) -> Void
+    let onSave: (RouteLegChoice, RouteLegPathChoice) -> Void
     let keepsExactPath: Bool
     let hasPath: Bool
     let pathFamily: String?
     let exceedsDirectionsStopLimit: Bool
-    let alternatePathTitle: String?
     @Environment(\.dismiss) private var dismiss
     @State private var mode: TravelMode
     @State private var speed: Double
     @State private var pathChoice = RouteLegPathChoice.recalculate
-    @State private var switchPath = false
     @State private var didSave = false
 
     private var needsPathChoice: Bool {
         hasPath && RouteLegPathPolicy.needsChoice(from: original.mode, to: mode, exactPath: keepsExactPath)
-    }
-
-    private var canSwitchPath: Bool {
-        mode == original.mode && alternatePathTitle != nil
     }
 
     private var blockedByStopLimit: Bool {
@@ -465,14 +588,13 @@ struct RouteSectionChoiceSheet: View {
     }
 
     init(title: String, choice: RouteLegChoice, keepsExactPath: Bool = false, hasPath: Bool = true,
-         pathFamily: String? = nil, exceedsDirectionsStopLimit: Bool = false, alternatePathTitle: String? = nil,
-         onSave: @escaping (RouteLegChoice, RouteLegPathChoice, Bool) -> Void) {
+         pathFamily: String? = nil, exceedsDirectionsStopLimit: Bool = false,
+         onSave: @escaping (RouteLegChoice, RouteLegPathChoice) -> Void) {
         self.title = title; original = choice; self.onSave = onSave
         self.keepsExactPath = keepsExactPath
         self.hasPath = hasPath
         self.pathFamily = pathFamily
         self.exceedsDirectionsStopLimit = exceedsDirectionsStopLimit
-        self.alternatePathTitle = alternatePathTitle
         _mode = State(initialValue: choice.mode); _speed = State(initialValue: choice.speedMPH)
     }
     var body: some View {
@@ -491,13 +613,6 @@ struct RouteSectionChoiceSheet: View {
                                 }.frame(minHeight: 44).contentShape(Rectangle())
                             }.buttonStyle(.plain).accessibilityAddTraits(mode == item ? .isSelected : [])
                         }
-                    }
-                    if canSwitchPath, let alternatePathTitle {
-                        Divider()
-                        Toggle(isOn: $switchPath) {
-                            Text(alternatePathTitle).font(.subheadline.weight(.semibold))
-                        }.frame(minHeight: 44).tint(ElsepinTheme.accent)
-                            .accessibilityIdentifier("leg.switchPath")
                     }
                     if needsPathChoice {
                         Divider()
@@ -577,16 +692,14 @@ struct RouteSectionChoiceSheet: View {
         mode = newMode
         speed = newMode == original.mode ? original.speedMPH : session.usualSpeedMPH(for: newMode)
         pathChoice = .recalculate
-        switchPath = false
     }
 
     private func save() {
         guard !didSave, !blockedByStopLimit else { return }
         didSave = true
         let choice = RouteLegChoice(mode: mode, speedMPH: mode.clampedSpeedMPH(speed))
-        let restore = canSwitchPath && switchPath
-        if choice != original || restore {
-            onSave(choice, !hasPath || needsPathChoice ? pathChoice : .keepCurrent, restore)
+        if choice != original {
+            onSave(choice, !hasPath || needsPathChoice ? pathChoice : .keepCurrent)
         }
         dismiss()
     }

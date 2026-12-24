@@ -271,14 +271,19 @@ struct PinEditor: View {
                         Group {
                             if PinAppearance.isSingleEmoji(draft.emoji) { Text(draft.emoji) }
                             else { Image(systemName: draft.symbol.rawValue).foregroundStyle(draft.tint.swatch) }
-                        }.font(.title)
-                    }
+                        }
+                        .font(.title)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel("Selected pin")
+                        .accessibilityIdentifier("pin.editorSelection")
+                        .allowsHitTesting(false)
+                    }.annotationTitles(.hidden)
                 }
-            }.onTapGesture { location in
-                guard let coordinate = proxy.convert(location, from: .local),
-                      CLLocationCoordinate2DIsValid(coordinate) else { return }
-                select(coordinate)
             }
+            .gesture(MapPinTapGesture(enabled: true, allowPinRetap: true) { coordinate in
+                if draft.coordinate == nil, !position.positionedByUser { preserveCamera() }
+                select(coordinate)
+            })
             .onMapCameraChange(frequency: .onEnd) { context in
                 retainedCamera = context.camera
                 updateSavedPinViewport(context, proxy: proxy, force: true)

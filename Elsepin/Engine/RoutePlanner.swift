@@ -20,7 +20,13 @@ struct DraftPathAlternative {
     }
 }
 
+struct DraftDirections {
+    var preferred: TravelMode?
+    var editedLegs: Set<UUID> = []
+}
+
 struct PreparedRoute: Identifiable {
+    var directions = DraftDirections()
     let route: PlannedRoute
     let mode: TravelMode
     let speedMPH: Double
@@ -61,6 +67,7 @@ final class RoutePlanner: ObservableObject {
     @Published var draftSpeedMPH = 3.0
     @Published var draftSmoothMovement = false
     private var draftSettingsInitialized = false
+    private var directions = DraftDirections()
     private var draftHistoryID = UUID()
     private var draftName: String?
     @Published private(set) var origin: RoutePlace?
@@ -93,6 +100,7 @@ final class RoutePlanner: ObservableObject {
     /// A failed directions request must not destroy a saved/drawn path or its
     /// editing identity. Capture before mutating the requested endpoints/legs.
     private struct DraftSnapshot {
+        let directions: DraftDirections
         let origin: RoutePlace?
         let destination: RoutePlace?
         let alternatives: [PlannedRoute]
@@ -122,7 +130,7 @@ final class RoutePlanner: ObservableObject {
 
     private func draftSnapshot() -> DraftSnapshot? {
         guard selectedRoute != nil else { return previousDraft }
-        return DraftSnapshot(origin: origin, destination: destination, alternatives: alternatives, selectedID: selectedID,
+        return DraftSnapshot(directions: directions, origin: origin, destination: destination, alternatives: alternatives, selectedID: selectedID,
             waypoints: waypoints, sectionChoices: sectionChoices, usesStoredPath: usesStoredPath,
             mode: draftMode, speed: draftSpeedMPH, smooth: draftSmoothMovement, arrival: draftArrival,
             nextRoute: draftNextRoute, editingID: editingTripID, historyID: draftHistoryID,
@@ -148,6 +156,7 @@ final class RoutePlanner: ObservableObject {
         editingTripID = previous.editingID; draftHistoryID = previous.historyID
         draftName = previous.name; draftContinuationNote = previous.continuationNote
         savesToLibraryOnCompletion = previous.savesToLibrary
+        directions = previous.directions
         pathAlternative = previous.pathAlternative
         draftSettingsInitialized = true
         error = nil; cyclingUnavailable = false
@@ -266,6 +275,16 @@ final class RoutePlanner: ObservableObject {
         alternatives[index].manualDriveMPH = mph
     }
 
+    func initializeNewRouteIfNeeded(session: SpoofSession, smooth: Bool) {
+        guard !draftSettingsInitialized else { return }
+        let defaults = session.preferences.newRouteDefaults.resolve(last: session.travelMode)
+        initializeDraftIfNeeded(mode: defaults.movement, speedMPH: session.usualSpeedMPH(for: defaults.movement),
+                                smoothMovement: smooth)
+        if defaults.directions.routeNetwork != defaults.movement.routeNetwork {
+            directions.preferred = defaults.directions
+        }
+    }
+
     func initializeDraftIfNeeded(mode: TravelMode, speedMPH: Double, smoothMovement: Bool) {
         guard !draftSettingsInitialized else { return }
         draftMode = mode
@@ -281,7 +300,7 @@ final class RoutePlanner: ObservableObject {
             error = "The destination changed. Edit or remove the next route before continuing."
             return false
         }
-        preparedRoute = PreparedRoute(route: route, mode: mode, speedMPH: mode.clampedSpeedMPH(speedMPH), smoothMovement: smoothMovement,
+        preparedRoute = PreparedRoute(directions: directions, route: route, mode: mode, speedMPH: mode.clampedSpeedMPH(speedMPH), smoothMovement: smoothMovement,
             arrival: draftArrival, editingTripID: editingTripID, continuationNote: draftContinuationNote, historyID: draftHistoryID, nextRoute: draftNextRoute,
             waypoints: waypoints, usesStoredPath: usesStoredPath, sectionChoices: sectionChoices, pathAlternative: pathAlternative)
         return true
@@ -345,6 +364,7 @@ final class RoutePlanner: ObservableObject {
         waypoints = preparedRoute.waypoints
         sectionChoices = preparedRoute.sectionChoices
         usesStoredPath = preparedRoute.usesStoredPath
+        directions = preparedRoute.directions
         pathAlternative = preparedRoute.pathAlternative
         editingTripID = preparedRoute.editingTripID
         draftHistoryID = preparedRoute.historyID ?? route.id
@@ -397,9 +417,8 @@ final class RoutePlanner: ObservableObject {
     /// The same coordinate may be selected again while directions are pending.
     func previewPlan(to place: RoutePlace, session: SpoofSession) {
         discardDraft()
-        let mode = session.travelMode
-        initializeDraftIfNeeded(mode: mode, speedMPH: session.usualSpeedMPH(for: mode),
-                                smoothMovement: session.smoothMovement)
+        initializeNewRouteIfNeeded(session: session, smooth: session.smoothMovement)
+        let mode = draftMode
         destination = place
         origin = session.defaultRouteOrigin
         guard origin != nil else {
@@ -465,6 +484,7 @@ final class RoutePlanner: ObservableObject {
     /// Dismissing an unaccepted draft clears only that draft. A route explicitly
     /// staged with Show route stays on the map until Start or Discard.
     func discardDraft() {
+        directions = DraftDirections()
         pathAlternative = nil
         draftNextRoute = nil
         savesToLibraryOnCompletion = false
@@ -509,6 +529,7 @@ final class RoutePlanner: ObservableObject {
             error = "New directions support up to eight stops. Remove stops first, or keep this path."
             return
         }
+        directions = DraftDirections()
         draftMode = choice.mode
         draftSpeedMPH = choice.speedMPH
         draftSettingsInitialized = true
@@ -534,7 +555,21 @@ final class RoutePlanner: ObservableObject {
         let token = generation
         let stops = waypoints
         let preferWalking = preferWalkingPaths
-        let choices = sectionChoices
+        // Ask MapKit for geometry first. Restore movement only on legs that
+        // deliberately use a different pace. Keep all single-leg alternatives.
+        let requestedMode = directions.preferred ?? mode
+        var requestedChoices = sectionChoices
+        var movement: [UUID: RouteLegChoice] = [:]
+        let fallback = RouteLegChoice(mode: mode, speedMPH: mode.clampedSpeedMPH(draftSpeedMPH))
+        if let preferred = directions.preferred {
+            for id in stops.map(\.id) + [RouteLegChoice.destinationID] where !directions.editedLegs.contains(id) {
+                let choice = sectionChoices[id] ?? fallback
+                movement[id] = choice
+                if !sectionChoices.isEmpty {
+                    requestedChoices[id] = RouteLegChoice(mode: preferred, speedMPH: preferred.defaultSpeedMPH)
+                }
+            }
+        }
         let defaultSpeed = mode.clampedSpeedMPH(draftSpeedMPH)
         let buildItinerary = self.buildItinerary
         isLoading = true
@@ -545,7 +580,8 @@ final class RoutePlanner: ObservableObject {
             "destination_latitude": String(destination.coordinate.latitude), "destination_longitude": String(destination.coordinate.longitude)])
         task = Task { [weak self] in
             do {
-                let routes = try await buildItinerary(origin, destination, stops, mode, preferWalking, choices, defaultSpeed)
+                var routes = try await buildItinerary(origin, destination, stops, requestedMode, preferWalking,
+                                                      requestedChoices, requestedMode.clampedSpeedMPH(defaultSpeed))
                 guard let first = routes.first else {
                     throw NSError(domain: "Elsepin", code: 5, userInfo: [
                         NSLocalizedDescriptionKey: "No directions were found for these places."
@@ -555,6 +591,13 @@ final class RoutePlanner: ObservableObject {
                     "routes": String(routes.count), "duration_ms": String(Int((ProcessInfo.processInfo.systemUptime - started) * 1000))])
                 guard let self, !Task.isCancelled, self.generation == token else { return }
                 guard previewIsCurrent?() != false else { self.discardDraft(); return }
+                for index in routes.indices where !movement.isEmpty {
+                    guard self.applyMovement(movement, in: &routes[index], fallback: fallback) else {
+                        throw NSError(domain: "Elsepin", code: 6, userInfo: [
+                            NSLocalizedDescriptionKey: "Couldn’t apply the selected movement speed. Review the route settings."
+                        ])
+                    }
+                }
                 self.previewSelection = nil
                 self.alternatives = routes.map { route in
                     var named = route
@@ -642,6 +685,7 @@ final class RoutePlanner: ObservableObject {
         draftHistoryID = trip.id
         draftName = trip.name
         draftArrival = trip.arrival ?? .stay
+        directions = DraftDirections()
         draftMode = trip.mode
         draftSpeedMPH = trip.speedMPH
         draftSmoothMovement = trip.smoothMovement
@@ -850,6 +894,7 @@ final class RoutePlanner: ObservableObject {
                 "speed_mph": String(choice.speedMPH), "directions_requested": "false", "route": route.id.uuidString])
         } else {
             sectionChoices = choices
+            directions.editedLegs.insert(id)
             rebuild(mode: defaultMode, preserving: previousDraft, pathEdit: PathEdit(legID: id, choices: [id: choice]))
         }
     }
