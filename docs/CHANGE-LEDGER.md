@@ -1,5 +1,11 @@
 # Elsepin Change Ledger
 
+## Private iPhone build 145 · 24 December 2026
+
+- [Build 51546359229](https://github.com/N3moStudio/Elsepin/actions/runs/51546359229) packaged 2.7.9 (145) on `pickup/iphone-145` at `6c80c0f` from `f0f0d94` with Xcode 26.6 and the iOS 26.5 SDK. The Mac passed 988 Swift tests, 173 script tests and 107 cloud tests. The Windows helper suite ran 21 tests with one platform skip. The [six Stop simulator checks](https://github.com/N3moStudio/Elsepin/actions/runs/51531000177) used a separate movie.
+- Verified the encrypted download and the original IPA checksum. Locally added the original H.264 Reel, renewed the host ad hoc signature with apple-codesign 0.29.0 and retained the two extension signatures. Verified the executable page hashes, entitlement and resource hashes, 13 icons, Metal library, helper archives and the byte-identical movie with audio. No experimental tunnel extension. The local IPA has 28,261,661 bytes and SHA-256 `bb1f641ac134613e075863394bc56be53f658fcb689a8fa7d64050dfe2471ce9`.
+- Sign the app and both extensions for the iPhone. Device installation and playback remain unverified. Keep the Reel and IPA private. No public app release or website deployment.
+
 ## Daisies after Stop · 24 December 2026
 
 - Review branch after 144. Confirming **Stop spoofing** sends the normal clear immediately. Only an acknowledged manual stop starts the local player. The first completed viewing saves a workspace-local Skip preference. Stalled playback returns to the app and does not count as completed.
