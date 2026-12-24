@@ -4226,7 +4226,7 @@ final class ElsepinFlowUITests: XCTestCase {
         XCTAssertTrue(cancel.isHittable)
         XCTAssertTrue(stop.isHittable)
         XCTAssertEqual(alert.buttons.count, 2)
-        XCTAssertLessThanOrEqual(cancel.frame.maxX, stop.frame.minX)
+        XCTAssertLessThanOrEqual(stop.frame.maxX, cancel.frame.minX)
         XCTAssertEqual(cancel.frame.midY, stop.frame.midY, accuracy: 2)
         XCTAssertEqual(cancel.frame.width, stop.frame.width, accuracy: 2)
         XCTAssertGreaterThanOrEqual(min(cancel.frame.height, stop.frame.height), 44)

@@ -227,11 +227,11 @@ private struct StopConfirmation: View {
 
             let layout = typeSize >= .xxLarge ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
             layout {
-                Button("Cancel", role: .cancel, action: cancel)
-                    .buttonStyle(ChoiceStyle(primary: false))
-                    .keyboardShortcut(.cancelAction)
                 Button("Stop spoofing", action: stop)
+                    .buttonStyle(ChoiceStyle(primary: false))
+                Button("Cancel", role: .cancel, action: cancel)
                     .buttonStyle(ChoiceStyle(primary: true))
+                    .keyboardShortcut(.cancelAction)
             }
         }
         .foregroundStyle(Color.primary)
