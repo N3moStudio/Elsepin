@@ -1,5 +1,12 @@
 # Elsepin Change Ledger
 
+## Playback and cycling · 24 December 2026
+
+- `5055187` avoids a main actor wait for the disabled simulator seek check. The [test report](SCREEN-AUDIT.md) records dispatch gaps, accepted pace and retries with the same speed and stall limits.
+- `15e3304` compares cycling requests on public fixtures only. `e5d8787` summarizes actual route paths and shows mismatches in the leg row and its VoiceOver value. `9224a10` checks all leg modes before presenting a whole-route note. `a988070` reads each saved snapshot once and gives the recalculation test the longer allowance already available to the suite.
+- `452726a` and `f7a6b86` enable unsigned validation on an alternate Mac pool and select diagnostics by SDK for both app and simulator. `b0c0247` permits one recovery when XCTest dies before it connects and no test has begun. Preserve both launch logs. [Validation at `9224a10`](https://github.com/N3moStudio/Elsepin/actions/runs/51471056305/job/159060052160) passed 985 Swift tests, 173 script tests and the unsigned production build.
+- No package, website update or public app release. The implementation stays on the review branch.
+
 ## UI test follow-up · 23 December 2026
 
 - The [follow-up results](SCREEN-AUDIT.md) combine the latest recorded attempts across review commits. All 16 previously missing tests now have results. The initial 77 passes below remain a historical count.

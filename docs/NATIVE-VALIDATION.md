@@ -2,6 +2,15 @@
 
 Run **Validate Elsepin (no IPA)** manually on the review branch. A focused run compiles a separate app with synthetic phone data. It cannot sign, install a VPN, pair with a physical iPhone or publish an app. Use `validate_device=true` for a production Release compile with signing disabled. The transport-only selection also accepts this flag.
 
+When the Xcode 27 pool cannot supply a host, the unsigned build accepts `device_runner=macos-26-intel`. Check the Xcode version and iPhone SDK in the toolchain log. This setting affects only the unsigned validation job. The default remains `xcode-27`.
+
+```sh
+gh workflow run validate-native.yml --ref review/drive-traffic-and-route-ui \
+  -f ui_focus=transport -f validate_device=true -f device_runner=macos-26-intel
+```
+
+Both builds use the same source files. The iOS 26 device and simulator SDKs define `ELSEPIN_SDK26` to use the previous MetricKit subscriber and omit the unavailable resource pressure hint. A build with the iOS 27 SDK still selects the new diagnostics on supported OS versions. Do not replace production files with simulator fixtures.
+
 ## Connection and screen checks
 
 | Selection | Evidence |
@@ -30,11 +39,15 @@ gh workflow run validate-native.yml --ref review/drive-traffic-and-route-ui \
   -f ui_test=ElsepinFlowUITests/testConfirmedRoutePlaybackTracksSelectedPaceAndResume,ElsepinFlowUITests/testRouteRestartsMovementClockAfterTimedStop
 ```
 
+The playback log reports the time from calculating the next point to adapter entry (`maxBeforeWrite`), the time through acknowledgement (`maxThroughAck`) and the longest gap between acknowledgements (`maxGap`). Compare these with the measured pace and the per-write timestamps in the attachments. Check the actual simulator runtime and the number of sampled writes. Keep stalls, pauses and transfers between threads distinct.
+
+The live cycling test uses only two fixed public routes. On a walking fallback, it compares the ordinary cycling request with a departure time and a request for alternatives using any transport. These extra calls run only in validation. Only genuine bike directions in the production path count as a pass.
+
 Use an iOS 27 runtime for **Pair on this iPhone**. The two on-device pairing UI tests skip on older runtimes. They check navigation and the transition away from the app without asking for a real code. The separate `testSimulatedPair…` tests exercise those navigation paths with an explicit validation-only pairing screen and synthetic service on older simulators. They leave the production availability check unchanged. Select an installed version with `simulator_runtime` when comparing OS versions. Capture the actual runtime from the result bundle.
 
 For a focused run, check the **xctest-focused-outcomes** artifact first. It contains `outcomes.json`, which lists the attempts for every selected test in order. An empty list means no attempt was recorded. An incomplete attempt started without a recorded finish. A pass after a failure is a retry. This small artifact uploads before screenshot export so a slow export is less likely to cost the test record. A cancelled runner can still lose all evidence.
 
-For details, inspect `ui-tests.log` and `summary.json`. Separate retries, skips, runner failures and missing results. A cold accessibility startup timeout can trigger one simulator restart only before a test begins. `appeared.json` records navigation title source locations observed on that checkout. Dynamic destinations can share a source location. Untitled overlays and system views are outside that inventory. The catalog in `device-audit/report.json` checks that views opened. Only interaction tests check what tapping the controls does.
+For details, inspect `ui-tests.log` and `summary.json`. Separate retries, skips, runner failures and missing results. The workflow may restart the disposable simulator once if accessibility initialization times out or XCTest reports the runner was killed before it connected. Both conditions require that no test suite or case started. The original launch log is preserved. A normal failure or a crash during testing does not trigger this restart. `appeared.json` records navigation title source locations observed on that checkout. Dynamic destinations can share a source location. Untitled overlays and system views are outside that inventory. The catalog in `device-audit/report.json` checks that views opened. Only interaction tests check what tapping the controls does.
 
 The simulator readback uses two fixed public points. After each simulated session acknowledgment the host injects the point through `simctl`. A separate Core Location listener must receive a fresh fix within ten metres. The host clears its override in the cleanup path, including after a failure. This verifies the simulated flow. The developer service, device pairing, actual VPN routing and the return of real GPS after Stop need a dedicated iPhone.
 

@@ -1,12 +1,13 @@
 # Current work
 
-## Route timing and UI checks · 23 December 2026
+## Playback and cycling · 24 December 2026
 
-The [review branch](https://github.com/N3moStudio/Elsepin/tree/review/drive-traffic-and-route-ui) contains changes after private build 143. The public app is still build 131. **98 of the 100 selected UI checks passed and two failed.** See the [test report](SCREEN-AUDIT.md) for the latest results and earlier attempts.
+The [review branch](https://github.com/N3moStudio/Elsepin/tree/review/drive-traffic-and-route-ui) contains changes after private build 143. The public release is still build 131. See the [test report](SCREEN-AUDIT.md) for attempts, toolchains and scope.
 
-- **Map → active route.** The four-second stop now passes the original arrival deadline. Ignore long stalls when advancing a planned wait. Keep the movement clock reset on departure.
-- **Settings and widgets.** The simulator covered recovery in Connection Doctor, exporting a WireGuard profile to Files and cancelling it, saved widget shortcuts and Live Activity navigation. Real pairing, VPN routing, extension signing, a signed card tap and restoring live GPS after Stop still need a phone.
-- **Two open failures.** The 90 mph simulator check recorded 58.8 and 80.7 mph. Preserve the stall guard and measure work before each write. Live cycling still received driving directions from MapKit for both sample routes. Keep the walking fallback labeled. Do not treat either issue as resolved.
+- **Plan a route → Edit speed → Keep path.** Show the actual path below a mismatched leg’s movement and speed. Use all legs for the summary. Never describe a walking-only itinerary as a cycling route. Reopening a mixed trip and recalculating all three legs both passed.
+- **Cycling.** MapKit again returned driving directions for cycling in New York and Irvine, including a request with a departure time. Keep the labeled walking fallback and the access warning. Never accept a driving route as evidence of cycling.
+- **Map → active route.** The simulator measured 71.65 mph then 90.29 mph against a 90 mph target. The first run stalled three times. The four-second stop passed. Preserve the stall guard, timing thresholds and dispatch logs. Check sustained pace on a physical phone.
+- **Scope.** Across revisions, 99 of the original 100 UI checks and two additional checks passed. The unsigned build at `9224a10` passed 985 Swift and 173 script tests. Real pairing, a live tunnel, signed widgets and Live Activities, actual location updates and restoration after Stop still need a phone.
 
 ## Live Activities and simulator checks · 23 December 2026
 

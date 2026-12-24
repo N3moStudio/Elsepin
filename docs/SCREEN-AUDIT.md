@@ -1,5 +1,42 @@
 # Elsepin simulator and connection checks
 
+## Playback and cycling · 24 December 2026
+
+**99 of the original 100 selected UI checks have a passing result across review revisions.** The speed test passed on retry. Live cycling remains open. Two more checks passed outside that selection, bringing the total to **101 of 102** across revisions. The counts below retain earlier attempts for comparison.
+
+### What the simulator measured
+
+The [iOS 26.5 playback run](https://github.com/N3moStudio/Elsepin/actions/runs/51459040014/job/159019398710) used a target of 90 mph and the original 84–96 mph range. Each result uses the distance between accepted coordinates and the elapsed time in the simulated adapter.
+
+| Attempt | Measured speed | Time | Longest confirmation gap | Result |
+| --- | ---: | ---: | ---: | --- |
+| First | 71.65 mph | 37.85 s | 4.17 s | Failed |
+| Retry | 90.29 mph | 30.26 s | 1.25 s | Passed |
+
+The first attempt had three gaps between dispatches of 2.23, 2.48 and 4.34 seconds. After a gap longer than 1.5 seconds the movement clock allows one normal half-second step. That discarded about 7.55 seconds and prevented a sudden jump. Individual traced updates took at most 0.22 seconds from dispatch through acknowledgement. There were no such stalls on the retry. Pause held at zero displacement both times and Resume stayed within the step limit. The four-second stop passed its 12-second arrival check on the first attempt.
+
+A disabled simulator-only seek check used to wait for the main actor on every write. Reading the immutable switch directly avoids that wait. The new timestamp measures when the app dispatches each movement. These results still leave the cause of the long gaps between dispatches open. Keep the stall guard and verify sustained playback on a signed iPhone before claiming reliable real-device speed.
+
+### Bike paths and saved legs
+
+- **Cycling.** On [both iOS 26.5 attempts](https://github.com/N3moStudio/Elsepin/actions/runs/51469144267/job/159053596353), MapKit returned only driving routes and driving steps in New York and Irvine. A minimal bike request and a bike request with a departure time each sent transport type 8 and received type 1. Asking for alternatives with any transport returned three driving routes on each pair. This reproduces the [earlier bike request result](https://github.com/N3moStudio/Elsepin/actions/runs/51404453869). Elsepin rejected the car routes and requested separate walking directions. The selected cycling or E-bike pace stays independent. The live check still requires genuine bike directions on both pairs. These tests cannot establish why the service responded that way or predict coverage on a specific phone.
+- **Keep path.** In the [saved route checks](https://github.com/N3moStudio/Elsepin/actions/runs/51459854918/job/159022146268), a drive and an E-bike edit kept the original points, speeds and walking path captions after reopening. Usual speeds also persisted. The screenshots exposed a separate issue. The footer described the entire itinerary using only the first leg. The [updated test](https://github.com/N3moStudio/Elsepin/actions/runs/51471056305/job/159060052030) passed on its first attempt. It checks the summary after changing the first leg and again after reopening the mixed trip.
+- **New directions.** The first recalculation test reached the reopened slider but XCTest timed it out. It now reads one snapshot before and after the edit and uses the existing 15-minute maximum for this multi-sheet test. The [standalone rerun](https://github.com/N3moStudio/Elsepin/actions/runs/51470694859/job/159058820198) passed in 353 seconds. It checked both stops, the edited wait, saved identity, endpoints and all three leg speeds.
+
+### Simulator screenshots
+
+**Keep path** left the E-bike leg on a walking path at 12 mph. In a separate test, **Recalculate route** set all three legs to E-bike at 21 mph. Both tests used saved fixtures on an iPhone 17 simulator with iOS 26.5. Open a screenshot for the full-size capture.
+
+| Saved leg · Keep path | Recalculate all legs | Reopened first leg |
+| --- | --- | --- |
+| [<img src="design/Saved-leg-path.png" alt="E-bike at 12 mph on a walking path, followed by a walk" width="245">](design/Saved-leg-path.png) | [<img src="design/Recalculate-speed.png" alt="Recalculate all legs at 21 mph" width="245">](design/Recalculate-speed.png) | [<img src="design/Reopened-speed.png" alt="Reopened first leg with E-bike selected at 21 mph" width="245">](design/Reopened-speed.png) |
+
+### Build and scope
+
+[Unsigned Release validation](https://github.com/N3moStudio/Elsepin/actions/runs/51466616937/job/159045046398) compiled the production app and extensions with Xcode 26.6 and passed 984 native Swift tests. The [final build at `9224a10`](https://github.com/N3moStudio/Elsepin/actions/runs/51471056305/job/159060052160) passed the same unsigned compile, 985 native Swift tests and 173 script tests. Local checks passed 984 portable Swift tests in the Linux test harness and 173 script tests. GitHub could not assign hosts to the [Xcode 27 comparison](https://github.com/N3moStudio/Elsepin/actions/runs/51466668784). That run produced no simulator or device result. No IPA was packaged and no physical device was connected.
+
+## Earlier results
+
 23 December 2026 · 2.7.9 review branch · Changes after private build 143
 
 ## Follow-up on the review branch
