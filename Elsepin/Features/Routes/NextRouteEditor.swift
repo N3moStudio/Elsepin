@@ -15,7 +15,8 @@ struct NextRouteEditor: View {
     @State private var showPlanner = false
     @State private var chosen: PreparedRoute?
     @State private var waitSeconds = 0.0
-    @State private var automatically = false
+    private enum Start: Hashable { case manually, arrival, delayed }
+    @State private var start = Start.manually
     @State private var error: String?
     private var startingPlace: RoutePlace {
         RoutePlace(name: source.destination.name, coordinate: source.track.point(at: source.track.length).coordinate)
@@ -34,13 +35,32 @@ struct NextRouteEditor: View {
                         }
                     }
                 }
-                Section("Wait at destination") { StopDurationControl(seconds: $waitSeconds) }
                 Section {
-                    Toggle("Start next route automatically", isOn: $automatically)
+                    Picker("Start next route", selection: $start) {
+                        Text("Manually").tag(Start.manually)
+                        Text("On arrival").tag(Start.arrival)
+                        Text("After a delay").tag(Start.delayed)
+                    }
+                    .pickerStyle(.menu)
+                    .accessibilityIdentifier("nextRoute.start")
                 } footer: {
-                    Text(automatically
-                        ? (waitSeconds == 0 ? "Leave as soon as you arrive. Stopping or losing connection cancels the next route." : "Leave after the wait. Stopping or losing connection cancels the next route.")
-                        : "After the wait, tap Start next route to leave.")
+                    switch start {
+                    case .manually: Text("When you arrive, tap Start next route to leave.")
+                    case .arrival: Text("Starts automatically when you arrive.")
+                    case .delayed: Text("Starts automatically after the wait.")
+                    }
+                }
+                if start == .delayed {
+                    Section("Wait at destination") {
+                        StopDurationControl(seconds: Binding(get: { waitSeconds }, set: { value in
+                            waitSeconds = value
+                            if value == 0 { start = .arrival }
+                        }))
+                    }
+                }
+                if start != .manually {
+                    Text("Stopping or losing connection cancels the next route.")
+                        .font(.footnote).foregroundStyle(.secondary).listRowBackground(Color.clear)
                 }
                 if let error { Text(error).foregroundStyle(ElsepinTheme.statusWarn) }
             }
@@ -56,10 +76,14 @@ struct NextRouteEditor: View {
                     nextPlanner.useSaved(existing.route.savedTrip(name: existing.route.name, mode: existing.mode,
                         speed: existing.speedMPH, smooth: existing.smoothMovement, arrival: .stay))
                     _ = nextPlanner.prepareSelectedRoute(mode: existing.mode, speedMPH: existing.speedMPH, smoothMovement: existing.smoothMovement)
-                    waitSeconds = existing.waitSeconds; automatically = existing.automatically
+                    waitSeconds = existing.waitSeconds
+                    start = !existing.automatically ? .manually : (existing.waitSeconds > 0 ? .delayed : .arrival)
                 } else {
                     nextPlanner.initializeNewRouteIfNeeded(session: session, smooth: session.currentSmoothMovement)
                 }
+            }
+            .onChange(of: start) { _, value in
+                if value == .delayed && waitSeconds == 0 { waitSeconds = 60 }
             }
             .sheet(isPresented: $showSearch, onDismiss: {
                 if let place = pendingDestination {
@@ -90,7 +114,8 @@ struct NextRouteEditor: View {
     private func save() {
         guard let chosen else { return }
         let plan = NextRoutePlan(route: chosen.route, mode: chosen.mode, speedMPH: chosen.speedMPH,
-            smoothMovement: chosen.smoothMovement, waitSeconds: StopDuration.normalized(waitSeconds), automatically: automatically)
+            smoothMovement: chosen.smoothMovement, waitSeconds: start == .delayed ? StopDuration.normalized(waitSeconds) : 0,
+            automatically: start != .manually)
         guard plan.begins(at: source) else {
             error = "The next path must begin within 5 metres of this route’s end. Edit its start or choose a matching travel mode."
             return

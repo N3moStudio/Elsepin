@@ -461,6 +461,10 @@ struct LocalDevVPNSetupView: View {
     @State private var lookupFailed = false
     @State private var launchFailed = false
     private var selected: Bool { provider == DevelopmentProvider.localDevVPN.rawValue }
+    private var verified: Bool {
+        if case .verified = connection.lifecycle.state { return true }
+        return false
+    }
     private var blocked: Bool {
         session.hasSession || session.isBusy || !session.canChangeTunnelAddress ||
         connection.checking || connection.nativeCheckOutstanding
@@ -470,11 +474,20 @@ struct LocalDevVPNSetupView: View {
         NavigationStack {
             List {
                 Section {
-                    if selected {
-                        LabeledContent("VPN tunnel", value: connection.tunnelDetected ? "Tunnel detected" : "Not detected")
-                            .accessibilityIdentifier("localvpn.tunnel")
+                    Button {
+                        lookupFailed = false
+                        lookup = true
+                    } label: {
+                        Label(lookup ? "Finding the latest build…" : "Get LocalDevVPN", systemImage: "arrow.down.circle")
                     }
-                    if canLaunch {
+                    .buttonStyle(ElsepinActionStyle(kind: .row))
+                    .accessibilityIdentifier("localvpn.download")
+                    .disabled(lookup)
+                    if lookupFailed {
+                        Text("Open the latest successful build and look under Artifacts.")
+                        Link("View developer builds", destination: LocalDevVPNDownload.builds)
+                    }
+                    if canLaunch && !launchFailed {
                         Button {
                             guard !blocked else { return }
                             LocalDevVPN.open { launchFailed = true }
@@ -483,53 +496,50 @@ struct LocalDevVPNSetupView: View {
                         }
                         .accessibilityIdentifier("localvpn.open")
                         .disabled(blocked)
+                    } else {
+                        Text("Open LocalDevVPN from your Home Screen.")
                     }
-                    if !canLaunch || launchFailed {
-                        Text("Open LocalDevVPN from your Home Screen. Turn it on, then come back to Elsepin.")
+                } header: {
+                    Text("Optional VPN")
+                } footer: {
+                    Text("Check App Store purchases first. For the GitHub IPA, sign in and unzip the download in Files. Signing the app and its VPN extension requires a paid Apple Developer account with VPN access.")
+                }.elsepinSettingsRows()
+                Section {
+                    Text("Turn on LocalDevVPN. Leave other VPNs off.")
+                    if selected {
+                        LabeledContent("Connection", value: verified ? "Verified" : (connection.tunnelDetected ? "Tunnel detected" : "Not detected"))
+                            .accessibilityIdentifier("localvpn.tunnel")
                     }
                     if !selected {
-                        Button("Use LocalDevVPN") {
+                        Button {
                             guard !blocked else { return }
                             provider = DevelopmentProvider.localDevVPN.rawValue
                             PhoneLink.disconnect()
                             connection.transportDidChange()
                             connection.refreshTunnel()
                             dismiss()
-                        }
+                        } label: { Text("Use LocalDevVPN").frame(maxWidth: .infinity) }
+                        .buttonStyle(ElsepinActionStyle(kind: .primary, compact: true))
                         .accessibilityIdentifier("localvpn.select")
                         .disabled(blocked)
                     } else if let check {
-                        Button("Check connection") {
+                        Button {
                             guard !blocked else { return }
                             dismiss()
                             check()
-                        }
+                        } label: { Text("Check connection").frame(maxWidth: .infinity) }
+                        .buttonStyle(ElsepinActionStyle(kind: .primary, compact: true))
                         .accessibilityIdentifier("localvpn.check")
                         .disabled(blocked)
                     }
                 } header: {
                     Text("Connect on this iPhone")
                 } footer: {
-                    Text("Only turn on one VPN. LocalDevVPN and Clash Mi can use the same tunnel address. Finish pairing in setup, then check the connection.")
-                }.elsepinSettingsRows()
-                Section {
-                    Text("If you already had LocalDevVPN, look in your App Store purchases first.")
-                    Button {
-                        lookupFailed = false
-                        lookup = true
-                    } label: {
-                        Label(lookup ? "Finding the latest build…" : "Download IPA from GitHub", systemImage: "arrow.down.circle")
+                    if selected && !verified && check == nil {
+                        Text("After pairing your iPhone, tap Check connection in setup.")
+                    } else {
+                        Text("LocalDevVPN and Clash Mi can share a tunnel address. iOS doesn’t identify which app owns the route.")
                     }
-                    .accessibilityIdentifier("localvpn.download")
-                    .disabled(lookup)
-                    if lookupFailed {
-                        Text("No download found. Open the latest successful build and look under Artifacts.")
-                        Link("View developer builds", destination: LocalDevVPNDownload.builds)
-                    }
-                } header: {
-                    Text("Get LocalDevVPN")
-                } footer: {
-                    Text("Sign in to GitHub in Safari. Unzip the download in Files and sign the IPA with its VPN extension. This needs a paid Apple Developer account with VPN access.")
                 }.elsepinSettingsRows()
             }
             .elsepinSettingsScreen().loggedNavigationTitle("LocalDevVPN").navigationBarTitleDisplayMode(.inline)
@@ -575,7 +585,13 @@ private struct WireGuardOpenIn: UIViewRepresentable {
 
     func makeUIView(context: Context) -> UIButton {
         let button = UIButton(type: .system)
-        button.setTitle("Open profile in…", for: .normal)
+        var configuration = UIButton.Configuration.plain()
+        configuration.title = "Open in WireGuard…"
+        configuration.image = UIImage(systemName: "arrow.up.forward.app")
+        configuration.imagePadding = 10
+        configuration.contentInsets = .zero
+        button.configuration = configuration
+        button.contentHorizontalAlignment = .leading
         button.accessibilityIdentifier = "wireguard.openIn"
         button.addTarget(context.coordinator, action: #selector(Coordinator.open(_:)), for: .touchUpInside)
         return button
@@ -655,50 +671,73 @@ struct WireGuardSetupView: View {
         }
     }
 
+    private func selectWireGuard() {
+        guard !blocked else { return }
+        // Generating keys before a cancelled export does not set up a tunnel.
+        guard savedFile != nil || (seenInterface && PhoneLink.hasIdentity) else {
+            errorMessage = "Save your profile before selecting WireGuard."
+            return
+        }
+        guard LocalDevVPN.hasWireGuardAddress else {
+            errorMessage = SetupIssue.wireGuardRoute.setupAction
+            return
+        }
+        provider = DevelopmentProvider.wireGuard.rawValue
+        didSelect()
+        dismiss()
+    }
+
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
-                    Text("Set up WireGuard").font(.title.bold())
-                    Text("Elsepin runs the local helper. The WireGuard app handles the VPN on this iPhone.")
-                        .foregroundStyle(.secondary)
-                    VStack(alignment: .leading, spacing: 14) {
-                        Link(destination: URL(string: "https://apps.apple.com/us/app/wireguard/id1441195209")!) {
-                            Label("Get WireGuard", systemImage: "arrow.up.right.square")
-                                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                        }
-                        Divider()
-                        Label("Save your profile", systemImage: "doc.badge.gearshape").font(.headline)
-                        Text("Choose On My iPhone. This file contains a private key. Delete it from Files after importing.")
-                            .font(.subheadline).foregroundStyle(.secondary)
-                        Button(action: exportProfile) {
-                            Label(savedFile != nil ? "Save again" : "Save Elsepin.conf", systemImage: "square.and.arrow.down")
-                                .frame(maxWidth: .infinity, minHeight: 44)
-                        }.buttonStyle(ElsepinActionStyle(kind: .secondary, compact: true))
-                            .accessibilityIdentifier("wireguard.export").disabled(blocked)
-                        Divider()
-                        Label("Import and connect", systemImage: "lock.shield").font(.headline)
-                        if let savedFile {
-                            Text("Choose only WireGuard in Open In. Your file contains a private key.")
-                                .font(.subheadline).foregroundStyle(.secondary)
-                            WireGuardOpenIn(file: savedFile) {
-                                errorMessage = "Open WireGuard, tap + and import the file you just saved."
-                            }
-                            .frame(maxWidth: .infinity, minHeight: 44)
-                            .disabled(blocked)
-                        }
-                        Text("You can also tap + in WireGuard and import Elsepin.conf. Turn it on and return here. After reinstalling or changing signers, export a fresh profile. Keep your iPhone pairing.")
-                            .font(.subheadline).foregroundStyle(.secondary)
+            List {
+                Section {
+                    Link(destination: URL(string: "https://apps.apple.com/us/app/wireguard/id1441195209")!) {
+                        Label("Get WireGuard", systemImage: "arrow.up.right.square")
                     }
-                    .padding(18).background(ElsepinPalette.surface, in: RoundedRectangle(cornerRadius: 24))
+                    Button(action: exportProfile) {
+                        Label(savedFile != nil ? "Save again" : "Save Elsepin.conf", systemImage: "square.and.arrow.down")
+                    }
+                    .buttonStyle(ElsepinActionStyle(kind: .row))
+                    .accessibilityIdentifier("wireguard.export")
+                    .disabled(blocked)
+                    if let savedFile {
+                        WireGuardOpenIn(file: savedFile) {
+                            errorMessage = "Open WireGuard, tap + and import the file you just saved."
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .disabled(blocked)
+                    }
+                } header: {
+                    Text("Optional VPN")
+                } footer: {
+                    Text("Save to On My iPhone. This file contains a private key. Open it only in WireGuard and delete it from Files after importing.")
+                }.elsepinSettingsRows()
+                Section {
+                    Text("Choose WireGuard in Open In, or tap + in WireGuard and import Elsepin.conf. Turn on the Elsepin tunnel.")
+                    if seenInterface {
+                        LabeledContent("VPN tunnel", value: "Tunnel detected")
+                    }
                     if let errorMessage {
-                        Text(errorMessage).foregroundStyle(ElsepinTheme.statusWarn).font(.subheadline)
+                        Text(errorMessage).foregroundStyle(ElsepinTheme.statusWarn)
                             .accessibilityIdentifier("wireguard.error")
                     }
-                    Text(seenInterface ? "Route detected. Check connection to verify your profile and saved pairing." :
-                         "Experimental. After pairing, run Check connection to verify that your iPhone responds.")
-                        .font(.footnote).foregroundStyle(.secondary)
-                }.padding(22).frame(maxWidth: 560)
+                    Button(action: selectWireGuard) {
+                        Text("Use WireGuard").frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(ElsepinActionStyle(kind: .primary, compact: true))
+                    .accessibilityIdentifier("wireguard.select")
+                    .disabled(blocked)
+                } header: {
+                    Text("Connect on this iPhone")
+                } footer: {
+                    Text("Experimental. After reinstalling Elsepin or changing signers, save a new profile. Keep your iPhone pairing.")
+                }.elsepinSettingsRows()
+            }
+            .elsepinSettingsScreen().loggedNavigationTitle("WireGuard").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Done") { dismiss() }.accessibilityIdentifier("wireguard.done")
+                }
             }
             .fileExporter(isPresented: $exporting, document: document, contentType: PhoneProfileDocument.type,
                           defaultFilename: "Elsepin.conf") { result in
@@ -710,35 +749,6 @@ struct WireGuardSetupView: View {
                 }
             }
             .onChange(of: scenePhase) { _, phase in if phase == .active { seenInterface = LocalDevVPN.hasWireGuardAddress } }
-            .safeAreaInset(edge: .bottom) {
-                Button {
-                    guard !blocked else { return }
-                    // Generating keys before a cancelled export does not set up a tunnel.
-                    guard savedFile != nil || (seenInterface && PhoneLink.hasIdentity) else {
-                        errorMessage = "Save your profile before selecting WireGuard."
-                        return
-                    }
-                    guard LocalDevVPN.hasWireGuardAddress else {
-                        errorMessage = SetupIssue.wireGuardRoute.setupAction
-                        return
-                    }
-                    provider = DevelopmentProvider.wireGuard.rawValue
-                    didSelect()
-                    dismiss()
-                } label: { Text("Use WireGuard").frame(maxWidth: .infinity, minHeight: 48) }
-                .accessibilityIdentifier("wireguard.select")
-                .buttonStyle(ElsepinActionStyle())
-                .disabled(blocked)
-                .padding(.horizontal, 22).padding(.bottom, 12)
-            }
-            .background { ElsepinCanvas() }
-            .tint(ElsepinTheme.accent)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }.accessibilityIdentifier("wireguard.done")
-                }
-            }
         }
     }
 }
@@ -785,11 +795,10 @@ struct ClashMiSetupView: View {
                 } header: {
                     Text("Optional VPN")
                 } footer: {
-                    Text("This local profile has no keys, proxy servers or subscription. Clash Mi handles VPN traffic. Use it only if you trust the app.")
+                    Text("This profile has no keys, proxy servers or subscription. Only use Clash Mi if you trust it with your VPN traffic.")
                 }.elsepinSettingsRows()
                 Section {
-                    Text("In Clash Mi, add a profile from Files. Choose Elsepin.yaml, select it and connect. Leave other VPNs off.")
-                    Text("Return here and tap Use Clash Mi. Then check the connection with your saved iPhone pairing.")
+                    Text("In Clash Mi, import Elsepin.yaml from Files. Select it and connect. Leave other VPNs off.")
                     if let error {
                         Text(error).foregroundStyle(ElsepinTheme.statusWarn)
                             .accessibilityIdentifier("clash.error")

@@ -1064,7 +1064,6 @@ struct MapHomeView: View {
             DeveloperLogStore.shared.record("map_style_changed", ["style": String(value), "route": String(displayedRoute != nil)])
             DeveloperLogObserver.shared.recordMapEnergy(reason: "map_style")
         }
-        .onReceive(NotificationCenter.default.publisher(for: .elsepinDrawRoute)) { _ in beginDrawing() }
         .onReceive(NotificationCenter.default.publisher(for: .elsepinPreviewPlace)) { note in
             guard let place = note.object as? RoutePlace else { return }
             previewPlace(place)

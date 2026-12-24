@@ -94,6 +94,36 @@ struct RouteTravelSection: Identifiable, Codable, Equatable {
     }
 }
 
+extension RoadSpeedProfile {
+    struct DrivingRange: Equatable {
+        let span: Span
+        let legMPH: Double
+    }
+
+    /// Split at driving leg boundaries for display only. Never turn a target
+    /// into a mapped speed or change the identity of a saved gap override.
+    func drivingRanges(length: Double, sections: [RouteTravelSection], fallbackMPH: Double) -> [DrivingRange] {
+        let ranges = spans(length: length)
+        guard !sections.isEmpty else {
+            return ranges.map { DrivingRange(span: $0, legMPH: fallbackMPH) }
+        }
+        var result: [DrivingRange] = []
+        var index = 0
+        for leg in sections where leg.mode == .drive {
+            while index < ranges.count, ranges[index].end <= leg.startMetres { index += 1 }
+            while index < ranges.count, ranges[index].start < leg.endMetres {
+                let range = ranges[index]
+                let clipped = Span(start: max(range.start, leg.startMetres), end: min(range.end, leg.endMetres),
+                                   metresPerSecond: range.metresPerSecond)
+                result.append(DrivingRange(span: clipped, legMPH: leg.speedMPH))
+                if range.end > leg.endMetres { break }
+                index += 1
+            }
+        }
+        return result
+    }
+}
+
 /// A drag is only a proposed permutation. Resolve the IDs against the latest
 /// draft so a stale sheet cannot replace names, waits, coordinates or endpoints.
 enum RouteStopOrder {

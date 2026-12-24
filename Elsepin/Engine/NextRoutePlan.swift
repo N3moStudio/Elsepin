@@ -11,8 +11,10 @@ struct NextRoutePlan {
     let automatically: Bool
 
     var summary: String {
-        let wait = waitSeconds == 0 ? "No wait" : "Wait \(StopDuration.label(waitSeconds))"
-        return "\(route.destination.name) · \(wait)"
+        let departure = automatically
+            ? (waitSeconds == 0 ? "On arrival" : "After \(StopDuration.label(waitSeconds))")
+            : "Manually"
+        return "\(route.destination.name) · \(departure)"
     }
     var prepared: PreparedRoute {
         PreparedRoute(route: route, mode: mode, speedMPH: speedMPH, smoothMovement: smoothMovement,

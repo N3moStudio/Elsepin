@@ -21,7 +21,6 @@ struct RootView: View {
     private enum RootTab: String { case map, library, settings }
     @SceneStorage("shift.selectedTab") private var selectedTab = RootTab.map
     @State private var tour: SpotlightStep?
-    @State private var drawAfterPlanner = false
     @State private var notice: String?
     @State private var noticeID = UUID()
     @StateObject private var gpxImport = GPXImportReviewModel()
@@ -147,14 +146,10 @@ struct RootView: View {
             }
         }
         .fullScreenCover(isPresented: $planner.isPresented, onDismiss: {
-            if session.journey == nil && !drawAfterPlanner { planner.rememberDraft(in: session) }
+            if session.journey == nil { planner.rememberDraft(in: session) }
             planner.discardDraft()
-            if drawAfterPlanner {
-                drawAfterPlanner = false
-                NotificationCenter.default.post(name: .elsepinDrawRoute, object: nil)
-            }
         }) {
-            RoutePlannerSheet(onDraw: { drawAfterPlanner = true }).environmentObject(planner).environmentObject(tripLibrary)
+            RoutePlannerSheet().environmentObject(planner).environmentObject(tripLibrary)
                 .environment(\.elsepinEditorEmbedded, true)
         }
         .onAppear {
@@ -1274,7 +1269,7 @@ struct BottomControlsView: View {
             }
             RoutePlaybackControls(compact: true)
         } else if let prepared = planner.preparedRoute {
-            PreparedRouteControls(prepared: prepared)
+            PreparedRouteControls(prepared: prepared, minimized: collapsed && !typeSize.isAccessibilitySize)
         }
         if session.hasSession && !(session.journey == nil && planner.preparedRoute == nil && session.pin != nil && session.pinIsPreview) { stopSpoofing }
     }
@@ -1474,6 +1469,7 @@ private struct PreparedRouteControls: View {
     @EnvironmentObject private var pairing: PairingStore
     @EnvironmentObject private var planner: RoutePlanner
     let prepared: PreparedRoute
+    var minimized = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -1500,8 +1496,10 @@ private struct PreparedRouteControls: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(ElsepinActionStyle(immediatePress: true, compact: true))
+                .frame(maxWidth: minimized ? 198 : .infinity)
                 .disabled(session.isBusy || session.routeActive || session.status == .stopping)
             }
+            .frame(maxWidth: .infinity, alignment: .center)
             if let note = prepared.continuationNote {
                 Text(note).font(.caption).foregroundStyle(.secondary)
             }

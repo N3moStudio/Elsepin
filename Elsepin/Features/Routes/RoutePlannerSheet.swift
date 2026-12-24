@@ -4,7 +4,6 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct RoutePlannerSheet: View {
-    var onDraw: () -> Void = {}
     var nextRouteMode = false
     var onPrepared: ((PreparedRoute) -> Void)? = nil
     @State private var checkingMapID: UUID?
@@ -300,6 +299,7 @@ struct RoutePlannerSheet: View {
                                         keepsExactPath: route?.source.isAutomatic == false,
                                         hasPath: item.routeID != nil,
                                         pathFamily: planner.selectedRoute?.pathFamily(to: item.id),
+                                        currentNetwork: planner.selectedRoute?.network(to: item.id),
                                         exceedsDirectionsStopLimit: planner.exceedsDirectionsStopLimit) { choice, path in
                     pendingSectionChoice = (item, choice, path)
                 }
@@ -745,11 +745,6 @@ struct RoutePlannerSheet: View {
                             optionLabel("Move places on map", "hand.draw")
                         }.disabled(route == nil)
                         Divider()
-                        Button {
-                            onDraw()
-                            dismiss()
-                        } label: { optionLabel("Draw an exact path", "pencil.tip") }
-                        Divider()
                         Button { showImporter = true } label: {
                             optionLabel("Import GPX", "square.and.arrow.down")
                         }
@@ -775,9 +770,10 @@ struct RoutePlannerSheet: View {
             Label("Simulated traffic includes smooth turns and braking.", systemImage: "car")
                 .font(.footnote).foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, minHeight: 50, alignment: .leading)
-                .padding(.horizontal, 16)
+                .padding(.leading, 30).padding(.trailing, 16)
         } else {
             HStack(spacing: 4) {
+                Image(systemName: "speedometer").frame(width: 22).padding(.trailing, 8).accessibilityHidden(true)
                 Text("Smooth route movement")
                 Button { showSmoothInfo = true } label: {
                     Image(systemName: "info.circle").frame(width: 44, height: 44).contentShape(Rectangle())
@@ -786,20 +782,20 @@ struct RoutePlannerSheet: View {
                 .loggedAlert("Smooth route movement", isPresented: $showSmoothInfo) {
                     Button("OK", role: .cancel) {}
                 } message: {
-                    Text("Slow down before turns and stops, then build speed gradually. To follow speed limits, open Road speed limits below your stops on a drive.")
+                    Text("Slows down before turns and stops, then speeds up gradually. This doesn’t change speed limits.")
                 }
                 Spacer(minLength: 0)
                 Toggle("Smooth route movement", isOn: $planner.draftSmoothMovement)
                     .labelsHidden().fixedSize()
             }
-            .padding(.horizontal, 16).padding(.vertical, 4)
+            .padding(.leading, 30).padding(.trailing, 16).padding(.vertical, 4)
         }
         if !planner.usesStoredPath && planningCycling {
             Divider()
             Toggle("Always use walking paths for bikes", isOn: Binding(get: { planner.preferWalkingPaths }, set: {
                 planner.preferWalkingPaths = $0
                 planner.rebuild(mode: displayMode)
-            })).frame(minHeight: 50).padding(.horizontal, 16)
+            })).frame(minHeight: 50).padding(.leading, 30).padding(.trailing, 16)
         }
     }
 
@@ -1239,7 +1235,7 @@ struct RoutePlannerSheet: View {
             Image(systemName: symbol).frame(width: 22).accessibilityHidden(true)
             Text(title)
         }
-        .padding(.horizontal, 16)
+        .padding(.leading, 30).padding(.trailing, 16)
         .frame(maxWidth: .infinity, minHeight: 50, alignment: .leading)
         .contentShape(Rectangle())
     }

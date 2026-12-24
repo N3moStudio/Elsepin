@@ -2,6 +2,15 @@ import XCTest
 @testable import SessionPresentation
 
 final class RouteLegEditingTests: XCTestCase {
+    func testMismatchReopensWithAChoiceToKeepTheRoadsOrRequestBikeDirections() {
+        XCTAssertTrue(RouteLegPathPolicy.needsChoice(from: .eBike, to: .eBike, exactPath: false, currentNetwork: .driving))
+        XCTAssertTrue(RouteLegPathPolicy.keepsGeometry(from: .eBike, to: .cycle, exactPath: false,
+                                                      choice: .keepCurrent, currentNetwork: .driving))
+        XCTAssertFalse(RouteLegPathPolicy.keepsGeometry(from: .eBike, to: .eBike, exactPath: false,
+                                                       choice: .recalculate, currentNetwork: .driving))
+        XCTAssertFalse(RouteLegPathPolicy.needsChoice(from: .cycle, to: .eBike, exactPath: false, currentNetwork: .cycling))
+    }
+
     func testDifferentNetworksOfferBothDirectionsOfModeChange() {
         let changes: [(TravelMode, TravelMode)] = [(.drive, .eBike), (.walk, .drive), (.cycle, .walk), (.walk, .cycle)]
         for pair in changes {

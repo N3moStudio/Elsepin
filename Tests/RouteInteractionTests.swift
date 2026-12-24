@@ -38,6 +38,24 @@ final class RouteInteractionTests: XCTestCase {
         XCTAssertFalse(RouteTravelSection.hasDrivingLeg([walk], fallback: .drive))
     }
 
+    func testDistanceListUsesEachDrivingLegAcrossOneMissingStretch() throws {
+        let profile = RoadSpeedProfile(date: 1, zones: [.init(start: 20, end: 35, metresPerSecond: 10)])
+        let sections = [
+            RouteTravelSection(id: UUID(), startMetres: 0, endMetres: 60, mode: .drive, speedMPH: 25),
+            RouteTravelSection(id: UUID(), startMetres: 60, endMetres: 80, mode: .walk, speedMPH: 3),
+            RouteTravelSection(id: UUID(), startMetres: 80, endMetres: 100, mode: .drive, speedMPH: 45),
+            RouteTravelSection(id: UUID(), startMetres: 100, endMetres: 120, mode: .drive, speedMPH: 50)
+        ]
+        let rows = profile.drivingRanges(length: 120, sections: sections, fallbackMPH: 15)
+        XCTAssertEqual(rows.map { $0.span.start }, [0, 20, 35, 80, 100])
+        XCTAssertEqual(rows.map { $0.span.end }, [20, 35, 60, 100, 120])
+        XCTAssertEqual(rows.map { $0.span.metresPerSecond }, [nil, 10, nil, nil, nil])
+        XCTAssertEqual(rows.map { $0.legMPH }, [25, 25, 25, 45, 50])
+        let single = profile.drivingRanges(length: 120, sections: [], fallbackMPH: 15)
+        XCTAssertEqual(single.map { $0.legMPH }, [15, 15, 15])
+        XCTAssertEqual(profile.coveredMetres, 15)
+    }
+
     func testTrackRejectsInvalidAndStationaryPaths() {
         XCTAssertNil(RouteTrack([]))
         XCTAssertNil(RouteTrack([a, a]))

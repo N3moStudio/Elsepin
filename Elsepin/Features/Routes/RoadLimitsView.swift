@@ -168,8 +168,8 @@ struct RoadLimitsView: View {
                     NavigationLink("Limits by distance") {
                         List {
                             RoadLimitDistances(profile: profile, length: route.track.length,
-                                target: route.manualDriveMPH ?? route.travelSections.first(where: { $0.mode == .drive })?.speedMPH ?? planner.draftSpeedMPH,
-                                unit: preferences.speedUnit, manual: route.manualDriveMPH != nil)
+                                sections: route.travelSections, fallbackMPH: planner.draftSpeedMPH,
+                                unit: preferences.speedUnit, manualMPH: route.manualDriveMPH)
                         }.elsepinSettingsScreen().navigationTitle("Limits by distance")
                     }
                     Button("Turn off for this route") { set(nil, check: .off) }
@@ -530,20 +530,22 @@ private struct StretchMap: View {
 private struct RoadLimitDistances: View {
     let profile: RoadSpeedProfile
     let length: Double
-    let target: Double
+    let sections: [RouteTravelSection]
+    let fallbackMPH: Double
     let unit: SpeedUnit
-    let manual: Bool
-    @State private var spans: [RoadSpeedProfile.Span] = []
+    let manualMPH: Double?
+    @State private var spans: [RoadSpeedProfile.DrivingRange] = []
     @State private var expanded = false
 
     var body: some View {
         Section {
-            ForEach(spans.prefix(expanded ? spans.count : 5), id: \.start) { span in
+            ForEach(spans.prefix(expanded ? spans.count : 5), id: \.span.start) { range in
+                let span = range.span
                 let stretch = profile.stretchMPH(at: span.start)
                 HStack {
                     VStack(alignment: .leading, spacing: 3) {
                         Text(span.distanceRange(unit))
-                        if manual {
+                        if manualMPH != nil {
                             let mapped = span.metresPerSecond.map { unit.formatted(mph: SpeedConversion.mph(metresPerSecond: $0)) }
                             Text(mapped.map { "Mapped limit · \($0)" } ?? "No limit data")
                                 .font(.caption).foregroundStyle(.secondary)
@@ -554,7 +556,8 @@ private struct RoadLimitDistances: View {
                         }
                     }
                     Spacer()
-                    Text(unit.formatted(mph: manual ? target : span.metresPerSecond.map { $0 / 0.44704 } ?? stretch ?? target))
+                    let mappedMPH = span.metresPerSecond.map { SpeedConversion.mph(metresPerSecond: $0) }
+                    Text(unit.formatted(mph: manualMPH ?? mappedMPH ?? stretch ?? range.legMPH))
                         .fontWeight(span.metresPerSecond == nil ? .semibold : .regular)
                 }.font(.subheadline).monospacedDigit()
             }
@@ -562,10 +565,10 @@ private struct RoadLimitDistances: View {
                 Button(expanded ? "Show fewer sections" : "Show all \(spans.count) sections") { expanded.toggle() }
             }
         } header: {
-            Text(manual ? "Distance from start · Manual target" : "Distance from start")
+            Text(manualMPH != nil ? "Distance from start · Manual target" : "Distance from start")
         }.elsepinSettingsRows()
         .onChange(of: profile.id, initial: true) { _, _ in
-            spans = profile.spans(length: length)
+            spans = profile.drivingRanges(length: length, sections: sections, fallbackMPH: fallbackMPH)
             expanded = false
         }
     }

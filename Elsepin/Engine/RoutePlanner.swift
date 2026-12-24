@@ -892,7 +892,8 @@ final class RoutePlanner: ObservableObject {
         let previous = sectionChoice(for: id, defaultMode: defaultMode)
         let keepsExactPath = selectedRoute?.source.isAutomatic == false
         let keepsGeometry = RouteLegPathPolicy.keepsGeometry(from: previous.mode, to: choice.mode,
-                                                             exactPath: keepsExactPath, choice: pathChoice)
+                                                             exactPath: keepsExactPath, choice: pathChoice,
+                                                             currentNetwork: selectedRoute?.network(to: id))
         guard keepsGeometry || !exceedsDirectionsStopLimit else {
             error = "New directions support up to eight stops. Remove stops first, or keep this path."
             return
@@ -1012,5 +1013,4 @@ final class RoutePlanner: ObservableObject {
 }
 
 extension Notification.Name {
-    static let elsepinDrawRoute = Notification.Name("locus.drawRoute")
 }

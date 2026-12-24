@@ -249,6 +249,16 @@ final class DriveModeUITests: XCTestCase {
         XCTAssertTrue(first.waitForExistence(timeout: 6))
         XCTAssertEqual(target.label, fallback)
         XCTAssertEqual(app.staticTexts["roadLimits.coverage"].label, coverage)
+        let distances = app.buttons["Limits by distance"]
+        XCTAssertTrue(distances.waitForExistence(timeout: 5))
+        if !distances.isHittable { app.swipeDown() }
+        distances.tap()
+        let distanceList = app.navigationBars["Limits by distance"]
+        XCTAssertTrue(distanceList.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts[chosen].firstMatch.waitForExistence(timeout: 5))
+        capture("road-limits-distances")
+        distanceList.buttons.firstMatch.tap()
+        XCTAssertTrue(first.waitForExistence(timeout: 6))
         let follow = app.switches["movement.driveSpeedMode"].firstMatch
         follow.coordinate(withNormalizedOffset: CGVector(dx: 0.91, dy: 0.5)).tap()
         XCTAssertTrue(first.waitForNonExistence(timeout: 5))

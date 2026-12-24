@@ -3,11 +3,14 @@ import Foundation
 enum RouteLegPathChoice: Hashable { case keepCurrent, recalculate }
 
 enum RouteLegPathPolicy {
-    static func needsChoice(from old: TravelMode, to new: TravelMode, exactPath: Bool) -> Bool {
-        old.routeNetwork != new.routeNetwork
+    static func needsChoice(from old: TravelMode, to new: TravelMode, exactPath: Bool,
+                            currentNetwork: RouteNetwork? = nil) -> Bool {
+        // An earlier Keep path may have left a driving geometry at a cycling pace.
+        old.routeNetwork != new.routeNetwork || (currentNetwork ?? old.routeNetwork) != new.routeNetwork
     }
-    static func keepsGeometry(from old: TravelMode, to new: TravelMode, exactPath: Bool, choice: RouteLegPathChoice) -> Bool {
-        old.routeNetwork == new.routeNetwork || choice == .keepCurrent
+    static func keepsGeometry(from old: TravelMode, to new: TravelMode, exactPath: Bool, choice: RouteLegPathChoice,
+                              currentNetwork: RouteNetwork? = nil) -> Bool {
+        choice == .keepCurrent || !needsChoice(from: old, to: new, exactPath: exactPath, currentNetwork: currentNetwork)
     }
 }
 

@@ -132,6 +132,15 @@ struct PlannedRoute: Identifiable {
         guard pathSpans.contains(where: { $0.source.cyclingWarning != nil }) else { return nil }
         return RoutePathSource.mixedCyclingWalking.cyclingWarning
     }
+    func network(to stopID: UUID) -> RouteNetwork? {
+        guard let range = RouteLegEditing.range(to: stopID, stops: stops, length: track.length) else {
+            return source.pathNetwork
+        }
+        let sources = pathSpans.filter { $0.startMetres < range.upperBound && $0.endMetres > range.lowerBound }.map(\.source)
+        guard let first = sources.first else { return source.pathNetwork }
+        return sources.allSatisfy { $0.pathNetwork == first.pathNetwork } ? first.pathNetwork : nil
+    }
+
     func pathFamily(to stopID: UUID) -> String {
         guard let range = RouteLegEditing.range(to: stopID, stops: stops, length: track.length) else {
             return source.familyTitle
