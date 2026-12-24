@@ -126,6 +126,15 @@ struct MovementSpeedControl: View {
             .accessibilityLabel("Turn off simulated traffic")
     }
 
+    private var speedTitle: String {
+        guard mode == .drive else { return "Speed" }
+        guard let route = session.activeRoute else { return "Driving speed" }
+        if route.manualDriveMPH == nil, session.currentPlannedSection?.mode == .drive {
+            return "Speed for this leg"
+        }
+        return route.stops.isEmpty ? "Speed for this leg" : "Speed for all driving legs"
+    }
+
     private func driveSpeedDetail(at metres: Double, manual: Bool) -> String {
         let limit = session.activeRoute?.roadLimits?.limit(at: metres)
         let mapped = limit.map { preferences.speedUnit.formatted(mph: SpeedConversion.mph(metresPerSecond: $0)) }
@@ -147,7 +156,7 @@ struct MovementSpeedControl: View {
         // Keep the switch in a dedicated native row. In a shared form cell the
         // expanded settings and speed controls can intercept its tap.
         TargetSpeedControl(mph: Binding(get: { session.speedMPH(for: mode) }, set: changeTarget), mode: mode,
-                           title: mode == .drive ? "Driving speed" : "Speed")
+                           title: speedTitle)
             .tint(ElsepinTheme.accent)
             .onDisappear {
                 if let editedRoute { session.finishRouteSpeedEdit(routeID: editedRoute) }

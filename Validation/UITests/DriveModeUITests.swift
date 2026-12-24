@@ -276,6 +276,8 @@ final class DriveModeUITests: XCTestCase {
         XCTAssertTrue(editor.waitForExistence(timeout: 6))
         let next = app.buttons["roadLimits.stretchNext"]
         XCTAssertTrue(next.waitForExistence(timeout: 6))
+        let length = app.staticTexts["roadLimits.stretchLength"]
+        XCTAssertTrue(length.label.contains("mi long") || length.label.contains("ft long"), length.label)
         let number = app.staticTexts["roadLimits.stretchNumber"]
         let initial = number.label
         app.buttons["Increase speed"].tap()
@@ -322,12 +324,10 @@ final class DriveModeUITests: XCTestCase {
     }
 
     private func changeMappedLimits(_ row: XCUIElement, to enabled: Bool) {
-        // SwiftUI exposes both the enclosing Form row and the actual switch.
-        // Target the switch even when a compact layout changes the row width.
-        let native = row.descendants(matching: .switch).firstMatch
-        let control = native.exists ? native : row
-        XCTAssertTrue(control.isHittable && control.isEnabled)
-        control.tap()
+        // The outer Form switch can include both text and the thumb.
+        // Touch its trailing control just once, as in the stretch editor test.
+        XCTAssertTrue(row.isHittable && row.isEnabled)
+        row.coordinate(withNormalizedOffset: CGVector(dx: 0.91, dy: 0.5)).tap()
         let changed = XCTNSPredicateExpectation(
             predicate: NSPredicate(format: "value == %@", enabled ? "1" : "0"), object: row)
         XCTAssertEqual(XCTWaiter.wait(for: [changed], timeout: 6), .completed,

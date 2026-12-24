@@ -15,7 +15,7 @@ struct RoadLimitsView: View {
     @State private var hasDownloads = false
     @State private var progress = "Checking available maps…"
     @State private var stretches: [RoadSpeedProfile.Span] = []
-    @State private var turns: [Double: String] = [:]
+    @State private var turns: [Double: RoadStretchLabel.Landmark] = [:]
 
     let routeID: UUID
     private let workspace = AppDataWorkspace.shared.context
@@ -59,7 +59,9 @@ struct RoadLimitsView: View {
                         if !varies || route.manualDriveMPH != nil {
                             TargetSpeedControl(mph: Binding(
                                 get: { route.manualDriveMPH ?? driveTarget },
-                                set: { planner.setDriveTarget($0, routeID: routeID) }), mode: .drive, title: "Driving speed")
+                                set: { planner.setDriveTarget($0, routeID: routeID) }), mode: .drive,
+                                title: speeds.count > 1 || (speeds.isEmpty && !route.stops.isEmpty)
+                                    ? "Speed for all driving legs" : "Speed for this leg")
                         }
                         if profile?.zones.isEmpty == false {
                             Divider()
@@ -111,16 +113,16 @@ struct RoadLimitsView: View {
         .onChange(of: planner.selectedRoute?.roadLimits?.id, initial: true) { _, _ in
             guard let route = planner.selectedRoute, route.id == routeID else { stretches = []; return }
             let profile = route.roadLimits ?? .unmapped
-            var labels: [Double: String] = [:]
+            var labels: [Double: RoadStretchLabel.Landmark] = [:]
             var previous = 0.0
             for step in route.instructions {
                 if let anchor = step.jumpAnchor(on: route.track, source: route.source, previousEnd: previous) {
-                    labels[anchor.metres] = step.text
+                    labels[anchor.metres] = .direction(step.text)
                 }
                 previous = step.endDistance
             }
-            for stop in route.stops { labels[stop.metres] = "After " + stop.name }
-            labels[0] = "From " + route.origin.name
+            for stop in route.stops { labels[stop.metres] = .stop(stop.name) }
+            labels[0] = .origin(route.origin.name)
             turns = labels
             let ranges = profile.roadSections(length: route.track.length, sections: route.travelSections,
                                               fallbackMPH: planner.draftSpeedMPH, boundaries: Array(labels.keys))
@@ -345,13 +347,6 @@ struct CoverageBar: View, Equatable {
 }
 
 private extension RoadSpeedProfile.Span {
-    func distanceRange(_ unit: SpeedUnit) -> String {
-        let metric = unit == .kilometersPerHour
-        let scale = metric ? 1000.0 : 1609.344
-        let format = end - start < scale / 100 ? "%.3f – %.3f" : "%.2f – %.2f"
-        return String(format: format, start / scale, end / scale) + (metric ? " km" : " mi")
-    }
-
     func drivingSections(in route: PlannedRoute) -> [RouteTravelSection] {
         route.travelSections.filter { $0.mode == .drive && $0.startMetres < end && $0.endMetres > start }
     }
@@ -361,7 +356,7 @@ private struct MissingStretches: View {
     let route: PlannedRoute
     let profile: RoadSpeedProfile
     let stretches: [RoadSpeedProfile.Span]
-    let turns: [Double: String]
+    let turns: [Double: RoadStretchLabel.Landmark]
     let target: Double
     let unit: SpeedUnit
     @State private var expanded = false
@@ -382,13 +377,10 @@ private struct MissingStretches: View {
                             .fontWeight(mph == nil ? .regular : .semibold)
                     } label: {
                         VStack(alignment: .leading, spacing: 3) {
-                            if let label = turns[stretch.start] {
-                                Text(label).lineLimit(2)
-                            } else if let label = turns[stretch.end] {
-                                Text("Before · " + label).lineLimit(2)
-                            }
-                            Text(stretch.distanceRange(unit) + (mph == nil ? "" : " · Custom"))
-                                .font(turns[stretch.start] == nil && turns[stretch.end] == nil ? .subheadline : .caption)
+                            let label = RoadStretchLabel(stretch, landmarks: turns, unit: unit)
+                            Text(label.title).lineLimit(2)
+                            Text(label.length + (mph == nil ? "" : " · Custom"))
+                                .font(.caption).foregroundStyle(.secondary)
                         }
                     }
                     .font(.subheadline).monospacedDigit()
@@ -402,7 +394,7 @@ private struct MissingStretches: View {
         } header: {
             Text("Stretches without limits")
         } footer: {
-            Text("Distances start at the beginning of your route. Tap a stretch to change only that part.")
+            Text("Tap a stretch to change only that part.")
         }
         .elsepinSettingsRows()
     }
@@ -415,7 +407,7 @@ private struct StretchEditor: View {
     @Environment(\.dismiss) private var dismiss
     let routeID: UUID
     let stretches: [RoadSpeedProfile.Span]
-    let turns: [Double: String]
+    let turns: [Double: RoadStretchLabel.Landmark]
     @State var index: Int
     @State var mph: Double?
 
@@ -433,13 +425,13 @@ private struct StretchEditor: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("Stretch \(index + 1) of \(stretches.count)").elsepinSupportingText(.subheadline)
                             .accessibilityIdentifier("roadLimits.stretchNumber")
-                        if let label = turns[stretch.start] {
-                            Text(label).lineLimit(2)
-                        } else if let label = turns[stretch.end] {
-                            Text("Before · " + label).lineLimit(2)
+                        let label = RoadStretchLabel(stretch, landmarks: turns, unit: unit)
+                        Text(label.title).elsepinTitle(.headline).monospacedDigit()
+                        Text(label.length).monospacedDigit()
+                            .accessibilityIdentifier("roadLimits.stretchLength")
+                        if let position = label.position {
+                            Text(position).elsepinSupportingText(.footnote).monospacedDigit()
                         }
-                        Text("\(stretch.distanceRange(unit)) from start")
-                            .elsepinTitle(.headline).monospacedDigit()
                     }
                     if turns[stretch.start] == nil, turns[stretch.end] == nil,
                        let estimate = profile.suggestedMPH(for: stretch, length: route.track.length) {
@@ -510,7 +502,7 @@ private struct RoadLimitDistances: View {
     let fallbackMPH: Double
     let unit: SpeedUnit
     let manualMPH: Double?
-    let turns: [Double: String]
+    let turns: [Double: RoadStretchLabel.Landmark]
     @State private var spans: [RoadSpeedProfile.DrivingRange] = []
     @State private var expanded = false
 
@@ -521,8 +513,9 @@ private struct RoadLimitDistances: View {
                 let stretch = profile.stretchMPH(at: span.start)
                 HStack {
                     VStack(alignment: .leading, spacing: 3) {
-                        if let label = turns[span.start] { Text(label).lineLimit(2) }
-                        Text(span.distanceRange(unit))
+                        let label = RoadStretchLabel(span, landmarks: turns, unit: unit)
+                        Text(label.title).lineLimit(2)
+                        Text(label.length).font(.caption).foregroundStyle(.secondary)
                         if let limit = span.metresPerSecond {
                             let posted = unit.formatted(mph: SpeedConversion.mph(metresPerSecond: limit))
                             Text("Road limit · \(posted)").font(.caption).foregroundStyle(.secondary)
@@ -541,7 +534,7 @@ private struct RoadLimitDistances: View {
                 Button(expanded ? "Show fewer sections" : "Show all \(spans.count) sections") { expanded.toggle() }
             }
         } header: {
-            Text("From start")
+            Text("In travel order")
         } footer: {
             Text("The speed on the right is planned. Traffic and turns can slow you down.")
         }.elsepinSettingsRows()

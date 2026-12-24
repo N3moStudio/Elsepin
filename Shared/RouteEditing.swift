@@ -1,5 +1,49 @@
 import Foundation
 
+/// Use a verified instruction or a named stop for context. The distance
+/// into the trip and the length of this stretch are different measurements.
+struct RoadStretchLabel {
+    enum Landmark {
+        case origin(String), stop(String), direction(String)
+
+        func text(before: Bool) -> String {
+            switch self {
+            case .origin(let name): return "From " + name
+            case .stop(let name): return (before ? "Before " : "After ") + name
+            case .direction(let text):
+                let instruction = text.trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters))
+                let normalized = instruction.lowercased().replacingOccurrences(of: "‑", with: "-")
+                    .replacingOccurrences(of: "‐", with: "-").replacingOccurrences(of: "u turn", with: "u-turn")
+                if ["make a u-turn", "make a uturn", "u-turn", "uturn"].contains(normalized) {
+                    return before ? "Before the U-turn" : "After the U-turn"
+                }
+                return before ? "Next · " + text : text
+            }
+        }
+    }
+
+    let title: String
+    let length: String
+    let position: String?
+
+    init(_ span: RoadSpeedProfile.Span, landmarks: [Double: Landmark], unit: SpeedUnit) {
+        let metric = unit == .kilometersPerHour
+        func distance(_ metres: Double) -> String {
+            let value = metres / (metric ? 1000 : 1609.344)
+            if value < 0.01 {
+                let amount = metric ? metres : metres / 0.3048
+                return (amount < 1 ? "Under 1" : String(format: "%.0f", amount)) + (metric ? " m" : " ft")
+            }
+            return String(format: "%.2f", value) + (metric ? " km" : " mi")
+        }
+        let start = span.start == 0 ? "Route start" : "Starts \(distance(span.start)) into the trip"
+        let name = landmarks[span.start]?.text(before: false) ?? landmarks[span.end]?.text(before: true)
+        title = name ?? start
+        position = name != nil && span.start > 0 ? start : nil
+        length = distance(span.end - span.start) + " long"
+    }
+}
+
 /// One override for this drive. Keep the original sections so switching back
 /// restores each custom target. Project only on edits, never per movement tick.
 struct ManualDriveSpeed: Equatable {

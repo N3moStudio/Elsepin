@@ -2,6 +2,34 @@ import XCTest
 @testable import SessionPresentation
 
 final class SpeedUnitTests: XCTestCase {
+    func testStretchLengthIsSeparateFromRoutePositionOnEitherSideOfUTurn() {
+        let mile = 1609.344
+        let before = RoadSpeedProfile.Span(start: 4.1 * mile, end: 4.4 * mile, metresPerSecond: nil)
+        let after = RoadSpeedProfile.Span(start: before.end, end: 6.8 * mile, metresPerSecond: nil)
+        for instruction in ["Make a U-turn", "Make a U‑turn.", "U turn"] {
+            let turns: [Double: RoadStretchLabel.Landmark] = [before.end: .direction(instruction)]
+            let first = RoadStretchLabel(before, landmarks: turns, unit: .mph)
+            XCTAssertEqual(first.title, "Before the U-turn")
+            XCTAssertEqual(first.length, "0.30 mi long")
+            XCTAssertEqual(first.position, "Starts 4.10 mi into the trip")
+            let second = RoadStretchLabel(after, landmarks: turns, unit: .mph)
+            XCTAssertEqual(second.title, "After the U-turn")
+            XCTAssertEqual(second.length, "2.40 mi long")
+        }
+    }
+
+    func testStretchDescriptionPreservesPlaceNamesAndShortDistances() {
+        let span = RoadSpeedProfile.Span(start: 1000, end: 1006, metresPerSecond: nil)
+        let gap = RoadStretchLabel(span, landmarks: [:], unit: .kilometersPerHour)
+        XCTAssertEqual(gap.title, "Starts 1.00 km into the trip")
+        XCTAssertEqual(gap.length, "6 m long")
+        XCTAssertNil(gap.position)
+        XCTAssertEqual(RoadStretchLabel(span, landmarks: [1000: .stop("U-Turn")], unit: .mph).title, "After U-Turn")
+        XCTAssertEqual(RoadStretchLabel(span, landmarks: [1006: .stop("Bay")], unit: .mph).title, "Before Bay")
+        XCTAssertEqual(RoadStretchLabel(span, landmarks: [1000: .direction("Gira a la derecha")], unit: .mph).title,
+                       "Gira a la derecha")
+    }
+
     func testDriveSummaryExplainsOnlyAnAppliedLowerLimit() {
         let recorded = 4023.0 / 360 // 25 mph as stored in a recorded map
         for unit in SpeedUnit.allCases {
