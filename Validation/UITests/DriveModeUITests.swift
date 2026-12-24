@@ -131,7 +131,13 @@ final class DriveModeUITests: XCTestCase {
         let movement = app.buttons["Mode & speed"].firstMatch
         XCTAssertTrue(movement.waitForExistence(timeout: 6))
         capture("active-route-menu")
-        movement.tap()
+        // The map continues animating behind the menu. A second AX lookup
+        // while tapping can try to scroll the visible menu and lose its hit point.
+        let window = app.frame
+        let row = movement.frame
+        XCTAssertTrue(movement.isEnabled && !row.isEmpty && window.contains(row))
+        app.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: row.midX - window.minX, dy: row.midY - window.minY)).tap()
         XCTAssertTrue(app.navigationBars["Mode & speed"].waitForExistence(timeout: 6))
         XCTAssertFalse(app.buttons["More options"].exists)
     }
@@ -370,6 +376,7 @@ final class DriveModeUITests: XCTestCase {
         let limits = app.switches["movement.driveSpeedMode"].firstMatch
         XCTAssertTrue(limits.waitForExistence(timeout: 6))
         XCTAssertEqual(limits.value as? String, "0")
+        capture("speed-mode-03b-manual-sheet")
         changeMappedLimits(limits, to: true)
         let restored = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", planned), object: target)
         let result = XCTWaiter.wait(for: [restored], timeout: 8)

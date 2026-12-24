@@ -172,44 +172,52 @@ struct MovementSpeedControl: View {
                 }), detail: driveSpeedDetail(at: trip.travelledMetres, manual: manual))
                 .disabled(!session.canEditRouteMovement || !session.routeActive)
         }
-        VStack(alignment: .leading, spacing: 8) {
-            if mode == .drive, let trip = session.journey, session.activeRoute?.roadLimits?.zones.isEmpty != false {
-                Text(driveSpeedDetail(at: trip.travelledMetres, manual: manual))
-                    .font(.footnote).foregroundStyle(.secondary)
-                    .accessibilityIdentifier("movement.driveSpeedStatus")
-            }
-            if let traffic = session.activeRoute?.traffic, session.journey != nil {
-                Divider()
-                ViewThatFits(in: .horizontal) {
-                    HStack { trafficLevel(traffic.pace.level.title); Spacer(); turnOffTraffic }
-                    VStack(alignment: .leading) { trafficLevel(traffic.pace.level.title); turnOffTraffic }
+        // An empty VStack still occupies a white Form row at the usual speed.
+        let canReset = preferences.speedUnit.formatted(mph: session.speedMPH(for: mode)) != usualSpeed
+        let needsStatus = mode == .drive && session.journey != nil && session.activeRoute?.roadLimits?.zones.isEmpty != false
+        let showScope = session.routeSectionSettingsEnabled && session.journey != nil && !manual
+        let hasTraffic = session.activeRoute?.traffic != nil && session.journey != nil
+        if canReset || needsStatus || showScope || hasTraffic || session.joystickActive {
+            VStack(alignment: .leading, spacing: 8) {
+                if needsStatus, let trip = session.journey {
+                    Text(driveSpeedDetail(at: trip.travelledMetres, manual: manual))
+                        .font(.footnote).foregroundStyle(.secondary)
+                        .accessibilityIdentifier("movement.driveSpeedStatus")
+                }
+                if let traffic = session.activeRoute?.traffic, session.journey != nil {
+                    Divider()
+                    ViewThatFits(in: .horizontal) {
+                        HStack { trafficLevel(traffic.pace.level.title); Spacer(); turnOffTraffic }
+                        VStack(alignment: .leading) { trafficLevel(traffic.pace.level.title); turnOffTraffic }
+                    }
+                }
+                if canReset {
+                    Button {
+                        changeTarget(session.usualSpeedMPH(for: mode))
+                    } label: {
+                        Label("Use usual speed · \(usualSpeed)", systemImage: "arrow.counterclockwise")
+                            .font(.subheadline.weight(.medium)).padding(.horizontal, 12)
+                            .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+                            .background(ElsepinTheme.accent.opacity(0.09), in: RoundedRectangle(cornerRadius: 12))
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(!session.canEditRouteMovement)
+                    .accessibilityLabel("Use usual speed")
+                    .accessibilityValue(usualSpeed)
+                    .accessibilityIdentifier("movement.resetSpeed")
+                }
+                if showScope {
+                    Text("Speed changes this section. Mode changes the rest of the route.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+                if session.joystickActive {
+                    Text("Push farther to reach your chosen speed. Release to stop moving.")
+                        .font(.caption).foregroundStyle(.secondary)
                 }
             }
-            if preferences.speedUnit.formatted(mph: session.speedMPH(for: mode)) != usualSpeed {
-                Button {
-                    changeTarget(session.usualSpeedMPH(for: mode))
-                } label: {
-                    Label("Use usual speed · \(usualSpeed)", systemImage: "arrow.counterclockwise")
-                        .font(.subheadline.weight(.medium)).padding(.horizontal, 12).frame(minHeight: 48)
-                        .background(ElsepinTheme.accent.opacity(0.09), in: RoundedRectangle(cornerRadius: 12))
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.borderless)
-                .disabled(!session.canEditRouteMovement)
-                .accessibilityLabel("Use usual speed")
-                .accessibilityValue(usualSpeed)
-                .accessibilityIdentifier("movement.resetSpeed")
-            }
-            if session.routeSectionSettingsEnabled && session.journey != nil && !manual {
-                Text("Speed changes this section. Mode changes the rest of the route.")
-                    .font(.footnote).foregroundStyle(.secondary)
-            }
-            if session.joystickActive {
-                Text("Push farther to reach your chosen speed. Release to stop moving.")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
+            .tint(ElsepinTheme.accent)
         }
-        .tint(ElsepinTheme.accent)
     }
 }
 
