@@ -7,7 +7,7 @@ import re
 from urllib.parse import quote
 
 
-def screens(directory):
+def screens(directory, *, show_missing=False):
     root = directory / "attachments"
     manifest = root / "manifest.json"
     result = {}
@@ -19,7 +19,7 @@ def screens(directory):
             file = root / item["exportedFileName"]
             if file.suffix.lower() not in (".png", ".jpg", ".jpeg"):
                 continue
-            if file.resolve().parent != root.resolve() or not file.is_file():
+            if file.resolve().parent != root.resolve() or (not show_missing and not file.is_file()):
                 raise ValueError(f"Invalid or missing screenshot in {name}")
             title = re.sub(r"_\d+_[a-fA-F0-9-]{36}\.\w+$", "", item["suggestedHumanReadableName"])
             result.setdefault(name, []).append((item.get("timestamp", 0), title, file,
@@ -29,20 +29,20 @@ def screens(directory):
     return result
 
 
-def evidence(directory):
+def evidence(directory, *, show_missing=False):
     path = directory / "outcomes.json"
     outcomes = json.loads(path.read_text()) if path.is_file() else {}
     selected = directory / "selected-tests.txt"
     if selected.is_file():
         for test in selected.read_text().splitlines():
             outcomes.setdefault(test, [])
-    return outcomes, screens(directory)
+    return outcomes, screens(directory, show_missing=show_missing)
 
 
-def render(current, previous=None):
+def render(current, previous=None, *, show_missing=False):
     """Keep missing captures and skipped tests visible even in a green workflow."""
-    runs = [("First pass", evidence(previous))] if previous else []
-    runs.append(("Recheck" if previous else "First pass", evidence(current)))
+    runs = [("First pass", evidence(previous, show_missing=show_missing))] if previous else []
+    runs.append(("Recheck" if previous else "First pass", evidence(current, show_missing=show_missing)))
     names = dict.fromkeys(test for _, (outcomes, frames) in runs for test in [*outcomes, *frames])
     if not names:
         raise ValueError("No selected tests, outcomes or screenshots found")
@@ -69,13 +69,18 @@ Check the labels, row edges, overlays and final state. Open a frame to inspect i
             if history != ["passed"]:
                 state = f"<strong>{state}</strong>"
             images = frames.get(test, [])
-            yield f"<p>{label} · {state} · {len(images)} screenshots</p><div>"
+            count = sum(file.is_file() for _, _, file, _ in images)
+            yield f"<p>{label} · {state} · {count} of {len(images)} screenshots available</p><div>"
             if not images:
                 yield "<strong>Missing screen evidence</strong>"
             for n, (_, title, file, failed) in enumerate(images, 1):
-                src = quote(str(file.resolve()), safe="/")
                 caption = escape(title)
                 badge = "<strong>Failure · </strong>" if failed else ""
+                if not file.is_file():
+                    yield (f"<figure><strong>Missing screen evidence</strong>"
+                           f"<figcaption>{badge}{n}. {caption}</figcaption></figure>")
+                    continue
+                src = quote(str(file.resolve()), safe="/")
                 yield (f'<figure><a href="file://{src}"><img src="file://{src}" alt="{caption}"></a>'
                        f'<figcaption>{badge}{n}. {caption}</figcaption></figure>')
             yield "</div>"
@@ -86,5 +91,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("current", type=Path, help="Extracted simulator-validation-evidence directory")
     parser.add_argument("--previous", type=Path, help="First pass of the same flows")
+    parser.add_argument("--show-missing", action="store_true",
+                        help="Mark absent screenshots in place when XCTest exports an incomplete archive")
     args = parser.parse_args()
-    print("\n".join(render(args.current, args.previous)))
+    print("\n".join(render(args.current, args.previous, show_missing=args.show_missing)))

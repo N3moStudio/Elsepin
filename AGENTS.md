@@ -6,6 +6,7 @@
 2. Before changing a screen, read its section in the guide and inspect the existing native components. For Settings, compare the [chosen directory](docs/design/Settings-order-A.png) and [Session safety](docs/design/Session-safety-A.png). Keep user preferences, approved decisions and pending feedback distinct. Carry out the current request only.
 3. When a decision, default, issue status or implementation changes, update the relevant guide section and the short current-work summary in the same workstream. Include the build or branch, the screen path, what was verified and what remains open. Record a confirmed decision once, replace superseded advice and keep the test evidence in the change ledger. Keep personal captures, credentials and raw conversations out of Git.
 4. Keep the public handoff in sync when publishing authorized documentation changes. Check that the default branch can reach the latest decisions even when the implementation is on a review branch. Keep branch-specific build records intact. A documentation update never authorizes an app release, website deployment or merging unreleased code.
+5. For UI changes, follow [screen review](docs/SCREEN-REVIEW.md) on the review branch. Exercise changed actions through their real entry points and inspect every screenshot in order. Fix demonstrated problems in one batch and repeat only the affected flows once. Stop there, record remaining gaps and avoid speculative polish. A green job alone cannot verify the design.
 
 ## Project conventions
 

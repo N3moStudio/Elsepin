@@ -48,10 +48,22 @@ class ReviewTests(unittest.TestCase):
         self.assertIn("First pass · no run", page)
         self.assertEqual(page.count("<img "), 1)
 
+    def test_incomplete_capture_marks_holes_in_sequence_without_losing_evidence(self):
+        self.manifest([("before.png", 1), ("missing<error>.jpeg", 2), ("after.png", 3)])
+        (self.frames / "missing<error>.jpeg").unlink()
+        page = "".join(review.render(self.root, show_missing=True))
+        self.assertIn("2 of 3 screenshots available", page)
+        self.assertLess(page.index("before.png"), page.index("Missing screen evidence"))
+        self.assertLess(page.index("Missing screen evidence"), page.index("after.png"))
+        self.assertIn("Failure · </strong>2. missing&lt;error&gt;.jpeg", page)
+        self.assertEqual(page.count("<img "), 2)
+
     def test_empty_artifact_and_invalid_paths(self):
         with self.assertRaises(ValueError):
             list(review.render(self.root))
         self.manifest([("../outside.png", 1)])
+        with self.assertRaises(ValueError):
+            list(review.render(self.root, show_missing=True))
         with self.assertRaises(ValueError):
             list(review.render(self.root))
         self.manifest([("missing.png", 1)])
