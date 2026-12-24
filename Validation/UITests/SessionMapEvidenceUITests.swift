@@ -32,10 +32,10 @@ final class SessionMapEvidenceUITests: XCTestCase {
         captureHold(simple: false, name: "M06-advanced-holding")
     }
 
-    private func launch(_ scenario: String, sheet: Bool = false, extra: [String] = []) {
+    private func launch(_ scenario: String, extra: [String] = []) {
         app?.terminate()
         app = XCUIApplication()
-        app.launchArguments = ["--elsepin-ui-test", "--stop-wifi"] + (sheet ? ["--stop-sheet"] : []) + extra
+        app.launchArguments = ["--elsepin-ui-test", "--stop-wifi"] + extra
         app.launchEnvironment["ELSEPIN_TEST_SCENARIO"] = scenario
         app.launch()
         let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
@@ -127,7 +127,7 @@ final class SessionMapEvidenceUITests: XCTestCase {
     }
 
     private func captureHold(simple: Bool, name: String) {
-        launch("held-location", sheet: simple)
+        launch("held-location")
         if simple { selectSimple() }
         let teleport = app.buttons[simple ? "simple.teleport" : "Teleport"]
         ready(teleport)
@@ -155,21 +155,14 @@ final class SessionMapEvidenceUITests: XCTestCase {
         let stop = app.buttons["session.stop"]
         ready(stop)
         stop.tap()
-        // The map control and confirmation share a spoken label. In iOS 27
-        // the compact popover can leave the map control in the hierarchy.
-        let confirm = app.buttons.matching(NSPredicate(
-            format: "label == 'Stop spoofing' AND identifier != 'session.stop'")).firstMatch
+        let panel = app.otherElements["session.stopConfirmation"]
+        let confirm = panel.buttons["Stop spoofing"]
         ready(confirm)
-        let cancel = app.buttons["Cancel"].firstMatch
-        Thread.sleep(forTimeInterval: 0.5)
-        attachScreenshot(simple ? "M10-stop-popover" : "M09-stop-alert")
-        if simple && !cancel.exists {
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.18, dy: 0.32)).tap()
-        } else {
-            ready(cancel)
-            cancel.tap()
-        }
-        XCTAssertTrue(confirm.waitForNonExistence(timeout: 6))
+        let cancel = panel.buttons["Cancel"]
+        ready(cancel)
+        attachScreenshot(simple ? "M10-stop-alert" : "M09-stop-alert")
+        cancel.tap()
+        XCTAssertTrue(panel.waitForNonExistence(timeout: 6))
         ready(stop)
         XCTAssertTrue(app.staticTexts["Holding location"].exists)
 

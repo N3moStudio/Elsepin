@@ -91,7 +91,12 @@ struct StopSpoofingButton<Label: View>: View {
     private let pathOverride: StopNetworkPath? = nil
     #endif
     @State private var monitor: NWPathMonitor?
-    @State private var pendingStop: Int?
+    private struct StopRequest: Identifiable {
+        let id: Int
+        let message: String
+    }
+
+    @State private var pendingStop: StopRequest?
     let isVisible: Bool
     let label: () -> Label
 
@@ -116,60 +121,37 @@ struct StopSpoofingButton<Label: View>: View {
                                usesEthernet: path.usesInterfaceType(.wiredEthernet)).usesCellularAlone
     }
 
-    private var presentAsSheet: Bool {
-        #if ELSEPIN_UI_TESTING && targetEnvironment(simulator)
-        ProcessInfo.processInfo.arguments.contains("--stop-sheet")
-        #else
-        false
-        #endif
-    }
-
     private var message: String {
         cellularPath
             ? "Elsepin will ask your iPhone to clear the simulated location. You’re on cellular, so you may need Wi-Fi or a hotspot to start again."
             : "Elsepin will stop movement and ask your iPhone to clear the simulated location."
     }
 
-    private var confirmationRole: ButtonRole? {
-        if #available(iOS 26.0, *) { return .confirm }
-        return nil
-    }
-
-    @ViewBuilder private func choices(_ generation: Int) -> some View {
-        Button("Cancel", role: .cancel) { pendingStop = nil }
-        Button("Stop spoofing", role: confirmationRole) {
-            pendingStop = nil
-            guard canWarn, session.commandGeneration == generation else { return }
-            session.stop(pairing: pairing)
-        }
-    }
-
-    private var confirmation: Binding<Bool> {
-        Binding(get: { pendingStop != nil }, set: { if !$0 { pendingStop = nil } })
-    }
-
     var body: some View {
-        let stop = Button {
-            guard canWarn else { return }
-            pendingStop = session.commandGeneration
+        Button {
+            guard canWarn, pendingStop == nil else { return }
+            pendingStop = StopRequest(id: session.commandGeneration, message: message)
         } label: { label() }
-        Group {
-            if presentAsSheet {
-                stop.confirmationDialog("Stop spoofing?", isPresented: confirmation, titleVisibility: .visible,
-                                        presenting: pendingStop, actions: choices) { _ in Text(message) }
-            } else {
-                stop.alert("Stop spoofing?", isPresented: confirmation,
-                           presenting: pendingStop, actions: choices) { _ in Text(message) }
-            }
+        .background {
+            // Keep the presentation transaction local to the alert, outside
+            // the map's animated controls and any enclosing button style.
+            Color.clear
+                .fullScreenCover(item: $pendingStop) { request in
+                    StopConfirmation(message: request.message, cancel: { pendingStop = nil }) {
+                        guard pendingStop?.id == request.id else { return }
+                        pendingStop = nil
+                        guard canWarn, session.commandGeneration == request.id else { return }
+                        session.stop(pairing: pairing)
+                    }
+                    .presentationBackground(.clear)
+                }
+                .transaction { $0.disablesAnimations = true }
         }
-        // Keep the system confirmation blue across map and Settings themes.
-        .tint(Color(uiColor: .systemBlue))
         .onAppear { updateMonitor() }
         .onChange(of: observesNetwork) { _, _ in updateMonitor() }
         .onChange(of: session.commandGeneration) { _, _ in pendingStop = nil }
         .onChange(of: canWarn) { _, canWarn in if !canWarn { pendingStop = nil } }
         .onDisappear {
-            pendingStop = nil
             monitor?.cancel()
             monitor = nil
         }
@@ -185,5 +167,94 @@ struct StopSpoofingButton<Label: View>: View {
         let monitor = NWPathMonitor()
         monitor.start(queue: DispatchQueue(label: "locus.stop.network", qos: .utility))
         self.monitor = monitor
+    }
+}
+
+/// Stop is shared by the map and Connection Doctor. The system alert applies
+/// one tint to both choices, so keep the emphasis local to this panel.
+private struct StopConfirmation: View {
+    let message: String
+    let cancel: () -> Void
+    let stop: () -> Void
+
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
+    @AccessibilityFocusState private var titleFocused: Bool
+
+    var body: some View {
+        ZStack {
+            Color.black.opacity(0.2).ignoresSafeArea().accessibilityHidden(true)
+            ViewThatFits(in: .vertical) {
+                content.fixedSize(horizontal: false, vertical: true)
+                ScrollView { content }
+            }
+            .frame(maxWidth: 320)
+            .background { surface }
+            .padding(16)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("session.stopConfirmation")
+            .accessibilityAddTraits(.isModal)
+            .accessibilityAction(.escape, cancel)
+        }
+        .interactiveDismissDisabled()
+        .onAppear { titleFocused = true }
+    }
+
+    @ViewBuilder private var surface: some View {
+        let shape = RoundedRectangle(cornerRadius: 38, style: .continuous)
+        if reduceTransparency || contrast == .increased {
+            shape.fill(Color(uiColor: .secondarySystemBackground))
+        } else if #available(iOS 26.0, *) {
+            Color.clear.glassEffect(.regular, in: shape)
+        } else {
+            shape.fill(.regularMaterial)
+        }
+    }
+
+    private var content: some View {
+        VStack(alignment: .leading, spacing: 20) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Stop spoofing?")
+                    .font(.headline)
+                    .accessibilityAddTraits(.isHeader)
+                    .accessibilityFocused($titleFocused)
+                Text(message)
+                    .font(.callout)
+                    .foregroundStyle(contrast == .increased ? Color.primary : Color.secondary)
+            }
+            .padding(.horizontal, 14)
+
+            let layout = typeSize >= .xxLarge ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
+            layout {
+                Button("Cancel", role: .cancel, action: cancel)
+                    .buttonStyle(ChoiceStyle(primary: false))
+                    .keyboardShortcut(.cancelAction)
+                Button("Stop spoofing", action: stop)
+                    .buttonStyle(ChoiceStyle(primary: true))
+            }
+        }
+        .foregroundStyle(Color.primary)
+        .lineLimit(nil)
+        .multilineTextAlignment(.leading)
+        .padding(16)
+        .padding(.top, 6)
+    }
+
+    private struct ChoiceStyle: ButtonStyle {
+        let primary: Bool
+
+        func makeBody(configuration: Configuration) -> some View {
+            configuration.label
+                .font(.body.weight(.medium))
+                .multilineTextAlignment(.center)
+                .foregroundStyle(primary ? Color.white : Color.primary)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 6)
+                .frame(maxWidth: .infinity, minHeight: 48)
+                .background(primary ? Color(uiColor: .systemBlue) : Color.primary.opacity(0.11), in: Capsule())
+                .contentShape(Capsule())
+                .opacity(configuration.isPressed ? 0.72 : 1)
+        }
     }
 }

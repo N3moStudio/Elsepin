@@ -216,7 +216,7 @@ final class DoctorUITests: XCTestCase {
         ready(stop)
         capture("doctor-02-interrupted")
         stop.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
-        let confirm = app.alerts["Stop spoofing?"]
+        let confirm = app.otherElements["session.stopConfirmation"]
         XCTAssertTrue(confirm.waitForExistence(timeout: 6))
         confirm.buttons["Cancel"].tap()
         ready(stop)
@@ -228,7 +228,7 @@ final class DoctorUITests: XCTestCase {
         let stop = app.buttons["session.stop"]
         ready(stop)
         stop.tap()
-        let confirm = app.alerts["Stop spoofing?"]
+        let confirm = app.otherElements["session.stopConfirmation"]
         XCTAssertTrue(confirm.waitForExistence(timeout: 6))
         confirm.buttons["Stop spoofing"].tap()
         XCTAssertTrue(app.staticTexts["map.clearPending"].waitForExistence(timeout: 5))
