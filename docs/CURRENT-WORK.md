@@ -1,5 +1,9 @@
 # Current work
 
+## Daisies after Stop · 24 December 2026
+
+The [review branch](https://github.com/N3moStudio/Elsepin/tree/review/drive-traffic-and-route-ui) adds a 15-second offline film after an accepted **Stop spoofing** from the map or Connection Doctor. A complete viewing unlocks Skip. Use the original daisy video. The earlier illustration is a simulator fixture only. A source build without the private film returns directly to the app. The local project has the creator’s clean H.264 Reel, including its original soundtrack. Redistribution rights are unverified. See the [change ledger](https://github.com/N3moStudio/Elsepin/blob/review/drive-traffic-and-route-ui/docs/CHANGE-LEDGER.md) for verification. The installed build 144 is unchanged.
+
 ## Stop confirmation · 24 December 2026
 
 On the [review branch](https://github.com/N3moStudio/Elsepin/tree/review/drive-traffic-and-route-ui) after private build 144, tap Stop on the map or in Connection Doctor. **Stop spoofing** is the neutral left action and **Cancel** is the blue right action. Cancel keeps the session running. The cellular warning allows for an existing pairing that may reconnect without Wi-Fi. The design guide links both simulator captures.
