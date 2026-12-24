@@ -76,15 +76,23 @@ struct TargetSpeedControl: View {
 
 struct DriveSpeedPicker: View {
     @Binding var followsLimits: Bool
+    var detail: String
 
     var body: some View {
-        Toggle("Follow mapped limits", isOn: $followsLimits)
-            .toggleStyle(.switch)
-            .font(.subheadline.weight(.medium))
-            .tint(ElsepinTheme.accent)
-            .frame(minHeight: 44)
-            .accessibilityIdentifier("movement.driveSpeedMode")
-            .accessibilityHint("Turn off to use one speed on all driving legs. Your map and custom speeds stay saved.")
+        VStack(alignment: .leading, spacing: 2) {
+            Toggle("Follow mapped limits", isOn: $followsLimits)
+                .toggleStyle(.switch)
+                .font(.subheadline.weight(.medium))
+                .tint(ElsepinTheme.accent)
+                .frame(minHeight: 44)
+                .accessibilityIdentifier("movement.driveSpeedMode")
+                .accessibilityHint("Turn off to use one driving speed. Turn on to restore saved limits and speeds.")
+            Text(detail)
+                .font(.footnote).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.leading, 16).padding(.bottom, 6)
+                .accessibilityIdentifier("movement.driveSpeedStatus")
+        }
     }
 }
 
@@ -121,9 +129,9 @@ struct MovementSpeedControl: View {
     private func driveSpeedDetail(at metres: Double, manual: Bool) -> String {
         let limit = session.activeRoute?.roadLimits?.limit(at: metres)
         let mapped = limit.map { preferences.speedUnit.formatted(mph: SpeedConversion.mph(metresPerSecond: $0)) }
-        if manual { return "One speed for all driving legs. Mapped limits and custom speeds are paused." }
+        if manual { return "Using one speed on all driving legs." }
         if let mph = session.activeRoute?.appliedRoadLimits?.stretchMPH(at: metres) {
-            return "Custom speed here · \(preferences.speedUnit.formatted(mph: mph)). Your driving speed resumes after this stretch."
+            return "Custom speed here · \(preferences.speedUnit.formatted(mph: mph)). Only for this stretch."
         }
         guard let mapped, let limit else {
             return "No mapped limit here. Using your driving speed."
@@ -145,17 +153,18 @@ struct MovementSpeedControl: View {
                 if let editedRoute { session.finishRouteSpeedEdit(routeID: editedRoute) }
                 editedRoute = nil
             }
-        if mode == .drive, let route = session.activeRoute, route.roadLimits?.zones.isEmpty == false {
+        if mode == .drive, let route = session.activeRoute, let trip = session.journey,
+           route.roadLimits?.zones.isEmpty == false {
             let routeID = route.id
             DriveSpeedPicker(followsLimits: Binding(
                 get: { session.activeRoute?.manualDriveMPH == nil },
                 set: { follow in
                     session.setManualDriveMPH(follow ? nil : session.speedMPH(for: .drive), routeID: routeID)
-                }))
+                }), detail: driveSpeedDetail(at: trip.travelledMetres, manual: manual))
                 .disabled(!session.canEditRouteMovement || !session.routeActive)
         }
         VStack(alignment: .leading, spacing: 8) {
-            if mode == .drive, let trip = session.journey {
+            if mode == .drive, let trip = session.journey, session.activeRoute?.roadLimits?.zones.isEmpty != false {
                 Text(driveSpeedDetail(at: trip.travelledMetres, manual: manual))
                     .font(.footnote).foregroundStyle(.secondary)
                     .accessibilityIdentifier("movement.driveSpeedStatus")
@@ -167,21 +176,20 @@ struct MovementSpeedControl: View {
                     VStack(alignment: .leading) { trafficLevel(traffic.pace.level.title); turnOffTraffic }
                 }
             }
-            HStack {
+            if preferences.speedUnit.formatted(mph: session.speedMPH(for: mode)) != usualSpeed {
                 Button {
                     changeTarget(session.usualSpeedMPH(for: mode))
                 } label: {
-                    Label("Reset to \(usualSpeed)", systemImage: "arrow.counterclockwise")
+                    Label("Use usual speed · \(usualSpeed)", systemImage: "arrow.counterclockwise")
                         .font(.subheadline.weight(.medium)).padding(.horizontal, 12).frame(minHeight: 48)
                         .background(ElsepinTheme.accent.opacity(0.09), in: RoundedRectangle(cornerRadius: 12))
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.borderless)
                 .disabled(!session.canEditRouteMovement)
-                .accessibilityLabel("Reset speed")
+                .accessibilityLabel("Use usual speed")
                 .accessibilityValue(usualSpeed)
                 .accessibilityIdentifier("movement.resetSpeed")
-                Spacer()
             }
             if session.routeSectionSettingsEnabled && session.journey != nil && !manual {
                 Text("Speed changes this section. Mode changes the rest of the route.")

@@ -128,6 +128,16 @@ struct RoadSpeedProfile: Codable, Equatable, Sendable {
         return (before, after)
     }
 
+    /// A suggestion only. Never count it as a measurement or apply it during
+    /// playback unless the user chooses it. A split gap has no two-sided evidence.
+    func suggestedMPH(for span: Span, length: Double) -> Double? {
+        guard let nearby = borderingLimits(for: span, length: length), nearby.before == nearby.after else { return nil }
+        let mph = nearby.before / 0.44704
+        guard StretchSpeed.rangeMPH.contains(mph) else { return nil }
+        // Drop file rounding noise when the source value is a whole mph.
+        return abs(mph - mph.rounded()) < 0.005 ? mph.rounded() : mph
+    }
+
     func settingStretchMPH(_ mph: Double?, for stretch: Span, length: Double) -> Self? {
         guard gap(before: firstIndex(after: stretch.start), length: length) == stretch else { return nil }
         return settingPartMPH(mph, for: stretch, length: length)

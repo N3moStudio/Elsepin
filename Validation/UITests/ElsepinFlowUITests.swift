@@ -443,24 +443,20 @@ final class ElsepinFlowUITests: XCTestCase {
         let edited = target.label
         capture("road-speed-01-manual")
         useSaved.tap()
-        let turnOff = app.buttons["roadLimits.turnOff"]
         let gap = app.staticTexts["roadLimits.gap"].firstMatch
         XCTAssertTrue(gap.waitForExistence(timeout: 8))
         XCTAssertEqual(edited, target.label)
         capture("road-speed-02-partial")
-        let settings = app.buttons["Map settings & credits"].firstMatch
-        for _ in 0..<6 where !settings.isHittable { app.swipeUp() }
-        settings.tap()
-        if !turnOff.isHittable { app.swipeUp() }
-        XCTAssertTrue(turnOff.waitForExistence(timeout: 5))
-        turnOff.tap()
-        let alert = app.alerts["Remove limits from this plan?"]
-        XCTAssertTrue(alert.waitForExistence(timeout: 4))
-        alert.buttons["Cancel"].tap()
+        let follow = app.switches["movement.driveSpeedMode"].firstMatch
+        XCTAssertTrue(follow.isHittable)
+        XCTAssertFalse(app.buttons["roadLimits.turnOff"].exists)
+        follow.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+        XCTAssertTrue(app.buttons["Speeds along route"].waitForNonExistence(timeout: 5))
         XCTAssertTrue(gap.exists)
-        turnOff.tap()
-        alert.buttons["Remove limits"].tap()
-        XCTAssertTrue(useSaved.waitForExistence(timeout: 5))
+        captureLayout("road-limits-one-speed", app.screenshot())
+        follow.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+        XCTAssertTrue(app.buttons["Speeds along route"].waitForExistence(timeout: 5))
+        XCTAssertEqual(edited, target.label)
         app.navigationBars["Road limits"].buttons.firstMatch.tap()
         closeRoute()
         XCTAssertEqual(try savedSnapshot()["directionsRequests"] as? Int, requests + 1)
@@ -4076,23 +4072,26 @@ final class ElsepinFlowUITests: XCTestCase {
         movement.tap()
         let slider = app.sliders["movement.speedSlider"]
         XCTAssertTrue(slider.waitForExistence(timeout: 5))
+        if !app.buttons["movement.resetSpeed"].exists {
+            app.buttons["Increase speed"].tap()
+            if !app.buttons["movement.resetSpeed"].exists { app.buttons["Decrease speed"].tap() }
+        }
         let reset = revealLayoutElement(app.buttons["movement.resetSpeed"])
         XCTAssertTrue(reset.isEnabled)
         XCTAssertGreaterThanOrEqual(reset.frame.height, 44, "Reset action bounds: \(reset.frame)")
         capture("speed-reset-compact")
-        XCTAssertEqual(reset.label, "Reset speed")
+        XCTAssertEqual(reset.label, "Use usual speed")
         let target = try XCTUnwrap(reset.value as? String)
         XCTAssertFalse(target.isEmpty)
         let currentSpeed = app.staticTexts["movement.targetSpeed"]
         XCTAssertTrue(currentSpeed.exists)
 
-        revealLayoutElement(app.buttons["Increase speed"], towardTop: true).tap()
-        if currentSpeed.label == target { app.buttons["Decrease speed"].tap() }
         XCTAssertNotEqual(currentSpeed.label, target, "The adjustment must change the speed before testing Reset")
         revealLayoutElement(reset).coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
         let restored = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", target), object: currentSpeed)
         XCTAssertEqual(XCTWaiter.wait(for: [restored], timeout: 5), .completed,
                        "Expected \(target), target speed shows \(currentSpeed.label)")
+        XCTAssertTrue(reset.waitForNonExistence(timeout: 4))
     }
 
     func testFastMovementSpeedSweepPublishesIntermediateValuesInBothDirections() throws {

@@ -377,6 +377,10 @@ final class DriveModeUITests: XCTestCase {
         XCTAssertEqual(limits.value as? String, "1")
         XCTAssertEqual(target.label, planned)
         XCTAssertFalse(app.staticTexts["movement.driveSpeedStatus"].label.contains("every driving section"))
+        let detail = app.staticTexts["movement.driveSpeedStatus"]
+        XCTAssertTrue(detail.exists)
+        XCTAssertGreaterThan(detail.frame.minY, limits.frame.minY)
+        XCTAssertFalse(app.buttons["More options"].exists)
         capture("speed-mode-04-restored")
         app.navigationBars["Mode & speed"].buttons["Done"].tap()
         XCTAssertTrue(status.waitForExistence(timeout: 6))

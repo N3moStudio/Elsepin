@@ -32,6 +32,24 @@ final class RoadSpeedLimitsTests: XCTestCase {
         XCTAssertThrowsError(try RoadLimitMap(data: data.dropLast(), previouslyChecked: checked))
     }
 
+    func testShortGapSuggestionRequiresMatchingLimitsOnBothSidesAndNeverChangesCoverage() throws {
+        let mph = 4023.0 / 360
+        let known = RoadSpeedProfile(date: 20261224, zones: [
+            .init(start: 10, end: 60, metresPerSecond: mph),
+            .init(start: 160, end: 200, metresPerSecond: mph),
+            .init(start: 300, end: 350, metresPerSecond: 12),
+            .init(start: 650, end: 700, metresPerSecond: 12)
+        ])
+        let gaps = known.missingStretches(length: 800)
+        let estimates = gaps.map { known.suggestedMPH(for: $0, length: 800) }
+        XCTAssertEqual(estimates, [nil, 25, nil, nil, nil])
+        XCTAssertNil(known.suggestedMPH(for: .init(start: 60, end: 110, metresPerSecond: nil), length: 800))
+        XCTAssertNil(known.limit(at: 80))
+        XCTAssertNil(known.stretchMPH(at: 80))
+        XCTAssertEqual(known.cruise(at: 80, fallback: 22), 22)
+        XCTAssertEqual(known.coveredMetres, 190)
+    }
+
     func testTurnSplitsSurviveRecoveryAndNewRoadMatches() throws {
         let initial = RoadSpeedProfile.unmapped
         let first = RoadSpeedProfile.Span(start: 0, end: 100, metresPerSecond: nil)
