@@ -1,6 +1,6 @@
 # Elsepin · Design and decisions
 
-**N3mo Studio · 23 December 2026 · iPhone review 2.7.9**
+**N3mo Studio · 24 December 2026 · iPhone review 2.7.9**
 
 > Start here in a new chat. Preserve Elsepin’s existing SwiftUI components, native type and compact spacing. Make the next useful action obvious. Carry out the current request only. Keep suggestions marked Held separate from requested work.
 
@@ -86,7 +86,7 @@ Use `interfaceScale`, `compactMetric` and `extraTextSpacing` from `Elsepin/Suppo
 | Library | `PlacesView` uses 0 row gap, sections 16 pt plus scale adjustment. Keep the accessible category menu when the strip cannot fit. |
 | Settings directory | `SettingsRowLabel` and `.settingsIconSeparator()`. Center a 20 × 20 symbol in a 28 × 28 column, then 14 pt to the label. Battery is 23 × 20. Use medium weight and theme secondary ink. Start the divider at the label, 42 pt from the content edge. Text-only rows use their normal leading edge. |
 | Appearance card | One hit area. Two theme swatches behind a 54 pt icon, 15 pt horizontal gap, 20 pt padding. Title above “Theme · Icon” with 5 pt plus scale spacing. Trailing disclosure. Omit the sample at accessibility sizes. |
-| Map & movement | Two shortcuts, Minimize UI then Usual speeds, 16 pt interior padding and a vertical divider. Stack from xxxLarge. Below them place Panel shortcuts, then Low Power Mode. |
+| Map & movement | Two shortcuts, Minimize UI then Route defaults, 16 pt interior padding and a vertical divider. Stack from xxxLarge. Below them place Panel shortcuts, then Low Power Mode. |
 
 On the 402 pt reference phone, the observed icon center is x = 46 pt and text dividers start at x = 32 or x = 74 pt. Use alignment guides to derive those positions on other phones. The 56 pt value is a minimum. Let native insets determine the finished height. Keep unboxed directory icons separate from the 38 pt icon tiles used elsewhere.
 
@@ -142,6 +142,10 @@ Keep the actual wrapper’s accessibility identifiers, activity state, guides an
 
 ### Motion and language
 
+- **Welcome after build 145, art decision deferred.** Retain the logo, Continue and legal links in their established positions. The review branch has a mint and lilac contour route on the dark background as a candidate. Leave the art alone pending a decision. Preserve the two questions, comparison and safety content. Allow a rightward swipe from the leading edge to return to an earlier question, preserving selections.
+- **App icon.** At the top of the map show only the selected foreground artwork. Keep the full square preview in Appearance. Reconcile with the icon iOS reports on return to the app. A delayed callback must never leave progress spinning indefinitely.
+- **Stop film.** The review branch requests playback audio just for the film, including when the silent switch is on. Check the actual sound and audio recovery on a phone.
+
 - **Chosen and built.** Welcome questions use B, the page push. Adjacent pages travel a full page width in 0.34 s with timing curve (⅓, 0, ⅔, 1), reversing on Back. Keep controls stable, block duplicate input and expose only the current page to touch and VoiceOver. Other welcome transitions use 0.18 s ease-out. Reduce Motion skips animation. See `FirstRunView.go(to:)`.
 - **Built.** The quick tour counts nine screens across six topics. Search, place and travel use one each. Appearance, Connection and Session safety each have a find and a detail screen. Keep Skip tour, real destinations and correct numbering. A reordered Settings screen must update tour anchors.
 - **Copy.** Start with the outcome or immediate action. Prefer “Choose a start”, “Retry directions”, “Turn off traffic” and “Retry clear”. Show the consequence where the user decides. Long diagnostic explanations belong in Connection Doctor. Show specific uncertainty and one useful action. Keep a real safety warning even when shortening it.
@@ -169,7 +173,11 @@ Keep the actual wrapper’s accessibility identifiers, activity state, guides an
 | Widgets | Match app and List for built-ins. A new named layout starts blank with Single and inherits the current widget theme, initially Match app. Lock Screen saved names hidden, route action Review. Widget-only palettes are Lagoon, Dusk and Apricot. |
 | Reminders | One-time Remind at, suggested about 15 minutes ahead. Arrive by allows 0–120 minutes of preparation, initially 5. Repeating weekdays refer to the arrival day. Reminders open review and require a separate start. |
 
-### Usual speeds
+### Route defaults
+
+On the review branch after build 145, **Settings → Map & movement → Route defaults** separates **Default path type** (Last used, Walking, Cycling, Driving) from **Default movement speed** (Match path or one of the five modes). Leave Last used and Match path as the defaults. Keep the usual speed ranges. Show the resulting path and pace together. A saved trip keeps its own settings. In Leg movement, always show the current Route path, including actual walking fallbacks. When a choice applies, place Keep path first and select it by default. Only an explicit New directions request replaces that path. With no existing path, request directions. Omit an extra restore-previous-path action.
+
+#### Usual speeds
 
 | Travel mode | Starting mph | Allowed mph | Slider step in selected units |
 | --- | ---: | ---: | ---: |
@@ -216,19 +224,25 @@ Start in mph, offer km/h. The quick minus and plus buttons change by one display
 - **Stops → Reorder.** Place the control beside the Stops heading for eligible plans with two to eight intermediate stops. Drag from the right, review and Apply. Preserve the incoming leg and wait for the associated destination. Keep related lines together. The compact-versus-timeline redesign was dropped.
 - **Preview → Speed details.** Show the map and optional playback first. Keep the speed graph secondary. Preview estimates timing, braking and waits locally, and sends no location. Never require a rehearsal to start. Keep real reports distinct from modeled speeds.
 - **Import from Maps → Review stops.** Show the destination, a clear start choice when missing and mode. Use recognizable place names when available. Keep single-place imports easy and individual leg choices available for multi-stop plans. Build route opens the planner. Links can transfer stops without transferring the original directions, ETA, traffic, limits or exact geometry. GPX is a separate path source.
-- **Options.** Make Move places on map and Draw an exact path actionable across the row. Avoid unnecessary empty gaps beside Smooth route movement. Keep Search area contextual to route searches or an active filter. It must not compete with normal idle search.
+- **After arrival → Next route.** Give None a visible selection control. Start next route offers Manually, On arrival and After a delay. Only After a delay shows a timer. Keep the default manual.
+- **Options.** The approved version is one indented list without subgroup headings. Keep the disclosure and expanded controls in one group with full-width separators. Order movement, path editing and file actions. Give Smooth route movement an independent info button with a single OK action. Smoothing affects braking and acceleration. Show Road speed limits under Add stop when any leg uses Drive movement. Keeping a Drive path with only E-bike movement does not enable speed maps. Indent the contents one step while extending each divider across the entire card. Move places on map edits the current plan. Start a new drawing with the pencil on the main map. Keep it out of an existing plan. Hide planning-only actions during a trip.
+- **Route map.** Center a pin on the tap and keep one floating Use this pin action. Dragging a place should track the finger and create one undo step. Leave the route unchanged when canceled.
+- **Search.** Keep Search area contextual to route searches or an active filter. It must not compete with normal idle search.
 
 ### Moving, speed and road limits
 
+- **Map → route preview.** In the minimized tray put Close on the left and a shorter Start route on the right. Return from an overview to the current simulated position.
+- **Your route.** During travel put End route on the left and a wider Pause route on the right. Ask before ending the trip to edit a leg. Cancel keeps travel going. Keep the active itinerary free of speed controls.
 - **Map → active route.** Preserve the transparent bottom tray above the tabs, short destination, honest state, distance and time, overflow menu, Pause/Resume and Stop. The active journey uses 16 pt horizontal and 14 pt vertical insets, 10 pt content spacing, theme radius + 6 (Porcelain 19, Bloom override 27) and a subtle shadow. Let optional detail scroll when necessary. Keep essential controls and recovery reachable.
-- **••• → Mode & speed.** Put the current target and slider with minus and plus within immediate reach. Use the existing More options disclosure for less common choices. Keep the current target, recent measured speed, modeled playback and mapped limit distinguishable. A quick speed change needs no itinerary edit. The sheet uses medium and large heights with a mode menu in the leading toolbar and Done on the right. Keep the slider thumb stable during a drag. In a multi-leg trip, speed can affect this section while a mode change can replace the remaining modes. Make that scope visible.
+- **••• → Mode & speed.** This is the only entry for live route speed changes. Keep the destination, status and recent speed passive, with no chevrons. Keep Start route in the preview before departure. Within the sheet, show the mode menu at top left, Done on the right and the speed slider directly below. Indent the explanation under Follow mapped limits. Offer Use usual speed only while the saved value differs from the displayed speed. Keep smoothing, simulated traffic and the recent reading available as applicable without a More options disclosure. Recent speed measures simulated movement over recent accepted updates. It can fall below a road limit when slowing down. Keep this readout passive and the slider thumb stable during a drag. Explain when changing the mode would replace subsequent leg choices.
 - **After review package 143.** In the planner and during travel, read **Follow mapped limits** directly from the current route. A single tap to restore limits must also restore the planned target and the live road-limit label. Keep custom stretches intact.
-- **Follow mapped limits on.** A lower mapped limit caps the target. A missing stretch uses the target or its explicit local override. **Off** uses one manual target for driving sections until switched back, overriding mapped and stretch caps. Restoring mapped behavior differs from resetting the usual target. With no attached map, expose a usable target.
-- **Driving plan → Summary → Road limits → Stretches without limits.** Select a distance range, adjust its target, then Done. Use default clears that override. Manual values never count toward mapped coverage. Coverage is a share of distance, independent of accuracy. Do not fill unknown roads with guesses presented as posted limits.
+- **Follow mapped limits on.** Label the slider **Speed for this leg** or **Speed for all driving legs** according to its actual scope. When planned speeds differ, hide the shared planner slider and direct the user to individual legs. A 50 mph example is never a universal default. A lower mapped limit caps it. An unmapped stretch uses its custom speed if chosen, otherwise that leg’s driving speed. Turning the switch off temporarily uses one speed for all driving legs. Turning it back on restores the plan. This is the only per-route switch. Leave downloaded maps and custom choices intact. Keep file removal separate under Manage speed maps.
+- **Plan a route → Stops → Road speed limits → Stretches without limits.** Show a recognizable turn or stop and how long that stretch is. For example, use **Before the U-turn** and **0.30 mi long**. Use a secondary line in the editor for where it starts. When there is no verified landmark, lead with the starting distance. Omit the black-and-gray map. Split gaps at verified maneuver positions, driving-leg boundaries and stops, including when a map has no matches. Avoid inventing roads from bends. Choose Speed here, then Done. Use leg speed clears that portion. Downloaded data takes priority where it matches and preserves the remaining choices. Custom speeds never count toward coverage.
 - **Simulated traffic.** Label it simulated. The optional pace variation and waits are local to a drive. Preview and recovery reuse its pattern. Keep Turn off traffic obvious, preserving planned waits. A mixed-mode plan keeps its leg choices. There is no live signal phase or live road-speed feed.
 
 ### Connection recovery · Stay on the map
 
+- **After build 145.** Show LocalDevVPN, WireGuard, then Clash Mi. Each provider has its own instructions. Distinguish tunnel detection, connection verification and pairing. A handoff is never evidence of a connected tunnel. LocalDevVPN’s upstream GitHub build needs compatible signing. WireGuard uses the iOS document handoff. Clash Mi opens separately after profile export. Use the filename in the Save action even after export. Save once, then offer Open in WireGuard or Open Clash Mi.
 - **Review 142 and later.** Offer Clash Mi as an optional local file export. No external subscription or automatic switch. LocalDevVPN and Clash Mi share the default destination. iOS can show a route without telling us which app owns it. Keep provider and pairing separate. Preserve the LocalDevVPN advanced address. Dismissing an export never changes providers.
 - **WireGuard.** A selected VPN, an interface, a local peer, the saved pairing and a reachable service are distinct. On failure, give a specific next step for the profile, route, helper or missing reply. Only an explicit pairing rejection calls for re-pairing. Allow at most one retry for a transient route failure, within the original check deadline. Never retry a location command as part of a setup check.
 - **Wi-Fi.** With an existing pairing, a matching external VPN may attempt the authenticated connection on cellular. Initial pairing and Direct Wi-Fi still need Wi-Fi. No automatic travel, no provider fallback and no new check during a session or pending clear.
@@ -273,10 +287,10 @@ These changes are in review builds 136 and 137. Check the ledger for individual 
 
 ### Road data, connection and installation
 
-- **Driving plan → Summary → Road limits.** Suggest states from a bundled coarse index of recorded road cells. Show the names and total download size first. Ask for the missing files only after a tap. Reuse downloaded maps on fresh driving drafts. Preserve explicit Off for the current draft. **Map settings & credits** contains manual import, attribution and removal. Keep the original Files selection separate.
-- **Limits by distance** shows actual matches. The coverage percentage measures route distance. A downloaded state can still have gaps. Keep the target and any stretch edits until the user changes them. At short gaps up to 250 m, show adjacent limits only as context when both exist. Never count a chosen speed or an estimate as recorded coverage. Read [the 50-state gap check](ROAD-GAP-CHECK.md).
+- **Plan a route → Stops → Road speed limits.** Suggest states from a bundled coarse index of recorded road cells. Show the names and total download size first. Ask for the missing files only after a tap. Reuse downloaded maps on fresh driving drafts. Preserve explicit Off for the current draft. **Manage speed maps** contains manual import, sources and confirmed removal of saved maps. Keep OpenStreetMap attribution visible. Keep the original Files selection separate.
+- **Speeds along route** lists driving sections in order. Give both the road limit and the planned speed when they differ. Exclude other movement types. Use plain distance for coverage on the Road limits screen. A gap of at most 250 m with identical mapped values on both sides may show an optional estimate. Do not suggest across a stop or verified direction change. Use estimate sets the selected stretch only after a tap and save. Read [the 50-state gap check](ROAD-GAP-CHECK.md).
 - **Limits.** Checks run locally for routes up to 10,000 km with work and zone limits. Use the [data branch](https://github.com/N3moStudio/Elsepin/tree/data/us-road-limits-20260810) for the separate 50-state ODbL files. A state download reveals the requested region to GitHub. Route coordinates stay on the phone for matching. MapKit directions and place searches still use Apple’s services.
-- **Review 137.** Standard setup offers WireGuard and LocalDevVPN. Preserve Direct Wi-Fi for existing users with that provider selected and keep a way to change providers. Leave integrated VPN checks in separate signing builds. Preserve recovery and clearing. Do not reintroduce live traffic or signal research, a paid service or a computer dependency.
+- **Provider compatibility.** Preserve Direct Wi-Fi for existing users with that provider selected and keep a way to change providers. Leave integrated VPN checks in separate signing builds. Preserve recovery and clearing. Do not reintroduce live traffic or signal research, a paid service or a computer dependency.
 - **Held.** Improve automatic widget group selection only when signing already grants a dedicated compatible group. Preserve user data and working extensions. If access fails, explain the specific problem, offer a signing check and let users continue without widgets. Do not use a generic shared group. Real access after signing, the Control Center return delay and provider-specific recovery remain device checks.
 
 ### Quick checks without pairing
@@ -284,7 +298,7 @@ These changes are in review builds 136 and 137. Check the ledger for individual 
 Use a disposable public place and a draft. These actions are available in the reviewed flow. Never start a session as part of a layout review.
 
 1. **Search → result → Route here.** Confirm the selected pin. Inspect both endpoints, the leg’s target, preview camera and Retry directions if a request fails. Directions may need internet access.
-2. **Settings → Appearance.** Compare Ultra compact and Standard on a disposable profile. Check the same sheet, then restore the original choice. Keep theme and icon independent. **Settings → Usual speeds → Restore starting presets → Cancel** should leave the original settings intact.
+2. **Settings → Appearance.** Compare Ultra compact and Standard on a disposable profile. Check the same sheet, then restore the original choice. Keep theme and icon independent. **Settings → Map & movement → Route defaults → Restore starting presets → Cancel** should leave the original settings intact.
 3. **Library → Areas → +.** Check text and the map size. Try three corners on a sample area, Undo, Redo and discard the unsaved draft. Hold and drag a corner on both map sizes. Pull down in each Library category to check the title.
 4. **Settings → Home Screen widgets → My widgets** and **a saved route → ••• → Manage reminders**. Inspect available layouts and weekday selection. A real widget reading a saved layout needs working shared storage. Receiving a reminder needs notification permission.
 
@@ -297,6 +311,8 @@ The archived site’s landing and document CSS overrides use near-black `#070707
 For the README, use the matching assets under `screenshots/readme/`, phone and wide compositions, a concise description, working links and required credits. Check the rendered narrow and wide views. Avoid oversized text over the product or clipping. Do not import web fonts or web colors into SwiftUI. Keep new-code license terms, earlier MIT rights, artwork, website terms and third-party notices distinct. A test build or its images never authorize a release or site update.
 
 ## 9 · Before handing it back
+
+Use the [bounded screen review](SCREEN-REVIEW.md) for changed screens.
 
 | Check | What to confirm |
 | --- | --- |
