@@ -149,6 +149,21 @@ enum RoutePathSource: Equatable, Codable {
         if self == .mixedCyclingWalking { return "Includes walking paths" }
         return playbackNote(mode: mode)
     }
+    /// The footer describes the whole plan. A first-leg edit must not imply
+    /// that the same movement applies to every later section.
+    func plannerNote(modes: [TravelMode], defaultMode: TravelMode) -> String? {
+        if let cyclingWarning { return cyclingWarning }
+        let first = modes.first ?? defaultMode
+        if self == .apple(.walking),
+           first.routeNetwork == .cycling || modes.contains(where: { $0.routeNetwork == .cycling }) {
+            return "Bikes follow walking paths. Check for stairs or bike restrictions."
+        }
+        if let network = pathNetwork, modes.contains(where: { $0 != first }) {
+            guard modes.contains(where: { $0.routeNetwork != network }) else { return nil }
+            return "\(network.title) · Mode set by leg"
+        }
+        return playbackNote(mode: first)
+    }
     func playbackNote(mode: TravelMode) -> String? {
         if let cyclingWarning { return cyclingWarning }
         if self == .mixedModes { return "This path includes sections with different travel modes." }

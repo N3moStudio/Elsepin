@@ -939,7 +939,9 @@ struct RoutePlannerSheet: View {
                     .accessibilityHint("Keeps your chosen places and requests a new preview. Does not start movement.")
                 }
                 if let route {
-                    if let note = route.cyclingWarning ?? route.source.playbackNote(mode: route.travelSections.first?.mode ?? displayMode) {
+                    if let note = route.cyclingWarning ?? route.source.plannerNote(
+                        modes: route.travelSections.map(\.mode), defaultMode: displayMode
+                    ) {
                         Text(note).font(.caption.weight(.medium)).foregroundStyle(ElsepinTheme.statusWarn)
                     }
                 }

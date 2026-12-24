@@ -4,6 +4,22 @@ import XCTest
 final class RouteDirectionsPolicyTests: XCTestCase {
     enum Failure: Error, Equatable { case missing, offline }
 
+    func testPlannerFooterChecksEveryLegOnTheKeptPath() {
+        let walk = RoutePathSource.apple(.walking)
+        let note = "Walking paths · Mode set by leg"
+        XCTAssertEqual(walk.plannerNote(modes: [.drive, .walk], defaultMode: .drive), note)
+        XCTAssertEqual(walk.plannerNote(modes: [.walk, .drive], defaultMode: .walk), note)
+        XCTAssertNil(walk.plannerNote(modes: [.run, .walk], defaultMode: .drive))
+        XCTAssertEqual(walk.plannerNote(modes: [.drive, .drive], defaultMode: .walk),
+                       walk.playbackNote(mode: .drive))
+        XCTAssertEqual(walk.plannerNote(modes: [], defaultMode: .drive), walk.playbackNote(mode: .drive))
+        let warning = "Bikes follow walking paths. Check for stairs or bike restrictions."
+        XCTAssertEqual(walk.plannerNote(modes: [.drive, .eBike, .walk], defaultMode: .drive), warning)
+        XCTAssertEqual(walk.plannerNote(modes: [], defaultMode: .cycle), warning)
+        let fallback = RoutePathSource.walkingForCycling(fallback: true)
+        XCTAssertEqual(fallback.plannerNote(modes: [.walk, .eBike], defaultMode: .walk), fallback.cyclingWarning)
+    }
+
     func testWalkingAndBikeFallbackNeverClaimACyclingSegment() {
         let walk = RoutePathSource.apple(.walking)
         let fallback = RoutePathSource.walkingForCycling(fallback: true)
