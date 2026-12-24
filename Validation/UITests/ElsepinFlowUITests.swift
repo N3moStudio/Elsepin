@@ -448,9 +448,18 @@ final class ElsepinFlowUITests: XCTestCase {
         XCTAssertTrue(gap.waitForExistence(timeout: 8))
         XCTAssertEqual(edited, target.label)
         capture("road-speed-02-partial")
+        let settings = app.buttons["Map settings & credits"].firstMatch
+        for _ in 0..<6 where !settings.isHittable { app.swipeUp() }
+        settings.tap()
         if !turnOff.isHittable { app.swipeUp() }
         XCTAssertTrue(turnOff.waitForExistence(timeout: 5))
         turnOff.tap()
+        let alert = app.alerts["Remove limits from this plan?"]
+        XCTAssertTrue(alert.waitForExistence(timeout: 4))
+        alert.buttons["Cancel"].tap()
+        XCTAssertTrue(gap.exists)
+        turnOff.tap()
+        alert.buttons["Remove limits"].tap()
         XCTAssertTrue(useSaved.waitForExistence(timeout: 5))
         app.navigationBars["Road limits"].buttons.firstMatch.tap()
         closeRoute()
@@ -1166,7 +1175,7 @@ final class ElsepinFlowUITests: XCTestCase {
         let collapse = app.buttons["Collapse route details"]
         XCTAssertTrue(collapse.waitForExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts["Route paused"].waitForExistence(timeout: 10))
-        let speed = app.buttons["route.targetSpeed"]
+        let speed = app.staticTexts["route.recentSpeed"]
         XCTAssertTrue(speed.isHittable)
         let zero = 0.0.formatted(.number.precision(.fractionLength(1)))
         XCTAssertEqual(speed.label, "Recent speed, \(zero) mph", "A paused route must show zero recent speed.")
@@ -4210,10 +4219,16 @@ final class ElsepinFlowUITests: XCTestCase {
         let start = app.buttons["Start route"]
         XCTAssertTrue(start.waitForExistence(timeout: 10))
         start.tap()
-        let gap = app.buttons["route.gapSpeed"]
+        let gap = app.staticTexts["route.activeStatus"]
         XCTAssertTrue(gap.waitForExistence(timeout: 10))
         capture("road-speed-03-simple")
         gap.tap()
+        XCTAssertFalse(app.navigationBars["Mode & speed"].waitForExistence(timeout: 1))
+        app.buttons["route.actions"].tap()
+        let movement = app.buttons["Mode & speed"].firstMatch
+        XCTAssertTrue(movement.waitForExistence(timeout: 5))
+        captureLayout("road-speed-simple-menu", app.screenshot())
+        movement.tap()
         let speed = app.staticTexts["movement.targetSpeed"]
         XCTAssertTrue(speed.waitForExistence(timeout: 6))
         let before = speed.label
@@ -4235,7 +4250,7 @@ final class ElsepinFlowUITests: XCTestCase {
         capture("90mph-saved-route-before-start")
         start.tap()
 
-        let following = app.buttons["route.gapSpeed"]
+        let following = app.staticTexts["route.activeStatus"]
         XCTAssertTrue(following.waitForExistence(timeout: 10))
         // Walking every map feature in app.debugDescription can occupy the
         // simulator for seconds during playback. Keep the screenshots and
@@ -6208,7 +6223,8 @@ extension ElsepinFlowUITests {
         app.segmentedControls["appearance.mapView"].buttons["Advanced"].tap()
         map.tap()
         XCTAssertTrue(app.buttons["map.follow"].waitForExistence(timeout: 10))
-        XCTAssertTrue(app.buttons["route.targetSpeed"].isHittable)
+        XCTAssertTrue(app.staticTexts["route.recentSpeed"].exists)
+        XCTAssertFalse(app.buttons["route.targetSpeed"].exists)
         reachable("route.actions")
         reachable("session.pause")
         reachable("session.stop")
@@ -6291,7 +6307,9 @@ extension ElsepinFlowUITests {
         XCTAssertGreaterThan(name.frame.width, 60, "The label keeps its neighboring buttons")
         XCTAssertTrue(app.buttons["session.pause"].exists)
         XCTAssertTrue(app.buttons["session.stop"].exists)
-        XCTAssertTrue(app.buttons["route.gapSpeed"].isHittable)
+        XCTAssertTrue(app.staticTexts["route.activeStatus"].exists)
+        XCTAssertFalse(app.buttons["route.gapSpeed"].exists)
+        XCTAssertFalse(app.buttons["route.targetSpeed"].exists)
         captureLayout("compact-route-name-one-line", app.screenshot())
 
         name.tap()
@@ -6310,6 +6328,7 @@ extension ElsepinFlowUITests {
         XCTAssertTrue(pause.waitForExistence(timeout: 4))
         XCTAssertLessThan(end.frame.midX, pause.frame.midX)
         XCTAssertGreaterThan(pause.frame.width, end.frame.width)
+        XCTAssertFalse(app.buttons["Mode & speed"].exists)
         captureLayout("compact-route-name-details", app.screenshot())
         let leg = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Movement to ")).firstMatch
         routeControl(leg).tap()

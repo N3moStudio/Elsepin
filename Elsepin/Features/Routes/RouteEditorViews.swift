@@ -203,7 +203,7 @@ struct RoutePracticeSheet: View {
         return VStack(alignment: .leading, spacing: 8) {
             VStack(spacing: 5) {
                 PracticeGraph(values: curve.values).equatable().frame(height: 54)
-                if let limits = route.roadLimits {
+                if let limits = route.roadLimits, !limits.zones.isEmpty {
                     CoverageBar(profile: limits, length: length).equatable().frame(height: 5)
                 }
             }
@@ -218,7 +218,7 @@ struct RoutePracticeSheet: View {
                 .elsepinSupportingText(.footnote)
             if currentMode == .drive || route.roadLimits != nil {
                 HStack {
-                    Text(route.roadLimits?.summary(length: length) ?? "Using target speed")
+                    Text(route.roadLimits?.summary(length: length) ?? "Using driving speed")
                     Spacer()
                     Text(limitText)
                 }.font(.caption).foregroundStyle(.secondary)
@@ -246,10 +246,10 @@ struct RoutePracticeSheet: View {
         guard currentMode == .drive else { return currentMode.title }
         if route.manualDriveMPH != nil { return "Manual speed" }
         if let mph = route.appliedRoadLimits?.stretchMPH(at: preview.metres) {
-            return "Stretch · \(preferences.speedUnit.formatted(mph: mph))"
+            return "Custom speed · \(preferences.speedUnit.formatted(mph: mph))"
         }
         guard let limit = route.appliedRoadLimits?.limit(at: preview.metres) else {
-            return route.roadLimits == nil ? "Using target" : "No limit here"
+            return "No mapped limit here"
         }
         let mph = SpeedConversion.mph(metresPerSecond: limit)
         return "Limit \(preferences.speedUnit.formatted(mph: mph))"
@@ -664,7 +664,7 @@ struct RouteSectionChoiceSheet: View {
                     Text("New directions support up to eight stops. Choose Keep path to change movement here.")
                         .font(.footnote).foregroundStyle(.secondary)
                 } else if pathChoice == .recalculate {
-                    Text("Done requests \(mode.routeNetwork.title.lowercased()) for this leg and rebuilds the route through your stops.")
+                    Text("Tap Done to get new directions for this leg and keep your stops.")
                         .font(.footnote).foregroundStyle(.secondary)
                 } else {
                     Text("Only the movement and speed change.")

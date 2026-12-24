@@ -502,7 +502,7 @@ struct LocalDevVPNSetupView: View {
                 } header: {
                     Text("Optional VPN")
                 } footer: {
-                    Text("Check App Store purchases first. For the GitHub IPA, sign in and unzip the download in Files. Signing the app and its VPN extension requires a paid Apple Developer account with VPN access.")
+                    Text("Check App Store purchases first. The GitHub IPA needs a GitHub login and paid Apple Developer signing with VPN access.")
                 }.elsepinSettingsRows()
                 Section {
                     Text("Turn on LocalDevVPN. Leave other VPNs off.")
@@ -538,7 +538,7 @@ struct LocalDevVPNSetupView: View {
                     if selected && !verified && check == nil {
                         Text("After pairing your iPhone, tap Check connection in setup.")
                     } else {
-                        Text("LocalDevVPN and Clash Mi can share a tunnel address. iOS doesn’t identify which app owns the route.")
+                        Text("LocalDevVPN and Clash Mi can look identical to iOS. Use only one.")
                     }
                 }.elsepinSettingsRows()
             }
@@ -695,7 +695,7 @@ struct WireGuardSetupView: View {
                         Label("Get WireGuard", systemImage: "arrow.up.right.square")
                     }
                     Button(action: exportProfile) {
-                        Label(savedFile != nil ? "Save again" : "Save Elsepin.conf", systemImage: "square.and.arrow.down")
+                        Label("Save Elsepin.conf", systemImage: "square.and.arrow.down")
                     }
                     .buttonStyle(ElsepinActionStyle(kind: .row))
                     .accessibilityIdentifier("wireguard.export")
@@ -710,10 +710,10 @@ struct WireGuardSetupView: View {
                 } header: {
                     Text("Optional VPN")
                 } footer: {
-                    Text("Save to On My iPhone. This file contains a private key. Open it only in WireGuard and delete it from Files after importing.")
+                    Text("Save on this iPhone. The file contains a private key. Delete it after import.")
                 }.elsepinSettingsRows()
                 Section {
-                    Text("Choose WireGuard in Open In, or tap + in WireGuard and import Elsepin.conf. Turn on the Elsepin tunnel.")
+                    Text("Import Elsepin.conf in WireGuard, then turn on Elsepin.")
                     if seenInterface {
                         LabeledContent("VPN tunnel", value: "Tunnel detected")
                     }
@@ -730,7 +730,7 @@ struct WireGuardSetupView: View {
                 } header: {
                     Text("Connect on this iPhone")
                 } footer: {
-                    Text("Experimental. After reinstalling Elsepin or changing signers, save a new profile. Keep your iPhone pairing.")
+                    Text("Experimental. Save a new profile after reinstalling or changing signers.")
                 }.elsepinSettingsRows()
             }
             .elsepinSettingsScreen().loggedNavigationTitle("WireGuard").navigationBarTitleDisplayMode(.inline)
@@ -795,10 +795,10 @@ struct ClashMiSetupView: View {
                 } header: {
                     Text("Optional VPN")
                 } footer: {
-                    Text("This profile has no keys, proxy servers or subscription. Only use Clash Mi if you trust it with your VPN traffic.")
+                    Text("Only use Clash Mi if you trust it with your VPN traffic.")
                 }.elsepinSettingsRows()
                 Section {
-                    Text("In Clash Mi, import Elsepin.yaml from Files. Select it and connect. Leave other VPNs off.")
+                    Text("Import Elsepin.yaml from Files, select it and connect.")
                     if let error {
                         Text(error).foregroundStyle(ElsepinTheme.statusWarn)
                             .accessibilityIdentifier("clash.error")
@@ -820,7 +820,7 @@ struct ClashMiSetupView: View {
                 } header: {
                     Text("Connect on this iPhone")
                 } footer: {
-                    Text("Clash Mi and LocalDevVPN use the same address. iOS doesn’t tell Elsepin which app owns the route.")
+                    Text("Keep other VPNs off.")
                 }.elsepinSettingsRows()
             }
             .elsepinSettingsScreen().loggedNavigationTitle("Clash Mi").navigationBarTitleDisplayMode(.inline)

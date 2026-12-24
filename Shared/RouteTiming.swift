@@ -31,7 +31,7 @@ struct RouteTimingProfile {
         }
         func intervals() -> [Double] {
             guard let limits else { return boundaries }
-            return Array(Set(boundaries + limits.zones.flatMap { [$0.start, $0.end] }))
+            return Array(Set(boundaries + limits.customEdges + limits.zones.flatMap { [$0.start, $0.end] }))
                 .filter { $0 > 0 && $0 <= track.length }.sorted()
         }
         var output = [Sample(metres: 0, seconds: 0)]

@@ -10,13 +10,13 @@ final class SpeedUnitTests: XCTestCase {
             }
             let mapped = unit.formatted(mph: SpeedConversion.mph(metresPerSecond: recorded))
             XCTAssertEqual(summary(30, limit: recorded), "Road limit · \(mapped)")
-            XCTAssertEqual(summary(25, limit: recorded), "Target · \(unit.formatted(mph: 25))")
-            XCTAssertEqual(summary(20, limit: recorded), "Target · \(unit.formatted(mph: 20))")
+            XCTAssertEqual(summary(25, limit: recorded), "Driving speed · \(unit.formatted(mph: 25))")
+            XCTAssertEqual(summary(20, limit: recorded), "Driving speed · \(unit.formatted(mph: 20))")
             XCTAssertEqual(summary(25, limit: SpeedConversion.metresPerSecond(mph: 25)),
-                           "Target · \(unit.formatted(mph: 25))")
+                           "Driving speed · \(unit.formatted(mph: 25))")
             XCTAssertEqual(summary(30, limit: recorded, manual: true), "Manual · \(unit.formatted(mph: 30))")
-            XCTAssertEqual(summary(30, limit: nil), "No limit data · Target \(unit.formatted(mph: 30))")
-            XCTAssertEqual(summary(30, limit: nil, manual: true), "No limit data · Manual \(unit.formatted(mph: 30))")
+            XCTAssertEqual(summary(30, limit: nil), "No mapped limit · \(unit.formatted(mph: 30))")
+            XCTAssertEqual(summary(30, limit: nil, manual: true), "Manual · \(unit.formatted(mph: 30))")
         }
     }
 

@@ -31,19 +31,18 @@ struct RoadSpeedProfile: Codable, Equatable, Sendable {
     // Never rescan a potentially 40,000-zone drive in a view update.
     let coveredMetres: Double
 
-    // A gap is identified by the index of the next zone, or zones.count
-    // for the last stretch. Only edited gaps need storage. These targets
-    // travel with the current plan and its recovery checkpoint, never a map.
+    // Distance intervals are half-open. A turn may divide one unmapped
+    // gap into several independent speeds without creating fake map data.
     private struct StretchSpeed: Codable, Equatable, Sendable {
-        // RoadSpeedLimits also builds standalone with RouteGeometry for the
-        // optimized matcher and map comparisons. Mirror Drive's MPH bounds.
         static let rangeMPH: ClosedRange<Double> = 1...90
-        let end: Double
-        let mph: Double
+        let start, end, mph: Double
         var metresPerSecond: Double { mph * 0.44704 }
     }
-    private var stretchSpeeds: [Int: StretchSpeed]?
-    private enum CodingKeys: String, CodingKey { case id, date, zones, stretchSpeeds }
+    private struct LegacySpeed: Decodable { let end, mph: Double }
+    private var parts: [StretchSpeed]?
+    private var editedLength: Double?
+    private enum CodingKeys: String, CodingKey { case id, date, zones, parts, editedLength }
+    private enum LegacyKeys: String, CodingKey { case stretchSpeeds }
 
     init(date: Int, zones: [Zone]) {
         self.init(id: UUID(), date: date, zones: zones)
@@ -61,7 +60,25 @@ struct RoadSpeedProfile: Codable, Equatable, Sendable {
         self.init(id: try values.decode(UUID.self, forKey: .id),
                   date: try values.decode(Int.self, forKey: .date),
                   zones: try values.decode([Zone].self, forKey: .zones))
-        stretchSpeeds = try values.decodeIfPresent([Int: StretchSpeed].self, forKey: .stretchSpeeds)
+        parts = try values.decodeIfPresent([StretchSpeed].self, forKey: .parts)
+        editedLength = try values.decodeIfPresent(Double.self, forKey: .editedLength)
+        // Previous checkpoints used the index of the zone after each gap.
+        let legacy = try decoder.container(keyedBy: LegacyKeys.self)
+        if parts == nil, let speeds = try legacy.decodeIfPresent([Int: LegacySpeed].self, forKey: .stretchSpeeds),
+           !speeds.isEmpty {
+            var converted: [StretchSpeed] = []
+            for index in speeds.keys.sorted() {
+                guard (0...zones.count).contains(index), let speed = speeds[index],
+                      index == zones.count || speed.end == zones[index].start else {
+                    throw DecodingError.dataCorruptedError(forKey: .stretchSpeeds, in: legacy,
+                        debugDescription: "Invalid saved road gap")
+                }
+                let start = index == 0 ? 0 : zones[index - 1].end
+                converted.append(StretchSpeed(start: start, end: speed.end, mph: speed.mph))
+                if index == zones.count { editedLength = speed.end }
+            }
+            parts = converted
+        }
     }
 
     struct Span: Equatable, Sendable {
@@ -83,7 +100,14 @@ struct RoadSpeedProfile: Codable, Equatable, Sendable {
         return result
     }
 
+    // No downloaded map. Only an explicit edit creates a stored profile.
+    static let unmapped = Self(date: 0, zones: [])
+    var hasCustomSpeeds: Bool { parts?.isEmpty == false }
+
     private func gap(before index: Int, length: Double) -> Span? {
+        if zones.isEmpty, date == 0, index == 0, length.isFinite, length > 0 {
+            return Span(start: 0, end: length, metresPerSecond: nil)
+        }
         guard !zones.isEmpty, (0...zones.count).contains(index) else { return nil }
         let start = index == 0 ? 0 : zones[index - 1].end
         let end = index == zones.count ? length : zones[index].start
@@ -105,44 +129,86 @@ struct RoadSpeedProfile: Codable, Equatable, Sendable {
     }
 
     func settingStretchMPH(_ mph: Double?, for stretch: Span, length: Double) -> Self? {
-        let index = firstIndex(after: stretch.start)
-        guard gap(before: index, length: length) == stretch,
+        guard gap(before: firstIndex(after: stretch.start), length: length) == stretch else { return nil }
+        return settingPartMPH(mph, for: stretch, length: length)
+    }
+
+    /// Replace just this portion of a gap. Preserve both sides when editing
+    /// or resetting a smaller piece of a speed set by an older version.
+    func settingPartMPH(_ mph: Double?, for span: Span, length: Double) -> Self? {
+        guard span.metresPerSecond == nil, span.start.isFinite, span.end.isFinite,
+              span.end > span.start, let gap = gap(before: firstIndex(after: span.start), length: length),
+              gap.start <= span.start, span.end <= gap.end,
               mph.map(StretchSpeed.rangeMPH.contains) != false else { return nil }
-        guard stretchSpeeds?[index]?.mph != mph else { return self }
+        if let old = stretchSpeed(at: span.start), old.end >= span.end, old.mph == mph { return self }
+        var edits: [StretchSpeed] = []
+        for old in parts ?? [] {
+            if old.end <= span.start || old.start >= span.end { edits.append(old); continue }
+            if old.start < span.start {
+                edits.append(StretchSpeed(start: old.start, end: span.start, mph: old.mph))
+            }
+            if old.end > span.end {
+                edits.append(StretchSpeed(start: span.end, end: old.end, mph: old.mph))
+            }
+        }
+        if let mph {
+            let index = edits.firstIndex { $0.start >= span.end } ?? edits.count
+            edits.insert(StretchSpeed(start: span.start, end: span.end, mph: mph), at: index)
+        }
+        guard edits.count <= Self.maximumZones else { return nil }
+        guard edits != (parts ?? []) else { return self }
         var result = self
-        var speeds = stretchSpeeds ?? [:]
-        speeds[index] = mph.map { StretchSpeed(end: stretch.end, mph: $0) }
-        result.stretchSpeeds = speeds.isEmpty ? nil : speeds
-        result.id = UUID() // Invalidate the route timing cache without changing coverage.
+        result.parts = edits.isEmpty ? nil : edits
+        result.editedLength = edits.isEmpty ? nil : length
+        result.id = UUID()
         return result
     }
 
-    /// A newly installed region may subdivide a user-edited gap. Keep
-    /// their target on every remaining sub-gap, never on mapped roads.
+    /// New maps take precedence only where a limit was actually recorded.
     func preservingTargets(from old: Self?, length: Double) -> Self {
-        guard let old, old.stretchSpeeds != nil else { return self }
-        var result = self
-        var speeds: [Int: StretchSpeed] = [:]
-        for index in 0...zones.count {
-            guard let gap = gap(before: index, length: length),
-                  let target = old.stretchSpeed(at: gap.start), target.end >= gap.end else { continue }
-            speeds[index] = StretchSpeed(end: gap.end, mph: target.mph)
+        guard let old, let previous = old.parts, old.editedLength == nil || old.editedLength == length else { return self }
+        var edits: [StretchSpeed] = []
+        var index = 0
+        for gap in missingStretches(length: length) {
+            while index < previous.count, previous[index].end <= gap.start { index += 1 }
+            while index < previous.count, previous[index].start < gap.end {
+                let part = previous[index]
+                edits.append(StretchSpeed(start: max(part.start, gap.start), end: min(part.end, gap.end), mph: part.mph))
+                if part.end > gap.end { break }
+                index += 1
+            }
         }
-        if !speeds.isEmpty { result.stretchSpeeds = speeds; result.id = UUID() }
+        guard !edits.isEmpty, edits.count <= Self.maximumZones else { return self }
+        var result = self
+        result.parts = edits
+        result.editedLength = length
+        result.id = UUID()
         return result
     }
 
     mutating func clearStretchSpeeds() {
-        guard stretchSpeeds != nil else { return }
-        stretchSpeeds = nil
+        guard parts != nil else { return }
+        parts = nil
+        editedLength = nil
         id = UUID()
     }
 
+    var customEdges: [Double] { parts?.flatMap { [$0.start, $0.end] } ?? [] }
+
+    private func firstPart(after position: Double, in parts: [StretchSpeed]) -> Int {
+        var low = 0, high = parts.count
+        while low < high {
+            let mid = (low + high) / 2
+            if parts[mid].end <= position { low = mid + 1 } else { high = mid }
+        }
+        return low
+    }
+
     private func stretchSpeed(at position: Double) -> StretchSpeed? {
-        guard let stretchSpeeds, position >= 0 else { return nil }
-        let i = firstIndex(after: position)
-        guard let speed = stretchSpeeds[i], position < speed.end else { return nil }
-        return speed
+        guard let parts else { return nil }
+        let index = firstPart(after: position, in: parts)
+        guard index < parts.count, parts[index].start <= position else { return nil }
+        return parts[index]
     }
 
     func stretchMPH(at position: Double) -> Double? { stretchSpeed(at: position)?.mph }
@@ -152,21 +218,31 @@ struct RoadSpeedProfile: Codable, Equatable, Sendable {
     }
 
     var fastestStretch: Double {
-        stretchSpeeds?.values.lazy.map(\.metresPerSecond).max() ?? 0
+        parts?.lazy.map(\.metresPerSecond).max() ?? 0
     }
 
     func isValid(length: Double) -> Bool {
-        guard (20000101...29991231).contains(date), (1...Self.maximumZones).contains(zones.count) else { return false }
+        if zones.isEmpty {
+            guard date == 0, hasCustomSpeeds, editedLength == length else { return false }
+        } else {
+            guard (20000101...29991231).contains(date), zones.count <= Self.maximumZones else { return false }
+        }
         var edge = 0.0
         for zone in zones {
             guard zone.start >= edge, zone.end - zone.start >= 25, zone.end <= length + 0.001,
                   (300.0 / 360...25_000.0 / 360).contains(zone.metresPerSecond) else { return false }
             edge = zone.end
         }
-        if let stretchSpeeds {
-            for (i, speed) in stretchSpeeds {
-                guard let span = gap(before: i, length: length), span.end == speed.end,
+        if let editedLength, editedLength != length { return false }
+        if let parts {
+            guard parts.count <= Self.maximumZones else { return false }
+            var previous = 0.0
+            for speed in parts {
+                guard speed.start >= previous, speed.end > speed.start,
+                      let span = gap(before: firstIndex(after: speed.start), length: length),
+                      span.start <= speed.start, speed.end <= span.end,
                       StretchSpeed.rangeMPH.contains(speed.mph) else { return false }
+                previous = speed.end
             }
         }
         return true
@@ -201,8 +277,11 @@ struct RoadSpeedProfile: Codable, Equatable, Sendable {
 
     func nextChange(after position: Double) -> Double {
         let i = firstIndex(after: position)
-        guard i < zones.count else { return .infinity }
-        return zones[i].start > position ? zones[i].start : zones[i].end
+        let edge = i < zones.count ? (zones[i].start > position ? zones[i].start : zones[i].end) : .infinity
+        guard let parts else { return edge }
+        let j = firstPart(after: position, in: parts)
+        guard j < parts.count else { return edge }
+        return min(edge, parts[j].start > position ? parts[j].start : parts[j].end)
     }
 
     func target(from position: Double, through end: Double, cruise: Double,
@@ -218,9 +297,20 @@ struct RoadSpeedProfile: Codable, Equatable, Sendable {
                 let speed = zone.start <= position ? cap : allowance(zone.start - position, cap)
                 target = min(target, speed)
             }
-            if zone.end <= end, let next = stretchSpeeds?[index + 1] {
-                let speed = next.metresPerSecond
-                if speed < target { target = min(target, allowance(zone.end - position, speed)) }
+        }
+        if let parts {
+            for index in firstPart(after: position, in: parts)..<parts.count {
+                let part = parts[index]
+                if part.start > end { break }
+                if part.start > position, part.metresPerSecond < target {
+                    target = min(target, allowance(part.start - position, part.metresPerSecond))
+                }
+                // A custom speed may exceed the driving speed. Do not brake
+                // to that fallback if another custom speed immediately follows.
+                let nextIsCustom = index + 1 < parts.count && parts[index + 1].start == part.end
+                if !nextIsCustom, part.end <= end, cruise < target {
+                    target = min(target, allowance(part.end - position, cruise))
+                }
             }
         }
         return target

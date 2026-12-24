@@ -49,12 +49,12 @@ enum DriveSpeedSummary {
 
     static func text(targetMPH: Double, manual: Bool, limit: Double?, unit: SpeedUnit) -> String {
         let target = unit.formatted(mph: targetMPH)
-        guard let limit else { return "No limit data · \(manual ? "Manual" : "Target") \(target)" }
+        guard let limit else { return "\(manual ? "Manual" : "No mapped limit") · \(target)" }
         if manual { return "Manual · \(target)" }
         if capsTarget(targetMPH, limit: limit) {
             return "Road limit · \(unit.formatted(mph: SpeedConversion.mph(metresPerSecond: limit)))"
         }
-        return "Target · \(target)"
+        return "Driving speed · \(target)"
     }
 }
 

@@ -55,7 +55,6 @@ struct RoutePlannerSheet: View {
     @State private var pendingSectionChoice: (leg: SectionEdit, choice: RouteLegChoice, path: RouteLegPathChoice)?
     @State private var pendingLiveSection: TimelinePlace?
     @State private var pendingLivePlace: TimelinePlace?
-    @State private var liveMovementExpanded = false
     @State private var editingStop: StopEdit?
     @State private var advancedExpanded = false
     @State private var previewLine: (id: UUID, line: MKPolyline)?
@@ -122,7 +121,6 @@ struct RoutePlannerSheet: View {
                         .accessibilityIdentifier("route.importMaps")
                     }.elsepinSettingsRows()
                 }
-                if hasJourney { movement.elsepinSettingsRows() }
                 if planner.isLoading {
                     Section { ProgressView("Finding route…").frame(maxWidth: .infinity, minHeight: 44, alignment: .leading) }
                         .listRowBackground(Color.clear)
@@ -265,7 +263,7 @@ struct RoutePlannerSheet: View {
                     pendingLiveSection = nil; pendingLivePlace = nil; pendingLiveAddStop = false
                 }
             } message: {
-                Text("Editing ends this trip and holds your last location. Check the start before restarting. To change speed while moving, use Mode & speed.")
+                Text("Editing ends this trip and holds your last location. Check the start before restarting. For speed, use ••• → Mode & speed on the map.")
             }
             .onChange(of: hasJourney) { _, active in if !active { finishLiveEditIfReady() } }
             // A popover can hide the cancel action. Both choices need a visible button.
@@ -697,15 +695,6 @@ struct RoutePlannerSheet: View {
     private var planningCycling: Bool {
         planner.hasSectionSettings ? planner.sectionChoices.values.contains { $0.mode.routeNetwork == .cycling }
             : displayMode.routeNetwork == .cycling
-    }
-
-    private var movement: some View {
-        Section {
-            DisclosureGroup("Mode & speed", isExpanded: $liveMovementExpanded) {
-                RouteModeMenu()
-                MovementSpeedControl()
-            }
-        }
     }
 
     private var arrivalPicker: some View {
@@ -1157,11 +1146,11 @@ struct RoutePlannerSheet: View {
                 Image(systemName: "road.lanes").frame(width: 28).foregroundStyle(ElsepinTheme.accent)
                 VStack(alignment: .leading, spacing: 3) {
                     Text("Road speed limits").font(.body.weight(.medium))
-                    if route.roadLimits == nil {
+                    if route.roadLimits?.zones.isEmpty != false {
                         Text(checkingMapID == route.id ? "Checking saved maps…" : "Download speed maps for this route")
                             .font(.footnote).foregroundStyle(.secondary)
                     } else {
-                        Text(roadLimitSummary(route) + " · View speeds by distance")
+                        Text(roadLimitSummary(route) + " · View speeds along route")
                             .font(.footnote).foregroundStyle(.secondary)
                     }
                 }
@@ -1175,7 +1164,7 @@ struct RoutePlannerSheet: View {
 
     private func roadLimitSummary(_ route: PlannedRoute) -> String {
         if checkingMapID == route.id { return "Checking…" }
-        let coverage = route.roadLimits?.summary(length: route.track.length) ?? (hasJourney ? "Using target" : route.mapCheck.rawValue)
+        let coverage = route.roadLimits?.summary(length: route.track.length) ?? (hasJourney ? "Using driving speed" : route.mapCheck.rawValue)
         return route.manualDriveMPH == nil ? coverage : coverage + " · Manual"
     }
 

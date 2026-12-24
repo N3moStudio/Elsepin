@@ -42,6 +42,7 @@ struct TargetSpeedControl: View {
     @EnvironmentObject private var preferences: SessionPreferences
     @Binding var mph: Double
     let mode: TravelMode
+    var title = "Speed"
 
     private func adjust(_ delta: Double) {
         let unit = preferences.speedUnit
@@ -51,7 +52,7 @@ struct TargetSpeedControl: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Label("Target speed", systemImage: "speedometer")
+                Label(title, systemImage: "speedometer")
                 Spacer()
                 Text(preferences.speedUnit.formatted(mph: mph)).monospacedDigit().bold()
                     .accessibilityIdentifier("movement.targetSpeed")
@@ -83,7 +84,7 @@ struct DriveSpeedPicker: View {
             .tint(ElsepinTheme.accent)
             .frame(minHeight: 44)
             .accessibilityIdentifier("movement.driveSpeedMode")
-            .accessibilityHint("When off, your target replaces road limits and custom speeds for every driving section.")
+            .accessibilityHint("Turn off to use one speed on all driving legs. Your map and custom speeds stay saved.")
     }
 }
 
@@ -91,7 +92,6 @@ struct MovementSpeedControl: View {
     @EnvironmentObject private var session: SpoofSession
     @EnvironmentObject private var preferences: SessionPreferences
     @State private var editedRoute: UUID?
-    @State private var showMotionOptions = false
     private var mode: TravelMode { session.travelMode }
 
     private func changeTarget(_ mph: Double) {
@@ -121,14 +121,12 @@ struct MovementSpeedControl: View {
     private func driveSpeedDetail(at metres: Double, manual: Bool) -> String {
         let limit = session.activeRoute?.roadLimits?.limit(at: metres)
         let mapped = limit.map { preferences.speedUnit.formatted(mph: SpeedConversion.mph(metresPerSecond: $0)) }
-        if manual { return "Your target applies to every driving section." }
+        if manual { return "One speed for all driving legs. Mapped limits and custom speeds are paused." }
         if let mph = session.activeRoute?.appliedRoadLimits?.stretchMPH(at: metres) {
-            return "This stretch uses \(preferences.speedUnit.formatted(mph: mph)). Turn off mapped limits to use your target here."
+            return "Custom speed here · \(preferences.speedUnit.formatted(mph: mph)). Your driving speed resumes after this stretch."
         }
         guard let mapped, let limit else {
-            return session.activeRoute?.roadLimits == nil
-                ? "Using your target. For future drives, open Road speed limits below the stops before starting."
-                : "No limit here. Using your target."
+            return "No mapped limit here. Using your driving speed."
         }
         return DriveSpeedSummary.capsTarget(session.speedMPH(for: .drive), limit: limit)
             ? "Limited to \(mapped) here." : "Road limit here · \(mapped)"
@@ -140,7 +138,8 @@ struct MovementSpeedControl: View {
         let manual = mode == .drive && session.activeRoute?.manualDriveMPH != nil
         // Keep the switch in a dedicated native row. In a shared form cell the
         // expanded settings and speed controls can intercept its tap.
-        TargetSpeedControl(mph: Binding(get: { session.speedMPH(for: mode) }, set: changeTarget), mode: mode)
+        TargetSpeedControl(mph: Binding(get: { session.speedMPH(for: mode) }, set: changeTarget), mode: mode,
+                           title: mode == .drive ? "Driving speed" : "Speed")
             .tint(ElsepinTheme.accent)
             .onDisappear {
                 if let editedRoute { session.finishRouteSpeedEdit(routeID: editedRoute) }
@@ -184,25 +183,12 @@ struct MovementSpeedControl: View {
                 .accessibilityIdentifier("movement.resetSpeed")
                 Spacer()
             }
-            if session.journey != nil {
-                DisclosureGroup("More options", isExpanded: $showMotionOptions) {
-                    VStack(alignment: .leading, spacing: 8) {
-                        if session.activeRoute?.traffic == nil {
-                            Toggle("Smooth route movement", isOn: Binding(get: { session.currentSmoothMovement },
-                                set: { session.setCurrentRouteSmoothing($0) }))
-                                .disabled(!session.canEditRouteMovement)
-                        } else {
-                            Text("Traffic varies your pace below the target and adds smooth braking.")
-                        }
-                        if session.routeSectionSettingsEnabled && !manual {
-                            Text("Speed changes this section. Mode changes the rest of the route.")
-                        }
-                        RecentRouteSpeedLabel(showTitle: true)
-                    }.font(.footnote).padding(.top, 6)
-                }.font(.subheadline).frame(minHeight: 44)
+            if session.routeSectionSettingsEnabled && session.journey != nil && !manual {
+                Text("Speed changes this section. Mode changes the rest of the route.")
+                    .font(.footnote).foregroundStyle(.secondary)
             }
             if session.joystickActive {
-                Text("Push farther for more speed, up to your target. Release to stop moving.")
+                Text("Push farther to reach your chosen speed. Release to stop moving.")
                     .font(.caption).foregroundStyle(.secondary)
             }
         }
@@ -217,6 +203,18 @@ struct MovementControlsSheet: View {
         NavigationStack {
             Form {
                 Section { MovementSpeedControl() }.elsepinSettingsRows()
+                if session.journey != nil {
+                    Section {
+                        if session.activeRoute?.traffic == nil {
+                            Toggle("Smooth route movement", isOn: Binding(get: { session.currentSmoothMovement },
+                                set: { session.setCurrentRouteSmoothing($0) }))
+                                .disabled(!session.canEditRouteMovement)
+                        } else {
+                            Text("Simulated traffic varies speed and smooths braking.").font(.footnote)
+                        }
+                        RecentRouteSpeedLabel(showTitle: true).font(.footnote).foregroundStyle(.secondary)
+                    }.elsepinSettingsRows()
+                }
                 if session.routeRerouting {
                     Section {
                         ProgressView("Finding your new route…")

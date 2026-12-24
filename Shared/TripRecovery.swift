@@ -50,7 +50,8 @@ struct TripCheckpoint: Codable, Equatable {
                   traffic.valid(length: length, planned: trip.stops) else { return false }
         }
         return stops.isValid(for: traffic?.combined(with: trip.stops) ?? trip.stops, at: metres)
-            && (roadLimits?.zones.isEmpty != false || roadLimits?.isValid(length: length) == true)
+            && ((roadLimits?.zones.isEmpty != false && roadLimits?.hasCustomSpeeds != true)
+                || roadLimits?.isValid(length: length) == true)
     }
 
     /// One route per recovery store. Repeated snapshots share immutable array

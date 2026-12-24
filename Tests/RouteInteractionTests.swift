@@ -56,6 +56,27 @@ final class RouteInteractionTests: XCTestCase {
         XCTAssertEqual(profile.coveredMetres, 15)
     }
 
+    func testDirectionChangesDivideOnlyDrivingGapsAndKeepThePlannedSpeedHonest() throws {
+        let profile = RoadSpeedProfile(date: 20261224, zones: [
+            .init(start: 50, end: 150, metresPerSecond: SpeedConversion.metresPerSecond(mph: 65)),
+            .init(start: 200, end: 240, metresPerSecond: SpeedConversion.metresPerSecond(mph: 25))
+        ])
+        let sections = [
+            RouteTravelSection(id: UUID(), startMetres: 0, endMetres: 165, mode: .drive, speedMPH: 50),
+            RouteTravelSection(id: UUID(), startMetres: 165, endMetres: 180, mode: .walk, speedMPH: 3),
+            RouteTravelSection(id: UUID(), startMetres: 180, endMetres: 280, mode: .drive, speedMPH: 40)
+        ]
+        let ranges = profile.roadSections(length: 280, sections: sections, fallbackMPH: 15,
+                                          boundaries: [.nan, 0, 30, 30, 85, 170, 190, 260, 280])
+        XCTAssertEqual(ranges.map { $0.span.start }, [0, 30, 50, 150, 180, 190, 200, 240, 260])
+        XCTAssertEqual(ranges[3].span.end, 165)
+        let edited = try XCTUnwrap(profile.settingPartMPH(15, for: ranges[5].span, length: 280))
+        let speeds = ranges.map { $0.plannedMPH(in: edited, manual: nil).rounded() }
+        XCTAssertEqual(speeds, [50, 50, 50, 50, 40, 15, 25, 40, 40])
+        XCTAssertTrue(ranges.allSatisfy { $0.plannedMPH(in: edited, manual: 28) == 28 })
+        XCTAssertEqual(edited.coveredMetres, profile.coveredMetres)
+    }
+
     func testTrackRejectsInvalidAndStationaryPaths() {
         XCTAssertNil(RouteTrack([]))
         XCTAssertNil(RouteTrack([a, a]))

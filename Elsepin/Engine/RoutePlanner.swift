@@ -273,13 +273,15 @@ final class RoutePlanner: ObservableObject {
         }
     }
 
-    func setStretchMPH(_ mph: Double?, for stretch: RoadSpeedProfile.Span, routeID: UUID, profileID: UUID) {
+    func setStretchMPH(_ mph: Double?, for stretch: RoadSpeedProfile.Span, routeID: UUID, profileID: UUID?) {
         guard !isLoading, selectedID == routeID, hasDrivingLeg,
               let index = alternatives.firstIndex(where: { $0.id == routeID }),
-              let profile = alternatives[index].appliedRoadLimits, profile.id == profileID,
-              let updated = profile.settingStretchMPH(mph, for: stretch, length: alternatives[index].track.length),
+              alternatives[index].manualDriveMPH == nil,
+              alternatives[index].roadLimits?.id == profileID else { return }
+        let profile = alternatives[index].roadLimits ?? .unmapped
+        guard let updated = profile.settingPartMPH(mph, for: stretch, length: alternatives[index].track.length),
               updated.id != profile.id else { return }
-        alternatives[index].roadLimits = updated
+        alternatives[index].roadLimits = updated.zones.isEmpty && !updated.hasCustomSpeeds ? nil : updated
     }
 
     func setTraffic(_ level: DriveTraffic.Level?, routeID: UUID, seed: UInt32? = nil) {

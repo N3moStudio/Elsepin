@@ -32,6 +32,60 @@ final class RoadSpeedLimitsTests: XCTestCase {
         XCTAssertThrowsError(try RoadLimitMap(data: data.dropLast(), previouslyChecked: checked))
     }
 
+    func testTurnSplitsSurviveRecoveryAndNewRoadMatches() throws {
+        let initial = RoadSpeedProfile.unmapped
+        let first = RoadSpeedProfile.Span(start: 0, end: 100, metresPerSecond: nil)
+        let second = RoadSpeedProfile.Span(start: 100, end: 250, metresPerSecond: nil)
+        let before = try XCTUnwrap(initial.settingPartMPH(35, for: first, length: 250))
+        let after = try XCTUnwrap(before.settingPartMPH(15, for: second, length: 250))
+        XCTAssertTrue(after.isValid(length: 250))
+        XCTAssertFalse(after.isValid(length: 251))
+        XCTAssertEqual(after.stretchMPH(at: 100.nextDown), 35)
+        XCTAssertEqual(after.stretchMPH(at: 100), 15)
+        XCTAssertNil(after.stretchMPH(at: 250))
+        XCTAssertNil(after.limit(at: 100))
+        XCTAssertEqual(after.coveredMetres, 0)
+        XCTAssertEqual(after.nextChange(after: 99), 100)
+        XCTAssertEqual(after.target(from: 90, through: 110, cruise: 14) { _, speed in speed }, 15 * 0.44704, accuracy: 0.0001)
+        let restored = try JSONDecoder().decode(RoadSpeedProfile.self, from: JSONEncoder().encode(after))
+        XCTAssertEqual(restored, after)
+        let mapped = RoadSpeedProfile(date: 20261224, zones: [.init(start: 80, end: 120, metresPerSecond: 10)])
+            .preservingTargets(from: restored, length: 250)
+        XCTAssertEqual(mapped.stretchMPH(at: 79), 35)
+        XCTAssertNil(mapped.stretchMPH(at: 100))
+        XCTAssertEqual(mapped.limit(at: 100), 10)
+        XCTAssertEqual(mapped.stretchMPH(at: 120), 15)
+        XCTAssertNil(mapped.settingPartMPH(20, for: first, length: 250))
+        let reset = try XCTUnwrap(restored.settingPartMPH(nil, for: first, length: 250))
+        XCTAssertNil(reset.stretchMPH(at: 99))
+        XCTAssertEqual(reset.stretchMPH(at: 100), 15)
+    }
+
+    func testEarlierGapRecordCanResetJustOneSideOfATurn() throws {
+        let original = RoadSpeedProfile(date: 20261224, zones: [.init(start: 100, end: 150, metresPerSecond: 10)])
+        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(original)) as? [String: Any])
+        json["stretchSpeeds"] = ["0": ["end": 100, "mph": 44]]
+        let old = try JSONDecoder().decode(RoadSpeedProfile.self, from: JSONSerialization.data(withJSONObject: json))
+        XCTAssertTrue(old.isValid(length: 150))
+        let reset = try XCTUnwrap(old.settingPartMPH(nil, for: .init(start: 30, end: 70, metresPerSecond: nil), length: 150))
+        XCTAssertEqual(reset.stretchMPH(at: 29), 44)
+        XCTAssertNil(reset.stretchMPH(at: 30))
+        XCTAssertEqual(reset.stretchMPH(at: 70), 44)
+        XCTAssertEqual(reset.nextChange(after: 35), 70)
+        XCTAssertTrue(reset.isValid(length: 150))
+    }
+
+    func testNoMapPerTurnTimingUsesCustomSpeedWithoutChangingMapCoverage() throws {
+        let track = try road()
+        let mid = track.length / 2
+        let limits = try XCTUnwrap(RoadSpeedProfile.unmapped.settingPartMPH(10,
+            for: .init(start: mid, end: track.length, metresPerSecond: nil), length: track.length))
+        let timing = RouteTimingProfile(track: track, mode: .drive, speed: 20 * 0.44704, smooth: false,
+                                        stops: [], sections: [], limits: limits)
+        XCTAssertEqual(timing.seconds, mid / (20 * 0.44704) + mid / (10 * 0.44704), accuracy: 0.01)
+        XCTAssertEqual(limits.summary(length: track.length), "No data")
+    }
+
     func testDirectionUnitsAndCoverage() throws {
         let map = try RoadLimitMap(data: binary([[0, 1000, 4000, 1000, 4023, 6437]]))
         let eastbound = try road()

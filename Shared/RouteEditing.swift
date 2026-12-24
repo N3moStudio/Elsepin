@@ -98,10 +98,40 @@ extension RoadSpeedProfile {
     struct DrivingRange: Equatable {
         let span: Span
         let legMPH: Double
+
+        func plannedMPH(in profile: RoadSpeedProfile, manual: Double?) -> Double {
+            if let manual { return manual }
+            if let limit = span.metresPerSecond {
+                return min(legMPH, SpeedConversion.mph(metresPerSecond: limit))
+            }
+            return profile.stretchMPH(at: span.start) ?? legMPH
+        }
     }
 
-    /// Split at driving leg boundaries for display only. Never turn a target
-    /// into a mapped speed or change the identity of a saved gap override.
+    /// Split only unknown roads at real stops and verified maneuver positions.
+    /// A curve in the polyline alone says nothing about a road change.
+    func roadSections(length: Double, sections: [RouteTravelSection], fallbackMPH: Double,
+                      boundaries: [Double]) -> [DrivingRange] {
+        let cuts = Array(Set((boundaries + customEdges).filter { $0 > 0 && $0 < length })).sorted()
+        var cursor = 0
+        var output: [DrivingRange] = []
+        for range in drivingRanges(length: length, sections: sections, fallbackMPH: fallbackMPH) {
+            guard range.span.metresPerSecond == nil else { output.append(range); continue }
+            var start = range.span.start
+            while cursor < cuts.count, cuts[cursor] < range.span.end {
+                let cut = cuts[cursor]
+                if cut > start {
+                    output.append(DrivingRange(span: Span(start: start, end: cut, metresPerSecond: nil), legMPH: range.legMPH))
+                    start = cut
+                }
+                cursor += 1
+            }
+            output.append(DrivingRange(span: Span(start: start, end: range.span.end, metresPerSecond: nil), legMPH: range.legMPH))
+        }
+        return output
+    }
+
+    /// Exclude walking and riding, even if a driving gap overlaps them.
     func drivingRanges(length: Double, sections: [RouteTravelSection], fallbackMPH: Double) -> [DrivingRange] {
         let ranges = spans(length: length)
         guard !sections.isEmpty else {

@@ -789,7 +789,7 @@ struct BottomControlsView: View {
 
     private func driveSpeedSummary(for route: PlannedRoute, at metres: Double) -> String {
         if let mph = route.appliedRoadLimits?.stretchMPH(at: metres) {
-            return "Stretch · \(preferences.speedUnit.formatted(mph: mph))"
+            return "Custom speed · \(preferences.speedUnit.formatted(mph: mph))"
         }
         return DriveSpeedSummary.text(targetMPH: session.speedMPH(for: .drive), manual: route.manualDriveMPH != nil,
                                limit: route.roadLimits?.limit(at: metres), unit: preferences.speedUnit)
@@ -870,21 +870,8 @@ struct BottomControlsView: View {
                         }
                         if !typeSize.isAccessibilitySize {
                             HStack(spacing: 6) {
-                                if session.canEditRouteMovement && !interrupted && !session.recoveringRoute {
-                                    Button { showMovementSheet = true } label: {
-                                        HStack(spacing: 4) {
-                                            Text(status).fontWeight(.medium).lineLimit(1)
-                                            Image(systemName: "chevron.right").font(.caption2)
-                                        }
-                                        .padding(.vertical, 6).contentShape(Rectangle())
-                                    }
-                                    .buttonStyle(.plain).padding(.vertical, -6)
-                                    .disabled(!controlsEnabled || scenePhase != .active)
-                                    .accessibilityHint("Adjust mode and speed")
-                                    .accessibilityIdentifier("route.gapSpeed")
-                                } else {
-                                    Text(status).lineLimit(1).truncationMode(.tail)
-                                }
+                                Text(status).lineLimit(1).truncationMode(.tail)
+                                    .accessibilityIdentifier("route.activeStatus")
                                 if interrupted || (routeDetailsCollapsed && !simple) { Text("· \(remaining)").monospacedDigit() }
                             }
                             .font(showsDestination ? .caption : .subheadline.weight(.semibold))
@@ -922,13 +909,8 @@ struct BottomControlsView: View {
                     }
                     if !simple {
                         Text("·").accessibilityHidden(true)
-                        Button { showMovementSheet = true } label: {
-                            RecentRouteSpeedLabel()
-                                .padding(.horizontal, 5).frame(minHeight: 44).contentShape(Rectangle())
-                        }.buttonStyle(.plain)
-                            .accessibilityIdentifier("route.targetSpeed")
-                            .accessibilityHint("Adjust mode and speed")
-                            .padding(.vertical, -9)
+                        RecentRouteSpeedLabel()
+                            .accessibilityIdentifier("route.recentSpeed")
                     }
                 }
                 .font(.subheadline.weight(.medium)).monospacedDigit().lineLimit(1)
@@ -1275,7 +1257,7 @@ struct BottomControlsView: View {
     }
 
     @ViewBuilder private var trayItems: some View {
-        ForEach(preferences.panelShortcuts) { item in
+        ForEach(preferences.panelShortcuts.filter { session.journey == nil || $0 != .speed }) { item in
             trayItem(shortcutTitle(item), icon: shortcutIcon(item), selected: (item == .joystick && session.joystickActive)) { activate(item) }
         }
     }
@@ -1293,7 +1275,8 @@ struct BottomControlsView: View {
             if session.joystickActive { session.stopJoystick() }
             else if let message = session.startJoystick(pairing: pairing) { showNotice(message) }
         case .speed:
-            if session.joystickActive || session.journey != nil { showMovementSheet = true }
+            if session.joystickActive { showMovementSheet = true }
+            else if session.journey != nil { showNotice("Open ••• and choose Mode & speed.") }
             else { showNotice("Start a route or open the joystick to adjust speed.") }
         case .pause:
             if session.routeActive { session.toggleRoutePause() }
