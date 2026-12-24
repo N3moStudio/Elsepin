@@ -719,59 +719,88 @@ struct RoutePlannerSheet: View {
         .buttonStyle(.plain)
         .disabled(hasJourney && (session.isBusy || session.routeStopping))
     }
-    @ViewBuilder private var routeOptions: some View {
+    private var routeOptions: some View {
         Section {
-            Button {
-                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) { advancedExpanded.toggle() }
-            } label: {
-                HStack(spacing: 10) {
-                    Image(systemName: "slider.horizontal.3").foregroundStyle(ElsepinTheme.accent)
-                    Text("Options").font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
-                    Spacer()
-                    Image(systemName: advancedExpanded ? "chevron.up" : "chevron.down")
-                        .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                }.frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
-            }.buttonStyle(.plain)
-                .accessibilityValue(advancedExpanded ? "Expanded" : "Collapsed")
-            if advancedExpanded {
-                if !hasJourney {
-                    if route?.traffic != nil {
-                        Label("Simulated traffic includes smooth turns and braking.", systemImage: "car")
-                            .font(.footnote).foregroundStyle(.secondary)
-                    } else {
-                        HStack(spacing: 4) {
-                            Text("Smooth route movement")
-                            Button {
-                                showSmoothInfo = true
-                            } label: {
-                                Image(systemName: "info.circle").frame(width: 44, height: 44)
-                                    .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.borderless)
-                            .accessibilityLabel("About smooth route movement")
-                            .loggedAlert("Smooth route movement", isPresented: $showSmoothInfo) {
-                                Button("OK", role: .cancel) {}
-                            } message: {
-                                Text("Slow down before turns and stops, then build speed gradually. To follow speed limits, open Road speed limits below your stops on a drive.")
-                            }
-                            Spacer(minLength: 0)
-                            Toggle("Smooth route movement", isOn: $planner.draftSmoothMovement)
-                                .labelsHidden().fixedSize()
+            VStack(spacing: 0) {
+                Button {
+                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) { advancedExpanded.toggle() }
+                } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: "slider.horizontal.3").frame(width: 22)
+                        Text("Options").font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
+                        Spacer()
+                        Image(systemName: advancedExpanded ? "chevron.up" : "chevron.down")
+                            .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                    }
+                    .padding(.horizontal, 16)
+                    .frame(maxWidth: .infinity, minHeight: 52).contentShape(Rectangle())
+                }.buttonStyle(.plain)
+                    .accessibilityValue(advancedExpanded ? "Expanded" : "Collapsed")
+                if advancedExpanded {
+                    if !hasJourney {
+                        Divider()
+                        movementOptions
+                        Divider()
+                        Button { showMapEditor = true } label: {
+                            optionLabel("Move places on map", "hand.draw")
+                        }.disabled(route == nil)
+                        Divider()
+                        Button {
+                            onDraw()
+                            dismiss()
+                        } label: { optionLabel("Draw an exact path", "pencil.tip") }
+                        Divider()
+                        Button { showImporter = true } label: {
+                            optionLabel("Import GPX", "square.and.arrow.down")
                         }
                     }
-                    if !planner.usesStoredPath && planningCycling {
-                        Toggle("Always use walking paths for bikes", isOn: Binding(get: { planner.preferWalkingPaths }, set: {
-                            planner.preferWalkingPaths = $0
-                            planner.rebuild(mode: displayMode)
-                        }))
-                    }
-                    Button { showMapEditor = true } label: {
-                        optionLabel("Move places on map", "hand.draw")
-                    }.disabled(route == nil)
+                    Divider()
+                    Button {
+                        guard let route else { return }
+                        exportDocument = GPXRouteDocument(text: GPXCodec.export(route.coordinates, name: route.name))
+                        showExporter = true
+                    } label: { optionLabel("Export route", "square.and.arrow.up") }
+                    .disabled(route == nil)
                 }
-                routeFiles
             }
-        }.elsepinSettingsRows().buttonStyle(.borderless).disabled(planner.isLoading)
+            .buttonStyle(.borderless)
+            .listRowInsets(EdgeInsets())
+            .listRowSeparator(.hidden)
+        }
+        .elsepinSettingsRows().disabled(planner.isLoading)
+    }
+
+    @ViewBuilder private var movementOptions: some View {
+        if route?.traffic != nil {
+            Label("Simulated traffic includes smooth turns and braking.", systemImage: "car")
+                .font(.footnote).foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, minHeight: 50, alignment: .leading)
+                .padding(.horizontal, 16)
+        } else {
+            HStack(spacing: 4) {
+                Text("Smooth route movement")
+                Button { showSmoothInfo = true } label: {
+                    Image(systemName: "info.circle").frame(width: 44, height: 44).contentShape(Rectangle())
+                }
+                .accessibilityLabel("About smooth route movement")
+                .loggedAlert("Smooth route movement", isPresented: $showSmoothInfo) {
+                    Button("OK", role: .cancel) {}
+                } message: {
+                    Text("Slow down before turns and stops, then build speed gradually. To follow speed limits, open Road speed limits below your stops on a drive.")
+                }
+                Spacer(minLength: 0)
+                Toggle("Smooth route movement", isOn: $planner.draftSmoothMovement)
+                    .labelsHidden().fixedSize()
+            }
+            .padding(.horizontal, 16).padding(.vertical, 4)
+        }
+        if !planner.usesStoredPath && planningCycling {
+            Divider()
+            Toggle("Always use walking paths for bikes", isOn: Binding(get: { planner.preferWalkingPaths }, set: {
+                planner.preferWalkingPaths = $0
+                planner.rebuild(mode: displayMode)
+            })).frame(minHeight: 50).padding(.horizontal, 16)
+        }
     }
 
     private var alternatives: some View {
@@ -1206,28 +1235,13 @@ struct RoutePlannerSheet: View {
     }
 
     private func optionLabel(_ title: String, _ symbol: String) -> some View {
-        Label(title, systemImage: symbol)
-            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-            .contentShape(Rectangle())
-    }
-
-    private var routeFiles: some View {
-        Group {
-            Button {
-                onDraw()
-                dismiss()
-            } label: { optionLabel("Draw an exact path", "pencil.tip") }
-                .disabled(hasJourney)
-            Button { showImporter = true } label: {
-                optionLabel("Import GPX", "square.and.arrow.down")
-            }.disabled(hasJourney)
-            Button {
-                guard let route else { return }
-                exportDocument = GPXRouteDocument(text: GPXCodec.export(route.coordinates, name: route.name))
-                showExporter = true
-            } label: { optionLabel("Export route", "square.and.arrow.up") }
-                .disabled(route == nil)
+        HStack(spacing: 12) {
+            Image(systemName: symbol).frame(width: 22).accessibilityHidden(true)
+            Text(title)
         }
+        .padding(.horizontal, 16)
+        .frame(maxWidth: .infinity, minHeight: 50, alignment: .leading)
+        .contentShape(Rectangle())
     }
 
 }

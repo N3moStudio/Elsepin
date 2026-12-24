@@ -1,0 +1,90 @@
+"""Make a local, chronological visual review from one or two native validation artifacts."""
+import argparse
+from html import escape
+import json
+from pathlib import Path
+import re
+from urllib.parse import quote
+
+
+def screens(directory):
+    root = directory / "attachments"
+    manifest = root / "manifest.json"
+    result = {}
+    if not manifest.is_file():
+        return result
+    for test in json.loads(manifest.read_text()):
+        name = test["testIdentifier"].removesuffix("()")
+        for item in test["attachments"]:
+            file = root / item["exportedFileName"]
+            if file.suffix.lower() not in (".png", ".jpg", ".jpeg"):
+                continue
+            if file.resolve().parent != root.resolve() or not file.is_file():
+                raise ValueError(f"Invalid or missing screenshot in {name}")
+            title = re.sub(r"_\d+_[a-fA-F0-9-]{36}\.\w+$", "", item["suggestedHumanReadableName"])
+            result.setdefault(name, []).append((item.get("timestamp", 0), title, file,
+                                                item.get("isAssociatedWithFailure", False)))
+    for frames in result.values():
+        frames.sort(key=lambda frame: frame[0])
+    return result
+
+
+def evidence(directory):
+    path = directory / "outcomes.json"
+    outcomes = json.loads(path.read_text()) if path.is_file() else {}
+    selected = directory / "selected-tests.txt"
+    if selected.is_file():
+        for test in selected.read_text().splitlines():
+            outcomes.setdefault(test, [])
+    return outcomes, screens(directory)
+
+
+def render(current, previous=None):
+    """Keep missing captures and skipped tests visible even in a green workflow."""
+    runs = [("First pass", evidence(previous))] if previous else []
+    runs.append(("Recheck" if previous else "First pass", evidence(current)))
+    names = dict.fromkeys(test for _, (outcomes, frames) in runs for test in [*outcomes, *frames])
+    if not names:
+        raise ValueError("No selected tests, outcomes or screenshots found")
+    yield """<!doctype html><html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Elsepin simulator review</title>
+<style>
+body{font:16px system-ui;background:#f4f4f1;color:#222;margin:3vw}
+h2{border-top:1px solid #aaa;padding-top:20px;font-size:19px;overflow-wrap:anywhere}
+div{display:flex;gap:14px;flex-wrap:wrap}figure{margin:0;width:min(300px,92vw)}
+img{width:100%}figcaption{font-size:14px;overflow-wrap:anywhere}strong{color:#903314}
+</style><h1>Elsepin simulator review</h1>
+<p>Read each frame in order. What would you tap, what actually opens, and can you get back safely?
+Check the labels, row edges, overlays and final state. Open a frame to inspect it at full size.</p>
+<p>A passing test still needs visual review. A missing frame leaves the screen unverified.</p>"""
+    for test in names:
+        yield f"<h2>{escape(test)}</h2>"
+        for label, (outcomes, frames) in runs:
+            if test not in outcomes and test not in frames:
+                yield f"<p>{label} · no run for this test</p>"
+                continue
+            history = outcomes.get(test, [])
+            state = escape(" → ".join(history) or "no result")
+            if history != ["passed"]:
+                state = f"<strong>{state}</strong>"
+            images = frames.get(test, [])
+            yield f"<p>{label} · {state} · {len(images)} screenshots</p><div>"
+            if not images:
+                yield "<strong>Missing screen evidence</strong>"
+            for n, (_, title, file, failed) in enumerate(images, 1):
+                src = quote(str(file.resolve()), safe="/")
+                caption = escape(title)
+                badge = "<strong>Failure · </strong>" if failed else ""
+                yield (f'<figure><a href="file://{src}"><img src="file://{src}" alt="{caption}"></a>'
+                       f'<figcaption>{badge}{n}. {caption}</figcaption></figure>')
+            yield "</div>"
+    yield "</html>"
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("current", type=Path, help="Extracted simulator-validation-evidence directory")
+    parser.add_argument("--previous", type=Path, help="First pass of the same flows")
+    args = parser.parse_args()
+    print("\n".join(render(args.current, args.previous)))

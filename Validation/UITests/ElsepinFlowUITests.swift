@@ -513,6 +513,7 @@ final class ElsepinFlowUITests: XCTestCase {
         app.buttons["Driving"].tap()
         app.buttons["speeds.movement"].tap()
         app.buttons["E-bike"].tap()
+        captureLayout("defaults-01-driving-ebike", app.screenshot())
         app.navigationBars["Route defaults"].buttons["Done"].tap()
         app.buttons["New planned route"].tap()
         let leg = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Movement to ")).firstMatch
@@ -520,6 +521,7 @@ final class ElsepinFlowUITests: XCTestCase {
         let value = leg.value as? String ?? ""
         XCTAssertTrue(value.contains("E-bike") && value.contains("Driving route"), value)
         XCTAssertFalse(app.buttons["route.roadLimits"].exists)
+        captureLayout("defaults-02-new-route", app.screenshot())
         XCTAssertFalse(app.buttons["session.stop"].exists)
     }
 
@@ -540,6 +542,7 @@ final class ElsepinFlowUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Plan a route"].waitForExistence(timeout: 5))
         let road = routeControl(app.buttons["route.roadLimits"])
         XCTAssertTrue(road.label.contains("Road speed limits"))
+        captureLayout("road-limits-01-mixed-leg", app.screenshot())
         road.tap()
         let page = app.navigationBars["Road limits"]
         XCTAssertTrue(page.waitForExistence(timeout: 5))
@@ -547,6 +550,7 @@ final class ElsepinFlowUITests: XCTestCase {
         XCTAssertEqual(target.label, "85.0 mph")
         app.buttons["Increase speed"].tap()
         XCTAssertEqual(target.label, "86.0 mph")
+        captureLayout("road-limits-02-adjust-target", app.screenshot())
         page.buttons.firstMatch.tap()
         XCTAssertTrue((routeControl(leg).value as? String)?.contains("86.0 mph") == true)
         XCTAssertFalse(app.buttons["session.stop"].exists)
@@ -558,18 +562,33 @@ final class ElsepinFlowUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Plan a route"].waitForExistence(timeout: 5))
         let next = routeControl(app.buttons["route.next"])
         XCTAssertEqual(next.value as? String, "None")
+        captureLayout("planner-next-route", app.screenshot())
         next.tap()
         let editor = app.navigationBars["Next route"]
         XCTAssertTrue(editor.waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["No wait"].exists)
         XCTAssertFalse(app.staticTexts["Pass through"].exists)
+        captureLayout("planner-no-wait", app.screenshot())
         editor.buttons["Cancel"].tap()
         XCTAssertTrue(app.navigationBars["Plan a route"].waitForExistence(timeout: 5))
-        routeControl(app.buttons["Options"]).tap()
-        routeControl(app.buttons["About smooth route movement"]).tap()
+        let options = routeControl(app.buttons["Options"])
+        captureLayout("planner-options-closed", app.screenshot())
+        options.tap()
+        let help = routeControl(app.buttons["About smooth route movement"])
+        let smoothing = app.switches["Smooth route movement"].firstMatch
+        XCTAssertTrue(smoothing.waitForExistence(timeout: 4))
+        let original = smoothing.value as? String
+        XCTAssertNotNil(original)
+        captureLayout("planner-options-open", app.screenshot())
+        help.tap()
         let info = app.alerts["Smooth route movement"]
         XCTAssertTrue(info.waitForExistence(timeout: 4))
+        captureLayout("planner-smoothing-info", app.screenshot())
         info.buttons["OK"].tap()
+        XCTAssertTrue(info.waitForNonExistence(timeout: 4))
+        XCTAssertEqual(smoothing.value as? String, original)
+        routeControl(options).tap()
+        XCTAssertTrue(help.waitForNonExistence(timeout: 4))
         XCTAssertTrue(app.navigationBars["Plan a route"].exists)
     }
 
@@ -614,6 +633,7 @@ final class ElsepinFlowUITests: XCTestCase {
         let handle = app.descendants(matching: .any)["waypoint.start"].firstMatch
         XCTAssertTrue(handle.waitForExistence(timeout: 5))
         let original = handle.frame
+        captureLayout("route-map-before-drag", app.screenshot())
         let center = handle.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         let delta = CGVector(dx: original.midX < app.frame.midX ? 53 : -53,
                              dy: original.midY < app.frame.midY ? 46 : -46)
@@ -627,6 +647,7 @@ final class ElsepinFlowUITests: XCTestCase {
         XCTAssertEqual(handle.frame.midX, original.midX, accuracy: 3)
         XCTAssertEqual(handle.frame.midY, original.midY, accuracy: 3)
         XCTAssertFalse(undo.isEnabled, "A continuous drag should create exactly one edit")
+        captureLayout("route-map-after-undo", app.screenshot())
         editor.buttons["Done"].tap()
         XCTAssertTrue(planner.waitForExistence(timeout: 5))
         closeRoute()
@@ -6267,6 +6288,16 @@ extension ElsepinFlowUITests {
         XCTAssertLessThan(end.frame.midX, pause.frame.midX)
         XCTAssertGreaterThan(pause.frame.width, end.frame.width)
         captureLayout("compact-route-name-details", app.screenshot())
+        let leg = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Movement to ")).firstMatch
+        routeControl(leg).tap()
+        let edit = app.alerts["Edit this route?"]
+        XCTAssertTrue(edit.waitForExistence(timeout: 5))
+        XCTAssertTrue(edit.buttons["Hold location and edit"].isHittable)
+        captureLayout("active-route-edit-confirmation", app.screenshot())
+        edit.buttons["Cancel"].tap()
+        XCTAssertTrue(edit.waitForNonExistence(timeout: 4))
+        XCTAssertTrue(pause.isHittable)
+        XCTAssertTrue(end.isHittable)
     }
 
     func testCustomMinimizedMapPresetRetainsSelectedMapOptionsAfterRelaunch() {
