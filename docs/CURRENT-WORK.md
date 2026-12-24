@@ -1,5 +1,11 @@
 # Current work
 
+## Stop confirmation · 24 December 2026
+
+On the [review branch](https://github.com/N3moStudio/Elsepin/tree/review/drive-traffic-and-route-ui) after private build 144, tap Stop on the map or in Connection Doctor. **Stop spoofing** is the neutral left action and **Cancel** is the blue right action. Cancel keeps the session running. The cellular warning allows for an existing pairing that may reconnect without Wi-Fi. The design guide links both simulator captures.
+
+[Eight simulator checks](https://github.com/N3moStudio/Elsepin/actions/runs/51504027077) passed on iOS 26.5 at `d1d6b82`. One retry was needed to load a test route before tapping Stop. Device testing and packaging remain outstanding. The existing IPA in Drive is unchanged.
+
 ## Private iPhone build 144 · 24 December 2026
 
 [Elsepin 2.7.9 (144)](https://github.com/N3moStudio/Elsepin/actions/runs/51478457069) was verified and delivered privately. The package commit is `619f417` on `pickup/iphone-144`. It uses the app source tested at `9224a10`, Xcode 26.6 and the iOS 26.5 SDK. The app, widgets and Live Activities, and Share extension require device signing. Keep the external VPN setup. The experimental VPN extension is excluded.
