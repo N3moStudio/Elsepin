@@ -130,10 +130,12 @@ final class ElsepinFlowUITests: XCTestCase {
                         traceSpeed: Bool = false, freshCellular: Bool = false, joystickViewport: Bool = false,
                         guidedCapture: Bool = false, welcomePairing: Bool = false, retainedLibraryItem: Bool = false,
                         resetWelcomeInstallationLock: Bool = false, seedLegacyWelcomeLock: Bool = false, routeBrowserFixture: Bool = false,
-                        simpleDrive: Bool = false, missingPairing: Bool = false, extendedUndo: Bool = false, pairingUIFixture: Bool = false) {
+                        simpleDrive: Bool = false, missingPairing: Bool = false, extendedUndo: Bool = false, pairingUIFixture: Bool = false,
+                        prepareHold: Bool = false) {
         app = XCUIApplication()
         app.launchArguments = ["--elsepin-ui-test"]
         if pairingUIFixture { app.launchArguments.append("--pairing-ui-fixture") }
+        if prepareHold { app.launchArguments.append("--prepare-held-session") }
         if extendedUndo { app.launchArguments += ["-locus.teleportUndoSeconds", "30"] }
         if missingPairing { app.launchArguments.append("--missing-pairing-fixture") }
         if simpleDrive { app.launchArguments.append("--tour-simple") }
@@ -166,9 +168,9 @@ final class ElsepinFlowUITests: XCTestCase {
              "route-search-coverage", "route-camera", "route-directions-step", "route-directions-demo"].contains(scenario)
         // A new simulator can present the notification prompt before XCTest
         // obtains its first snapshot of the validation app.
-        if startsSession {
+        if startsSession || prepareHold {
             let allow = springboard.alerts.buttons["Allow"]
-            if allow.waitForExistence(timeout: 3) { allow.tap() }
+            if allow.waitForExistence(timeout: prepareHold ? 6 : 3) { allow.tap() }
         }
         for label in ["Allow While Using App", "Allow Once", "Allow", "Keep Only While Using", "Change to Always Allow"] {
             let button = springboard.buttons[label]
@@ -279,7 +281,8 @@ final class ElsepinFlowUITests: XCTestCase {
     }
 
     func testStopDaisiesRequireOneFullPlayThenAllowSkipAfterRelaunch() {
-        launch("hold-relaunch", narrow: false, cellular: false)
+        // Resolve the OS notification prompt before starting the held-pin timer.
+        launch("hold-relaunch", narrow: false, cellular: false, prepareHold: true)
         let film = app.descendants(matching: .any)["session.daisies"].firstMatch
         let skip = app.buttons["session.skipFilm"]
         for first in [true, false] {
@@ -2195,7 +2198,7 @@ final class ElsepinFlowUITests: XCTestCase {
     }
 
     func testUnconfirmedClearStopsLocallyAndOffersRetryWithoutRepeatAlert() {
-        launch("hold-relaunch", narrow: false, cellular: false, failClear: true)
+        launch("hold-relaunch", narrow: false, cellular: false, failClear: true, prepareHold: true)
         let teleport = app.buttons["Teleport"]
         XCTAssertTrue(teleport.waitForExistence(timeout: 10))
         teleport.tap()
