@@ -126,18 +126,22 @@ struct StopSpoofingButton<Label: View>: View {
 
     private var message: String {
         cellularPath
-            ? "You’re on cellular. Starting again requires Wi-Fi or a hotspot."
+            ? "Elsepin will ask your iPhone to clear the simulated location. You’re on cellular, so you may need Wi-Fi or a hotspot to start again."
             : "Elsepin will stop movement and ask your iPhone to clear the simulated location."
     }
 
+    private var confirmationRole: ButtonRole? {
+        if #available(iOS 26.0, *) { return .confirm }
+        return nil
+    }
+
     @ViewBuilder private func choices(_ generation: Int) -> some View {
-        Button("Stop spoofing", role: .destructive) {
+        Button("Cancel", role: .cancel) { pendingStop = nil }
+        Button("Stop spoofing", role: confirmationRole) {
             pendingStop = nil
             guard canWarn, session.commandGeneration == generation else { return }
             session.stop(pairing: pairing)
         }
-        Button("Cancel", role: .cancel) { pendingStop = nil }
-            .keyboardShortcut(.defaultAction)
     }
 
     private var confirmation: Binding<Bool> {
@@ -158,8 +162,8 @@ struct StopSpoofingButton<Label: View>: View {
                            presenting: pendingStop, actions: choices) { _ in Text(message) }
             }
         }
-        // Let the system pick a contrasting label for the alert's preferred action.
-        .tint(nil as Color?)
+        // Keep the system confirmation blue across map and Settings themes.
+        .tint(Color(uiColor: .systemBlue))
         .onAppear { updateMonitor() }
         .onChange(of: observesNetwork) { _, _ in updateMonitor() }
         .onChange(of: session.commandGeneration) { _, _ in pendingStop = nil }

@@ -4221,6 +4221,35 @@ final class ElsepinFlowUITests: XCTestCase {
         XCTAssertTrue(deleteRoute.isEnabled)
     }
 
+    private func checkStopAlertLayout(_ alert: XCUIElement) {
+        let cancel = alert.buttons["Cancel"]
+        let stop = alert.buttons["Stop spoofing"]
+        XCTAssertTrue(cancel.isHittable)
+        XCTAssertTrue(stop.isHittable)
+        XCTAssertEqual(alert.buttons.count, 2)
+        XCTAssertLessThanOrEqual(cancel.frame.maxX, stop.frame.minX)
+        XCTAssertEqual(cancel.frame.midY, stop.frame.midY, accuracy: 2)
+        XCTAssertEqual(cancel.frame.width, stop.frame.width, accuracy: 2)
+        XCTAssertGreaterThanOrEqual(min(cancel.frame.height, stop.frame.height), 44)
+    }
+
+    func testStopConfirmationOnWiFiCancelsWithoutStoppingRoute() {
+        launch("moving", narrow: false, cellular: false)
+        let active = app.staticTexts["Following route"]
+        XCTAssertTrue(active.waitForExistence(timeout: 10))
+        let stop = app.buttons["session.stop"]
+        stop.tap()
+        let confirmation = app.alerts["Stop spoofing?"]
+        XCTAssertTrue(confirmation.waitForExistence(timeout: 5))
+        XCTAssertTrue(confirmation.staticTexts["Elsepin will stop movement and ask your iPhone to clear the simulated location."].exists)
+        capture("stop-confirmation-wifi")
+        checkStopAlertLayout(confirmation)
+        confirmation.buttons["Cancel"].tap()
+        XCTAssertTrue(confirmation.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(active.exists)
+        XCTAssertTrue(stop.isHittable)
+    }
+
     func testCellularStopFromMovingRouteKeepsThenClearsSession() {
         launch("moving", narrow: false, cellular: true)
         keepThenStopCellularSession(activeStatus: "Following route")
@@ -4245,10 +4274,11 @@ final class ElsepinFlowUITests: XCTestCase {
 
         let confirmation = app.alerts["Stop spoofing?"]
         XCTAssertTrue(confirmation.waitForExistence(timeout: 5))
-        XCTAssertTrue(confirmation.staticTexts["You’re on cellular. Starting again requires Wi-Fi or a hotspot."].exists)
+        XCTAssertTrue(confirmation.staticTexts["Elsepin will ask your iPhone to clear the simulated location. You’re on cellular, so you may need Wi-Fi or a hotspot to start again."].exists)
         XCTAssertEqual(confirmation.frame.midX, app.frame.midX, accuracy: app.frame.width * 0.1)
         XCTAssertEqual(confirmation.frame.midY, app.frame.midY, accuracy: app.frame.height * 0.1)
         capture("cellular-stop-confirmation-" + activeStatus)
+        checkStopAlertLayout(confirmation)
         confirmation.buttons["Cancel"].tap()
         XCTAssertTrue(confirmation.waitForNonExistence(timeout: 5))
         XCTAssertTrue(active.exists)
