@@ -42,3 +42,6 @@ docs/ACTIVE-UPDATE.md
 
 Vendor/RouteIndex/target/
 Vendor/RouteIndex/lib/
+
+# A local source recording is never a public project resource.
+/Elsepin/Resources/StopDaisies.mp4

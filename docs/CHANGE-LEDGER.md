@@ -3,7 +3,7 @@
 ## Daisies after Stop · 24 December 2026
 
 - Review branch after 144. Confirming **Stop spoofing** sends the normal clear immediately. Only an acknowledged manual stop starts the local player. The first completed viewing saves a workspace-local Skip preference. Stalled playback returns to the app and does not count as completed.
-- The bundle includes a 15-second 864 × 1728 H.264 film at 30 fps with original instrumental audio. Only the app target includes this resource. Keep personal recordings and third-party music out of source control.
+- Only the original daisy animation, scrolling code and audio were chosen. The earlier 15-second rendered substitute is confined to Validation/Support. Simulator runs exclude real media. The optional local resource is `Elsepin/Resources/StopDaisies.mp4`. Provide it before generating the Xcode project. No resource means no playback. Keep the private recording and music out of Git.
 - 987 portable Swift tests and 173 script tests passed locally. Simulator, device audio and packaging checks pending.
 
 ## Stop confirmation · 24 December 2026

@@ -12,7 +12,8 @@ spec["name"] = "ElsepinValidation"
 app = spec["targets"]["Elsepin"]
 probe_enabled = marker_probe_enabled(os.environ)
 probe_excludes, probe_files = marker_probe_sources(ROOT, enabled=probe_enabled)
-excluded = ["App/ElsepinApp.swift", "Engine/LocationEngine.swift", "Engine/PairingStore.swift",
+# The public simulator uses a synthetic film, even in a private working copy.
+excluded = ["Resources/StopDaisies.mp4", "App/ElsepinApp.swift", "Engine/LocationEngine.swift", "Engine/PairingStore.swift",
             "Engine/PairOnDeviceService.swift", "Support/PlaceSearchRequest.swift",
             "Support/PlaceSearchCompleter.swift"]
 app["sources"][0]["excludes"] += excluded + probe_excludes

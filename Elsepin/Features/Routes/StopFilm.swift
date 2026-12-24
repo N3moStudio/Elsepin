@@ -1,7 +1,6 @@
 import AVFoundation
 import Combine
 import UIKit
-import UIKit
 
 /// Resolve the unlocked content window after the clear. The confirming
 /// card and its presentation can already be gone by then.
