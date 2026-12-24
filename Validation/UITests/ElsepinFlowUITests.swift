@@ -264,12 +264,56 @@ final class ElsepinFlowUITests: XCTestCase {
         print("DEMO_LAYOUT \(name) window=\(window) instruction=\(instruction.frame) pause=\(pause.frame) stop=\(stop.frame) tabs=\(tabBar.frame)")
     }
 
-    private func confirmStop() {
+    private func confirmStop(waitForFilm: Bool = true) {
         app.buttons["session.stop"].tap()
         let confirmation = app.alerts["session.stopConfirmation"]
         XCTAssertTrue(confirmation.waitForExistence(timeout: 5))
         confirmation.buttons["Stop spoofing"].tap()
         XCTAssertTrue(confirmation.waitForNonExistence(timeout: 5))
+        if waitForFilm {
+            let film = app.descendants(matching: .any)["session.daisies"].firstMatch
+            if film.waitForExistence(timeout: 2) {
+                XCTAssertTrue(film.waitForNonExistence(timeout: 24))
+            }
+        }
+    }
+
+    func testStopDaisiesRequireOneFullPlayThenAllowSkipAfterRelaunch() {
+        launch("hold-relaunch", narrow: false, cellular: false)
+        let film = app.descendants(matching: .any)["session.daisies"].firstMatch
+        let skip = app.buttons["session.skipFilm"]
+        for first in [true, false] {
+            let teleport = app.buttons["Teleport"]
+            guard teleport.waitForExistence(timeout: 12) else { XCTFail("Missing test pin"); return }
+            teleport.tap()
+            guard app.staticTexts["Holding location"].waitForExistence(timeout: 12) else {
+                XCTFail("Missing held session")
+                return
+            }
+            XCTAssertFalse(film.exists)
+            let start = ProcessInfo.processInfo.systemUptime
+            confirmStop(waitForFilm: false)
+            guard film.waitForExistence(timeout: 6) else { XCTFail("Missing stop film"); return }
+            if first {
+                XCTAssertFalse(skip.exists)
+                Thread.sleep(forTimeInterval: 6)
+                XCTAssertTrue(film.exists)
+                XCTAssertFalse(skip.exists)
+                capture("daisies-first-viewing")
+                XCTAssertTrue(film.waitForNonExistence(timeout: 16))
+                XCTAssertGreaterThanOrEqual(ProcessInfo.processInfo.systemUptime - start, 14)
+                app.terminate()
+                app.launchArguments.append("--preserve-everyday-test-data")
+                app.launch()
+            } else {
+                XCTAssertTrue(skip.waitForExistence(timeout: 4))
+                XCTAssertTrue(skip.isHittable)
+                capture("daisies-repeat-viewing")
+                skip.tap()
+                XCTAssertTrue(film.waitForNonExistence(timeout: 3))
+                XCTAssertFalse(app.buttons["session.stop"].exists)
+            }
+        }
     }
 
     func testResetReviewShowsLossAndRetentionBeforeConfirming() {
@@ -2163,8 +2207,9 @@ final class ElsepinFlowUITests: XCTestCase {
         let moving = annotations["map.movingLocationMarker"].firstMatch
         XCTAssertTrue(held.waitForExistence(timeout: 10))
         let stop = app.buttons["session.stop"]
-        confirmStop()
+        confirmStop(waitForFilm: false)
         XCTAssertTrue(stop.waitForNonExistence(timeout: 5))
+        XCTAssertFalse(app.descendants(matching: .any)["session.daisies"].firstMatch.exists)
         let note = app.staticTexts["Your location may still be simulated."]
         XCTAssertTrue(note.waitForExistence(timeout: 10))
         XCTAssertFalse(held.exists)
@@ -4283,6 +4328,7 @@ final class ElsepinFlowUITests: XCTestCase {
         XCTAssertTrue(confirmation.waitForNonExistence(timeout: 5))
         XCTAssertTrue(active.exists)
         XCTAssertTrue(stop.isHittable)
+        XCTAssertFalse(app.descendants(matching: .any)["session.daisies"].firstMatch.exists)
 
         stop.tap()
         XCTAssertTrue(confirmation.waitForExistence(timeout: 5))
@@ -4290,6 +4336,9 @@ final class ElsepinFlowUITests: XCTestCase {
         XCTAssertTrue(confirmation.waitForNonExistence(timeout: 5))
         XCTAssertTrue(stop.waitForNonExistence(timeout: 10))
         XCTAssertFalse(active.exists)
+        let film = app.descendants(matching: .any)["session.daisies"].firstMatch
+        XCTAssertTrue(film.waitForExistence(timeout: 6))
+        XCTAssertTrue(film.waitForNonExistence(timeout: 22))
         capture("cellular-session-stopped-" + activeStatus)
     }
 

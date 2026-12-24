@@ -946,7 +946,7 @@ final class SpoofSession: ObservableObject {
         trace.record(accepted ? "handed_to_teleport" : "rejected", ["reason": "no_active_route"])
     }
 
-    func stop(pairing: PairingStore) {
+    func stop(pairing: PairingStore, onCleared: (() -> Void)? = nil) {
         DeveloperLogStore.shared.record("stop_tapped", ["phase": effectivePhase.rawValue, "reopened": String(reopenedWithoutConnection)])
         guard hasSession, !stopInFlight else { return }
         if automaticStop { beginBackground() }
@@ -980,7 +980,7 @@ final class SpoofSession: ObservableObject {
         startedAt = nil
         if !pinIsPreview { pin = nil }
         publishActivity(force: true)
-        clearAfterStop(pairing: pairing, token: token)
+        clearAfterStop(pairing: pairing, token: token, onCleared: automaticStop ? nil : onCleared)
     }
 
     func retryClear(pairing: PairingStore) {
@@ -988,7 +988,7 @@ final class SpoofSession: ObservableObject {
         clearAfterStop(pairing: pairing, token: SessionLifetime.shared.requestStop())
     }
 
-    private func clearAfterStop(pairing: PairingStore, token: UUID) {
+    private func clearAfterStop(pairing: PairingStore, token: UUID, onCleared: (() -> Void)? = nil) {
         let ticket = epoch
         let path = pairing.pairingPath
         let endpoint = TunnelConfig.targetIP
@@ -1043,6 +1043,7 @@ final class SpoofSession: ObservableObject {
 #endif
                 }
                 AppDataWorkspace.defaults.removeObject(forKey: LastAcceptedLocation.key)
+                if acknowledged, !clearUnconfirmed, appActive { onCleared?() }
             } else if automaticStop { reportUnconfirmedAutoStop() }
             DeveloperLogStore.shared.record("clear_result", ["confirmed": String(clearWasAccepted)])
         }

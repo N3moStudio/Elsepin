@@ -1,5 +1,11 @@
 # Elsepin Change Ledger
 
+## Daisies after Stop · 24 December 2026
+
+- Review branch after 144. Confirming **Stop spoofing** sends the normal clear immediately. Only an acknowledged manual stop starts the local player. The first completed viewing saves a workspace-local Skip preference. Stalled playback returns to the app and does not count as completed.
+- The bundle includes a 15-second 864 × 1728 H.264 film at 30 fps with original instrumental audio. Only the app target includes this resource. Keep personal recordings and third-party music out of source control.
+- 987 portable Swift tests and 173 script tests passed locally. Simulator, device audio and packaging checks pending.
+
 ## Stop confirmation · 24 December 2026
 
 - The first native alert tinted both labels. `9373cd4` introduced a shared glass panel for the map and Connection Doctor. [Unsigned device compilation](https://github.com/N3moStudio/Elsepin/actions/runs/51491161660/job/159127095822) passed with 985 Swift and 173 script tests. The first simulator selectors looked for a generic container. iOS identified the modal as an alert. `2b27a07` fixed the selectors and [all eight checks passed](https://github.com/N3moStudio/Elsepin/actions/runs/51503749812).

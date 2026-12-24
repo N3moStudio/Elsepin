@@ -97,6 +97,8 @@ struct StopSpoofingButton<Label: View>: View {
     }
 
     @State private var pendingStop: StopRequest?
+    @State private var origin = StopFilmOrigin()
+    @EnvironmentObject private var privacy: AppPrivacyController
     let isVisible: Bool
     let label: () -> Label
 
@@ -135,13 +137,14 @@ struct StopSpoofingButton<Label: View>: View {
         .background {
             // Keep the presentation transaction local to the alert, outside
             // the map's animated controls and any enclosing button style.
-            Color.clear
+            origin.frame(width: 0, height: 0)
                 .fullScreenCover(item: $pendingStop) { request in
                     StopConfirmation(message: request.message, cancel: { pendingStop = nil }) {
                         guard pendingStop?.id == request.id else { return }
                         pendingStop = nil
                         guard canWarn, session.commandGeneration == request.id else { return }
-                        session.stop(pairing: pairing)
+                        let film = origin.afterClear(session: session, privacy: privacy)
+                        session.stop(pairing: pairing, onCleared: film)
                     }
                     .presentationBackground(.clear)
                 }
