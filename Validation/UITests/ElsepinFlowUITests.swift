@@ -266,7 +266,7 @@ final class ElsepinFlowUITests: XCTestCase {
 
     private func confirmStop() {
         app.buttons["session.stop"].tap()
-        let confirmation = app.otherElements["session.stopConfirmation"]
+        let confirmation = app.alerts["session.stopConfirmation"]
         XCTAssertTrue(confirmation.waitForExistence(timeout: 5))
         confirmation.buttons["Stop spoofing"].tap()
         XCTAssertTrue(confirmation.waitForNonExistence(timeout: 5))
@@ -1551,7 +1551,7 @@ final class ElsepinFlowUITests: XCTestCase {
         let stop = app.buttons["session.stop"]
         XCTAssertEqual(stop.label, "Stop spoofing")
         stop.tap()
-        let confirmation = app.otherElements["session.stopConfirmation"]
+        let confirmation = app.alerts["session.stopConfirmation"]
         XCTAssertTrue(confirmation.waitForExistence(timeout: 5))
         confirmation.buttons["Cancel"].tap()
         XCTAssertTrue(confirmation.waitForNonExistence(timeout: 5))
@@ -3844,7 +3844,7 @@ final class ElsepinFlowUITests: XCTestCase {
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier == 'session.pause' AND label CONTAINS 'Pause'")).firstMatch.waitForExistence(timeout: 10))
         confirmStop()
         XCTAssertTrue(app.buttons["map.whereTo"].waitForExistence(timeout: 10))
-        XCTAssertFalse(app.otherElements["session.stopConfirmation"].exists)
+        XCTAssertFalse(app.alerts["session.stopConfirmation"].exists)
         capture("03-cleared-test-session")
     }
 
@@ -4238,7 +4238,7 @@ final class ElsepinFlowUITests: XCTestCase {
         XCTAssertTrue(active.waitForExistence(timeout: 10))
         let stop = app.buttons["session.stop"]
         stop.tap()
-        let confirmation = app.otherElements["session.stopConfirmation"]
+        let confirmation = app.alerts["session.stopConfirmation"]
         XCTAssertTrue(confirmation.waitForExistence(timeout: 5))
         XCTAssertTrue(confirmation.staticTexts["Elsepin will stop movement and ask your iPhone to clear the simulated location."].exists)
         capture("stop-confirmation-wifi")
@@ -4271,7 +4271,7 @@ final class ElsepinFlowUITests: XCTestCase {
         XCTAssertTrue(stop.isHittable)
         stop.tap()
 
-        let confirmation = app.otherElements["session.stopConfirmation"]
+        let confirmation = app.alerts["session.stopConfirmation"]
         XCTAssertTrue(confirmation.waitForExistence(timeout: 5))
         let warning = "Elsepin will ask your iPhone to clear the simulated location. You’re on cellular, so you may need Wi-Fi or a hotspot to start again."
         XCTAssertTrue(confirmation.staticTexts.matching(NSPredicate(format: "label == %@", warning)).firstMatch.exists)
@@ -4299,7 +4299,7 @@ final class ElsepinFlowUITests: XCTestCase {
         XCTAssertTrue(following.waitForExistence(timeout: 10))
         let stop = app.buttons["session.stop"]
         stop.tap()
-        let confirmation = app.otherElements["session.stopConfirmation"]
+        let confirmation = app.alerts["session.stopConfirmation"]
         XCTAssertTrue(confirmation.waitForExistence(timeout: 5))
 
         let request = CFNotificationName(rawValue: "com.n3mostudio.elsepin.validation.replace-route" as CFString)
@@ -5090,7 +5090,7 @@ final class ElsepinFlowUITests: XCTestCase {
         XCTAssertEqual(clear.label, "Stop spoofing")
         confirmStop()
         XCTAssertTrue(clear.waitForNonExistence(timeout: 10))
-        XCTAssertFalse(app.otherElements["session.stopConfirmation"].exists)
+        XCTAssertFalse(app.alerts["session.stopConfirmation"].exists)
     }
 
     func testPairFromBlockedRouteSurvivesHomeAndKeepsPreview() throws {

@@ -155,7 +155,7 @@ final class SessionMapEvidenceUITests: XCTestCase {
         let stop = app.buttons["session.stop"]
         ready(stop)
         stop.tap()
-        let panel = app.otherElements["session.stopConfirmation"]
+        let panel = app.alerts["session.stopConfirmation"]
         let confirm = panel.buttons["Stop spoofing"]
         ready(confirm)
         let cancel = panel.buttons["Cancel"]
