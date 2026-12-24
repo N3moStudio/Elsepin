@@ -1,5 +1,11 @@
 # Elsepin Change Ledger
 
+## Stop confirmation · 24 December 2026
+
+- The first native alert tinted both labels. `9373cd4` introduced a shared glass panel for the map and Connection Doctor. [Unsigned device compilation](https://github.com/N3moStudio/Elsepin/actions/runs/51491161660/job/159127095822) passed with 985 Swift and 173 script tests. The first simulator selectors looked for a generic container. iOS identified the modal as an alert. `2b27a07` fixed the selectors and [all eight checks passed](https://github.com/N3moStudio/Elsepin/actions/runs/51503749812).
+- `d1d6b82` puts the neutral **Stop spoofing** button on the left and the blue **Cancel** button on the right. Verified the [Wi-Fi](design/Stop-WiFi.png) and [cellular](design/Stop-cellular.png) screenshots on iOS 26.5. Both actions measured 140 × 48 pt at standard text size. The panel stacks controls at larger sizes. Those sizes and a physical phone remain unverified.
+- [Eight checks passed on the final layout](https://github.com/N3moStudio/Elsepin/actions/runs/51504027077/job/159169259480), including cancel, stop, replacing a route, held pins, Simple mode, interrupted sessions and pending or unconfirmed clears. The first replacement test timed out waiting for the initial route before tapping Stop and passed on retry. No IPA or release.
+
 ## Private iPhone build 144 · 24 December 2026
 
 - [Package run 51478457069](https://github.com/N3moStudio/Elsepin/actions/runs/51478457069) built 2.7.9 (144) at `619f417` from review `0009e80`. The app source matches `9224a10`. Xcode 26.6 passed 985 Swift tests and 173 script tests. The companion suite ran 21 with one platform skip and the cloud suite passed 107.
