@@ -6,7 +6,8 @@
 - Only the original daisy animation, scrolling code and audio were chosen. The earlier 15-second rendered substitute is confined to Validation/Support. Simulator runs exclude real media. The optional local resource is `Elsepin/Resources/StopDaisies.mp4`. Provide it before generating the Xcode project. No resource means no playback. Keep the private recording and music out of Git.
 - The local resource is the creator’s original 720 × 1280 H.264/HE-AAC file at 30 fps. Its 450 frames, code and audio were verified outside the simulator. A separate 1080p VP9 source is unsuitable as the default iOS asset. The user’s screen recording is not part of the app.
 - [First run](https://github.com/N3moStudio/Elsepin/actions/runs/51521916733) passed seven of ten checks. The clear was accepted but the film did not appear. The presenter now resolves the active, unlocked scene window after the clear succeeds and validation observes the same privacy lifecycle. [First replay check](https://github.com/N3moStudio/Elsepin/actions/runs/51527592124) passed on iOS 26.2 after one retry to establish the simulated hold. It verified a full first play, relaunch, Skip and dismissal. The held-pin test now asks for notification access before starting, using the existing Connection Doctor setup.
-- 987 portable Swift tests and 173 script tests passed locally. Device audio and packaging checks pending.
+- [Final six simulator checks](https://github.com/N3moStudio/Elsepin/actions/runs/51531000177) passed on the first attempt at `f7e9321`. Verified first viewing, Skip after relaunch, a moving route, a held pin, Wi-Fi cancellation and both failed-clear recovery paths with the synthetic movie. Two earlier simulator jobs expired in the hosted Mac queue before acquiring a runner.
+- 987 portable Swift tests and 173 script tests passed locally. The phone still needs a private build and device playback check.
 
 ## Stop confirmation · 24 December 2026
 
