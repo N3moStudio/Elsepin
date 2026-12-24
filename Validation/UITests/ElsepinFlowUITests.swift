@@ -941,9 +941,13 @@ final class ElsepinFlowUITests: XCTestCase {
     }
 
     func testRecalculateSavedRouteRetainsStopsAndSavesNewSpeed() throws {
+        // This end-to-end edit goes through three sheets, saves, then reopens
+        // the route. Give cold runners the suite's full per-test budget.
+        executionTimeAllowance = 900
         launchRoutes()
-        let countBefore = try XCTUnwrap(savedSnapshot()["count"] as? Int)
-        let before = try savedTrip()
+        let original = try savedSnapshot()
+        let countBefore = try XCTUnwrap(original["count"] as? Int)
+        let before = try XCTUnwrap(original["saved"] as? [String: Any])
         app.buttons["Open saved route"].tap()
         let cafeWait = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Wait at Test cafe,")).firstMatch
         routeControl(cafeWait).tap()
@@ -961,8 +965,9 @@ final class ElsepinFlowUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Movement to Test cafe"].waitForExistence(timeout: 5))
         saveRouteChanges()
         closeRoute()
-        let saved = try savedTrip()
-        XCTAssertEqual(try savedSnapshot()["count"] as? Int, countBefore,
+        let updated = try savedSnapshot()
+        let saved = try XCTUnwrap(updated["saved"] as? [String: Any])
+        XCTAssertEqual(updated["count"] as? Int, countBefore,
                        "Save changes must update the existing route instead of creating a duplicate")
         for key in ["id", "name", "originName", "destinationName"] {
             XCTAssertEqual(saved[key] as? String, before[key] as? String, key)
