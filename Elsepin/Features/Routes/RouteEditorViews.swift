@@ -410,13 +410,17 @@ struct RouteWaypointEditor: View {
         func makeUIView(context: Context) -> Canvas { Canvas(frame: .zero) }
         func updateUIView(_ canvas: Canvas, context: Context) { canvas.update(self) }
 
-        final class Canvas: UIView, MKMapViewDelegate {
+        final class Canvas: UIView, MKMapViewDelegate, UIGestureRecognizerDelegate {
+            private final class HandlePan: UIPanGestureRecognizer {
+                var fingerOffset = CGPoint.zero
+            }
+
             private let map = MKMapView()
             private let guide = CAShapeLayer()
             private lazy var tap = UITapGestureRecognizer(target: self, action: #selector(addStop(_:)))
             private var handles: [UUID: UILabel] = [:]
             private var content: WaypointMap?
-            private var drag: (id: UUID, origin: CGPoint)?
+            private var draggedID: UUID?
             private var didFit = false
 
             override init(frame: CGRect) {
@@ -468,7 +472,8 @@ struct RouteWaypointEditor: View {
                     label.accessibilityLabel = "Drag \(name)"
                     label.accessibilityIdentifier = "waypoint.\(name)"
                     label.isUserInteractionEnabled = true
-                    let pan = UIPanGestureRecognizer(target: self, action: #selector(moveHandle(_:)))
+                    let pan = HandlePan(target: self, action: #selector(moveHandle(_:)))
+                    pan.delegate = self
                     pan.maximumNumberOfTouches = 1
                     label.addGestureRecognizer(pan)
                     handles[handle.id] = label
@@ -509,7 +514,7 @@ struct RouteWaypointEditor: View {
                 let path = CGMutablePath()
                 for handle in content.handles {
                     guard let label = handles[handle.id] else { continue }
-                    if drag?.id != handle.id {
+                    if draggedID != handle.id {
                         let point = map.convert(handle.point.coordinate, toPointTo: self)
                         guard point.x.isFinite, point.y.isFinite else { continue }
                         label.center = point
@@ -530,24 +535,34 @@ struct RouteWaypointEditor: View {
                 content?.onAdd(coordinate)
             }
 
-            @objc private func moveHandle(_ pan: UIPanGestureRecognizer) {
-                guard let label = pan.view, let id = handles.first(where: { $0.value === label })?.key else { return }
-                if pan.state == .began, drag == nil {
+            func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+                guard let pan = gestureRecognizer as? HandlePan, let label = pan.view, draggedID == nil else { return false }
+                // UIKit can consume the first part of a drag before .began.
+                // Preserve the original grip even when the finger lands off center.
+                let finger = touch.location(in: self)
+                pan.fingerOffset = CGPoint(x: label.center.x - finger.x, y: label.center.y - finger.y)
+                return true
+            }
+
+            @objc private func moveHandle(_ recognizer: UIPanGestureRecognizer) {
+                guard let pan = recognizer as? HandlePan, let label = pan.view,
+                      let id = handles.first(where: { $0.value === label })?.key else { return }
+                if pan.state == .began, draggedID == nil {
                     didFit = true
-                    drag = (id, label.center)
+                    draggedID = id
                     bringSubviewToFront(label)
                     content?.onDrag(id)
                 }
-                guard let current = drag, current.id == id else { return }
-                let delta = pan.translation(in: self)
-                let point = CGPoint(x: min(bounds.maxX, max(bounds.minX, current.origin.x + delta.x)),
-                                    y: min(bounds.maxY, max(bounds.minY, current.origin.y + delta.y)))
+                guard draggedID == id else { return }
+                let finger = pan.location(in: self)
+                let point = CGPoint(x: min(bounds.maxX, max(bounds.minX, finger.x + pan.fingerOffset.x)),
+                                    y: min(bounds.maxY, max(bounds.minY, finger.y + pan.fingerOffset.y)))
                 if pan.state == .began || pan.state == .changed {
                     label.center = point
                     projectHandles()
                     return
                 }
-                drag = nil
+                draggedID = nil
                 content?.onDrag(nil)
                 if pan.state == .ended,
                    let coordinate = NativeRouteTouch(map: map, point: convert(point, to: map)).coordinate {

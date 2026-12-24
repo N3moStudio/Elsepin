@@ -764,6 +764,7 @@ struct RoutePlannerSheet: View {
             HStack(spacing: 4) {
                 Image(systemName: "speedometer").frame(width: 22).padding(.trailing, 8).accessibilityHidden(true)
                 Text("Smooth route movement")
+                    .fixedSize(horizontal: false, vertical: true)
                 Button { showSmoothInfo = true } label: {
                     Image(systemName: "info.circle").frame(width: 44, height: 44).contentShape(Rectangle())
                 }

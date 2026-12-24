@@ -298,6 +298,28 @@ final class ElsepinBackupUITests: XCTestCase {
         XCTAssertFalse(app.buttons["session.stop"].exists)
     }
 
+    /// The system picker can restore the app's folder instead of the root.
+    /// Require both its title and the local parent, and reopen that same folder.
+    private func openGPXStorage(useFolder: Bool? = nil) -> Bool {
+        let bar = app.navigationBars["FullDocumentManagerViewControllerNavigationBar"]
+        XCTAssertTrue(bar.waitForExistence(timeout: 45))
+        let folderTitle = bar.buttons.matching(NSPredicate(
+            format: "label == 'Elsepin' OR label BEGINSWITH 'Elsepin,'")).firstMatch
+        if useFolder != false, folderTitle.waitForExistence(timeout: 5),
+           localFilesBackButton(in: bar).exists {
+            return true
+        }
+        openLocalFilesStorage()
+        guard useFolder == true else { return false }
+        let folder = app.cells.matching(NSPredicate(
+            format: "label == 'Elsepin' OR label BEGINSWITH 'Elsepin,'")).firstMatch
+        XCTAssertTrue(folder.waitForExistence(timeout: 12))
+        folder.tap()
+        XCTAssertTrue(folderTitle.waitForExistence(timeout: 12))
+        XCTAssertTrue(localFilesBackButton(in: bar).exists)
+        return true
+    }
+
     func testGPXExportAndImportThroughNativeFiles() throws {
         let exportedName = "Harbor switchback"
         launchNativeGPX("home-solid-gpx-round-trip")
@@ -306,13 +328,14 @@ final class ElsepinBackupUITests: XCTestCase {
         XCTAssertTrue(visible(app.buttons["Save changes"]).isHittable)
         visible(app.buttons["Options"]).tap()
         visible(app.buttons["Export route"]).tap()
-        openLocalFilesStorage()
+        let savedInFolder = openGPXStorage()
         saveToLocalFiles()
         XCTAssertTrue(app.navigationBars["FullDocumentManagerViewControllerNavigationBar"].waitForNonExistence(timeout: 10))
 
         visible(app.buttons["Import GPX"]).tap()
         let review = app.navigationBars["Import GPX"]
-        selectFile(named: "Elsepin-Route.gpx", captureName: "native-gpx-files", until: review)
+        XCTAssertEqual(openGPXStorage(useFolder: savedInFolder), savedInFolder)
+        _ = selectVisibleFile(named: "Elsepin-Route.gpx", captureName: "native-gpx-files", until: review)
         XCTAssertTrue(app.staticTexts["3 points"].waitForExistence(timeout: 10))
         let path = app.descendants(matching: .any)["gpx.path"].firstMatch
         XCTAssertTrue((path.exists && (path.label.contains(exportedName) || (path.value as? String)?.contains(exportedName) == true))

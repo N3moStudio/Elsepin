@@ -1196,7 +1196,7 @@ final class ElsepinFlowUITests: XCTestCase {
     func testPreparedRouteTrayCollapsesWithoutSeparatingShortcuts() {
         launch("route-reconnect", narrow: false)
         openInterfaceScale()
-        let scale = revealLayoutElement(app.sliders["appearance.interfaceScale"], towardTop: true)
+        let scale = revealLayoutElement(app.sliders["appearance.interfaceScale"])
         scale.adjust(toNormalizedSliderPosition: 0)
         expectInterfaceScale("Ultra compact", towardTop: true)
         openLibrary()
