@@ -1,20 +1,24 @@
 # Current work
 
+## Private iPhone build 145 · 24 December 2026
+
+[Elsepin 2.7.9 (145)](https://github.com/N3moStudio/Elsepin/actions/runs/51546359229) includes the revised Stop confirmation and the 15-second daisy Reel in the local IPA. The movie was added and the app signed ad hoc locally after the encrypted build. A fresh checkout has no private media. Device signing and an iPhone playback check are still required. Use build 146 or higher for another package. The public release is still 131.
+
 ## Daisies after Stop · 24 December 2026
 
-The [review branch](https://github.com/N3moStudio/Elsepin/tree/review/drive-traffic-and-route-ui) adds a 15-second offline film after an accepted **Stop spoofing** from the map or Connection Doctor. A complete viewing unlocks Skip. Use the original daisy video. The earlier illustration is a simulator fixture only. A source build without the private film returns directly to the app. The local project has the creator’s clean H.264 Reel, including its original soundtrack. Redistribution rights are unverified. See the [change ledger](https://github.com/N3moStudio/Elsepin/blob/review/drive-traffic-and-route-ui/docs/CHANGE-LEDGER.md) for verification. The installed build 144 is unchanged.
+The [review branch](https://github.com/N3moStudio/Elsepin/tree/review/drive-traffic-and-route-ui) adds a 15-second offline film after an accepted **Stop spoofing** from the map or Connection Doctor. A complete viewing unlocks Skip. Use the original daisy video. The earlier illustration is a simulator fixture only. A source build without the private film returns directly to the app. The local project has the creator’s clean H.264 Reel, including its original soundtrack. Redistribution rights are unverified. See the [change ledger](https://github.com/N3moStudio/Elsepin/blob/review/drive-traffic-and-route-ui/docs/CHANGE-LEDGER.md) for verification.
 
 ## Stop confirmation · 24 December 2026
 
 On the [review branch](https://github.com/N3moStudio/Elsepin/tree/review/drive-traffic-and-route-ui) after private build 144, tap Stop on the map or in Connection Doctor. **Stop spoofing** is the neutral left action and **Cancel** is the blue right action. Cancel keeps the session running. The cellular warning allows for an existing pairing that may reconnect without Wi-Fi. The design guide links both simulator captures.
 
-[Eight simulator checks](https://github.com/N3moStudio/Elsepin/actions/runs/51504027077) passed on iOS 26.5 at `d1d6b82`. One retry was needed to load a test route before tapping Stop. Device testing and packaging remain outstanding. The existing IPA in Drive is unchanged.
+[Eight simulator checks](https://github.com/N3moStudio/Elsepin/actions/runs/51504027077) passed on iOS 26.5 at `d1d6b82`. One retry was needed to load a test route before tapping Stop. The panel is packaged in private build 145. Device testing remains outstanding.
 
 ## Private iPhone build 144 · 24 December 2026
 
 [Elsepin 2.7.9 (144)](https://github.com/N3moStudio/Elsepin/actions/runs/51478457069) was verified and delivered privately. The package commit is `619f417` on `pickup/iphone-144`. It uses the app source tested at `9224a10`, Xcode 26.6 and the iOS 26.5 SDK. The app, widgets and Live Activities, and Share extension require device signing. Keep the external VPN setup. The experimental VPN extension is excluded.
 
-The public release remains build 131. Use a build number above 144 for any new package. The walking fallback is acceptable if clearly labeled. Genuine bike directions and sustained speed on an iPhone remain unverified.
+The public release remains build 131. The walking fallback is acceptable if clearly labeled. Genuine bike directions and sustained speed on an iPhone remain unverified.
 
 ## Playback and cycling · 24 December 2026
 
