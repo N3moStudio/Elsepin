@@ -1,28 +1,16 @@
 import AVFoundation
 import Combine
-import SwiftUI
+import UIKit
 import UIKit
 
-/// Capture the actual presenting window before Stop removes the journey card.
-/// No new key window, navigation pop or competing sheet in Connection Doctor.
-struct StopFilmOrigin: UIViewRepresentable {
-    private final class Source { weak var view: UIView? }
-    private let source = Source()
-
-    func makeUIView(context: Context) -> UIView {
-        let view = UIView()
-        view.isUserInteractionEnabled = false
-        source.view = view
-        return view
-    }
-
-    func updateUIView(_ uiView: UIView, context: Context) { source.view = uiView }
-
-    func afterClear(session: SpoofSession, privacy: AppPrivacyController) -> () -> Void {
+/// Resolve the unlocked content window after the clear. The confirming
+/// card and its presentation can already be gone by then.
+@MainActor
+enum StopFilm {
+    static func afterClear(session: SpoofSession, privacy: AppPrivacyController) -> () -> Void {
         let workspace = AppDataWorkspace.shared.context
-        return { [weak window = source.view?.window, weak session, weak privacy] in
-            guard let window, let session, let privacy, privacy.canOpenContent,
-                  window.windowScene?.activationState == .foregroundActive,
+        return { [weak session, weak privacy] in
+            guard let session, let privacy, let window = privacy.activeContentWindow,
                   !session.hasSession, !session.clearUnconfirmed,
                   workspace.generation == AppDataWorkspace.shared.context.generation,
                   let url = Bundle.main.url(forResource: "StopDaisies", withExtension: "mp4")
@@ -60,7 +48,6 @@ private final class StopFilmView: UIView {
         description.isAccessibilityElement = true
         description.accessibilityLabel = "White daisies bloom above scrolling code. Music plays for 15 seconds."
         description.accessibilityIdentifier = "session.daisies"
-        description.isUserInteractionEnabled = false
         addSubview(description)
         if playback.canSkip { addSkip() }
     }

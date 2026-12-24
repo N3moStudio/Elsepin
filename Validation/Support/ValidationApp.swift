@@ -512,6 +512,7 @@ enum ValidationFixture {
 }
 
 private struct ValidationHost: View {
+    @Environment(\.scenePhase) private var scenePhase
     @StateObject private var directions = PreviewDirections()
     @StateObject private var session = SpoofSession()
     @StateObject private var pairing = PairingStore()
@@ -806,6 +807,8 @@ private struct ValidationHost: View {
             .environmentObject(session).environmentObject(session.recovery)
             .environmentObject(session.reliability).environmentObject(pairing)
             .environmentObject(preferences).environmentObject(privacy)
+            .background(PrivacyWindowAnchor(controller: privacy).frame(width: 0, height: 0))
+            .onChange(of: scenePhase, initial: true) { _, phase in privacy.sceneChanged(phase) }
             .environmentObject(updates).environmentObject(reset)
             .environmentObject(library)
             .environment(\.elsepinVisualStyle, preferences.visualStyle)

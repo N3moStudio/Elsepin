@@ -18,6 +18,13 @@ final class AppPrivacyController: NSObject, ObservableObject {
 
     private enum AuthenticationPurpose: Sendable { case unlock, enable, disable }
     var canOpenContent: Bool { access.canOpenContent }
+
+    /// Present only in the app's own unlocked window, underneath the privacy cover.
+    var activeContentWindow: UIWindow? {
+        guard canOpenContent, contentWindow?.windowScene?.activationState == .foregroundActive else { return nil }
+        return contentWindow
+    }
+
     var isAuthenticating: Bool { access.attemptID != nil || resetAuthorization != nil }
 
     init(preferences: SessionPreferences? = nil) {

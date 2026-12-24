@@ -1043,7 +1043,9 @@ final class SpoofSession: ObservableObject {
 #endif
                 }
                 AppDataWorkspace.defaults.removeObject(forKey: LastAcceptedLocation.key)
-                if acknowledged, !clearUnconfirmed, appActive { onCleared?() }
+                // The presenting scene owns foreground eligibility. appActive tracks
+                // engine lifecycle callbacks and can predate the first active scene.
+                if acknowledged, !clearUnconfirmed { onCleared?() }
             } else if automaticStop { reportUnconfirmedAutoStop() }
             DeveloperLogStore.shared.record("clear_result", ["confirmed": String(clearWasAccepted)])
         }
