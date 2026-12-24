@@ -125,7 +125,11 @@ struct MovementSpeedControl: View {
         if let mph = session.activeRoute?.appliedRoadLimits?.stretchMPH(at: metres) {
             return "This stretch uses \(preferences.speedUnit.formatted(mph: mph)). Turn off mapped limits to use your target here."
         }
-        guard let mapped, let limit else { return "No limit here. Using your target." }
+        guard let mapped, let limit else {
+            return session.activeRoute?.roadLimits == nil
+                ? "Using your target. For future drives, open Road speed limits below the stops before starting."
+                : "No limit here. Using your target."
+        }
         return DriveSpeedSummary.capsTarget(session.speedMPH(for: .drive), limit: limit)
             ? "Limited to \(mapped) here." : "Road limit here · \(mapped)"
 

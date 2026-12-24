@@ -28,6 +28,16 @@ final class RouteInteractionTests: XCTestCase {
         XCTAssertEqual(example.directions, .drive)
     }
 
+    func testRoadLimitsFollowLegEditsInBothDirections() {
+        let walk = RouteTravelSection(id: UUID(), startMetres: 0, endMetres: 80, mode: .walk, speedMPH: 3)
+        let drive = RouteTravelSection(id: UUID(), startMetres: 80, endMetres: 200, mode: .drive, speedMPH: 50)
+        XCTAssertTrue(RouteTravelSection.hasDrivingLeg([], fallback: .drive))
+        XCTAssertFalse(RouteTravelSection.hasDrivingLeg([], fallback: .eBike))
+        XCTAssertTrue(RouteTravelSection.hasDrivingLeg([drive], fallback: .eBike))
+        XCTAssertTrue(RouteTravelSection.hasDrivingLeg([walk, drive], fallback: .walk))
+        XCTAssertFalse(RouteTravelSection.hasDrivingLeg([walk], fallback: .drive))
+    }
+
     func testTrackRejectsInvalidAndStationaryPaths() {
         XCTAssertNil(RouteTrack([]))
         XCTAssertNil(RouteTrack([a, a]))

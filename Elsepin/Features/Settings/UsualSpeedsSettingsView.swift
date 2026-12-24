@@ -14,17 +14,17 @@ struct UsualSpeedsSettingsView: View {
                     Text("Walking").tag(Optional(RouteNetwork.walking))
                     Text("Cycling").tag(Optional(RouteNetwork.cycling))
                     Text("Driving").tag(Optional(RouteNetwork.driving))
-                }.accessibilityIdentifier("speeds.path")
+                }.pickerStyle(.menu).accessibilityIdentifier("speeds.path")
                 Picker("Default movement speed", selection: $preferences.newRouteDefaults.movement) {
                     Text("Match path").tag(nil as TravelMode?)
                     ForEach(TravelMode.allCases) { mode in
                         Text(mode.title).tag(Optional(mode))
                     }
-                }.accessibilityIdentifier("speeds.movement")
+                }.pickerStyle(.menu).accessibilityIdentifier("speeds.movement")
             } footer: {
                 let resolved = preferences.newRouteDefaults.resolve(last: session.travelMode)
                 let speed = preferences.speedUnit.formatted(mph: session.usualSpeedMPH(for: resolved.movement))
-                Text("New routes request \(resolved.directions.routeNetwork.title.lowercased()) and use \(resolved.movement.title) speed (\(speed)). Saved routes keep their settings.")
+                Text("New routes · \(resolved.directions.routeNetwork.title) at \(resolved.movement.title) speed (\(speed)). Saved routes keep their settings.")
             }.elsepinSettingsRows()
             Section {
                 Picker("Speed units", selection: $preferences.speedUnit) {

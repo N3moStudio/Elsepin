@@ -505,6 +505,53 @@ final class ElsepinFlowUITests: XCTestCase {
         XCTAssertEqual(after["directionsRequests"] as? Int, before + 2)
     }
 
+    func testDrivingDirectionsWithEBikeDefault() {
+        launchRoutes()
+        app.buttons["Route defaults"].tap()
+        XCTAssertTrue(app.navigationBars["Route defaults"].waitForExistence(timeout: 5))
+        app.buttons["speeds.path"].tap()
+        app.buttons["Driving"].tap()
+        app.buttons["speeds.movement"].tap()
+        app.buttons["E-bike"].tap()
+        app.navigationBars["Route defaults"].buttons["Done"].tap()
+        app.buttons["New planned route"].tap()
+        let leg = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Movement to ")).firstMatch
+        XCTAssertTrue(leg.waitForExistence(timeout: 8))
+        let value = leg.value as? String ?? ""
+        XCTAssertTrue(value.contains("E-bike") && value.contains("Driving route"), value)
+        XCTAssertFalse(app.buttons["route.roadLimits"].exists)
+        XCTAssertFalse(app.buttons["session.stop"].exists)
+    }
+
+    func testRoadLimitsAppearAfterSwitchingABikeLegToDrive() {
+        launchRoutes()
+        app.buttons["Open saved route"].tap()
+        let leg = app.buttons["Movement to Test cafe"]
+        routeControl(leg).tap()
+        app.buttons["E-bike"].tap()
+        routeControl(app.buttons["Keep path"]).tap()
+        app.navigationBars["Leg movement"].buttons["Done"].tap()
+        XCTAssertTrue(app.navigationBars["Plan a route"].waitForExistence(timeout: 5))
+        XCTAssertTrue((routeControl(leg).value as? String)?.contains("E-bike") == true)
+        leg.tap()
+        app.buttons["Drive"].tap()
+        XCTAssertTrue(routeControl(app.buttons["New directions"]).isSelected)
+        app.navigationBars["Leg movement"].buttons["Done"].tap()
+        XCTAssertTrue(app.navigationBars["Plan a route"].waitForExistence(timeout: 5))
+        let road = routeControl(app.buttons["route.roadLimits"])
+        XCTAssertTrue(road.label.contains("Road speed limits"))
+        road.tap()
+        let page = app.navigationBars["Road limits"]
+        XCTAssertTrue(page.waitForExistence(timeout: 5))
+        let target = app.staticTexts["movement.targetSpeed"]
+        XCTAssertEqual(target.label, "85.0 mph")
+        app.buttons["Increase speed"].tap()
+        XCTAssertEqual(target.label, "86.0 mph")
+        page.buttons.firstMatch.tap()
+        XCTAssertTrue((routeControl(leg).value as? String)?.contains("86.0 mph") == true)
+        XCTAssertFalse(app.buttons["session.stop"].exists)
+    }
+
     func testNextRouteAndSmoothingExplainTheirActions() {
         launchRoutes()
         app.buttons["Open saved route"].tap()

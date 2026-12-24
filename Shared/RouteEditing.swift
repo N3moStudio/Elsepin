@@ -40,6 +40,11 @@ struct RouteTravelSection: Identifiable, Codable, Equatable {
     var speedMPH: Double
     var metresPerSecond: Double { SpeedConversion.metresPerSecond(mph: mode.clampedSpeedMPH(speedMPH)) }
 
+    /// Explicit legs supersede the mode that was active when planning began.
+    static func hasDrivingLeg(_ sections: [Self], fallback: TravelMode) -> Bool {
+        sections.isEmpty ? fallback == .drive : sections.contains { $0.mode == .drive }
+    }
+
     static func valid(_ sections: [Self], length: Double) -> Bool {
         guard !sections.isEmpty, sections.count <= 21, length.isFinite, length > 0,
               Set(sections.map(\.id)).count == sections.count else { return false }

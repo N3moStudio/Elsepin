@@ -589,10 +589,9 @@ struct ValidationRouteHarness: View {
         } else {
             // Same initial draft inputs as the map's new-route action, with
             // deterministic places/directions instead of a remote service.
-            driver.planner.initializeDraftIfNeeded(mode: session.travelMode,
-                speedMPH: session.usualSpeedMPH(for: session.travelMode), smoothMovement: false)
+            driver.planner.initializeNewRouteIfNeeded(session: session, smooth: false)
             driver.planner.plan(to: ValidationFixture.route.destination,
-                defaultOrigin: ValidationFixture.route.origin, mode: session.travelMode)
+                defaultOrigin: ValidationFixture.route.origin, mode: driver.planner.draftMode)
         }
         driver.planner.savesToLibraryOnCompletion = true
         showPlanner = true

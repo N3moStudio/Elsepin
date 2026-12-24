@@ -232,8 +232,39 @@ final class RoutePlanner: ObservableObject {
 
     var selectedRoute: PlannedRoute? { alternatives.first { $0.id == selectedID } }
 
+    var hasDrivingLeg: Bool {
+        guard let route = selectedRoute else { return false }
+        return RouteTravelSection.hasDrivingLeg(route.travelSections, fallback: draftMode)
+    }
+
+    /// Road limits edits the actual driving target. Updating the original
+    /// draft speed alone is ineffective after an explicit leg edit.
+    func setDriveTarget(_ mph: Double, routeID: UUID) {
+        guard !isLoading, mph.isFinite, hasDrivingLeg, let route = selectedRoute,
+              route.id == routeID else { return }
+        if route.manualDriveMPH != nil {
+            setManualDriveMPH(mph, routeID: routeID)
+            return
+        }
+        let target = TravelMode.drive.clampedSpeedMPH(mph)
+        let drives = route.travelSections.filter { $0.mode == .drive }
+        guard Set(drives.map(\.speedMPH)).count <= 1 else { return }
+        if draftMode == .drive { draftSpeedMPH = target }
+        guard !drives.isEmpty else { return }
+        for id in Array(sectionChoices.keys) where sectionChoices[id]?.mode == .drive {
+            sectionChoices[id]?.speedMPH = target
+        }
+        for index in alternatives.indices {
+            var sections = alternatives[index].travelSections
+            for slot in sections.indices where sections[slot].mode == .drive {
+                sections[slot].speedMPH = target
+            }
+            alternatives[index].travelSections = sections
+        }
+    }
+
     func setRoadLimits(_ profile: RoadSpeedProfile?, routeID: UUID, check: PlannedRoute.MapCheck = .matched) {
-        guard !isLoading, selectedID == routeID, draftMode == .drive,
+        guard !isLoading, selectedID == routeID, hasDrivingLeg,
               let index = alternatives.firstIndex(where: { $0.id == routeID }) else { return }
         alternatives[index].mapCheck = check
         alternatives[index].roadLimits = profile
@@ -243,7 +274,7 @@ final class RoutePlanner: ObservableObject {
     }
 
     func setStretchMPH(_ mph: Double?, for stretch: RoadSpeedProfile.Span, routeID: UUID, profileID: UUID) {
-        guard !isLoading, selectedID == routeID, draftMode == .drive,
+        guard !isLoading, selectedID == routeID, hasDrivingLeg,
               let index = alternatives.firstIndex(where: { $0.id == routeID }),
               let profile = alternatives[index].appliedRoadLimits, profile.id == profileID,
               let updated = profile.settingStretchMPH(mph, for: stretch, length: alternatives[index].track.length),
@@ -269,7 +300,7 @@ final class RoutePlanner: ObservableObject {
     }
 
     func setManualDriveMPH(_ mph: Double?, routeID: UUID) {
-        guard !isLoading, selectedID == routeID, draftMode == .drive,
+        guard !isLoading, selectedID == routeID, hasDrivingLeg,
               let index = alternatives.firstIndex(where: { $0.id == routeID }),
               alternatives[index].roadLimits?.zones.isEmpty == false else { return }
         alternatives[index].manualDriveMPH = mph

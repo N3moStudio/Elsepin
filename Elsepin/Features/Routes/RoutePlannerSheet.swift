@@ -514,6 +514,9 @@ struct RoutePlannerSheet: View {
                     Image(systemName: "ellipsis").frame(width: 44, height: 44).contentShape(Rectangle())
                 }.buttonStyle(.plain).accessibilityLabel("Stop and route options")
             }
+            if !hasJourney, let route, planner.hasDrivingLeg {
+                roadSpeedLink(route)
+            }
         } header: {
             HStack {
                 Text("Stops")
@@ -749,7 +752,7 @@ struct RoutePlannerSheet: View {
                             .loggedAlert("Smooth route movement", isPresented: $showSmoothInfo) {
                                 Button("OK", role: .cancel) {}
                             } message: {
-                                Text("Slow down before turns and stops, then build speed gradually. This changes travel time without changing the path.")
+                                Text("Slow down before turns and stops, then build speed gradually. To follow speed limits, open Road speed limits below your stops on a drive.")
                             }
                             Spacer(minLength: 0)
                             Toggle("Smooth route movement", isOn: $planner.draftSmoothMovement)
@@ -1091,7 +1094,7 @@ struct RoutePlannerSheet: View {
     }
 
     private var driveMapID: UUID? {
-        guard !hasJourney, !nextRouteMode, displayMode == .drive, !planner.isLoading else { return nil }
+        guard !hasJourney, planner.hasDrivingLeg, !planner.isLoading else { return nil }
         return route?.id
     }
 
@@ -1119,6 +1122,30 @@ struct RoutePlannerSheet: View {
         } catch {
             if stillCurrent() { planner.setRoadLimits(nil, routeID: draft.id, check: .retry) }
         }
+    }
+
+    private func roadSpeedLink(_ route: PlannedRoute) -> some View {
+        NavigationLink {
+            RoadLimitsView(routeID: route.id)
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "road.lanes").frame(width: 28).foregroundStyle(ElsepinTheme.accent)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Road speed limits").font(.body.weight(.medium))
+                    if route.roadLimits == nil {
+                        Text(checkingMapID == route.id ? "Checking saved maps…" : "Download speed maps for this route")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    } else {
+                        Text(roadLimitSummary(route) + " · View speeds by distance")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .disabled(planner.isLoading || checkingMapID == route.id)
+        .accessibilityIdentifier("route.roadLimits")
     }
 
     private func roadLimitSummary(_ route: PlannedRoute) -> String {
@@ -1163,17 +1190,8 @@ struct RoutePlannerSheet: View {
                         .font(.footnote).foregroundStyle(.secondary)
                 }
             }
-            if displayMode == .drive, !nextRouteMode {
-                if !hasJourney {
-                    NavigationLink {
-                        RoadLimitsView(routeID: route.id)
-                    } label: {
-                        LabeledContent("Road limits", value: roadLimitSummary(route))
-                    }.disabled(planner.isLoading || checkingMapID == route.id)
-                        .accessibilityIdentifier("route.roadLimits")
-                } else {
-                    LabeledContent("Road limits", value: roadLimitSummary(route))
-                }
+            if hasJourney, RouteTravelSection.hasDrivingLeg(route.travelSections, fallback: displayMode) {
+                LabeledContent("Road speed limits", value: roadLimitSummary(route))
             }
             Button {
                 tripName = library.trips.first(where: { $0.id == (hasJourney ? session.activeSavedTripID : planner.editingTripID) })?.name ?? NameLimit.route.suggestion(route.name)

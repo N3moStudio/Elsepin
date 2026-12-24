@@ -35,6 +35,9 @@ struct RoadLimitsView: View {
             if let route = planner.selectedRoute, route.id == routeID, library.isCurrentWorkspace {
                 let length = route.track.length
                 let profile = route.roadLimits
+                let speeds = route.travelSections.filter { $0.mode == .drive }.map(\.speedMPH)
+                let driveTarget = speeds.first ?? planner.draftSpeedMPH
+                let varies = Set(speeds).count > 1
                 Section {
                     VStack(alignment: .leading, spacing: 9) {
                         if let profile, !profile.zones.isEmpty {
@@ -57,32 +60,29 @@ struct RoadLimitsView: View {
                         } else {
                             Label(statusTitle(route), systemImage: "road.lanes").font(.headline)
                                 .accessibilityIdentifier("roadLimits.noData")
-                            Text("Your target speed applies wherever a limit is missing.")
+                            Text("Download a map below to follow lower limits on driving legs. Where a limit is missing, the leg’s speed applies.")
                                 .font(.subheadline).foregroundStyle(.secondary)
                         }
                     }.padding(.vertical, 5)
                     VStack(alignment: .leading, spacing: 4) {
-                        TargetSpeedControl(mph: Binding(
-                            get: { route.manualDriveMPH ?? planner.draftSpeedMPH },
-                            set: { target in
-                                if route.manualDriveMPH != nil {
-                                    planner.setManualDriveMPH(target, routeID: routeID)
-                                } else { planner.draftSpeedMPH = target }
-                            }), mode: .drive)
+                        if !varies || route.manualDriveMPH != nil {
+                            TargetSpeedControl(mph: Binding(
+                                get: { route.manualDriveMPH ?? driveTarget },
+                                set: { planner.setDriveTarget($0, routeID: routeID) }), mode: .drive)
+                        }
                         if profile?.zones.isEmpty == false {
                             Divider()
                             DriveSpeedPicker(followsLimits: Binding(
                                 get: { planner.selectedRoute?.manualDriveMPH == nil },
                                 set: { follow in
-                                    planner.setManualDriveMPH(follow ? nil : planner.draftSpeedMPH, routeID: routeID)
+                                    planner.setManualDriveMPH(follow ? nil : driveTarget, routeID: routeID)
                                 }))
                         }
                         if route.manualDriveMPH != nil {
                             Text("Your target replaces mapped limits and stretch speeds on all driving sections.")
                                 .font(.footnote).foregroundStyle(.secondary)
-                        } else if !route.travelSections.isEmpty {
-                            Text(stretches.isEmpty ? "Sections with custom speeds keep them." :
-                                "Section speeds apply unless you set a stretch speed. Lower mapped limits still apply.")
+                        } else if varies {
+                            Text("Driving legs have different speeds. Use Edit speed between stops to change each one.")
                                 .font(.footnote).foregroundStyle(.secondary)
                         } else if profile != nil {
                             Text("Lower mapped limits apply.").font(.footnote).foregroundStyle(.secondary)
@@ -94,7 +94,7 @@ struct RoadLimitsView: View {
 
                 if let profile = route.appliedRoadLimits, !stretches.isEmpty {
                     MissingStretches(route: route, profile: profile, stretches: stretches,
-                                    target: planner.draftSpeedMPH, unit: preferences.speedUnit)
+                                    target: driveTarget, unit: preferences.speedUnit)
                         .disabled(request != nil)
                 }
 
@@ -168,7 +168,7 @@ struct RoadLimitsView: View {
                     NavigationLink("Limits by distance") {
                         List {
                             RoadLimitDistances(profile: profile, length: route.track.length,
-                                target: route.manualDriveMPH ?? planner.draftSpeedMPH,
+                                target: route.manualDriveMPH ?? route.travelSections.first(where: { $0.mode == .drive })?.speedMPH ?? planner.draftSpeedMPH,
                                 unit: preferences.speedUnit, manual: route.manualDriveMPH != nil)
                         }.elsepinSettingsScreen().navigationTitle("Limits by distance")
                     }
@@ -182,7 +182,7 @@ struct RoadLimitsView: View {
                         Button {
                             request = Request(.download)
                         } label: {
-                            Label("Download · \(bytes)", systemImage: "arrow.down.circle")
+                            Label("Download speed maps · \(bytes)", systemImage: "arrow.down.circle")
                                 .frame(maxWidth: .infinity)
                         }
                         .buttonStyle(ElsepinActionStyle(kind: cachedCount == 0 || route.roadLimits != nil ? .primary : .secondary))
