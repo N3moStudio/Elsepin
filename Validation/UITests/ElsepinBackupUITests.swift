@@ -133,7 +133,7 @@ final class ElsepinBackupUITests: XCTestCase {
 
         // Opening Browse may restore the last folder. Check its title and parent
         // after every transition. A slow system tap must not consume the wait
-        // for the next screen. Browse and Back are each used at most once.
+        // for the next screen. Never navigate above the local provider root.
         var deadline = ProcessInfo.processInfo.systemUptime + locationTimeout
         while ProcessInfo.processInfo.systemUptime < deadline {
             if title.exists { break }
@@ -153,6 +153,16 @@ final class ElsepinBackupUITests: XCTestCase {
                 filesNavigationPhase(.localBackRequested, surface: surface, started: started)
                 localBack.tap()
                 filesNavigationPhase(.localBackReturned, surface: surface, started: started)
+                // Files can consume the first Back while closing the export
+                // name editor. Retry once only if the same local child is
+                // still visible after the transition. Re-query the named
+                // parent so a delayed change cannot take us above the root.
+                if !acceptAppFolder, surface == .picker, !title.waitForExistence(timeout: 5),
+                   folderTitle.exists, localBack.exists, localBack.isHittable, !title.exists {
+                    filesNavigationPhase(.localBackRequested, surface: surface, started: started)
+                    localBack.tap()
+                    filesNavigationPhase(.localBackReturned, surface: surface, started: started)
+                }
             } else if let location = localFilesLocation(in: application, navigation: navigation), location.isHittable {
                 filesNavigationPhase(.destinationReady, surface: surface, started: started)
                 filesNavigationPhase(.locationRequested, surface: surface, started: started)

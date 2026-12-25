@@ -343,6 +343,9 @@ final class DriveModeUITests: XCTestCase {
     }
 
     func testManualSpeedAndReturnToLimits() {
+        // The complete planner and live trip took 668s on an Intel runner.
+        // Leave the per-tap timeouts unchanged and allow time for teardown.
+        executionTimeAllowance = 900
         openDrive()
         defer { app.terminate() }
         applySavedRoadMap()
