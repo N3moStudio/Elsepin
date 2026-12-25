@@ -332,8 +332,10 @@ final class DriveModeUITests: XCTestCase {
     private func changeMappedLimits(_ row: XCUIElement, to enabled: Bool) {
         XCTAssertTrue(row.isHittable && row.isEnabled)
         let expected = enabled ? "1" : "0"
-        XCTAssertNotEqual(row.value as? String, expected)
-        row.tap()
+        XCTAssertEqual(row.value as? String, enabled ? "0" : "1")
+        // Exercise both ends of the row. Restore during travel by touching
+        // the actual switch area once, never by tapping again on failure.
+        row.coordinate(withNormalizedOffset: CGVector(dx: enabled ? 0.91 : 0.25, dy: 0.5)).tap()
         let value = routeControlReadback(timeout: 6, read: { row.value as? String ?? "missing" },
                                         until: { $0 == expected })
         if value != expected { capture("speed-mode-switch-missed") }

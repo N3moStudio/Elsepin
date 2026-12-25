@@ -1,5 +1,4 @@
 import SwiftUI
-import UIKit
 
 struct RouteModeMenu: View {
     @EnvironmentObject private var session: SpoofSession
@@ -75,67 +74,36 @@ struct TargetSpeedControl: View {
     }
 }
 
-/// A moving trip publishes location updates while the user is touching the
-/// switch. Leave the gesture with UIKit and only sync actual model changes.
-private struct MappedLimitSwitch: UIViewRepresentable {
-    @Binding var followsLimits: Bool
-    @Environment(\.isEnabled) private var enabled
-
-    init(followsLimits: Binding<Bool>) { _followsLimits = followsLimits }
-    func makeCoordinator() -> Coordinator { Coordinator($followsLimits) }
-
-    func makeUIView(context: Context) -> UISwitch {
-        let control = UISwitch()
-        control.onTintColor = UIColor(ElsepinTheme.accent)
-        control.accessibilityIdentifier = "movement.driveSpeedMode"
-        control.accessibilityLabel = "Follow mapped limits"
-        control.accessibilityHint = "Turn off to use one driving speed. Turn on to restore saved limits and speeds."
-        control.addTarget(context.coordinator, action: #selector(Coordinator.changed(_:)), for: .valueChanged)
-        return control
-    }
-
-    func updateUIView(_ control: UISwitch, context: Context) {
-        context.coordinator.selection = $followsLimits
-        if control.isEnabled != enabled { control.isEnabled = enabled }
-        // UISwitch can move its thumb before sending valueChanged. A map
-        // refresh with the same model value must not undo that animation.
-        let follow = followsLimits
-        guard !control.isTracking, context.coordinator.lastModelValue != follow else { return }
-        context.coordinator.lastModelValue = follow
-        if control.isOn != follow { control.setOn(follow, animated: false) }
-    }
-
-    @MainActor final class Coordinator: NSObject {
-        var selection: Binding<Bool>
-        var lastModelValue: Bool?
-        init(_ selection: Binding<Bool>) { self.selection = selection }
-
-        @objc func changed(_ control: UISwitch) {
-            selection.wrappedValue = control.isOn
-            // A trip may have ended between touch-down and valueChanged.
-            let accepted = selection.wrappedValue
-            lastModelValue = accepted
-            if accepted != control.isOn { control.setOn(accepted, animated: false) }
-        }
-    }
-}
-
 struct DriveSpeedPicker: View {
     @Binding var followsLimits: Bool
     var detail: String
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            HStack(spacing: 0) {
-                Button { followsLimits.toggle() } label: {
+            // Route progress refreshes this form during a touch. Give the whole
+            // row one action and render the thumb from the accepted route value.
+            Button {
+                followsLimits.toggle()
+            } label: {
+                HStack {
                     Text("Follow mapped limits")
                         .font(.subheadline.weight(.medium))
-                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                        .contentShape(Rectangle())
+                    Spacer(minLength: 8)
+                    Toggle("", isOn: .constant(followsLimits))
+                        .labelsHidden()
+                        .toggleStyle(.switch)
+                        .tint(ElsepinTheme.accent)
+                        .allowsHitTesting(false)
                 }
-                .buttonStyle(.plain)
-                .accessibilityHidden(true) // The switch speaks both the label and state.
-                MappedLimitSwitch(followsLimits: $followsLimits).fixedSize()
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityRepresentation {
+                Toggle("Follow mapped limits", isOn: $followsLimits)
+                    .toggleStyle(.switch)
+                    .accessibilityIdentifier("movement.driveSpeedMode")
+                    .accessibilityHint("Turn off to use one driving speed. Turn on to restore saved limits and speeds.")
             }
             Text(detail)
                 .font(.footnote).foregroundStyle(.secondary)
