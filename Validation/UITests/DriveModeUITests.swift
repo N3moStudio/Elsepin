@@ -336,6 +336,7 @@ final class DriveModeUITests: XCTestCase {
         row.tap()
         let value = routeControlReadback(timeout: 6, read: { row.value as? String ?? "missing" },
                                         until: { $0 == expected })
+        if value != expected { capture("speed-mode-switch-missed") }
         XCTAssertEqual(value, expected, "Follow mapped limits should switch after one tap")
     }
 

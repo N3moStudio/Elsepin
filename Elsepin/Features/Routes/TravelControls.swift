@@ -97,19 +97,24 @@ private struct MappedLimitSwitch: UIViewRepresentable {
     func updateUIView(_ control: UISwitch, context: Context) {
         context.coordinator.selection = $followsLimits
         if control.isEnabled != enabled { control.isEnabled = enabled }
-        if !control.isTracking && control.isOn != followsLimits {
-            control.setOn(followsLimits, animated: false)
-        }
+        // UISwitch can move its thumb before sending valueChanged. A map
+        // refresh with the same model value must not undo that animation.
+        let follow = followsLimits
+        guard !control.isTracking, context.coordinator.lastModelValue != follow else { return }
+        context.coordinator.lastModelValue = follow
+        if control.isOn != follow { control.setOn(follow, animated: false) }
     }
 
     @MainActor final class Coordinator: NSObject {
         var selection: Binding<Bool>
+        var lastModelValue: Bool?
         init(_ selection: Binding<Bool>) { self.selection = selection }
 
         @objc func changed(_ control: UISwitch) {
             selection.wrappedValue = control.isOn
             // A trip may have ended between touch-down and valueChanged.
             let accepted = selection.wrappedValue
+            lastModelValue = accepted
             if accepted != control.isOn { control.setOn(accepted, animated: false) }
         }
     }

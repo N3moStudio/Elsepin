@@ -41,7 +41,9 @@ def main():
     device = os.environ['VALIDATION_SIMULATOR']
     evidence = Path('.build/simulator-evidence')
     started_at_ns = time.time_ns()
-    deadline = time.monotonic() + 1800
+    # The UI step can last 60 minutes, or 115 for a focused list. Its EXIT
+    # trap stops this observer as soon as the test process finishes.
+    deadline = time.monotonic() + 120 * 60
     last_error = None
     observed = None
     group = None

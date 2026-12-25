@@ -458,7 +458,16 @@ final class ElsepinBackupUITests: XCTestCase {
         launchNativeGPX("home-solid-gpx-malformed")
         exportValidationFixture(named: "QA-GPX-malformed.gpx")
         exportValidationFixture(named: "QA-GPX-small.gpx")
-        openGPXLibraryRoute(named: "Test botanical garden walking route")
+        // A generated trip title can be shorter than the destination name.
+        // Compare the actual saved title before and after a failed import.
+        let originalTitle = "Test botanical garden walking route"
+        openGPXLibraryRoute(named: originalTitle)
+        let save = app.alerts["Save trip"]
+        visible(app.buttons["Save changes"]).tap()
+        XCTAssertTrue(save.waitForExistence(timeout: 10))
+        XCTAssertEqual(save.textFields.firstMatch.value as? String, originalTitle)
+        save.buttons["Cancel"].tap()
+        XCTAssertTrue(save.waitForNonExistence(timeout: 10))
         openGPXImportPicker()
         let error = app.staticTexts["gpx.error"]
         _ = selectVisibleFile(named: "QA-GPX-malformed.gpx", captureName: "native-gpx-malformed-files", until: error)
@@ -481,10 +490,8 @@ final class ElsepinBackupUITests: XCTestCase {
         picker.buttons["Cancel"].tap()
         XCTAssertTrue(picker.waitForNonExistence(timeout: 10))
         visible(app.buttons["Save changes"]).tap()
-        let save = app.alerts["Save trip"]
         XCTAssertTrue(save.waitForExistence(timeout: 10))
-        XCTAssertEqual(save.textFields.firstMatch.value as? String,
-                       "Test botanical garden walking route beside the riverside observatory and community orchard")
+        XCTAssertEqual(save.textFields.firstMatch.value as? String, originalTitle)
         save.buttons["Cancel"].tap()
 
         openGPXImportPicker()
@@ -501,7 +508,7 @@ final class ElsepinBackupUITests: XCTestCase {
         save.buttons["Save"].tap()
         XCTAssertTrue(app.buttons["Save changes"].waitForExistence(timeout: 30))
         closeGPXPlanner()
-        openGPXLibraryRoute(named: "Test botanical garden walking route")
+        openGPXLibraryRoute(named: originalTitle)
         XCTAssertTrue(visible(app.buttons["Save changes"]).isEnabled)
         closeGPXPlanner()
         openGPXLibraryRoute(named: "QA small source", subtitle: "Path start → Path end")
