@@ -641,7 +641,8 @@ jobs:
           set -euo pipefail
           bundle=com.n3mostudio.elsepin.validation
           container=$(xcrun simctl get_app_container "$VALIDATION_SIMULATOR" "$bundle" data)
-          marker="Library/Application Support/WelcomeUseRestriction/locked"
+          # FirstRunView writes "confirmed" on confirmation. "locked" is the obsolete build 118 marker.
+          marker="Library/Application Support/WelcomeUseRestriction/confirmed"
           test -f "$container/$marker"
           installed_path=$(xcrun simctl get_app_container "$VALIDATION_SIMULATOR" "$bundle" app)
           xcrun simctl uninstall "$VALIDATION_SIMULATOR" "$bundle"
