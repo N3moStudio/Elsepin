@@ -4,6 +4,8 @@
 
 Use the [review branch](https://github.com/N3moStudio/Elsepin/tree/review/drive-traffic-and-route-ui) for this work. The changes below are unshipped. Build 145 remains the latest private package. The opening artwork is a candidate and the decision is deferred.
 
+Map dragging, Undo, the compact tray and per-leg speeds passed simulator checks. Use usual speed passed on retry. Restoring mapped limits while moving, importing a GPX file through Files and confirming the camera direction still need verification.
+
 - In **Plan a route**, open **Options** for the single indented list. Use the main map pencil to draw a new route. **Next route** has a timer only for **After a delay**.
 - In **Leg movement**, read **Route path** independently of pace. Keep path is selected first when relevant. **Road speed limits** sits below Add stop when at least one leg uses Drive movement. Read **Speeds along route** for planned speeds. Name the legs affected by the speed slider. Gaps use the driving speed for that leg unless edited. Label each by landmark and length, with its start distance secondary. They split at verified maneuvers and stops. A short gap with matching limits on either side may offer an estimate. The single Follow mapped limits switch preserves those choices when off.
 - During a trip, use **⋯ → Mode & speed** for speed changes. The status line and recent speed are read-only. Recent speed estimates motion from accepted simulation updates. **⋯ → Route details** opens **Your route**. Opening it does not end the trip.
