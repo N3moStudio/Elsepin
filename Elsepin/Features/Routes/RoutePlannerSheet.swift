@@ -26,7 +26,6 @@ struct RoutePlannerSheet: View {
     @State private var pendingLiveAddStop = false
     @State private var showImporter = false
     @State private var reopenGPXImporter = false
-    @State private var gpxPickerError: String?
     @StateObject private var gpxImport = GPXImportReviewModel()
     @State private var pendingGPX: GPXSelection?
     @State private var showExporter = false
@@ -351,20 +350,10 @@ struct RoutePlannerSheet: View {
             } message: {
                 Text(tripNameMessage)
             }
-            .fileImporter(isPresented: $showImporter, allowedContentTypes: ImportFileTypes.gpxImport) { result in
-                switch result {
-                case .success(let url): gpxImport.start(url)
-                case .failure(let error): gpxPickerError = error.localizedDescription
-                }
-            }
-            .fileDialogBrowserOptions(.displayFileExtensions)
-            .loggedAlert("Couldn’t open GPX file", isPresented: Binding(
-                get: { gpxPickerError != nil }, set: { if !$0 { gpxPickerError = nil } }
-            )) {
-                Button("OK", role: .cancel) { gpxPickerError = nil }
-            } message: {
-                Text(gpxPickerError ?? "")
-            }
+            .modifier(GPXFilePicker(presented: $showImporter) { url in
+                guard library.isCurrentWorkspace, session.journey == nil, !session.isBusy else { return }
+                gpxImport.start(url)
+            })
             .sheet(isPresented: $gpxImport.isPresented, onDismiss: {
                 gpxImport.cancel()
                 if reopenGPXImporter {

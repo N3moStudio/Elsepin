@@ -951,7 +951,6 @@ struct PlacesView: View {
     @State private var areaEditor: NamedAreaDraft?
     @State private var deletingPlace: SavedPlace?
     @State private var choosingGPX = false
-    @State private var gpxPickerError: String?
 
     private var favoriteCount: Int {
         session.favorites.count + library.trips.lazy.filter(\.isFavorite).count + session.namedAreas.lazy.filter { $0.favorite == true }.count
@@ -1000,20 +999,10 @@ struct PlacesView: View {
                         ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
                     }
                 }
-                .fileImporter(isPresented: $choosingGPX, allowedContentTypes: ImportFileTypes.gpxImport) { result in
+                .modifier(GPXFilePicker(presented: $choosingGPX) { url in
                     guard library.isCurrentWorkspace else { return }
-                    switch result {
-                    case .success(let url): onImportGPX?(url)
-                    case .failure(let error): gpxPickerError = error.localizedDescription
-                    }
-                }
-                .loggedAlert("Couldn’t open GPX file", isPresented: Binding(
-                    get: { gpxPickerError != nil }, set: { if !$0 { gpxPickerError = nil } }
-                )) {
-                    Button("OK", role: .cancel) { gpxPickerError = nil }
-                } message: {
-                    Text(gpxPickerError ?? "")
-                }
+                    onImportGPX?(url)
+                })
                 .fullScreenCover(item: $pinEditor) { draft in PinEditor(draft: draft) }
                 .fullScreenCover(item: $areaEditor) { draft in
                     NamedAreaEditor(draft: draft) { area in

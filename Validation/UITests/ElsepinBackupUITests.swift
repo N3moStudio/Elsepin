@@ -287,6 +287,14 @@ final class ElsepinBackupUITests: XCTestCase {
         XCTAssertTrue(choose.waitForExistence(timeout: 10))
         capture("library-import-gpx")
         choose.tap()
+        let picker = app.navigationBars["FullDocumentManagerViewControllerNavigationBar"]
+        XCTAssertTrue(picker.waitForExistence(timeout: 60))
+        picker.buttons["Cancel"].tap()
+        XCTAssertTrue(picker.waitForNonExistence(timeout: 15))
+        XCTAssertFalse(app.navigationBars["Import GPX"].exists)
+        XCTAssertFalse(gpxPlanner.exists)
+        XCTAssertTrue(choose.isHittable)
+        choose.tap()
         let apply = app.buttons["gpx.apply"]
         selectFile(named: filename, captureName: "library-gpx-files", until: apply)
         XCTAssertTrue(app.staticTexts["64 points"].exists)
@@ -332,7 +340,8 @@ final class ElsepinBackupUITests: XCTestCase {
         visible(app.buttons["Export route"]).tap()
         let savedAt = openGPXStorage()
         saveToLocalFiles()
-        XCTAssertTrue(app.navigationBars["FullDocumentManagerViewControllerNavigationBar"].waitForNonExistence(timeout: 10))
+        // A replacement sheet can remain visible while Files commits the copy.
+        XCTAssertTrue(app.navigationBars["FullDocumentManagerViewControllerNavigationBar"].waitForNonExistence(timeout: 30))
 
         visible(app.buttons["Import GPX"]).tap()
         let review = app.navigationBars["Import GPX"]
