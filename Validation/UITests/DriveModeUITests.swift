@@ -9,7 +9,7 @@ final class DriveModeUITests: XCTestCase {
     }
 
     private func capture(_ name: String) {
-        let attachment = XCTAttachment(screenshot: app.screenshot())
+        let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         attachment.name = name
         attachment.lifetime = .keepAlways
         add(attachment)
@@ -330,14 +330,13 @@ final class DriveModeUITests: XCTestCase {
     }
 
     private func changeMappedLimits(_ row: XCUIElement, to enabled: Bool) {
-        // The outer Form switch can include both text and the thumb.
-        // Touch its trailing control just once, as in the stretch editor test.
         XCTAssertTrue(row.isHittable && row.isEnabled)
-        row.coordinate(withNormalizedOffset: CGVector(dx: 0.91, dy: 0.5)).tap()
-        let changed = XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "value == %@", enabled ? "1" : "0"), object: row)
-        XCTAssertEqual(XCTWaiter.wait(for: [changed], timeout: 6), .completed,
-                       "Follow mapped limits should switch after one tap")
+        let expected = enabled ? "1" : "0"
+        XCTAssertNotEqual(row.value as? String, expected)
+        row.tap()
+        let value = routeControlReadback(timeout: 6, read: { row.value as? String ?? "missing" },
+                                        until: { $0 == expected })
+        XCTAssertEqual(value, expected, "Follow mapped limits should switch after one tap")
     }
 
     func testManualSpeedAndReturnToLimits() {
@@ -378,20 +377,18 @@ final class DriveModeUITests: XCTestCase {
         XCTAssertEqual(limits.value as? String, "0")
         capture("speed-mode-03b-manual-sheet")
         changeMappedLimits(limits, to: true)
-        let restored = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", planned), object: target)
-        let result = XCTWaiter.wait(for: [restored], timeout: 8)
-        XCTAssertEqual(result, .completed, "Follow mapped limits should restore the planned target after a single tap")
+        let restored = routeControlReadback(timeout: 8, read: { target.label }, until: { $0 == planned })
+        XCTAssertEqual(restored, planned, "One tap should restore the planned leg speed")
         XCTAssertEqual(limits.value as? String, "1")
-        XCTAssertEqual(target.label, planned)
-        XCTAssertFalse(app.staticTexts["movement.driveSpeedStatus"].label.contains("every driving section"))
         let detail = app.staticTexts["movement.driveSpeedStatus"]
         XCTAssertTrue(detail.exists)
+        XCTAssertEqual(detail.label, "Limited to 25.0 mph here.")
         XCTAssertGreaterThan(detail.frame.minY, limits.frame.minY)
         XCTAssertFalse(app.buttons["More options"].exists)
         capture("speed-mode-04-restored")
         app.navigationBars["Mode & speed"].buttons["Done"].tap()
         XCTAssertTrue(status.waitForExistence(timeout: 6))
-        XCTAssertTrue(status.label.contains("Road limit"), status.label)
+        XCTAssertTrue(status.label.contains("Road limit · 25.0 mph"), status.label)
         capture("speed-mode-05-mapped")
     }
 }

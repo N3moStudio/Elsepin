@@ -24,17 +24,22 @@ final class ElsepinBackupUITests: XCTestCase {
         }
         XCTFail("Unreachable import/export control: \(element)"); return element
     }
-    private func openLocalFilesStorage() {
+
+    private enum LocalFilesPath: Equatable { case root, appFolder }
+
+    @discardableResult
+    private func openLocalFilesStorage(acceptAppFolder: Bool = false) -> LocalFilesPath {
         // DocumentManager loads out of process. Wait for its navigation before
         // querying locations or choosing the provider root as the destination.
         let started = ProcessInfo.processInfo.systemUptime
         let picker = app.navigationBars["FullDocumentManagerViewControllerNavigationBar"]
-        XCTAssertTrue(picker.waitForExistence(timeout: 25), "Native Files did not finish presenting")
+        XCTAssertTrue(picker.waitForExistence(timeout: 60), "Native Files did not finish presenting")
         filesNavigationPhase(.surfaceReady, surface: .picker, started: started)
         // On a cold provider the system navigation bar can exist while its
         // first accessibility snapshots are still loading.
-        navigateToLocalFilesStorage(in: app, navigation: picker, surface: .picker,
-                                   locationTimeout: 45, titleTimeout: 30, started: started)
+        return navigateToLocalFilesStorage(in: app, navigation: picker, surface: .picker,
+                                           locationTimeout: 45, titleTimeout: 30, started: started,
+                                           acceptAppFolder: acceptAppFolder)
     }
     private func localStorageTitle(in navigation: XCUIElement) -> XCUIElement {
         navigation.descendants(matching: .any).matching(NSPredicate(format: "identifier != 'BackButton' AND (label == %@ OR label BEGINSWITH %@)",
@@ -59,17 +64,14 @@ final class ElsepinBackupUITests: XCTestCase {
         filesNavigationPhase(.activateReturned, surface: .files, started: started)
         let navigation = files.navigationBars.firstMatch
         let browse = files.tabBars["DOC.browsingModeTabBar"].buttons["Browse"]
-        let title = localStorageTitle(in: navigation)
         let surfaceReady = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            title.exists || self.localFilesLocation(in: files, navigation: navigation)?.isHittable == true
-                || browse.isHittable || self.localFilesBackButton(in: navigation).isHittable
-                || self.browseFilesBackButton(in: navigation).isHittable
+            navigation.exists || browse.exists
         }, object: nil)
         XCTAssertEqual(XCTWaiter.wait(for: [surfaceReady], timeout: 60), .completed,
                        "Simulator Files did not become ready")
         filesNavigationPhase(.surfaceReady, surface: .files, started: started)
         navigateToLocalFilesStorage(in: files, navigation: navigation, surface: .files,
-                                   locationTimeout: 30, titleTimeout: 60, started: started)
+                                   locationTimeout: 60, titleTimeout: 60, started: started)
         filesNavigationPhase(.appReturnRequested, surface: .files, started: started)
         app.activate()
         XCTAssertTrue((ready ?? app.buttons["Read settings and export"]).waitForExistence(timeout: 20))
@@ -111,34 +113,42 @@ final class ElsepinBackupUITests: XCTestCase {
         navigation.buttons.matching(NSPredicate(format: "identifier == 'BackButton' AND label == 'Browse'")).firstMatch
     }
 
+    private func appFolderTitle(in navigation: XCUIElement) -> XCUIElement {
+        navigation.buttons.matching(NSPredicate(
+            format: "identifier != 'BackButton' AND (label == 'Elsepin' OR label BEGINSWITH 'Elsepin,')")).firstMatch
+    }
+
+    @discardableResult
     private func navigateToLocalFilesStorage(in application: XCUIApplication, navigation: XCUIElement,
                                             surface: FilesNavigationSurface, locationTimeout: TimeInterval,
-                                            titleTimeout: TimeInterval, started: TimeInterval) {
+                                            titleTimeout: TimeInterval, started: TimeInterval,
+                                            acceptAppFolder: Bool = false) -> LocalFilesPath {
         let title = localStorageTitle(in: navigation)
         let browse = application.tabBars["DOC.browsingModeTabBar"].buttons["Browse"]
-        let deadline = ProcessInfo.processInfo.systemUptime + locationTimeout
+        let localBack = localFilesBackButton(in: navigation)
+        let browseBack = browseFilesBackButton(in: navigation)
+        let folderTitle = appFolderTitle(in: navigation)
         var selectedBrowse = false
         var selectedParent = false
 
-        // Files may restore a provider root, a folder, or another tab. Resolve
-        // the current state after each action; use Browse and a known parent at
-        // most once each. All state waits share the original location timeout.
-        for _ in 0..<3 {
+        // Opening Browse may restore the last folder. Check its title and parent
+        // after every transition. A slow system tap must not consume the wait
+        // for the next screen. Browse and Back are each used at most once.
+        var deadline = ProcessInfo.processInfo.systemUptime + locationTimeout
+        while ProcessInfo.processInfo.systemUptime < deadline {
             if title.exists { break }
-            let localBack = localFilesBackButton(in: navigation)
-            let browseBack = browseFilesBackButton(in: navigation)
-            let destination = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-                title.exists || (!selectedParent && (localBack.isHittable || browseBack.isHittable))
-                    || (!selectedBrowse && browse.isHittable)
-                    || self.localFilesLocation(in: application, navigation: navigation)?.isHittable == true
-            }, object: nil)
-            guard XCTWaiter.wait(for: [destination], timeout: max(0, deadline - ProcessInfo.processInfo.systemUptime)) == .completed else {
-                filesNavigationPhase(.destinationUnavailable, surface: surface, started: started)
-                XCTFail("Native Files did not expose its local provider or location row")
-                return
+            if acceptAppFolder && folderTitle.exists && localBack.exists {
+                filesNavigationPhase(.destinationReady, surface: surface, started: started)
+                return .appFolder
             }
-            if title.exists { break }
-            if !selectedParent && localBack.isHittable {
+            // isHittable retries missing elements. Query existence first, since
+            // Recents has no Back button and the export sheet has no Browse tab.
+            if !selectedBrowse && browse.exists && !browse.isSelected && browse.isHittable {
+                selectedBrowse = true
+                filesNavigationPhase(.browseRequested, surface: surface, started: started)
+                browse.tap()
+                filesNavigationPhase(.browseReturned, surface: surface, started: started)
+            } else if !selectedParent && localBack.exists && localBack.isHittable {
                 selectedParent = true
                 filesNavigationPhase(.localBackRequested, surface: surface, started: started)
                 localBack.tap()
@@ -149,26 +159,25 @@ final class ElsepinBackupUITests: XCTestCase {
                 location.tap()
                 filesNavigationPhase(.locationReturned, surface: surface, started: started)
                 break
-            } else if !selectedParent && browseBack.isHittable {
+            } else if !selectedParent && browseBack.exists && browseBack.isHittable {
                 selectedParent = true
                 filesNavigationPhase(.browseBackRequested, surface: surface, started: started)
                 browseBack.tap()
                 filesNavigationPhase(.browseBackReturned, surface: surface, started: started)
-            } else if !selectedBrowse && browse.isHittable {
-                selectedBrowse = true
-                filesNavigationPhase(.browseRequested, surface: surface, started: started)
-                browse.tap()
-                filesNavigationPhase(.browseReturned, surface: surface, started: started)
             } else {
-                filesNavigationPhase(.destinationUnavailable, surface: surface, started: started)
-                XCTFail("Native Files navigation changed before its control could be selected")
-                return
+                RunLoop.current.run(until: Date().addingTimeInterval(0.25))
+                continue
             }
+            deadline = ProcessInfo.processInfo.systemUptime + locationTimeout
         }
         // A Back button with the same label is not the provider's current title.
-        // Keep this requirement even when Files was already at the local root.
-        XCTAssertTrue(title.waitForExistence(timeout: titleTimeout), "Native Files did not open On My iPhone")
+        guard title.waitForExistence(timeout: titleTimeout) else {
+            filesNavigationPhase(.destinationUnavailable, surface: surface, started: started)
+            XCTFail("Native Files did not open On My iPhone")
+            return .root
+        }
         filesNavigationPhase(.localRootReady, surface: surface, started: started)
+        return .root
     }
     private func openImport(named filename: String) {
         app.buttons["Import and export"].tap()
@@ -300,24 +309,17 @@ final class ElsepinBackupUITests: XCTestCase {
 
     /// The system picker can restore the app's folder instead of the root.
     /// Require both its title and the local parent, and reopen that same folder.
-    private func openGPXStorage(useFolder: Bool? = nil) -> Bool {
+    private func openGPXStorage(savedAt: LocalFilesPath? = nil) -> LocalFilesPath {
+        let path = openLocalFilesStorage(acceptAppFolder: savedAt != .root)
+        guard savedAt == .appFolder, path == .root else { return path }
         let bar = app.navigationBars["FullDocumentManagerViewControllerNavigationBar"]
-        XCTAssertTrue(bar.waitForExistence(timeout: 45))
-        let folderTitle = bar.buttons.matching(NSPredicate(
-            format: "label == 'Elsepin' OR label BEGINSWITH 'Elsepin,'")).firstMatch
-        if useFolder != false, folderTitle.waitForExistence(timeout: 5),
-           localFilesBackButton(in: bar).exists {
-            return true
-        }
-        openLocalFilesStorage()
-        guard useFolder == true else { return false }
         let folder = app.cells.matching(NSPredicate(
             format: "label == 'Elsepin' OR label BEGINSWITH 'Elsepin,'")).firstMatch
         XCTAssertTrue(folder.waitForExistence(timeout: 12))
         folder.tap()
-        XCTAssertTrue(folderTitle.waitForExistence(timeout: 12))
+        XCTAssertTrue(appFolderTitle(in: bar).waitForExistence(timeout: 12))
         XCTAssertTrue(localFilesBackButton(in: bar).exists)
-        return true
+        return .appFolder
     }
 
     func testGPXExportAndImportThroughNativeFiles() throws {
@@ -328,13 +330,13 @@ final class ElsepinBackupUITests: XCTestCase {
         XCTAssertTrue(visible(app.buttons["Save changes"]).isHittable)
         visible(app.buttons["Options"]).tap()
         visible(app.buttons["Export route"]).tap()
-        let savedInFolder = openGPXStorage()
+        let savedAt = openGPXStorage()
         saveToLocalFiles()
         XCTAssertTrue(app.navigationBars["FullDocumentManagerViewControllerNavigationBar"].waitForNonExistence(timeout: 10))
 
         visible(app.buttons["Import GPX"]).tap()
         let review = app.navigationBars["Import GPX"]
-        XCTAssertEqual(openGPXStorage(useFolder: savedInFolder), savedInFolder)
+        XCTAssertEqual(openGPXStorage(savedAt: savedAt), savedAt)
         _ = selectVisibleFile(named: "Elsepin-Route.gpx", captureName: "native-gpx-files", until: review)
         XCTAssertTrue(app.staticTexts["3 points"].waitForExistence(timeout: 10))
         let path = app.descendants(matching: .any)["gpx.path"].firstMatch

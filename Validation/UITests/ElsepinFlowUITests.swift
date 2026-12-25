@@ -4088,10 +4088,10 @@ final class ElsepinFlowUITests: XCTestCase {
 
         XCTAssertNotEqual(currentSpeed.label, target, "The adjustment must change the speed before testing Reset")
         revealLayoutElement(reset).coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
-        let restored = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", target), object: currentSpeed)
-        XCTAssertEqual(XCTWaiter.wait(for: [restored], timeout: 5), .completed,
-                       "Expected \(target), target speed shows \(currentSpeed.label)")
+        let restored = routeControlReadback(timeout: 5, read: { currentSpeed.label }, until: { $0 == target })
+        XCTAssertEqual(restored, target, "One tap at the trailing edge should restore the usual speed")
         XCTAssertTrue(reset.waitForNonExistence(timeout: 4))
+        XCTAssertEqual(currentSpeed.label, target, "The restored speed must persist after the row disappears")
     }
 
     func testFastMovementSpeedSweepPublishesIntermediateValuesInBothDirections() throws {
@@ -4686,13 +4686,11 @@ final class ElsepinFlowUITests: XCTestCase {
         let feedback = app.staticTexts["map.orientationFeedback"]
         let feedbackHistory = app.staticTexts["validation.routeCameraFeedback"]
         func waitForFeedback(_ title: String, sequence: Int) throws {
-            // Native MapKit can keep XCTest inside tap() until a short-lived
-            // overlay is gone. The fixture records the actual Text across its lifecycle.
-            let shown = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", "\(title)@"),
-                                                 object: feedbackHistory)
-            XCTAssertEqual(XCTWaiter.wait(for: [shown], timeout: 10), .completed, feedbackHistory.label)
-            let events = feedbackHistory.label.split(separator: ";")
-            XCTAssertEqual(events.count, sequence)
+            // The fixture records the actual overlay when it disappears.
+            let history = routeControlReadback(timeout: 10, read: { feedbackHistory.label },
+                                               until: { $0.contains("\(title)@") })
+            let events = history.split(separator: ";")
+            XCTAssertEqual(events.count, sequence, "Expected \(title) as event \(sequence), saw \(history)")
             let event = try XCTUnwrap(events.last).split(separator: "@")
             XCTAssertEqual(event.count, 2)
             XCTAssertEqual(event.first.map(String.init), title)
