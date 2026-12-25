@@ -1,10 +1,12 @@
 # Current work
 
-## Route review after build 145 · 24 December 2026
+## Route review after build 145 · 25 December 2026 UTC
 
 Use the [review branch](https://github.com/N3moStudio/Elsepin/tree/review/drive-traffic-and-route-ui) for this work. The changes below are unshipped. Build 145 remains the latest private package. The opening artwork is a candidate and the decision is deferred.
 
-Map dragging, Undo, the compact tray and per-leg speeds passed simulator checks. Use usual speed passed on retry. Restoring mapped limits while moving, importing a GPX file through Files and confirming the camera direction still need verification.
+Map dragging, Undo, the compact tray and per-leg speeds passed simulator checks. The [latest route checks](https://github.com/N3moStudio/Elsepin/actions/runs/51756854655/attempts/2) verified one-tap restoration of mapped limits during travel, GPX export and import through Files, and settings backup. The speed test retried to open the sample route. [Use usual speed and camera direction and zoom](https://github.com/N3moStudio/Elsepin/actions/runs/51747275747) passed on the same app code. The last change at `92deb3f` affected only the tests.
+
+Across review revisions, 208 of 228 standard-size UI checks passed, 18 failed and two required iOS 27. Open issues include saved-route editing, pin and search behavior, quick slider drags, map and shortcut controls, Session Safety, Home Screen widgets and live cycling directions. See the test record below before treating this as a release candidate.
 
 - In **Plan a route**, open **Options** for the single indented list. Use the main map pencil to draw a new route. **Next route** has a timer only for **After a delay**.
 - In **Leg movement**, read **Route path** independently of pace. Keep path is selected first when relevant. **Road speed limits** sits below Add stop when at least one leg uses Drive movement. Read **Speeds along route** for planned speeds. Name the legs affected by the speed slider. Gaps use the driving speed for that leg unless edited. Label each by landmark and length, with its start distance secondary. They split at verified maneuvers and stops. A short gap with matching limits on either side may offer an estimate. The single Follow mapped limits switch preserves those choices when off.
