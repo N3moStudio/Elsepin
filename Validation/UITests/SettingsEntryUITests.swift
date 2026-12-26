@@ -4,9 +4,10 @@ import XCTest
 final class SettingsEntryUITests: XCTestCase {
     private let app = XCUIApplication()
 
-    private func launch() {
+    private func launch(offlineUpdateCheck: Bool = false) {
         continueAfterFailure = false
         app.launchArguments = ["--elsepin-ui-test", "--guided-capture"]
+        if offlineUpdateCheck { app.launchArguments.append("--offline-update-check") }
         app.launchEnvironment["ELSEPIN_TEST_SCENARIO"] = "home-professional-demo"
         app.launch()
         let location = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons["Allow Once"]
@@ -141,6 +142,36 @@ final class SettingsEntryUITests: XCTestCase {
         XCTAssertTrue(licenses.isHittable)
         capture("identity-09-about-return")
         back(from: "About Elsepin", to: "Settings")
+    }
+
+    func testAutomaticUpdateUsesDailyLimitAndManualCheckStillWorks() {
+        launch(offlineUpdateCheck: true)
+        defer { app.terminate() }
+        openTab("Settings")
+        open(app.buttons["Software updates"], title: "Software updates", captureAs: "updates-daily-entry")
+        let check = app.buttons["updates.check"]
+        let link = app.descendants(matching: .any)["updates.releaseLink"].firstMatch
+        XCTAssertTrue(link.waitForExistence(timeout: 5))
+        XCTAssertTrue(link.label.contains("Official releases on GitHub"))
+        XCTAssertTrue(check.isHittable && check.isEnabled)
+        capture("updates-daily-automatic")
+        check.tap()
+        XCTAssertTrue(app.staticTexts["Version 9.8.7 is available."].waitForExistence(timeout: 5))
+        XCTAssertTrue(link.label.contains("9.8.7"))
+        XCTAssertTrue(link.isHittable)
+        capture("updates-daily-manual")
+        // The third request simulates going offline. Preserve the known release
+        // and show a single error with the check button available for retry.
+        check.tap()
+        let failure = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Couldn’t check"))
+        XCTAssertTrue(failure.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertEqual(failure.count, 1)
+        XCTAssertTrue(check.isEnabled && check.isHittable)
+        XCTAssertTrue(link.label.contains("9.8.7"))
+        capture("updates-daily-offline")
+        back(from: "Software updates", to: "Settings")
+        XCTAssertTrue(app.buttons["Dismiss update notice"].waitForExistence(timeout: 5))
+        capture("updates-daily-notice")
     }
 
     func testNotificationsAndUpdatesReturnWithoutExternalActions() {

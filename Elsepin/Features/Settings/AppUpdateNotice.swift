@@ -56,9 +56,9 @@ struct AppUpdateStatusSection: View {
                 releaseLink("Elsepin \(release.displayVersion) release details", destination: release.url)
             } else {
                 releaseLink("Official releases on GitHub",
-                            destination: URL(string: "https://github.com/N3moStudio/Elsepin-Releases/releases/latest")!)
+                            destination: URL(string: "https://github.com/N3moStudio/Elsepin/releases/latest")!)
             }
-            if updates.state.lastCheckFailed {
+            if updates.state.lastCheckFailed && updates.manualResult == nil {
                 Text("Couldn’t check for updates. Try again when you have a connection.")
                     .font(.footnote).foregroundStyle(.secondary)
             }
@@ -66,13 +66,8 @@ struct AppUpdateStatusSection: View {
                 LabeledContent("Last checked") { Text(date, format: .dateTime.month(.abbreviated).day().hour().minute()) }
                     .font(.footnote).foregroundStyle(.secondary)
             }
-        } header: {
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Software updates").accessibilityAddTraits(.isHeader)
-                Divider().overlay(Color.primary.opacity(0.18)).accessibilityHidden(true)
-            }
         } footer: {
-            Text("Checks official releases when you open Elsepin. You choose when to download.")
+            Text("Elsepin checks for updates at most once a day when you open the app. You choose when to download.")
         }
         .elsepinSettingsRows()
     }

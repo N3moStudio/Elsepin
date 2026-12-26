@@ -236,32 +236,39 @@ final class DoctorUITests: XCTestCase {
     func testCloudHelperNeedsBothFieldsAndCanBackOut() {
         openHelper("Cloud helper")
         defer { app.terminate() }
+        capture("cloud-01-helper")
         openSettingsRow("Connect your helper")
         let setup = app.navigationBars["Connect cloud helper"]
         XCTAssertTrue(setup.waitForExistence(timeout: 8))
         let connect = app.buttons["Connect"]
         XCTAssertTrue(connect.exists)
         XCTAssertFalse(connect.isEnabled)
+        capture("cloud-02-empty")
         let endpoint = app.textFields["Helper website URL"]
         endpoint.tap()
         endpoint.typeText("https://example.invalid")
         XCTAssertFalse(connect.isEnabled)
+        capture("cloud-03-website")
         setup.buttons.firstMatch.tap()
         XCTAssertTrue(app.navigationBars["Cloud helper"].waitForExistence(timeout: 8))
         XCTAssertTrue(app.buttons["Connect your helper"].exists)
+        capture("cloud-04-cancel")
     }
 
     func testWindowsHelperCanExitWithoutImportingOrPairing() {
         openHelper("Windows helper")
         defer { app.terminate() }
+        capture("windows-01-helper")
         openSettingsRow("Set up computer checks")
         let setup = app.navigationBars["Connect Windows helper"]
         XCTAssertTrue(setup.waitForExistence(timeout: 8))
         ready(app.buttons["Import setup file"], checkSize: false)
+        capture("windows-02-connect")
         setup.buttons.firstMatch.tap()
         XCTAssertTrue(app.navigationBars["Windows helper"].waitForExistence(timeout: 8))
         XCTAssertTrue(app.buttons["Set up computer checks"].exists)
         XCTAssertFalse(app.buttons["Disconnect computer"].exists)
+        capture("windows-03-cancel")
     }
 
     func testDoctorRetriesOnceWithoutSendingLocation() {

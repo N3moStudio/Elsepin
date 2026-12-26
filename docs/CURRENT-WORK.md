@@ -24,7 +24,9 @@ The [review branch](https://github.com/N3moStudio/Elsepin/tree/review/drive-traf
 
 **Saved routes**. All four stop-edit and save checks passed on the Pro Max, including a full Library. An unsaved route was offered a name already in use. The new suggestion adds a number to distinguish it, without changing saved names or restricting edits. The test-only route browser now shows Cancel directly. It also checks for a closed sheet during cache verification after a connection interruption on the first attempt. The retry passed. The cause of the interruption remains open.
 
-**Two trips**. The second planner showed Run at 6 mph. Both immediate returns matched it. The old test expected a separate 3.3 m/s estimate. Recheck the displayed pace, chronological writes and measured movement against 6 mph. The first delayed attempts matched both arrival menus. The second planner now has its own title and menu identity. Check both trips through Stop, including the 15-second delay and no implicit third start.
+**Two trips**. Five Pro Max checks passed on the first attempt. Immediate return and the 15-second delay reached the origin at the planned 6 mph. Manual Start, cancellation and previewing a closed loop also passed. Keep Summary from showing through the instructions below Use this route. Recheck in the second planner.
+
+**Settings**. The controller forced an update check on every foreground entry. Follow the 24-hour gate for automatic checks and keep manual checks available. Verify the new offline test with a simulated update feed. Check-in selection stalled while testing the missing Off choice. The retry kept the new 30-minute interval and original deadline. Verify all choices and menu closure without changing the safety timer.
 
 **Arrival on iPhone 17 Pro Max**. Manual return held until Start, then advanced at 6 mph. Cancel kept the endpoint for at least 35.49 seconds past the delayed deadline. Skip wait preserved Pause. Repeat on a closed loop produced a preview without leaving. The revised arrival hint uses the visible Stop label and stronger contrast. Check recovery text against the map on the newer build.
 

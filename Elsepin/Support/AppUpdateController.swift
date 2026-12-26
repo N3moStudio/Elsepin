@@ -13,9 +13,9 @@ final class AppUpdateController: ObservableObject {
     private var generation = UUID()
     private var clearResult: Task<Void, Never>?
 
-    init() {
-        checker = StableReleaseChecker()
-        state = checker.state
+    init(checker: StableReleaseChecker? = nil) {
+        self.checker = checker ?? StableReleaseChecker()
+        state = self.checker.state
         installedVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
         installedBuild = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""
         isPrerelease = Bundle.main.object(forInfoDictionaryKey: "ShiftReleaseChannel") as? String == "prerelease"
@@ -37,7 +37,7 @@ final class AppUpdateController: ObservableObject {
         guard !isChecking else { return }
         isChecking = true
         defer { isChecking = false }
-        await checker.checkIfDue(force: true)
+        await checker.checkIfDue()
         if state != checker.state { state = checker.state }
     }
 

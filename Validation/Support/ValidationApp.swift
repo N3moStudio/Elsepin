@@ -649,6 +649,34 @@ private struct ValidationAppearance: ViewModifier {
     }
 }
 
+// With this fixture a second automatic request would show the release early.
+// The manual request must be the second one. No network or shared app defaults.
+private actor ValidationUpdateFeed {
+    private var count = 0
+    func fetch(_ request: URLRequest) throws -> (Data, HTTPURLResponse) {
+        count += 1
+        guard count <= 2, let url = request.url else { throw URLError(.badServerResponse) }
+        let json = """
+        {"id":1,"tag_name":"v9.8.7","html_url":"https://github.com/N3moStudio/Elsepin/releases/tag/v9.8.7",
+         "draft":false,"prerelease":false,"published_at":"2026-01-01T00:00:00Z"}
+        """
+        let response = HTTPURLResponse(url: url, statusCode: count == 1 ? 404 : 200,
+                                       httpVersion: nil, headerFields: nil)!
+        return (count == 1 ? Data() : Data(json.utf8), response)
+    }
+
+    static var enabled: Bool { ProcessInfo.processInfo.arguments.contains("--offline-update-check") }
+
+    @MainActor static func controller() -> AppUpdateController {
+        guard enabled else { return AppUpdateController() }
+        let name = "com.n3mostudio.elsepin.validation.update-check"
+        let defaults = UserDefaults(suiteName: name)!
+        defaults.removePersistentDomain(forName: name)
+        let feed = ValidationUpdateFeed()
+        return AppUpdateController(checker: StableReleaseChecker(defaults: defaults) { try await feed.fetch($0) })
+    }
+}
+
 private struct ValidationHost: View {
     @Environment(\.scenePhase) private var scenePhase
     @StateObject private var directions = PreviewDirections()
@@ -656,7 +684,7 @@ private struct ValidationHost: View {
     @StateObject private var pairing = PairingStore()
     @StateObject private var preferences = SessionPreferences.shared
     @StateObject private var privacy = AppPrivacyController()
-    @StateObject private var updates = AppUpdateController()
+    @StateObject private var updates = ValidationUpdateFeed.controller()
     @StateObject private var reset = AppResetController()
     @StateObject private var library = TripLibrary()
     @State private var sharedFixtureSaved = false
@@ -995,6 +1023,10 @@ private struct ValidationHost: View {
             }
             .task {
                 guard !started else { return }; started = true
+                if ValidationUpdateFeed.enabled {
+                    await updates.checkIfDue()
+                    await updates.checkIfDue()
+                }
                 preferences.liveActivities = false; preferences.connectionAlerts = false
                 if ValidationFixture.mapZoomWorkload == "route" {
                     _ = session.followRoute(ValidationFixture.mapZoomRoute(), pairing: pairing, smoothing: false)

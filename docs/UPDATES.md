@@ -4,10 +4,10 @@ Current release, 16 November 2026: Elsepin 2.6.1 (89), using the stable channel.
 The app source and public downloads share one GitHub repository. Prerelease builds through 88 can discover this official
 version, while official build 89 will not offer itself as another update.
 
-Elsepin checks the public repository's latest official release when the
-app becomes active or Settings opens. It makes **at most one automatic attempt
+Elsepin checks the public repository’s latest official release when the
+app becomes active. It makes **at most one automatic attempt
 every rolling 24 hours**, not one per calendar date. A long uninterrupted session
-does not start a new timer; the next foreground/Settings entry performs a due check.
+does not start a new timer; the next foreground entry performs a due check.
 
 An eligible release gets a small card at the top of Settings with **More info**
 and **X**. More info opens that exact GitHub release. Dismissal is remembered for
@@ -50,8 +50,8 @@ request's network address and a generic Elsepin request header.
 The daily attempt is persisted before requesting, so offline, canceled or failed
 attempts also wait until another day. There is no automatic retry loop. The explicit Check now button can bypass the
 daily interval, but still respects server-requested cooldowns and prevents
-concurrent requests. A server rate-limit delay can extend the wait. Simultaneous
-app/Settings events cannot duplicate requests. Clock rollback rebases the wait.
+concurrent requests. A server rate-limit delay can extend the wait. Overlapping
+foreground and manual checks cannot duplicate requests. Clock rollback rebases the wait.
 
 Successful metadata and ETags are stored locally; an unchanged response can be
 returned without the release body. Conditional anonymous requests are not claimed

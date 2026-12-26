@@ -986,6 +986,7 @@ struct RoutePlannerSheet: View {
 
     // Outside the scrolling list so choosing a mode never hides Show route.
     private var routeActions: some View {
+        let guidance = readiness.guidance(nextRoute: nextRouteMode, cyclingUnavailable: planner.cyclingUnavailable)
         let routeNote = hasJourney ? nil : route.flatMap { route in
             route.cyclingWarning ?? route.source.plannerNote(
                 modes: route.travelSections.map(\.mode), defaultMode: displayMode
@@ -1045,7 +1046,7 @@ struct RoutePlannerSheet: View {
                     .buttonStyle(ElsepinActionStyle(compact: true))
                     .disabled(!canShowRoute)
                 }
-                if let guidance = readiness.guidance(nextRoute: nextRouteMode, cyclingUnavailable: planner.cyclingUnavailable) {
+                if let guidance {
                     Text(guidance).font(.caption).foregroundStyle(.secondary)
                 }
             }
@@ -1053,7 +1054,7 @@ struct RoutePlannerSheet: View {
         .padding(12).frame(maxWidth: .infinity)
         .elsepinGlass(.regular, in: RoundedRectangle(cornerRadius: 22))
         .padding(.horizontal, 16).padding(.vertical, 8)
-        .background { if hasJourney || directionsError != nil || routeNote != nil { ElsepinSettingsCanvas() } }
+        .background { if hasJourney || directionsError != nil || routeNote != nil || guidance != nil { ElsepinSettingsCanvas() } }
     }
 
     private var canShowRoute: Bool {
