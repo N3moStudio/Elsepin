@@ -1,6 +1,6 @@
 # Elsepin · Design and decisions
 
-**N3mo Studio · 26 December 2026 · iPhone review 2.7.9 (149)**
+**N3mo Studio · 26 December 2026 · iPhone review 2.7.9 (150)**
 
 > Start here in a new chat. Preserve Elsepin’s existing SwiftUI components, native type and compact spacing. Make the next useful action obvious. Carry out the current request only. Keep suggestions marked Held separate from requested work.
 

@@ -6,7 +6,7 @@ The [review branch](https://github.com/N3moStudio/Elsepin/tree/review/drive-traf
 
 **149** changed widget configuration discovery, the arrival choice on a second route, nearby unstarred pins in Add stop, live driving targets in Route details, Settings search and permanent pin deletion copy. The packaging job passed 1,013 Swift tests. Device signing and on-phone tests are still required. The private Stop film is absent.
 
-**Since 149** the review branch addresses the held Drive slider and distinguishes Skip wait from Resume. Settings changes are under simulator review. Record failures and retries individually. In particular, check Restore starting presets in light and dark, manual and delayed departures, saved-pin search, Privacy & history and the Home Screen widget. Tests from build 148 do not certify these later edits.
+**Build 150 in review** addresses the held Drive slider and distinguishes Skip wait from Resume. Settings changes are under simulator review. Record failures and retries individually. In particular, check Restore starting presets in light and dark, manual and delayed departures, saved-pin search, Privacy & history and the Home Screen widget. The iOS 27.2 Pro Max simulator verified both entry points to Pair on this iPhone after moving the action above Extensions & signing. A new pass covers the compact Add stop ahead form, duplicate stop titles, higher contrast on the moving map and explicit Recent speed wording. Older tests do not certify later edits.
 
 ## Private test build 148 · 26 December 2026 UTC
 
