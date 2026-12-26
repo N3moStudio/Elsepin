@@ -725,7 +725,7 @@ struct DevelopmentTunnelSettingsView: View {
                     .accessibilityIdentifier("developmentTunnel.showMapShortcut")
                 NavigationLink("External VPNs") {
                     List { externalConnectionSettings }
-                        .elsepinSettingsScreen().navigationTitle("VPN options").navigationBarTitleDisplayMode(.inline)
+                        .elsepinSettingsScreen().navigationTitle("External VPNs").navigationBarTitleDisplayMode(.inline)
                         .onAppear { connection.startMonitoring() }
                         .onDisappear { connection.leftForeground() }
                 }.accessibilityIdentifier("developmentTunnel.externalSettings")
@@ -794,7 +794,9 @@ struct DevelopmentTunnelSettingsView: View {
             .accessibilityIdentifier("developmentTunnel.clashMi")
             .disabled(!session.canChangeTunnelAddress || session.hasSession || session.isBusy)
         } header: {
-            Text("VPN options")
+            #if !ELSEPIN_TUNNEL_SIGNING_CHECK
+            Text("External VPNs")
+            #endif
         } footer: {
             if connection.nativeCheckOutstanding {
                 Text("Wait for the connection check to finish before switching VPNs.")

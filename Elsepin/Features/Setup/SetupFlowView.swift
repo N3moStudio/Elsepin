@@ -97,7 +97,8 @@ struct SetupFlowView: View {
         rowDivider
         Button { showLocal = true } label: {
             connectionRow("Built-in VPN", status: provider == DevelopmentProvider.builtIn.rawValue ? vpnStatus : "Try Elsepin VPN on this iPhone",
-                          symbol: "lock.shield", complete: verified && provider == DevelopmentProvider.builtIn.rawValue)
+                          symbol: "lock.shield", complete: verified && provider == DevelopmentProvider.builtIn.rawValue,
+                          disclosure: true)
         }
         .buttonStyle(ElsepinActionStyle(kind: .row))
         .accessibilityIdentifier("setup.builtIn")

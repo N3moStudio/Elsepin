@@ -2051,16 +2051,22 @@ final class ElsepinFlowUITests: XCTestCase {
         XCTAssertFalse(icon.exists)
         enableMapVPNShortcut()
         reachable("map.developmentVPN")
+        attachScreenshot("vpn-map-shortcut-enabled")
         icon.tap()
         XCTAssertTrue(nav.waitForExistence(timeout: 5))
         XCTAssertTrue(revealLayoutElement(service).isHittable)
         XCTAssertTrue(app.buttons["developmentTunnel.checkService"].exists)
+        let mapStatus = service.value as? String
+        XCTAssertFalse(mapStatus?.isEmpty ?? true)
+        attachScreenshot("vpn-status-from-map")
         nav.buttons["Done"].tap()
         XCTAssertTrue(nav.waitForNonExistence(timeout: 5))
         XCTAssertTrue(icon.isHittable)
         openDevelopmentTunnelSettings()
         XCTAssertTrue(nav.waitForExistence(timeout: 5))
         XCTAssertTrue(revealLayoutElement(service).isHittable)
+        XCTAssertEqual(service.value as? String, mapStatus)
+        attachScreenshot("vpn-status-from-settings")
         let toggle = revealLayoutElement(app.switches["developmentTunnel.showMapShortcut"], towardTop: true)
         XCTAssertEqual(toggle.value as? String, "1")
         toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
@@ -2166,7 +2172,16 @@ final class ElsepinFlowUITests: XCTestCase {
         let row = app.buttons["setup.localDevVPN"]
         XCTAssertTrue(row.waitForExistence(timeout: 8))
         XCTAssertTrue(row.isEnabled)
-        #if !ELSEPIN_TUNNEL_SIGNING_CHECK
+        #if ELSEPIN_TUNNEL_SIGNING_CHECK
+        let builtIn = app.buttons["setup.builtIn"]
+        XCTAssertTrue(builtIn.isHittable)
+        builtIn.tap()
+        let sheet = app.navigationBars["Built-in VPN"]
+        XCTAssertTrue(sheet.waitForExistence(timeout: 5))
+        attachScreenshot("checklist-built-in-options")
+        sheet.buttons["Done"].tap()
+        XCTAssertTrue(sheet.waitForNonExistence(timeout: 5))
+        #else
         XCTAssertFalse(app.buttons["setup.directWiFi"].exists)
         XCTAssertFalse(app.buttons["setup.builtIn"].exists)
         XCTAssertTrue(app.buttons["setup.wireguard"].exists)
@@ -2205,6 +2220,7 @@ final class ElsepinFlowUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Development tunnel"].waitForExistence(timeout: 5))
         #if ELSEPIN_TUNNEL_SIGNING_CHECK
         revealLayoutElement(app.buttons["developmentTunnel.externalSettings"]).tap()
+        XCTAssertTrue(app.navigationBars["External VPNs"].waitForExistence(timeout: 5))
         #else
         XCTAssertFalse(app.buttons["developmentTunnel.checkService"].exists)
         #endif

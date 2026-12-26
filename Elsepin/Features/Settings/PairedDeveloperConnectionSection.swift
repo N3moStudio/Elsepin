@@ -11,7 +11,7 @@ struct PairedDeveloperConnectionSection: View {
 
     private var prerequisite: String? {
         if sessionBlocked { return "Stop the active session first." }
-        if !pairing.hasPairingFile { return "Pair this iPhone in Setup." }
+        if !pairing.hasPairingFile { return "Pair in Settings → Connection." }
         return connection.directWiFiBlockReason
     }
 
@@ -78,7 +78,7 @@ struct PairedDeveloperConnectionSection: View {
                 } else if connection.issue == .serviceUnavailable || connection.issue == .developerHandshakeFailed {
                     Text("Check Developer Mode in iPhone Settings.")
                 } else if connection.issue == .pairingRejected {
-                    Text("Check this iPhone’s saved pairing in Setup.")
+                    Text("Check the saved pairing in Settings → Connection → Manage pairing.")
                 } else if case .verified = connection.lifecycle.state, selected {
                     Text("No location was sent. Return to the map and tap Teleport.")
                 } else {
