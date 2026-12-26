@@ -23,7 +23,7 @@ This guide follows the **review build**. For a question about the installed vers
 - **Find a stop → Saved places** includes nearby saved pins even if unstarred. Keep the current corridor and library order. A second planned route retains its own arrival preference. Repeat and return remain explicit previews.
 - **Settings → Report a problem** uses Elsepin’s name in previews and shared text. Include personal notes only when requested. Leave compatibility identifiers and backup formats intact.
 - **Plan a route → Change path** retains the eight-stop limit on new directions. Above it, suggest removing stops or keeping the route. Moving a stop cannot bypass that limit.
-- **Settings → Privacy & history** can be found with App Lock. Explain that permanent deletion includes all saved pins in Recently Deleted. Cancel must preserve the library.
+- **Settings → Privacy & history** can be found with App Lock. Explain that permanent deletion includes all saved pins in Recently Deleted. Use a native alert with visible Cancel for permanent deletion, stopping recent history and replacing or discarding recovery copies. Cancel must preserve the library.
 - Keep walking visibly labeled when bike directions are unavailable. Verify live cycling separately. Check real workflows with disposable data, record each attempt and inspect all available frames including failures.
 
 | Label in this guide | Meaning |

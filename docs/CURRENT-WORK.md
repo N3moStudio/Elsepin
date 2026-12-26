@@ -8,6 +8,8 @@ The [review branch](https://github.com/N3moStudio/Elsepin/tree/review/drive-traf
 
 **After 150** the connection checklist and external provider title follow the same conventions as adjacent rows. The pairing error names Manage pairing. Native comparison of Map and Settings is pending. Problem reports identify Elsepin and routes above eight stops no longer suggest an unavailable way to change the path. The review also covers saved route history, drawing points, editing pins, canceling recovery, named areas and excluding optional report notes.
 
+**Privacy recheck**. On iOS 26.2, Delete all saved pins showed Delete without a visible Cancel. The follow-up uses a two-action native alert in Privacy & history and Saved place recovery. Verify both buttons and the retained library. Add stop → Saved places passed on the Pro Max for unstarred pins, recalculation and cancel.
+
 **Build 150 in review** addresses the held Drive slider and distinguishes Skip wait from Resume. Settings changes are under simulator review. Record failures and retries individually. In particular, check Restore starting presets in light and dark, manual and delayed departures, saved-pin search, Privacy & history and the Home Screen widget. The iOS 27.2 Pro Max simulator verified both entry points to Pair on this iPhone after moving the action above Extensions & signing. A new pass covers the compact Add stop ahead form, duplicate stop titles, higher contrast on the moving map and explicit Recent speed wording. Older tests do not certify later edits.
 
 ## Private test build 148 · 26 December 2026 UTC

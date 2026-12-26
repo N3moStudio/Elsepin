@@ -43,8 +43,13 @@ final class SettingsSearchUITests: XCTestCase {
         )).firstMatch
         XCTAssertTrue(warning.waitForExistence(timeout: 5))
         XCTAssertTrue(warning.label.contains("This cannot be undone."))
-        let cancel = app.buttons["Cancel"]
+        let confirm = app.alerts["Delete all saved pins?"]
+        let cancel = confirm.buttons["Cancel"]
         ready(cancel)
+        let delete = confirm.buttons["Delete"]
+        ready(delete)
+        XCTAssertFalse(cancel.frame.intersects(delete.frame))
+        XCTAssertTrue(app.frame.contains(cancel.frame))
         capture("settings-04-delete-pins-warning")
         cancel.tap()
         XCTAssertTrue(warning.waitForNonExistence(timeout: 5))

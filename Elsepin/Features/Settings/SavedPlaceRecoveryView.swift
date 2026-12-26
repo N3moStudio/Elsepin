@@ -25,10 +25,9 @@ struct SavedPlaceRecoveryView: View {
                       defaultFilename: "Elsepin-Saved-Place-Recovery.json") { result in
             if case .failure(let error) = result { message = error.localizedDescription }
         }
-        .confirmationDialog(confirmation?.title ?? "Recovery action",
-                            isPresented: Binding(get: { confirmation != nil },
-                                                 set: { if !$0 { confirmation = nil } }),
-                            titleVisibility: .visible) {
+        .alert(confirmation?.title ?? "Recovery action", isPresented: Binding(
+            get: { confirmation != nil }, set: { if !$0 { confirmation = nil } }
+        )) {
             if let confirmation {
                 if confirmation.isDestructive {
                     Button(confirmation.buttonTitle, role: .destructive) { perform(confirmation) }

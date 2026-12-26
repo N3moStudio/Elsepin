@@ -51,9 +51,9 @@ struct PrivacySettingsView: View {
             hasStoredSummaries = session.completedTrips.isEmpty &&
                 FileManager.default.fileExists(atPath: AppDataWorkspace.file(RecentRouteStore.completedPath).path)
         }
-        .loggedConfirmationDialog(deletion?.title ?? "Clear history?", isPresented: Binding(
+        .loggedAlert(deletion?.title ?? "Clear history?", isPresented: Binding(
             get: { deletion != nil }, set: { if !$0 { deletion = nil } }
-        ), titleVisibility: .visible) {
+        )) {
             if let deletion {
                 Button(deletion == .stopSaving ? "Stop saving & clear" : "Delete", role: .destructive) { perform(deletion) }
             }
