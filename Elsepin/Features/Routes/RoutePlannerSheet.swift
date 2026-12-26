@@ -664,7 +664,10 @@ struct RoutePlannerSheet: View {
         if !hasJourney, !planner.usesStoredPath, let choice = planner.sectionChoices[place.id] { return [choice] }
         if !hasJourney, place.metres == previousMetres, let choice = planner.sectionChoices[place.id] { return [choice] }
         if let route, let end = place.metres, let start = previousMetres {
-            let sections = route.travelSections.filter { $0.endMetres > start && $0.startMetres < end }
+            // The running trip can have one temporary target. Show the same
+            // targets as Mode & speed, while editing and saving keep the plan.
+            let targets = hasJourney ? route.movementSections : route.travelSections
+            let sections = targets.filter { $0.endMetres > start && $0.startMetres < end }
             if !sections.isEmpty {
                 return sections.map { RouteLegChoice(mode: $0.mode, speedMPH: $0.speedMPH) }
             }

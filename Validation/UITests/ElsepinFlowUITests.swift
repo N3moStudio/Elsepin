@@ -4442,6 +4442,24 @@ final class ElsepinFlowUITests: XCTestCase {
                 }
             }
         }
+        func verifyDetails(first: Int, second: Int, state: String) {
+            app.buttons["route.actions"].tap()
+            tapRouteDetailsMenuItem()
+            let details = app.navigationBars["Your route"]
+            XCTAssertTrue(details.waitForExistence(timeout: 10))
+            let firstLeg = routeControl(app.buttons["Movement to Intermediate stop"])
+            XCTAssertTrue((firstLeg.value as? String)?.contains("Drive · \(first).0 mph") == true)
+            capture(prefix + "-details-first-" + state)
+            let finalLeg = routeControl(app.buttons.matching(NSPredicate(
+                format: "label BEGINSWITH %@ AND label != %@", "Movement to ", "Movement to Intermediate stop"
+            )).firstMatch)
+            XCTAssertTrue((finalLeg.value as? String)?.contains("Drive · \(second).0 mph") == true)
+            capture(prefix + "-details-final-" + state)
+            details.buttons["Done"].tap()
+            XCTAssertTrue(details.waitForNonExistence(timeout: 5))
+            XCTAssertEqual(paused.label, "Resume")
+            XCTAssertTrue(app.buttons["session.stop"].isHittable)
+        }
         func restore() {
             if plan == .street {
                 follow.coordinate(withNormalizedOffset: CGVector(dx: 0.91, dy: 0.5)).tap()
@@ -4476,6 +4494,7 @@ final class ElsepinFlowUITests: XCTestCase {
         fixed.effectiveSpeeds = [90, 90]
         fixed.appliedMapID = nil
         XCTAssertEqual(try speedSnapshot(), fixed, "Both driving legs must use the override and retain their plan")
+        verifyDetails(first: 90, second: 90, state: "manual")
         open()
         verify(90, manual: true)
         capture(prefix + "-06-reopened")
@@ -4483,6 +4502,7 @@ final class ElsepinFlowUITests: XCTestCase {
         capture(prefix + "-07-restored")
         close()
         XCTAssertEqual(try speedSnapshot(), original, "Restoring must retain the exact route, stops, limits and gap")
+        verifyDetails(first: 42, second: 51, state: "restored")
         capture(prefix + "-08-return")
     }
 
