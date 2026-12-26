@@ -4,6 +4,8 @@
 
 The [review branch](https://github.com/N3moStudio/Elsepin/tree/review/drive-traffic-and-route-ui) includes the privately delivered [build 156](https://github.com/N3moStudio/Elsepin/actions/runs/52005067439). Main and the public release remain on earlier builds. Check the [design decisions](ELSEPIN-STYLE.md), [record of changes](CHANGE-LEDGER.md) and [test results](../qa/NATIVE-RESULTS.md). Use iPhone 17 Pro Max at standard system text and preserve Ultra compact. Keep the map clear, controls reachable and setup interactive. The ten Welcome art candidates remain private and undecided.
 
+**157 candidate**. A new reminder stayed on the spinner without a notification prompt in both iOS 27.2 attempts. Limit the wait for the system checks before registration. Keep the chosen time and offer an explicit Save with alerts off if those checks stall. A late reply cannot schedule anything. Reopen locally disabled reminders while iOS is unavailable. This change does not touch playback, Stop, saved speeds or the Settings structure. Keep the active scheduling test separate from the disabled fallback.
+
 **Build 156** passed 1,026 Swift tests on macOS. The private upload matches the package and generated project. Signing is required. The private Stop video is absent. [Review source](https://github.com/N3moStudio/Elsepin/commit/7bc4aee) · [Focused checks](https://github.com/N3moStudio/Elsepin/actions/runs/52005046487).
 
 **Saved pin hold**. The first hold panned the map twice across two attempts. Subsequent presses hit the original screen position after the marker moved. Check the pin’s current lower edge before each press. Log misses separately. There was no location command. This change affects validation only.

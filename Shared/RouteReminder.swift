@@ -1,5 +1,44 @@
 import Foundation
 
+/// Only permission and availability queries belong here. Do not race a
+/// notification write against a timer. A late add can still schedule an alert.
+enum ReminderAlertCheck {
+    struct NoResponse: Error {}
+
+    @MainActor
+    static func read<Value>(timeout: Duration = .seconds(7),
+                            isActive: @escaping @MainActor () -> Bool,
+                            _ query: @escaping @MainActor () async throws -> Value) async throws -> Value {
+        try Task.checkCancellation()
+        // A missing system callback can outlive cancellation. A task group
+        // would wait for it even after the timeout, trapping the editor.
+        let (answers, reply) = AsyncStream<Result<Value, Error>>.makeStream(bufferingPolicy: .bufferingOldest(1))
+        let lookup = Task { @MainActor in
+            do {
+                try Task.checkCancellation()
+                let value = try await query()
+                if !Task.isCancelled { reply.yield(.success(value)) }
+            } catch { reply.yield(.failure(error)) }
+        }
+        let timer = Task { @MainActor in
+            repeat {
+                do { try await Task.sleep(for: timeout) } catch { return }
+            } while !isActive() // Give the person time to answer a system prompt.
+            reply.yield(.failure(NoResponse()))
+        }
+        defer {
+            reply.finish()
+            lookup.cancel()
+            timer.cancel()
+        }
+        for await answer in answers {
+            try Task.checkCancellation()
+            return try answer.get()
+        }
+        throw CancellationError()
+    }
+}
+
 /// Timing and opaque IDs only. No place names, locations or movement actions.
 struct RouteReminder: Identifiable, Equatable, Codable, Sendable {
     static let prefix = "elsepin.route.reminder."

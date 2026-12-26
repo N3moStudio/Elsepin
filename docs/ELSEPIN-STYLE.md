@@ -1,6 +1,6 @@
 # Elsepin · Design and decisions
 
-**N3mo Studio · 26 December 2026 · iPhone review 2.7.9 (156)**
+**N3mo Studio · 26 December 2026 · iPhone review 2.7.9 (157 candidate)**
 
 > Start here in a new chat. Preserve Elsepin’s existing SwiftUI components, native type and compact spacing. Make the next useful action obvious. Carry out the current request only. Keep suggestions marked Held separate from requested work.
 
@@ -293,7 +293,7 @@ Start in mph, offer km/h. The quick minus and plus buttons change by one display
 
 ### Library, widgets and reminders
 
-- **Blocked reminders in review 137.** Check the actual scheduling result even when iOS reports permission. For a rejected new reminder, offer notification settings and **Save with alerts off**. Both actions need at least 44 pt of tappable height inside their labels. Saving with alerts off keeps only a disabled time. Never imply that a notification was scheduled or force an existing alert off after an unsuccessful edit.
+- **Blocked reminders.** Check the actual scheduling result even when iOS reports permission. For a rejected new reminder, offer notification settings and **Save with alerts off**. Both actions need at least 44 pt of tappable height inside their labels. If iOS stops responding before registration, retain the draft and offer the same explicit choices. Saving with alerts off keeps only a disabled time. It remains available locally while notification status is pending. Never imply that a notification was scheduled or force an existing alert off after an unsuccessful edit.
 
 - **Library** orders Favorites, Pins, Routes, Areas. Keep separate controls for selection, favoriting and the overflow menu. Distinguish unloaded, empty, filtered and failed states. Keep Recently Deleted and confirmations for data loss. Show permanent deletion in the destructive tint. In Recently Deleted, the selected state uses Deselect and the full accessibility label Deselect All. While a route is active, explain the restriction before the list, leave names readable and keep Options available. Opening, creating or importing a replacement stays disabled.
 - **Saved route → ••• → Manage reminders → +.** Allow more than one time, a familiar weekday checklist, Remind at and Arrive by. Keep reminder notifications separate from active travel. Editing one reminder leaves the others intact.

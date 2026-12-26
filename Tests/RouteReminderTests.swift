@@ -183,3 +183,66 @@ final class RouteReminderTests: XCTestCase {
         XCTAssertTrue(RouteReminder.Readiness.pairingNeeded.allowsPreview)
     }
 }
+
+final class ReminderAlertCheckTests: XCTestCase {
+    @MainActor
+    func testSuccessfulReadReturnsImmediatelyAndRejectionIsPreserved() async throws {
+        let answer = try await ReminderAlertCheck.read(isActive: { true }) { ["existing"] }
+        XCTAssertEqual(answer, ["existing"])
+        struct Denied: Error {}
+        do {
+            _ = try await ReminderAlertCheck.read(isActive: { true }) { throw Denied() }
+            XCTFail("A failed query must stay failed")
+        } catch is Denied {}
+    }
+
+    @MainActor
+    func testMissingCallbackReleasesEditorAndLateReplyCannotSave() async throws {
+        var release: CheckedContinuation<String, Never>?
+        var registrations = [String]()
+        let finished = expectation(description: "The original system request eventually returned")
+        do {
+            let value = try await ReminderAlertCheck.read(timeout: .milliseconds(25), isActive: { true }) {
+                defer { finished.fulfill() }
+                return await withCheckedContinuation { release = $0 }
+            }
+            registrations.append(value)
+            XCTFail("A stalled notification query must release the editor")
+        } catch is ReminderAlertCheck.NoResponse {}
+        let retry = try await ReminderAlertCheck.read(isActive: { true }) { "new" }
+        registrations.append(retry)
+        try XCTUnwrap(release).resume(returning: "stale")
+        await fulfillment(of: [finished], timeout: 2)
+        XCTAssertEqual(registrations, ["new"])
+    }
+
+    @MainActor
+    func testInactivePermissionSheetDoesNotCountAsRefusal() async throws {
+        var checks = 0
+        var ready: CheckedContinuation<Bool, Never>?
+        let result = try await ReminderAlertCheck.read(timeout: .milliseconds(20), isActive: {
+            checks += 1
+            if checks == 2 { ready?.resume(returning: true) }
+            return checks > 2
+        }) {
+            await withCheckedContinuation { ready = $0 }
+        }
+        XCTAssertTrue(result)
+        XCTAssertEqual(checks, 2)
+    }
+
+    @MainActor
+    func testCancellationBeforeRequestDoesNotAskForPermission() async {
+        let read = Task { @MainActor in
+            try await ReminderAlertCheck.read(isActive: { true }) {
+                XCTFail("A cancelled operation must not ask for authorization")
+                return true
+            }
+        }
+        read.cancel()
+        do {
+            _ = try await read.value
+            XCTFail("Expected cancellation")
+        } catch is CancellationError {} catch { XCTFail("Unexpected error: \(error)") }
+    }
+}

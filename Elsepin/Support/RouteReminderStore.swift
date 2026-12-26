@@ -1,6 +1,7 @@
 import Combine
 import Foundation
 import UserNotifications
+import UIKit
 
 /// Enabled reminders live with their iOS requests. Only switched-off reminders
 /// need local storage. Neither appears in route backups or widget snapshots.
@@ -53,6 +54,13 @@ final class RouteReminderStore: ObservableObject {
         guard workspace.id == nil, saving == nil, pendingCleanups == 0 else { return }
         let token = UUID()
         refreshID = token
+        // A reminder saved with alerts off is local. Reopen it even while
+        // the system service that prompted that choice is still unavailable.
+        var cached = items
+        for item in paused(in: workspace) where !item.isEnabled && cached[item.id] == nil {
+            cached[item.id] = item
+        }
+        if cached != items { items = cached }
         let settings = await center.notificationSettings()
         let requests = await center.pendingNotificationRequests()
         guard refreshID == token, workspace.generation == AppDataWorkspace.shared.context.generation else { return }
@@ -122,19 +130,29 @@ final class RouteReminderStore: ObservableObject {
         var operation = "authorization"
         #endif
         do {
-            let settings = await center.notificationSettings()
-            guard current() else { return changed }
-            if settings.authorizationStatus == .notDetermined {
-                _ = try await center.requestAuthorization(options: [.alert, .sound])
+            let (status, pending) = try await ReminderAlertCheck.read(
+                isActive: { UIApplication.shared.applicationState == .active }
+            ) { [center] () async throws -> (UNAuthorizationStatus, [UNNotificationRequest]) in
+                var status = await center.notificationSettings().authorizationStatus
+                try Task.checkCancellation()
+                guard current() else { throw CancellationError() }
+                if status == .notDetermined {
+                    _ = try await center.requestAuthorization(options: [.alert, .sound])
+                    try Task.checkCancellation()
+                    status = await center.notificationSettings().authorizationStatus
+                }
+                try Task.checkCancellation()
+                guard status == .authorized || status == .provisional || status == .ephemeral else {
+                    return (status, [])
+                }
+                let pending = await center.pendingNotificationRequests()
+                return (status, pending)
             }
-            let status = await center.notificationSettings().authorizationStatus
             guard current() else { return changed }
             permission = status
             guard status == .authorized || status == .provisional || status == .ephemeral else {
                 return "Allow notifications in Settings and try again."
             }
-            let pending = await center.pendingNotificationRequests()
-            guard current() else { return changed }
             let keys = reminder.requestIDs
             guard RouteReminder.canSchedule(keys, replacing: old, among: pending.map(\.identifier)) else {
                 return "Turn off another reminder or choose fewer days. Some space is reserved for session alerts."
@@ -166,6 +184,10 @@ final class RouteReminderStore: ObservableObject {
             center.removeDeliveredNotifications(withIdentifiers: Array(keys))
             update(reminder, in: workspace)
             return nil
+        } catch is ReminderAlertCheck.NoResponse {
+            guard current() else { return changed }
+            rejectedReminderID = reminder.id
+            return "iOS didn’t respond to the notification check. Your changes haven’t been saved."
         } catch {
             guard current() else { return changed }
             let reason = error as NSError
