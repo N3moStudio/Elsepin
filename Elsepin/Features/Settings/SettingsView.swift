@@ -501,7 +501,7 @@ private struct SettingsConnectionSummary: View {
                     let needsPairing = !pairing.hasPairingFile && !session.hasSession
                     Text(needsPairing ? "Pair your iPhone" : session.statusTitle)
                         .font(.subheadline)
-                        .foregroundStyle(needsPairing || session.showsClosedSessionNotice ? Color.secondary : session.effectivePhase.color)
+                        .foregroundStyle(needsPairing || session.showsClosedSessionNotice ? ElsepinPalette.color(.muted) : session.effectivePhase.color)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }.frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)

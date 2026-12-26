@@ -6846,7 +6846,12 @@ final class ElsepinFlowUITests: XCTestCase {
         capture("first-launch-saved-pin-after-relaunch")
         if !large {
             app.tabBars.buttons["Settings"].tap()
-            revealLayoutElement(app.buttons["settings.connection"]).tap()
+            let connection = revealLayoutElement(app.buttons["settings.connection"])
+            XCTAssertTrue(connection.isEnabled)
+            XCTAssertGreaterThanOrEqual(connection.frame.height, 44)
+            XCTAssertTrue(connection.label.contains("Pair your iPhone"))
+            capture("first-launch-connection-before-tap")
+            connection.tap()
             XCTAssertTrue(app.navigationBars["Connection"].waitForExistence(timeout: 5))
             let onDevice = app.buttons["connection.pairOnDevice"]
             if #available(iOS 27, *) {

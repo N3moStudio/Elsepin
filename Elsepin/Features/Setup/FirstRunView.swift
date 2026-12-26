@@ -461,7 +461,7 @@ private struct WelcomeQuizView: View {
                 }
                 Text("Switch anytime in Settings → Appearance → Map view.")
                     .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(ElsepinPalette.color(.muted, style: style))
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("welcome.map.hint")
             }
@@ -482,7 +482,7 @@ private struct WelcomeQuizView: View {
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier(id)
                 .accessibilityFocused($titleFocus, equals: item)
-            Text("Choose all that apply.").font(.subheadline).foregroundStyle(.secondary)
+            Text("Choose all that apply.").font(.subheadline).foregroundStyle(ElsepinPalette.color(.muted, style: style))
                 .padding(.top, -12)
             VStack(spacing: 0, content: answers)
                 .background(ElsepinPalette.color(.surface, style: style), in: RoundedRectangle(cornerRadius: 20))
@@ -534,7 +534,7 @@ private struct WelcomeQuizView: View {
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 5) {
                     Text(mode.title).font(.headline)
-                    Text(detail).font(.subheadline).foregroundStyle(.secondary)
+                    Text(detail).font(.subheadline).foregroundStyle(ElsepinPalette.color(.muted, style: style))
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 0)
@@ -858,7 +858,7 @@ private struct WelcomeLegalView: View {
     private func policyTopic(_ title: String, text: String) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(title).font(.headline).accessibilityAddTraits(.isHeader)
-            Text(text).foregroundStyle(.secondary)
+            Text(text).foregroundStyle(ElsepinPalette.color(.muted, style: style))
         }
         .fixedSize(horizontal: false, vertical: true)
     }
