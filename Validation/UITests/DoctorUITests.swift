@@ -103,14 +103,120 @@ final class DoctorUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 8))
         openSettingsRow("Report a problem")
         XCTAssertTrue(app.navigationBars["Report a problem"].waitForExistence(timeout: 8))
-        openSettingsRow("Preview report")
+        let note = "Sample 4242"
+        let toggle = app.switches["Add my own notes"].firstMatch
         let review = app.navigationBars["Review your report"]
-        XCTAssertTrue(review.waitForExistence(timeout: 8))
-        ready(app.buttons["Share this report"], checkSize: false)
-        review.buttons["Back"].tap()
-        XCTAssertTrue(review.waitForNonExistence(timeout: 8))
-        XCTAssertTrue(app.buttons["Preview report"].isHittable)
+        func preview(_ name: String, includesNote: Bool) {
+            openSettingsRow("Preview report")
+            XCTAssertTrue(review.waitForExistence(timeout: 8))
+            ready(app.buttons["Share this report"], checkSize: false)
+            let heading = "ELSEPIN PROBLEM REPORT"
+            let body = app.descendants(matching: .any).matching(NSPredicate(
+                format: "label BEGINSWITH %@ OR value BEGINSWITH %@", heading, heading
+            )).firstMatch
+            XCTAssertTrue(body.waitForExistence(timeout: 5))
+            let text = body.label.hasPrefix(heading) ? body.label : (body.value as? String ?? "")
+            XCTAssertTrue(text.contains("Automatic details exclude coordinates"))
+            XCTAssertEqual(text.contains("NOTES ADDED BY YOU"), includesNote)
+            XCTAssertEqual(text.contains(note), includesNote)
+            capture(name)
+            if includesNote {
+                app.scrollViews.firstMatch.swipeUp()
+                capture("report-04-note")
+            }
+            review.buttons["Back"].tap()
+            XCTAssertTrue(review.waitForNonExistence(timeout: 8))
+            XCTAssertTrue(app.buttons["Preview report"].isHittable)
+        }
+        func toggleNotes(to value: String) {
+            let thumb = toggle.descendants(matching: .switch).firstMatch
+            let control = thumb.exists ? thumb : toggle
+            ready(control, checkSize: false)
+            let x: CGFloat = control.frame.width > 100 ? 0.9 : 0.5
+            control.coordinate(withNormalizedOffset: CGVector(dx: x, dy: 0.5)).tap()
+            let updated = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", value), object: control)
+            XCTAssertEqual(XCTWaiter.wait(for: [updated], timeout: 5), .completed)
+        }
+        capture("report-01-form")
+        preview("report-02-default", includesNote: false)
+        toggleNotes(to: "1")
+        let editor = app.textViews.firstMatch
+        ready(editor, checkSize: false)
+        editor.tap()
+        editor.typeText(note)
+        XCTAssertEqual(editor.value as? String, note)
+        capture("report-03-notes-enabled")
+        preview("report-04-with-notes", includesNote: true)
+        toggleNotes(to: "0")
+        XCTAssertTrue(editor.waitForNonExistence(timeout: 5))
+        preview("report-05-notes-excluded", includesNote: false)
+        capture("report-06-back")
         app.tabBars.buttons["Map"].tap()
+        XCTAssertFalse(app.buttons["session.stop"].exists)
+    }
+
+    func testNamedAreaSaveReopenAndCancelEditKeepsOriginal() {
+        launch("home-native-library")
+        defer { app.terminate() }
+        app.tabBars.buttons["Library"].tap()
+        let areas = app.buttons["library.category.areas"]
+        ready(areas)
+        areas.tap()
+        let add = app.buttons["library.add.areas"]
+        ready(add, checkSize: false)
+        capture("area-01-library")
+        add.tap()
+
+        let editor = app.navigationBars["Name an area"]
+        let save = editor.buttons["Save"]
+        let name = app.textFields["Area name, like School"]
+        let canvas = app.descendants(matching: .any)["area.canvas"].firstMatch
+        XCTAssertTrue(editor.waitForExistence(timeout: 5))
+        XCTAssertFalse(save.isEnabled)
+        XCTAssertTrue(canvas.waitForExistence(timeout: 5))
+        for (x, y) in [(0.28, 0.32), (0.72, 0.32), (0.55, 0.71)] {
+            canvas.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y)).tap()
+        }
+        XCTAssertEqual(canvas.value as? String, "3 corners")
+        XCTAssertFalse(save.isEnabled)
+        name.tap()
+        name.typeText("Orchard")
+        ready(save, checkSize: false)
+        capture("area-02-ready-to-save")
+        save.tap()
+        XCTAssertTrue(editor.waitForNonExistence(timeout: 8))
+
+        func reopenOriginal(_ frame: String) {
+            let options = app.buttons["Options for Orchard"]
+            ready(options)
+            capture(frame)
+            options.tap()
+            let edit = app.buttons["Edit area"]
+            ready(edit, checkSize: false)
+            edit.tap()
+            XCTAssertTrue(editor.waitForExistence(timeout: 5))
+            XCTAssertEqual(name.value as? String, "Orchard")
+            XCTAssertTrue(canvas.waitForExistence(timeout: 5))
+            XCTAssertEqual(canvas.value as? String, "3 corners")
+            XCTAssertTrue(save.isEnabled)
+        }
+        reopenOriginal("area-03-saved")
+        capture("area-04-reopened")
+        app.buttons["Corner options"].tap()
+        let remove = app.buttons["Delete corner"]
+        ready(remove, checkSize: false)
+        remove.tap()
+        XCTAssertEqual(canvas.value as? String, "2 corners")
+        XCTAssertFalse(save.isEnabled)
+        capture("area-05-unsaved-change")
+        editor.buttons["Cancel"].tap()
+        let discard = app.buttons["Discard changes"]
+        ready(discard, checkSize: false)
+        capture("area-06-discard-prompt")
+        discard.tap()
+        XCTAssertTrue(editor.waitForNonExistence(timeout: 5))
+        reopenOriginal("area-07-cancelled")
+        capture("area-08-original-intact")
         XCTAssertFalse(app.buttons["session.stop"].exists)
     }
 

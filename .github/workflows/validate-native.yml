@@ -332,7 +332,7 @@ jobs:
             fi
             printf '%s\n' "${selected_tests[@]}" > .build/simulator-evidence/selected-tests.txt
             for test_path in "${selected_tests[@]}"; do
-              if [[ ! "$test_path" =~ ^((Elsepin(Flow|Backup|Import|RouteSeek|LiveActivity|Performance)|AreaSearch|StopChoice|SettingsSearch|Session(Safety|MapEvidence)|LockWidget|MyWidget|MapShare|DriveMode|Doctor|PlannerPolish|Schedule)UITests)/(test[A-Za-z0-9_]+)$ ]]; then
+              if [[ ! "$test_path" =~ ^((Elsepin(Flow|Backup|Import|RouteSeek|LiveActivity|Performance)|AreaSearch|StopChoice|SettingsSearch|SettingsEntry|Session(Safety|MapEvidence)|LockWidget|MyWidget|MapShare|DriveMode|Doctor|PlannerPolish|RouteHistory|SavedPlaceReview|Schedule)UITests)/(test[A-Za-z0-9_]+)$ ]]; then
                 echo "Choose an Elsepin UI test as Class/testMethod"; exit 1
               fi
               # Split the validated class/method without depending on nested

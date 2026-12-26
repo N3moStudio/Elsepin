@@ -1,3 +1,4 @@
+import re
 import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -28,6 +29,23 @@ class AuditTests(unittest.TestCase):
         self.assertFalse(failed_before_tests(error.replace("signal kill", "signal abort")))
         self.assertFalse(failed_before_tests("Test Suite 'UI' started.\n" + error))
         self.assertFalse(failed_before_tests("Test Case 'example' failed.\n" + error))
+
+    def test_focused_workflow_accepts_all_native_test_selectors(self):
+        root = Path(__file__).resolve().parents[2]
+        workflow = (root / ".github/workflows/validate-native.yml").read_text()
+        selectors = re.findall(r'"\$test_path" =~ (\^\S+\$)', workflow)
+        self.assertEqual(len(selectors), 1)
+        pattern = re.compile(selectors[0])
+        files = list((root / "Validation/UITests").glob("*UITests.swift"))
+        self.assertTrue(files)
+        for source in files:
+            tests = re.findall(r"\bfunc (test\w+)\(", source.read_text())
+            self.assertTrue(tests, source)
+            for test in tests:
+                selector = f"{source.stem}/{test}"
+                self.assertIsNotNone(pattern.fullmatch(selector), selector)
+        for invalid in ["../DoctorUITests/testFoo", "UnknownUITests/testFoo", "DoctorUITests/launch"]:
+            self.assertIsNone(pattern.fullmatch(invalid), invalid)
 
     def test_screen_selections_resolve_once(self):
         methods = [case for group in screens.JOURNEYS for case in screens.selection(group)]

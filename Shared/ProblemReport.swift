@@ -108,7 +108,7 @@ enum PrivateProblemReport {
                        category: ProblemCategory, uptime: TimeInterval,
                        includeNotes: Bool = false, notes: String = "") -> String {
         var lines = [
-            "SHIFT PROBLEM REPORT",
+            "ELSEPIN PROBLEM REPORT",
             "Category: \(category.rawValue)",
             "App: \(versionNumber(context.version)) (\(versionNumber(context.build)))",
             "iOS: \(versionNumber(context.systemVersion))",

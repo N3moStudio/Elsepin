@@ -1057,7 +1057,7 @@ struct RoutePlannerSheet: View {
                 replacement: replacement, routeID: choice.routeID)
             if planner.usesStoredPath {
                 guard timelineStops.count <= 8 else {
-                    planner.error = "New directions support up to eight stops. Remove stops first, or use Move places on map to keep this path."
+                    planner.error = "New directions support up to eight stops. Remove stops first, or keep this path."
                     return
                 }
                 pendingPathChange = change

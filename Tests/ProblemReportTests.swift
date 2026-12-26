@@ -13,6 +13,7 @@ final class ProblemReportTests: XCTestCase {
         buffer.record(.phase(.disconnected), uptime: 1_002)
         let report = PrivateProblemReport.render(context: context, buffer: buffer,
             category: .connection, uptime: 1_005, notes: "Private Home 37.12,-122.5 pairing-secret")
+        XCTAssertTrue(report.hasPrefix("ELSEPIN PROBLEM REPORT\n"))
         XCTAssertTrue(report.contains("App: 1.6.0 (14)"))
         XCTAssertTrue(report.contains("Route state: paused"))
         XCTAssertTrue(report.contains("+2s  Connection: disconnected"))
