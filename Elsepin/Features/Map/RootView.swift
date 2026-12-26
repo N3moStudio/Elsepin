@@ -884,7 +884,8 @@ struct BottomControlsView: View {
             .padding(.vertical, 14)
             .frame(maxHeight: availableHeight, alignment: .bottom)
             .fixedSize(horizontal: false, vertical: true)
-            .modifier(ControlPanelStyle(cornerRadius: preferences.visualStyle == .bloom ? activeTrayRadius : nil, active: true))
+            .modifier(ControlPanelStyle(cornerRadius: preferences.visualStyle == .bloom ? activeTrayRadius : nil,
+                                        active: true, arrived: trip.state == .arrived))
             .shadow(color: .black.opacity(0.10), radius: 16, y: 6)
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("route.controlTray")
@@ -973,7 +974,9 @@ struct BottomControlsView: View {
             } else if session.effectivePhase != .active {
                 Text("Waiting for your iPhone to confirm the connection. Arrival time is unavailable.").font(.caption).foregroundStyle(ElsepinTheme.statusWarn)
             } else if trip.state == .arrived {
-                Text("Your iPhone may keep the last simulated location. Tap Stop spoofing to clear it.").font(.caption).foregroundStyle(.secondary)
+                Text("Your iPhone may still use this location. Tap Stop to clear it.")
+                    .font(.caption).foregroundStyle(.primary)
+                    .accessibilityIdentifier("route.arrivalHint")
             }
             if !summaryOnly, session.currentStop == nil, let next = route.stops.first(where: { $0.metres > trip.travelledMetres + 0.001 }) {
                 Text("Next: \(next.name)").font(.caption).foregroundStyle(.secondary)
@@ -1546,7 +1549,7 @@ private struct PreparedRouteControls: View {
             }
             .frame(maxWidth: .infinity, alignment: .center)
             if let note = prepared.continuationNote {
-                Text(note).font(.caption).foregroundStyle(.secondary)
+                Text(note).font(.caption).foregroundStyle(.primary)
             }
         }
     }
@@ -1556,9 +1559,19 @@ private struct ControlPanelStyle: ViewModifier {
     @Environment(\.elsepinVisualStyle) private var style
     var cornerRadius: CGFloat? = nil
     var active = false
+    var arrived = false
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius ?? style.cornerRadius + 6, style: .continuous)
-        content.elsepinGlass(active ? .mapControl : .regular, in: shape)
+        content
+            .background {
+                // Arrival instructions and recovery text can cover map labels.
+                // Preserve the existing glass, geometry and hit targets.
+                if arrived {
+                    shape.fill(ElsepinPalette.color(.surface, style: style).opacity(0.36))
+                        .allowsHitTesting(false)
+                }
+            }
+            .elsepinGlass(active ? .mapControl : .regular, in: shape)
     }
 }
 

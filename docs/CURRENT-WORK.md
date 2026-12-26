@@ -26,6 +26,8 @@ The [review branch](https://github.com/N3moStudio/Elsepin/tree/review/drive-traf
 
 **Two trips**. The second planner showed Run at 6 mph. Both immediate returns matched it. The old test expected a separate 3.3 m/s estimate. Recheck the displayed pace, chronological writes and measured movement against 6 mph. The first delayed attempts matched both arrival menus. The second planner now has its own title and menu identity. Check both trips through Stop, including the 15-second delay and no implicit third start.
 
+**Arrival on iPhone 17 Pro Max**. Manual return held until Start, then advanced at 6 mph. Cancel kept the endpoint for at least 35.49 seconds past the delayed deadline. Skip wait preserved Pause. Repeat on a closed loop produced a preview without leaving. The revised arrival hint uses the visible Stop label and stronger contrast. Check recovery text against the map on the newer build.
+
 **Arrival follow-up**. Changing Next at arrival now cancels an outstanding repeat or return request. A closed loop no longer claims to need an extra path back. A new simulator test checks the already-at-start warning and that dismissing Repeat leaves the point held.
 
 **Privacy recheck**. On iOS 26.2, Delete all saved pins showed Delete without a visible Cancel. The follow-up uses a two-action native alert in Privacy & history and Saved place recovery. Verify both buttons and the retained library. Add stop → Saved places passed on the Pro Max for unstarred pins, recalculation and cancel.

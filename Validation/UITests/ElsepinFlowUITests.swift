@@ -5077,12 +5077,17 @@ final class ElsepinFlowUITests: XCTestCase {
         XCTAssertFalse(app.buttons["session.pause"].exists)
         let preview = app.buttons["Preview return trip"]
         XCTAssertTrue(preview.waitForExistence(timeout: 5))
+        let hint = app.staticTexts["route.arrivalHint"]
+        XCTAssertEqual(hint.label, "Your iPhone may still use this location. Tap Stop to clear it.")
+        XCTAssertTrue(hint.isHittable && app.buttons["session.stop"].isHittable)
         captureLayout("loop-02-arrived", app.screenshot())
         preview.tap()
         let alreadyHome = app.staticTexts["You're already at the start of this route. Choose Stay here or Repeat instead."]
         XCTAssertTrue(alreadyHome.waitForExistence(timeout: 5))
         XCTAssertTrue(arrived.exists)
         XCTAssertFalse(start.exists)
+        XCTAssertTrue(alreadyHome.isHittable && app.buttons["session.stop"].isHittable)
+        XCTAssertLessThanOrEqual(alreadyHome.frame.maxY, app.buttons["session.stop"].frame.minY)
         captureLayout("loop-03-already-at-start", app.screenshot())
         let outbound = try readPlaybackTrace(attachmentName: "loop-outbound")
         let first = try XCTUnwrap(outbound.first)
