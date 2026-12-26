@@ -37,6 +37,9 @@ struct PinEditor: View {
     /// 874-point test phone this is about a quarter of the screen. Shorter
     /// phones scroll the contents; accessibility text uses the full sheet.
     static let quickHeight: CGFloat = 230
+    // Sheet scaling can reduce a 44 pt action to 42.4 pt on screen.
+    // Borrow the extra space from the insets so the card stays compact.
+    private static let quickActionSize: CGFloat = 48
     @ObservedObject var draft: PinDraft
     let centered: Bool
     @EnvironmentObject private var session: SpoofSession
@@ -85,8 +88,8 @@ struct PinEditor: View {
             ScrollView {
                 namingPanel(for: coordinate)
                     .padding(.horizontal, 20)
-                    .padding(.top, 24)
-                    .padding(.bottom, 14)
+                    .padding(.top, 22)
+                    .padding(.bottom, 12)
             }
             .scrollBounceBehavior(.basedOnSize)
             .scrollDismissesKeyboard(.interactively)
@@ -102,11 +105,11 @@ struct PinEditor: View {
     }
 
     private func namingPanel(for coordinate: CLLocationCoordinate2D) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Button { dismiss() } label: {
                     Image(systemName: "xmark").font(.body.weight(.medium))
-                        .frame(width: 44, height: 44).contentShape(Rectangle())
+                        .frame(width: Self.quickActionSize, height: Self.quickActionSize).contentShape(Rectangle())
                 }
                 .accessibilityLabel("Cancel")
                 .accessibilityIdentifier("pin.cancel")
@@ -116,7 +119,7 @@ struct PinEditor: View {
                         .foregroundStyle(ElsepinTheme.onAccent)
                         .frame(width: 34, height: 34)
                         .background(ElsepinTheme.accent, in: Circle())
-                        .frame(width: 44, height: 44).contentShape(Rectangle())
+                        .frame(width: Self.quickActionSize, height: Self.quickActionSize).contentShape(Rectangle())
                 }
                 .disabled(!canSave)
                 .opacity(canSave ? 1 : 0.4)
@@ -128,7 +131,7 @@ struct PinEditor: View {
                 Text(draft.existing == nil ? "Save pin" : "Edit pin")
                     .font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
             }
-            .padding(.horizontal, -6)
+            .padding(.horizontal, -8)
             HStack(spacing: 10) {
                 Image(systemName: "mappin").font(.body.weight(.semibold))
                     .foregroundStyle(ElsepinTheme.accent).accessibilityHidden(true)
@@ -150,7 +153,7 @@ struct PinEditor: View {
                 Label(draft.favorite ? "In Favorites" : "Add to Favorites",
                       systemImage: draft.favorite ? "star.fill" : "star")
                     .font(.body.weight(.medium)).foregroundStyle(ElsepinTheme.accent)
-                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .frame(maxWidth: .infinity, minHeight: Self.quickActionSize, alignment: .leading)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)

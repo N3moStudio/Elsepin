@@ -2332,13 +2332,11 @@ final class ElsepinFlowUITests: XCTestCase {
 
     private func expectFavoriteValue(_ expected: String, on element: XCUIElement,
                                      file: StaticString = #filePath, line: UInt = #line) {
-        let reached = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            element.exists && element.isHittable && (element.value as? String) == expected
-        }, object: nil)
+        let predicate = NSPredicate(format: "exists == true AND hittable == true AND value == %@", expected)
+        let reached = XCTNSPredicateExpectation(predicate: predicate, object: element)
         let result = XCTWaiter.wait(for: [reached], timeout: 5)
-        let actual = element.exists ? element.value : nil
         XCTAssertEqual(result, .completed,
-                       "Expected reachable favorite control to report \(expected); value: \(String(describing: actual))",
+                       "Expected reachable favorite control to report \(expected), got \(String(describing: element.exists ? element.value : nil))",
                        file: file, line: line)
     }
 
@@ -7442,10 +7440,19 @@ extension ElsepinFlowUITests {
         let pinName = app.textFields["Pin name"]
         XCTAssertEqual(pinName.value as? String, "Oak entrance")
         pinName.tap()
-        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        let keyboard = app.keyboards.firstMatch
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 5))
+        let keyboardTop = keyboard.frame.minY
         XCTAssertTrue(pinName.isHittable)
-        XCTAssertTrue(app.buttons["pin.favorite"].isHittable)
-        XCTAssertTrue(app.buttons["pin.save"].isHittable && app.buttons["pin.save"].isEnabled)
+        XCTAssertLessThanOrEqual(pinName.frame.maxY, keyboardTop)
+        for id in ["pin.favorite", "pin.save", "pin.cancel"] {
+            let button = app.buttons[id]
+            XCTAssertTrue(button.isHittable, id)
+            let frame = button.frame
+            XCTAssertGreaterThanOrEqual(min(frame.width, frame.height), 44, id)
+            XCTAssertLessThanOrEqual(frame.maxY, keyboardTop, id)
+        }
+        XCTAssertTrue(app.buttons["pin.save"].isEnabled)
         captureLayout("compact-save-pin-keyboard", app.screenshot())
         let favorite = app.buttons["pin.favorite"]
         expectFavoriteValue("0", on: favorite)
@@ -8028,6 +8035,9 @@ extension ElsepinFlowUITests {
         for size in ["short", "long"] {
             app.buttons["Select " + size + " address"].tap()
             XCTAssertTrue(toggle.waitForExistence(timeout: 10))
+            XCTAssertTrue(toggle.isHittable)
+            let frame = toggle.frame
+            XCTAssertGreaterThanOrEqual(min(frame.width, frame.height), 44)
             let address = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@",
                 size == "short" ? "12 Oak Street" : "1842 North Observatory")).firstMatch
             XCTAssertFalse(address.exists)
@@ -8038,6 +8048,7 @@ extension ElsepinFlowUITests {
             XCTAssertTrue(teleport.isHittable)
             XCTAssertTrue(app.buttons["simple.route"].isHittable)
             XCTAssertLessThanOrEqual(address.frame.maxY, teleport.frame.minY)
+            capture("dropped-pin-\(size)-address-expanded")
             toggle.tap()
             XCTAssertTrue(address.waitForNonExistence(timeout: 5))
         }

@@ -1494,7 +1494,8 @@ struct BottomControlsView: View {
                 Text(title).font(.caption.weight(.medium))
             }
             .frame(maxWidth: .infinity, minHeight: 44)
-            .foregroundStyle(selected ? ElsepinTheme.accent : .secondary).contentShape(Rectangle())
+            .foregroundStyle(selected ? ElsepinTheme.accent : ElsepinPalette.color(.muted, style: preferences.visualStyle))
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(title)
@@ -1596,7 +1597,7 @@ struct PlaceCardContent: View {
                                 placeTitle
                                 Image(systemName: showingAddress ? "chevron.up" : "chevron.down")
                                     .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                            }.frame(minHeight: 40).contentShape(Rectangle())
+                            }.frame(minWidth: 44, minHeight: 44, alignment: .leading).contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                         .accessibilityHint(showingAddress ? "Hide full address" : "Show full address")

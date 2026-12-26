@@ -8,7 +8,7 @@ The [review branch](https://github.com/N3moStudio/Elsepin/tree/review/drive-traf
 
 **After 150** the connection checklist and external provider title follow the same conventions as adjacent rows. The pairing error names Manage pairing. Native comparison of Map and Settings is pending. Problem reports identify Elsepin and routes above eight stops no longer suggest an unavailable way to change the path. The review also covers saved route history, drawing points, editing pins, canceling recovery, named areas and excluding optional report notes.
 
-**Place search**. All 12 checks reached the expected result on iOS 27.2, with retries at startup and while reading the favorite button. Removed the redundant search action from successful text results. Check Retry and refocusing the field separately.
+**Place search**. All 12 checks reached the expected result on iOS 27.2, with retries at startup and while reading the favorite button. Removed the redundant search action from successful text results. Check Retry and refocusing the field separately. Recheck the address disclosure, Save pin actions above the keyboard and Joystick contrast on the idle map. The pin sheet height stays unchanged.
 
 **Pro Max speed**. Both restore actions, one-tap reset and fast drags passed on iOS 26.5. The revised wording distinguishes slider and +/− edits across driving legs from a reset of just this leg when following a plan. Expanded camera steering worked. The connection dropped before the minimized check and accessibility timed out on relaunch. The isolated recheck retains both steering checks.
 
