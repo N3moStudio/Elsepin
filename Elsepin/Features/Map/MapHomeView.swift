@@ -308,6 +308,8 @@ struct MapHomeView: View {
             }
         }
         if let pin = shownPin, !overlapsHeldLocation(pin), !hasVisibleSavedSymbol(at: pin),
+           !simulatedLocationMarker.replacesRetainedPin(RoutePoint(pin), simulated: session.simulated.map { RoutePoint($0) },
+                                                       isPreview: session.pinIsPreview || adjustedPin != nil),
            (session.pinIsPreview || (session.journey == nil && planner.preparedRoute == nil)), !planner.isDrawing {
             let appearance = pinStyle(at: pin)
             Marker("", systemImage: appearance?.symbol.rawValue ?? "mappin",

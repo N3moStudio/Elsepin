@@ -395,7 +395,7 @@ final class DoctorUITests: XCTestCase {
         let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons["Allow"]
         if allow.waitForExistence(timeout: 3) { allow.tap() }
         let start = app.buttons["validation.start"]
-        ready(start, checkSize: false)
+        requireValidationStart(start, timeout: 12)
         start.tap()
         XCTAssertTrue(app.staticTexts["Following route"].waitForExistence(timeout: 12))
         app.buttons["session.pause"].tap()

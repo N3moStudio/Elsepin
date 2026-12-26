@@ -643,7 +643,7 @@ struct RoutePlannerSheet: View {
                         Image(systemName: choices.count == 1 ? choices[0].mode.icon :
                               "point.topleft.down.to.point.bottomright.curvepath")
                     }
-                    .font(.subheadline).foregroundStyle(.secondary)
+                    .elsepinSupportingText()
                     Spacer(minLength: 0)
                     Text(hasJourney ? "Edit leg" : (readiness.offersDirections ? "Mode & speed" : "Edit speed")).font(.caption.weight(.medium)).foregroundStyle(ElsepinTheme.accent)
                     Image(systemName: "chevron.right").font(.caption2).foregroundStyle(.tertiary)
@@ -939,7 +939,7 @@ struct RoutePlannerSheet: View {
                     }
                 }
             } label: {
-                Label(title, systemImage: overview ? "map" : "scope")
+                Label(overview ? title : "Show " + title.lowercased(), systemImage: overview ? "map" : "scope")
             }.buttonStyle(PlannerMapControlStyle())
                 .accessibilityLabel("Show \(title)")
                 .accessibilityHint("Moves the preview map only")
@@ -980,7 +980,9 @@ struct RoutePlannerSheet: View {
 
     private func fitPreviewRect(_ rect: MKMapRect) {
         guard !rect.isNull, rect.size.width.isFinite, rect.size.height.isFinite else { return }
-        let fitted = rect.insetBy(dx: -max(rect.size.width * 0.18, 1000), dy: -max(rect.size.height * 0.18, 1000))
+        // A marker extends above its coordinate. Leave about 48 points
+        // at the top of the 220-point preview when height limits the fit.
+        let fitted = rect.insetBy(dx: -max(rect.size.width * 0.18, 1000), dy: -max(rect.size.height * 0.39, 1000))
         previewPosition = .rect(fitted)
     }
 

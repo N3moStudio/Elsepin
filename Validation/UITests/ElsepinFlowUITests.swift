@@ -192,17 +192,7 @@ final class ElsepinFlowUITests: XCTestCase {
             if !start.isEnabled, springboard.buttons["Allow"].waitForExistence(timeout: 5) {
                 springboard.buttons["Allow"].tap()
             }
-            // A cold simulator can present the notification alert after the first
-            // SpringBoard snapshot. Keep watching during the same readiness window.
-            let allow = springboard.alerts.buttons["Allow"]
-            let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-                if start.isEnabled { return true }
-                if allow.exists && allow.isHittable { allow.tap() }
-                return start.isEnabled
-            }, object: start)
-            XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 10), .completed,
-                           "Session setup: \(start.value as? String ?? "unknown")")
-            XCTAssertTrue(start.isEnabled)
+            requireValidationStart(start, timeout: 10)
             start.tap()
         }
     }
@@ -1913,6 +1903,7 @@ final class ElsepinFlowUITests: XCTestCase {
         app.launch()
         let lastKnown = app.descendants(matching: .any)["map.lastKnownLocationMarker"].firstMatch
         XCTAssertTrue(lastKnown.waitForExistence(timeout: 10))
+        capture("reopened-last-known-marker")
         XCTAssertFalse(app.staticTexts["Holding location"].exists)
         let status = app.buttons["map.connectionStatus"]
         XCTAssertEqual(status.label, "Last location unverified")

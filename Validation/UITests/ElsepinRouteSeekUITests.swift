@@ -22,8 +22,7 @@ final class ElsepinRouteSeekUITests: XCTestCase {
         }
         let start = app.buttons["validation.start"]
         XCTAssertTrue(start.waitForExistence(timeout: 10))
-        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: start)
-        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 10), .completed)
+        requireValidationStart(start, timeout: 10)
         start.tap()
     }
 

@@ -11,6 +11,13 @@ enum SimulatedLocationMarker: Equatable {
         }
     }
 
+    // A disconnected hold retains its pin as well as the last known point.
+    // Keep one marker there while preserving deliberate pin previews.
+    func replacesRetainedPin(_ pin: RoutePoint, simulated: RoutePoint?, isPreview: Bool) -> Bool {
+        guard self == .lastKnown, !isPreview, let simulated else { return false }
+        return pin.distance(to: simulated) < 1
+    }
+
     func allowsCustomization(mapIsInteractive: Bool) -> Bool {
         self == .held && mapIsInteractive
     }

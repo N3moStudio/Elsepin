@@ -39,7 +39,7 @@ final class SessionMapEvidenceUITests: XCTestCase {
         app.launchEnvironment["ELSEPIN_TEST_SCENARIO"] = scenario
         app.launch()
         let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-        if scenario == "route-directions-demo" {
+        if scenario == "route-directions-demo" || extra.contains("--prepare-held-session") {
             let allow = system.alerts.buttons["Allow"]
             if allow.waitForExistence(timeout: 3) { allow.tap() }
         }
@@ -81,7 +81,7 @@ final class SessionMapEvidenceUITests: XCTestCase {
     private func captureRoute(simple: Bool, moving: String, paused: String, menu: String) {
         launch("route-directions-demo")
         let start = app.buttons["validation.start"]
-        ready(start)
+        requireValidationStart(start, timeout: 12)
         start.tap()
 
         // The native turn review jumps to the interior bend of Hudson
@@ -127,7 +127,9 @@ final class SessionMapEvidenceUITests: XCTestCase {
     }
 
     private func captureHold(simple: Bool, name: String) {
-        launch("held-location")
+        // Resolve first-use notification UI before the held point starts
+        // aging. The real evidence deadline and marker assertions still apply.
+        launch("held-location", extra: ["--prepare-held-session"])
         if simple { selectSimple() }
         let teleport = app.buttons[simple ? "simple.teleport" : "Teleport"]
         ready(teleport)
@@ -142,11 +144,13 @@ final class SessionMapEvidenceUITests: XCTestCase {
         let follow = app.buttons["map.follow"]
         ready(follow)
         follow.tap()
+        // Let the Follow animation settle before the first marker snapshot.
+        Thread.sleep(forTimeInterval: 2)
         let marker = app.descendants(matching: .any)["map.heldLocationMarker"].firstMatch
         XCTAssertTrue(marker.waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["session.pause"].exists)
         XCTAssertEqual(app.descendants(matching: .any)["simple.holdingCard"].firstMatch.exists, simple)
-        capture(name, header: app.buttons["map.whereTo"], controls: [follow, marker])
+        capture(name, header: app.buttons["map.whereTo"], controls: [follow, marker], settled: true)
         app.buttons["map.connectionStatus"].tap()
         let details = app.navigationBars["Connection details"]
         XCTAssertTrue(details.waitForExistence(timeout: 5))
@@ -226,6 +230,8 @@ final class SessionMapEvidenceUITests: XCTestCase {
         if allow.waitForExistence(timeout: 3) { allow.tap() }
         let held = app.staticTexts["Holding location"]
         XCTAssertTrue(held.waitForExistence(timeout: 12))
+        let point = app.staticTexts["validation.banner"]
+        XCTAssertEqual(point.value as? String, "Holding first pin")
         let next = app.buttons["Select long address"]
         ready(next)
         next.tap()
@@ -233,6 +239,7 @@ final class SessionMapEvidenceUITests: XCTestCase {
         let stop = app.buttons["session.stop"]
         for button in [bookmark, stop, app.buttons["simple.route"], teleport] { ready(button) }
         XCTAssertFalse(app.buttons["map.favorite"].exists)
+        XCTAssertEqual(point.value as? String, "Holding first pin")
         snapshot("M25-holding-with-preview")
         bookmark.tap()
         let editor = app.descendants(matching: .any)["pin.quickEditor"].firstMatch
@@ -245,6 +252,7 @@ final class SessionMapEvidenceUITests: XCTestCase {
         XCTAssertTrue(held.waitForExistence(timeout: 5))
         ready(stop)
         XCTAssertFalse(bookmark.exists)
+        XCTAssertEqual(point.value as? String, "Holding first pin")
         snapshot("M27-holding-after-dismiss")
     }
 
@@ -340,6 +348,24 @@ final class SessionMapEvidenceUITests: XCTestCase {
         snapshot("M18-app-icon")
         reveal(app.buttons["appearance.marker"])
         snapshot("M21-location-marker")
+        let saved = app.switches["Saved pins"].firstMatch
+        let areas = app.switches["Named areas"].firstMatch
+        uncoverSettingsRow(areas)
+        let title = app.staticTexts.matching(NSPredicate(format: "label ==[c] %@", "Show on map")).firstMatch
+        XCTAssertTrue(title.exists)
+        for item in [saved, areas] {
+            let control = item.descendants(matching: .switch).firstMatch
+            let toggle = control.exists ? control : item
+            ready(toggle)
+            let original = toggle.value as? String
+            XCTAssertTrue(original == "0" || original == "1")
+            toggle.tap()
+            XCTAssertEqual(toggle.value as? String, original == "1" ? "0" : "1")
+            snapshot("visibility-" + item.label)
+            toggle.tap()
+            XCTAssertEqual(toggle.value as? String, original)
+        }
+        snapshot("visibility-restored")
     }
 
     func testMixedFavoriteOrderPersistsAndResets() {
@@ -377,13 +403,13 @@ final class SessionMapEvidenceUITests: XCTestCase {
         }
     }
 
-    private func capture(_ name: String, header: XCUIElement, controls: [XCUIElement]) {
+    private func capture(_ name: String, header: XCUIElement, controls: [XCUIElement], settled: Bool = false) {
         let stop = app.buttons["session.stop"]
         let status = app.buttons["map.connectionStatus"]
         ready(stop)
         ready(status)
         // MapKit tile drawing and camera movement can outlast AX readiness.
-        Thread.sleep(forTimeInterval: 2)
+        if !settled { Thread.sleep(forTimeInterval: 2) }
         XCTAssertTrue(app.staticTexts["validation.banner"].exists)
         XCTAssertTrue(app.tabBars.buttons["Map"].isSelected)
         XCTAssertFalse(app.alerts.firstMatch.exists)

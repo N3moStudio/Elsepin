@@ -15,6 +15,17 @@ final class MapLocationSymbolTests: XCTestCase {
         XCTAssertFalse(marker.allowsCustomization(mapIsInteractive: true))
     }
 
+    func testDisconnectedMarkerReplacesOnlyTheDuplicateRetainedPin() {
+        let point = RoutePoint(latitude: 40.768, longitude: -73.981)
+        let other = RoutePoint(latitude: 40.779, longitude: -73.970)
+        let last = SimulatedLocationMarker.lastKnown
+        XCTAssertTrue(last.replacesRetainedPin(point, simulated: point, isPreview: false))
+        XCTAssertFalse(last.replacesRetainedPin(other, simulated: point, isPreview: false))
+        XCTAssertFalse(last.replacesRetainedPin(point, simulated: point, isPreview: true))
+        XCTAssertFalse(last.replacesRetainedPin(point, simulated: nil, isPreview: false))
+        XCTAssertFalse(SimulatedLocationMarker.moving.replacesRetainedPin(point, simulated: point, isPreview: false))
+    }
+
     func testRouteAndJoystickUseMovingMarkerOnlyWithActiveSimulation() {
         for isSpoofing in [true, false] {
             let expected: SimulatedLocationMarker = isSpoofing ? .moving : .lastKnown

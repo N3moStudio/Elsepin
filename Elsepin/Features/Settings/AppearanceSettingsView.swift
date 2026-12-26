@@ -63,7 +63,7 @@ struct AppearanceSettingsView: View {
                 .accessibilityIdentifier("appearance.marker")
             }.elsepinSettingsRows()
             mapPinsSection
-            Section("Smart") {
+            Section("Show on map") {
                 Toggle("Saved pins", isOn: $preferences.showSavedPinsOnMap)
                 Toggle("Named areas", isOn: $preferences.showNamedAreasOnMap)
             }.elsepinSettingsRows()
@@ -125,7 +125,7 @@ struct AppearanceSettingsView: View {
                 header {
                     Text("Interface size")
                     if !typeSize.isAccessibilitySize { Spacer() }
-                    Text(size.title).foregroundStyle(.secondary)
+                    Text(size.title).foregroundStyle(ElsepinPalette.color(.muted, style: style))
                         .accessibilityIdentifier("appearance.scaleTitle")
                 }
                 HStack(spacing: 4) {

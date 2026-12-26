@@ -2,7 +2,11 @@
 
 ## App review · 26 December 2026 UTC
 
-The [review branch](https://github.com/N3moStudio/Elsepin/tree/review/drive-traffic-and-route-ui) is preparing build 152 after the privately delivered [build 151](https://github.com/N3moStudio/Elsepin/actions/runs/51933182798). Main and the public release remain on earlier builds. Check the [design decisions](ELSEPIN-STYLE.md), [record of changes](CHANGE-LEDGER.md) and [test results](../qa/NATIVE-RESULTS.md). Use iPhone 17 Pro Max at standard system text and preserve Ultra compact. Keep the map clear, controls reachable and setup interactive. The ten Welcome art candidates remain private and undecided.
+The [review branch](https://github.com/N3moStudio/Elsepin/tree/review/drive-traffic-and-route-ui) has changes beyond the privately delivered [build 152](https://github.com/N3moStudio/Elsepin/actions/runs/51950479005). Main and the public release remain on earlier builds. Check the [design decisions](ELSEPIN-STYLE.md), [record of changes](CHANGE-LEDGER.md) and [test results](../qa/NATIVE-RESULTS.md). Use iPhone 17 Pro Max at standard system text and preserve Ultra compact. Keep the map clear, controls reachable and setup interactive. The ten Welcome art candidates remain private and undecided.
+
+**Build 152** passed 1,019 Swift tests on macOS and matched the private upload. Device signing is required and the private Stop film is absent. [Source](https://github.com/N3moStudio/Elsepin/commit/106a82c) · [Package check](https://github.com/N3moStudio/Elsepin/actions/runs/51950479005).
+
+**Following 152**. Map visibility switches now say Show on map. Show start makes it clear that the planner control centers the map. The map preserves a distinct last-known marker without placing a duplicate pin on top. New checks cover both visibility switches, the held point and the route preview. Two iOS 27.2 route cases were blocked before Start during notification setup. Keep the original deadlines and recheck on new simulators.
 
 **Build 151** passed 1,018 Swift tests on macOS and matched the private upload. Device signing remains required. The private Stop film is absent. [Source](https://github.com/N3moStudio/Elsepin/commit/fc0be48) · [Package check](https://github.com/N3moStudio/Elsepin/actions/runs/51933182798). The ongoing iPhone walkthrough records first attempts and retries. Keep native checks, screenshot review and real phone acceptance separate.
 

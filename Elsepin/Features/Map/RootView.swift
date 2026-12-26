@@ -1498,7 +1498,8 @@ struct BottomControlsView: View {
                 Text(title).font(.caption.weight(.medium))
             }
             .frame(maxWidth: .infinity, minHeight: 44)
-            .foregroundStyle(selected ? ElsepinTheme.accent : ElsepinPalette.color(.muted, style: preferences.visualStyle))
+            .foregroundStyle(selected ? ElsepinTheme.accent : ElsepinPalette.color(
+                preferences.glassPanel ? .text : .muted, style: preferences.visualStyle))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
