@@ -84,8 +84,14 @@ final class ScheduleUITests: XCTestCase {
         let edit = app.buttons["routeReminder.edit"].firstMatch
         let off = paused.waitForExistence(timeout: 10)
         if off {
+            let settings = app.buttons["Open notification settings"]
+            for button in [settings, paused] {
+                XCTAssertTrue(button.exists && button.isEnabled && button.isHittable)
+                XCTAssertGreaterThanOrEqual(button.frame.height, 44)
+            }
+            XCTAssertFalse(settings.frame.intersects(paused.frame))
             capture("reminder-alert-blocked")
-            tap(paused)
+            paused.coordinate(withNormalizedOffset: CGVector(dx: 0.88, dy: 0.18)).tap()
         }
         XCTAssertTrue(edit.waitForExistence(timeout: 12))
         let toggle = app.switches["routeReminder.toggle"].firstMatch

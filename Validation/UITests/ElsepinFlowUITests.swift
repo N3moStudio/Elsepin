@@ -4944,6 +4944,15 @@ final class ElsepinFlowUITests: XCTestCase {
         return try JSONDecoder().decode([ConfirmedPlaybackWrite].self, from: Data(trace.utf8))
     }
 
+    // Read only after the timing-sensitive action. These fixtures start with
+    // either a four-second or 45-second stop, long enough for a full interval.
+    private func assertForegroundWait(file: StaticString = #filePath, line: UInt = #line) {
+        let sample = app.staticTexts["validation.playbackTrace"].value as? String ?? "missing"
+        print("STOP_WAIT_FIRST_INTERVAL " + sample)
+        XCTAssertTrue(["foreground/1.0", "foreground/2.0"].contains(sample),
+                      "Expected foreground cadence, received \(sample)", file: file, line: line)
+    }
+
     private func observePlayback(for seconds: TimeInterval) {
         let elapsed = expectation(description: "Observe adapter confirmations for \(seconds) seconds")
         DispatchQueue.global().asyncAfter(deadline: .now() + seconds) { elapsed.fulfill() }
@@ -5287,6 +5296,7 @@ final class ElsepinFlowUITests: XCTestCase {
         XCTAssertEqual(destination.label, "Museum Mile")
         captureLayout("\(name)-07-arrived", app.screenshot())
         let writes = try readPlaybackTrace(attachmentName: "\(name)-adapter-confirmations")
+        assertForegroundWait()
         let origin = try XCTUnwrap(writes.first)
         XCTAssertGreaterThanOrEqual(origin.startedAt, beforeStart, "Preview must never dispatch a location")
         XCTAssertEqual(origin.latitude, 40.7700, accuracy: 0.000001)
@@ -5409,6 +5419,7 @@ final class ElsepinFlowUITests: XCTestCase {
         captureLayout("\(name)-06-returning", app.screenshot())
         observePlayback(for: 3)
         let writes = try readPlaybackTrace(attachmentName: "\(name)-after-explicit-start")
+        assertForegroundWait()
         let moving = writes.dropFirst(held.count).filter { turn.distance(to: $0) > 0.01 }
         let first = try XCTUnwrap(moving.first)
         let last = try XCTUnwrap(moving.last)
@@ -5445,6 +5456,7 @@ final class ElsepinFlowUITests: XCTestCase {
         let latestDeadline = observedAt + 15
         observePlayback(for: max(0, latestDeadline + 17 - ProcessInfo.processInfo.systemUptime))
         let writes = try readPlaybackTrace(attachmentName: "\(name)-past-deadline")
+        assertForegroundWait()
         let stillHeld = try checkHeldAtRiverside(writes, after: beforeStart)
         XCTAssertEqual(stillHeld.confirmedAt, turn.confirmedAt)
         let refreshed = try XCTUnwrap(writes.last)
@@ -5492,6 +5504,7 @@ final class ElsepinFlowUITests: XCTestCase {
         XCTAssertTrue(arrivalBudget > 0 && app.staticTexts["Arrived"].waitForExistence(timeout: arrivalBudget),
                       "The route did not visibly arrive within 12 seconds of the timed-stop state")
         let writes = try readPlaybackTrace(attachmentName: "90mph-timed-stop-and-turn-adapter-confirmations")
+        assertForegroundWait()
         let arrivalIndex = try XCTUnwrap(writes.firstIndex {
             abs($0.latitude - 40.7705) < 0.000001 && abs($0.longitude + 73.981) < 0.000001
         })
@@ -8277,6 +8290,7 @@ extension ElsepinFlowUITests {
         // Include a real held-location refresh at the default ten-second interval.
         observePlayback(for: 11)
         let held = try readPlaybackTrace(attachmentName: "paused-stop-held-confirmations")
+        assertForegroundWait()
         XCTAssertGreaterThan(held.count, paused.count)
         XCTAssertTrue(held.dropFirst(paused.count).allSatisfy { museum.distance(to: $0) < 0.01 })
         XCTAssertTrue(resume.isHittable && resume.isEnabled)

@@ -172,6 +172,9 @@ final class RouteReminderStore: ObservableObject {
             // Some systems report authorization granted but reject the write.
             // Do not invent a successful alert or discard the user's timing.
             if reason.domain == UNErrorDomain && (reason.code == 2003 || reason.code == UNError.Code.notificationsNotAllowed.rawValue) {
+                #if ELSEPIN_UI_TESTING && targetEnvironment(simulator)
+                print("REMINDER_REJECTED operation=\(operation) code=\(reason.code) permission=\(permission.rawValue)")
+                #endif
                 rejectedReminderID = reminder.id
                 return "iOS didn’t allow the alert. Check notification settings and try again."
             }

@@ -719,6 +719,7 @@ private struct ValidationHost: View {
     @State private var permissionsReady = false
     @State private var routeLibrarySnapshot = ""
     @State private var routePlaybackTrace = "[]"
+    @State private var firstWaitTrace = ""
     @State private var speedSliderTrace = "[]"
     @State private var routeTurnPages: [String] = []
     @State private var routeDwellTrace = "null"
@@ -885,12 +886,16 @@ private struct ValidationHost: View {
                 if ValidationFixture.routePace || ValidationFixture.tightTurns {
                     Button {
                         routePlaybackTrace = LocationEngine.playbackTrace()
+                        if let wait = session.validationFirstWait {
+                            firstWaitTrace = (wait.foreground ? "foreground/" : "background/") + String(wait.seconds)
+                        }
                         if ValidationFixture.routePaceDwell { routeDwellTrace = LocationEngine.dwellDepartureTrace() }
                     } label: {
                         Text("Read playback trace").frame(minHeight: 44).contentShape(Rectangle())
                     }.accessibilityIdentifier("validation.readPlaybackTrace")
                     Text("Adapter confirmations")
                         .accessibilityLabel(routePlaybackTrace)
+                        .accessibilityValue(firstWaitTrace)
                         .accessibilityIdentifier("validation.playbackTrace")
                     if ValidationFixture.routePaceDwell {
                         Text("Dwell clock")
@@ -1039,7 +1044,25 @@ private struct ValidationHost: View {
             .environmentObject(session.reliability).environmentObject(pairing)
             .environmentObject(preferences).environmentObject(privacy)
             .background(PrivacyWindowAnchor(controller: privacy).frame(width: 0, height: 0))
-            .onChange(of: scenePhase, initial: true) { _, phase in privacy.sceneChanged(phase) }
+            .onChange(of: scenePhase, initial: true) { _, phase in
+                privacy.sceneChanged(phase)
+                // A session created during launch may still think it is in the
+                // background. Use the same scene events as ElsepinApp for the
+                // timed stops, without triggering automatic route recovery.
+                guard ValidationFixture.routePaceDwell || ValidationFixture.routeChain else { return }
+                switch phase {
+                case .active:
+                    guard !reset.isResetting, !DevModeController.shared.switching else { return }
+                    session.becameActive(pairing: pairing)
+                case .inactive:
+                    session.becameInactive()
+                case .background:
+                    session.verification.cancel()
+                    session.enteredBackground()
+                @unknown default:
+                    session.becameInactive()
+                }
+            }
             .environmentObject(updates).environmentObject(reset)
             .environmentObject(library)
             .environment(\.elsepinVisualStyle, preferences.visualStyle)

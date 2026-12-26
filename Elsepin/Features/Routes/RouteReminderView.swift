@@ -372,16 +372,25 @@ private struct RouteReminderEditor: View {
             }
             let rejected = message != nil && reminders.rejectedReminderID == reminderID
             if rejected && !reminders.denied {
-                Button("Open notification settings", systemImage: "bell") {
+                Button {
                     if let url = URL(string: UIApplication.openNotificationSettingsURLString) { openURL(url) }
-                }.frame(minHeight: 44)
+                } label: {
+                    Label("Open notification settings", systemImage: "bell")
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .contentShape(Rectangle())
+                }
             }
             if (rejected || reminders.denied), existing == nil, let reminder {
-                Button("Save with alerts off") { save(reminder, enabled: false) }
-                    .frame(minHeight: 44)
-                    .disabled(saving || !library.isReady)
-                    .accessibilityHint("Keeps this time in Manage reminders. You can turn on its alert later.")
-                    .accessibilityIdentifier("routeReminder.savePaused")
+                Button {
+                    save(reminder, enabled: false)
+                } label: {
+                    Text("Save with alerts off")
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .disabled(saving || !library.isReady)
+                .accessibilityHint("Keeps this time in Manage reminders. You can turn on its alert later.")
+                .accessibilityIdentifier("routeReminder.savePaused")
             }
             Button {
                 guard let reminder else { return }

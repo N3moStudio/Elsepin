@@ -140,6 +140,9 @@ final class SpoofSession: ObservableObject {
             routeControls.signal()
         }
     }
+    #if ELSEPIN_UI_TESTING && targetEnvironment(simulator)
+    private(set) var validationFirstWait: (foreground: Bool, seconds: TimeInterval)?
+    #endif
     private var waitRevision = 0 {
         didSet { stopInterval = nil; routeControls.signal() }
     }
@@ -1329,6 +1332,9 @@ final class SpoofSession: ObservableObject {
                         publishActivity(force: false)
                         let interval = DisplayEnergyPolicy.stopWaitInterval(remaining: stopProgress.remainingSeconds,
                             foreground: appActive, constrained: lowPower)
+                        #if ELSEPIN_UI_TESTING && targetEnvironment(simulator)
+                        if validationFirstWait == nil { validationFirstWait = (appActive, interval) }
+                        #endif
                         stopInterval = (next.id, ProcessInfo.processInfo.systemUptime, interval, appActive)
                         await routeControls.wait(after: controlRevision, timeout: interval)
                         guard !Task.isCancelled, ticket == epoch, workerID == routeWorkerID else { return }
