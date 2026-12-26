@@ -949,6 +949,10 @@ final class ElsepinFlowUITests: XCTestCase {
         app.buttons["Open saved route"].tap()
         routeControl(fixed).tap()
         XCTAssertTrue(waitEditor.waitForExistence(timeout: 5))
+        XCTAssertTrue(preset.waitForExistence(timeout: 5))
+        XCTAssertGreaterThanOrEqual(preset.frame.height, 44)
+        XCTAssertGreaterThanOrEqual(app.buttons["Wait 15 sec"].frame.height, 44)
+        captureLayout("pass-through-before-cancel", app.screenshot())
         preset.tap()
         waitEditor.buttons["Cancel"].tap()
         XCTAssertTrue(fixed.waitForExistence(timeout: 5))
@@ -7427,6 +7431,9 @@ extension ElsepinFlowUITests {
         let add = app.navigationBars["Add stop ahead"]
         XCTAssertTrue(add.waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["Hold location and edit"].exists)
+        let position = app.sliders["Stop position along route"]
+        XCTAssertTrue(position.isHittable && position.isEnabled)
+        XCTAssertTrue(app.buttons["Choose pause on full-screen map"].isHittable)
         captureLayout("live-add-ahead", app.screenshot())
         add.buttons["Add"].tap()
         XCTAssertTrue(trip.waitForExistence(timeout: 10))

@@ -933,7 +933,7 @@ struct BottomControlsView: View {
                                 if interrupted || (routeDetailsCollapsed && !simple) { Text("· \(remaining)").monospacedDigit() }
                             }
                             .font(showsDestination ? .caption : .subheadline.weight(.semibold))
-                            .foregroundStyle(showsDestination && !showTarget ? .secondary : .primary)
+                            .foregroundStyle(.primary)
                         }
                     }.frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -967,7 +967,7 @@ struct BottomControlsView: View {
                     }
                     if !simple {
                         Text("·").accessibilityHidden(true)
-                        RecentRouteSpeedLabel()
+                        RecentRouteSpeedLabel(distinguishFromTarget: showTarget)
                             .accessibilityIdentifier("route.recentSpeed")
                     }
                 }

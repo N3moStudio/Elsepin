@@ -322,7 +322,9 @@ struct AddPathStopSheet: View {
                             if let line { MapPolyline(line).stroke(ElsepinTheme.accent, lineWidth: 4) }
                             Marker("Stop", coordinate: route.track.point(at: fraction * route.track.length).coordinate).tint(.orange)
                             if liveRoute, session.activeRoute?.id == route.id, let progress = session.journey {
-                                Marker("Current route position", systemImage: "location.fill", coordinate: route.track.point(at: progress.travelledMetres).coordinate).tint(ElsepinTheme.accentSecondary)
+                                Marker("Current route position", systemImage: "location.fill", coordinate: route.track.point(at: progress.travelledMetres).coordinate)
+                                    .tint(ElsepinTheme.accentSecondary)
+                                    .annotationTitles(.hidden)
                             }
                         }
                     }.frame(height: 190)
@@ -332,12 +334,17 @@ struct AddPathStopSheet: View {
                                 .frame(width: 44, height: 44).elsepinGlass(.regular, in: Circle())
                         }.buttonStyle(.plain).padding(8).accessibilityLabel("Choose pause on full-screen map")
                     }
-                    Text("\(JourneyText.distance(fraction * route.track.length)) from start")
-                    Slider(value: $fraction, in: 0...1).accessibilityLabel("Stop position along route")
-                        .onChange(of: fraction) { _, _ in error = nil }
-                    if liveRoute, let progress = session.journey {
-                        Text("Current progress: \(JourneyText.distance(progress.travelledMetres)) from start")
-                            .font(.caption).foregroundStyle(.secondary)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Label("Stop · \(JourneyText.distance(fraction * route.track.length)) from start",
+                              systemImage: "mappin")
+                        Slider(value: $fraction, in: 0...1).accessibilityLabel("Stop position along route")
+                            .frame(minHeight: 44)
+                            .onChange(of: fraction) { _, _ in error = nil }
+                        if liveRoute, let progress = session.journey {
+                            Label("Current position · \(JourneyText.distance(progress.travelledMetres)) from start",
+                                  systemImage: "location.fill")
+                                .font(.subheadline).foregroundStyle(.secondary)
+                        }
                     }
                     TextField("Stop name", text: $name)
                     NameLimitCaption(text: name, limit: .stop)
@@ -346,8 +353,9 @@ struct AddPathStopSheet: View {
                 } footer: { Text(liveRoute
                     ? "Choose a point ahead. Adding a stop keeps your path and pause state."
                     : "Adds a pause on this exact path. Use the slider to choose its position.") }
+                .elsepinSettingsRows()
             }
-            .elsepinScreen().loggedNavigationTitle(liveRoute ? "Add stop ahead" : "Pause along path").navigationBarTitleDisplayMode(.inline)
+            .elsepinSettingsScreen().loggedNavigationTitle(liveRoute ? "Add stop ahead" : "Pause along path").navigationBarTitleDisplayMode(.inline)
             .navigationDestination(isPresented: $fullMap) {
                 RouteStopMapSelection(route: route, fromMetres: liveRoute ? session.journey?.travelledMetres ?? 0 : 0) { place, metres in
                     fraction = min(1, max(0, metres / route.track.length))

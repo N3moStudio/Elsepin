@@ -367,6 +367,7 @@ struct RecentRouteSpeedLabel: View {
     @EnvironmentObject private var session: SpoofSession
     @EnvironmentObject private var preferences: SessionPreferences
     var showTitle = false
+    var distinguishFromTarget = false
 
     var body: some View {
         if let expiry = session.speedReadingExpiry {
@@ -383,8 +384,20 @@ struct RecentRouteSpeedLabel: View {
     private var reading: some View {
         let unit = preferences.speedUnit
         let value = session.currentRouteSpeed.map { unit.formatted(mph: SpeedConversion.mph(metresPerSecond: $0)) }
-        return Text(showTitle ? "Recent speed · \(value ?? "Unavailable")" : value ?? "— \(unit.symbol)")
-            .monospacedDigit()
-            .accessibilityLabel("Recent speed, \(value ?? "unavailable")")
+        let reading = value ?? "— \(unit.symbol)"
+        return Group {
+            if showTitle {
+                Text("Recent speed · \(value ?? "Unavailable")")
+            } else if distinguishFromTarget {
+                ViewThatFits(in: .horizontal) {
+                    Text("Recent · \(reading)")
+                    Text(reading)
+                }
+            } else {
+                Text(reading)
+            }
+        }
+        .monospacedDigit()
+        .accessibilityLabel("Recent speed, \(value ?? "unavailable")")
     }
 }

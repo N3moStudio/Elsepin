@@ -32,7 +32,7 @@ struct StopDurationControl: View {
                 HStack(spacing: 0) {
                     ForEach(StopDuration.Component.allCases, id: \.self) { component in
                         VStack(spacing: 0) {
-                            Text(component.title).font(.caption).foregroundStyle(.secondary)
+                            Text(component.title).font(.caption).accessibilityHidden(true).foregroundStyle(.secondary)
                             picker(component).pickerStyle(.wheel).labelsHidden()
                                 .frame(maxWidth: .infinity).frame(height: 132).clipped()
                                 .contentShape(Rectangle())
@@ -46,7 +46,8 @@ struct StopDurationControl: View {
                     Button { seconds = preset } label: {
                         Text(preset == 0 ? "No wait" : StopDuration.label(preset))
                             .font(.subheadline.weight(.semibold)).monospacedDigit()
-                            .frame(maxWidth: .infinity, minHeight: 44)
+                            // Nested sheets scale down slightly on iPhone.
+                            .frame(maxWidth: .infinity, minHeight: 48)
                             .foregroundStyle(seconds == preset ? ElsepinTheme.onAccent : Color.primary)
                             .background(seconds == preset ? ElsepinTheme.accent : Color.primary.opacity(0.06), in: Capsule())
                             .contentShape(Capsule())

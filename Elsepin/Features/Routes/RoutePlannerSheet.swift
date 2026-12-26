@@ -456,8 +456,10 @@ struct RoutePlannerSheet: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Button { editTimelinePlace(place) } label: {
                                 VStack(alignment: .leading, spacing: 3) {
-                                    Text(index == 0 ? "Start" : place.wait == nil ? "Destination" : "Stop \(index)")
-                                        .font(.caption).foregroundStyle(.secondary)
+                                    let role = index == 0 ? "Start" : place.wait == nil ? "Destination" : "Stop \(index)"
+                                    if place.name != role {
+                                        Text(role).font(.caption).foregroundStyle(.secondary)
+                                    }
                                     Text(place.name).font(.body.weight(.semibold)).foregroundStyle(.primary)
                                         .fixedSize(horizontal: false, vertical: true)
                                 }.frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
