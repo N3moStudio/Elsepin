@@ -8,6 +8,8 @@ The [review branch](https://github.com/N3moStudio/Elsepin/tree/review/drive-traf
 
 **After 150** the connection checklist and external provider title follow the same conventions as adjacent rows. The pairing error names Manage pairing. Native comparison of Map and Settings is pending. Problem reports identify Elsepin and routes above eight stops no longer suggest an unavailable way to change the path. The review also covers saved route history, drawing points, editing pins, canceling recovery, named areas and excluding optional report notes.
 
+**Welcome on Pro Max**. The two pages moved 73 and 273 points together during partial and committed swipes. One Continue tap missed the safety page and passed on retry. Comparison text reappeared below the footer. Recheck the separated scroll area, last plan link, pricing note and reaching safety with one tap. The cause of the missed action remains open. WireGuard now reads as optional when unselected.
+
 **Cold launch**. Two samples from the Pro Max trace show a main-thread wait while removing old cloud notifications. Move those calls and session cleanup off the main thread, serialize operations per service, keep repeating schedules and use the original deadline. Check cancellation, cleanup before restart and elapsed time in the queue. Device notification delivery still needs an iPhone.
 
 **Place search**. All 12 checks reached the expected result on iOS 27.2, with retries at startup and while reading the favorite button. Removed the redundant search action from successful text results. Check Retry and refocusing the field separately. Recheck the address disclosure, Save pin actions above the keyboard and Joystick contrast on the idle map. The pin sheet height stays unchanged.

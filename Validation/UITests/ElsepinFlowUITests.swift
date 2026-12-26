@@ -3211,7 +3211,19 @@ final class ElsepinFlowUITests: XCTestCase {
         snap("W12-comparison-vanish")
         revealWelcomeElement(comparisonElement("feature.ghost.support"))
         snap("W13-comparison-ghost")
-        app.buttons["welcome.open"].tap()
+        let openComparison = app.buttons["welcome.open"]
+        let prices = comparisonElement("prices")
+        let lastLink = comparisonElement("plan.ghost")
+        revealWelcomeElement(prices)
+        if prices.frame.maxY > openComparison.frame.minY {
+            app.scrollViews.firstMatch.swipeUp()
+        }
+        XCTAssertTrue(lastLink.isHittable && prices.isHittable)
+        XCTAssertLessThanOrEqual(lastLink.frame.maxY, prices.frame.minY)
+        XCTAssertLessThanOrEqual(prices.frame.maxY, openComparison.frame.minY)
+        XCTAssertTrue(openComparison.isEnabled && openComparison.isHittable)
+        snap("W13b-last-plan-and-prices")
+        openComparison.tap()
 
         let ack = app.buttons["safety.acknowledge"]
         let accept = app.buttons["safety.continue"]
@@ -3289,6 +3301,7 @@ final class ElsepinFlowUITests: XCTestCase {
         let open = app.buttons["Open map"]
         XCTAssertTrue(open.waitForExistence(timeout: 8))
         XCTAssertTrue(app.staticTexts["Connection verified"].exists)
+        XCTAssertTrue(app.buttons["setup.wireguard"].label.contains("Optional local tunnel"))
         snap("W24-simulated-setup-complete")
         open.tap()
         let skip = app.buttons["tour.skip"]

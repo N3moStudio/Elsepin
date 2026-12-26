@@ -1,4 +1,7 @@
 import AVFoundation
+#if ELSEPIN_UI_TESTING && targetEnvironment(simulator)
+import OSLog
+#endif
 import SwiftUI
 import UIKit
 
@@ -319,12 +322,19 @@ private struct WelcomeQuizView: View {
                     }
                     .coordinateSpace(name: "welcome.questions")
                     .clipped()
+                } else if current == .comparison {
+                    // This long list must end above Continue. A safe-area inset
+                    // alone lets card content reappear below the fixed button.
+                    scrollPage(current, size: proxy.size).clipped()
                 } else {
                     scrollPage(current, size: proxy.size)
                 }
             }
+            if current == .comparison { footer(current) }
         }
-        .safeAreaInset(edge: .bottom, spacing: 0) { footer(current) }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if current != .comparison { footer(current) }
+        }
         .background {
             if current == .intro { welcomeBackground }
             else { canvas.ignoresSafeArea() }
@@ -560,7 +570,7 @@ private struct WelcomeQuizView: View {
         .padding(.top, 10)
         .padding(.bottom, current == .intro ? 1 : 10)
         .frame(maxWidth: 560).frame(maxWidth: .infinity)
-        .background { if current != .intro { canvas } }
+        .background { if current != .intro { canvas.ignoresSafeArea(edges: .bottom) } }
     }
 
     @ViewBuilder private func primaryAction(_ current: WelcomeSlide) -> some View {
@@ -614,6 +624,14 @@ private struct WelcomeQuizView: View {
     }
 
     private func advance() {
+        #if ELSEPIN_UI_TESTING && targetEnvironment(simulator)
+        if slide == .comparison {
+            let enabled = canAct
+            let complete = !goals.isEmpty && !priorities.isEmpty && mapChoice != nil
+            Logger(subsystem: "ElsepinValidation", category: "Welcome").notice(
+                "WELCOME_CONTINUE ready=\(enabled, privacy: .public) complete=\(complete, privacy: .public)")
+        }
+        #endif
         guard canAct else { return }
         switch slide {
         case .intro: go(to: .goal)

@@ -154,7 +154,7 @@ Keep the actual wrapper’s accessibility identifiers, activity state, guides an
 
 ### Motion and language
 
-- **Welcome artwork pending selection.** Keep the logo, Continue and legal links in place. The owner wants a closer match to the question screens. Ten alternatives are available for private review. The current dark route image remains in the test build until a replacement is chosen. Preserve both questions, comparison and safety content.
+- **Welcome artwork pending selection.** Keep the logo, Continue and legal links in place. The owner wants a closer match to the question screens. Ten alternatives are available for private review. The current dark route image remains in the test build until a replacement is chosen. Preserve both questions, comparison and safety content. Stop comparison scrolling above Continue. Keep the last plan and pricing note reachable together.
 - **App icon.** At the top of the map show only the selected foreground artwork. Keep the full square preview in Appearance. Reconcile with the icon iOS reports on return to the app. A delayed callback must never leave progress spinning indefinitely.
 - **Stop film.** The review branch requests playback audio just for the film, including when the silent switch is on. Check the actual sound and audio recovery on a phone.
 
@@ -270,7 +270,7 @@ Start in mph, offer km/h. The quick minus and plus buttons change by one display
 
 ### Connection recovery · Stay on the map
 
-- **After build 145.** Show LocalDevVPN, WireGuard, then Clash Mi. Each provider has its own instructions. Distinguish tunnel detection, connection verification and pairing. A handoff is never evidence of a connected tunnel. LocalDevVPN’s upstream GitHub build needs compatible signing. WireGuard uses the iOS document handoff. Clash Mi opens separately after profile export. Use the filename in the Save action even after export. Save once, then offer Open in WireGuard or Open Clash Mi.
+- **After build 145.** Show LocalDevVPN, WireGuard, then Clash Mi. Each provider has its own instructions. Show WireGuard as optional when another provider is selected. Distinguish tunnel detection, connection verification and pairing. A handoff is never evidence of a connected tunnel. LocalDevVPN’s upstream GitHub build needs compatible signing. WireGuard uses the iOS document handoff. Clash Mi opens separately after profile export. Use the filename in the Save action even after export. Save once, then offer Open in WireGuard or Open Clash Mi.
 - **Review 142 and later.** Offer Clash Mi as an optional local file export. No external subscription or automatic switch. LocalDevVPN and Clash Mi share the default destination. iOS can show a route without telling us which app owns it. Keep provider and pairing separate. Preserve the LocalDevVPN advanced address. Dismissing an export never changes providers.
 - **WireGuard.** A selected VPN, an interface, a local peer, the saved pairing and a reachable service are distinct. On failure, give a specific next step for the profile, route, helper or missing reply. Only an explicit pairing rejection calls for re-pairing. Allow at most one retry for a transient route failure, within the original check deadline. Never retry a location command as part of a setup check.
 - **Wi-Fi.** With an existing pairing, a matching external VPN may attempt the authenticated connection on cellular. Initial pairing and Direct Wi-Fi still need Wi-Fi. No automatic travel, no provider fallback and no new check during a session or pending clear.

@@ -140,7 +140,7 @@ struct SetupFlowView: View {
                     rowDivider
                     Button { showWireGuard = true } label: {
                         connectionRow("WireGuard",
-                            status: provider == DevelopmentProvider.wireGuard.rawValue ? vpnStatus : "Set up a local tunnel",
+                            status: provider == DevelopmentProvider.wireGuard.rawValue ? vpnStatus : "Optional local tunnel",
                             symbol: "shield.lefthalf.filled", complete: verified && provider == DevelopmentProvider.wireGuard.rawValue, disclosure: true)
                     }
                     .buttonStyle(ElsepinActionStyle(kind: .row))

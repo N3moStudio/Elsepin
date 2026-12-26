@@ -49,6 +49,7 @@ struct WelcomeComparisonView: View {
             Text("USD prices checked December 10, 2026. Third-party signing costs may vary.")
                 .font(.footnote)
                 .foregroundStyle(muted)
+                .accessibilityIdentifier("welcome.comparison.prices")
         }
         .fixedSize(horizontal: false, vertical: true)
     }
