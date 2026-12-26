@@ -253,6 +253,8 @@ The [iOS 27.2 Settings runner](https://github.com/N3moStudio/Elsepin/actions/run
 - [seconds · xcode-27](https://github.com/N3moStudio/Elsepin/actions/runs/51939439152) at 96200de requested 2 tests.
 - [holds · macos-26](https://github.com/N3moStudio/Elsepin/actions/runs/51950495833) at 106a82c requested 6 tests.
 
+The [route and reconnect runner](https://github.com/N3moStudio/Elsepin/actions/runs/51990378083) lost contact during simulator setup. No tests started. Only that failed job was requested again.
+
 ## What the evidence cannot establish
 
 These tests use standard system text. Keep the accepted, clearly labeled walking route when cycling is unavailable. The separate live cycling diagnostic still requires real cycling directions.
