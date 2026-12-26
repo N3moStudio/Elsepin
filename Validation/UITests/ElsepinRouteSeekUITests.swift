@@ -59,18 +59,32 @@ final class ElsepinRouteSeekUITests: XCTestCase {
 
     private func waitForCamera(_ checkpoint: CameraCheckpoint,
                                _ condition: @escaping (CameraReading) -> Bool) throws -> CameraReading {
-        let camera = app.staticTexts["validation.seekViewport"]
-        let latest = app.staticTexts["validation.seekViewportLatest"]
-        var matched: CameraReading?
+        // Each live accessibility lookup can take seconds on a busy simulator.
+        // Read both probes from the same instant, before releasing the write.
+        let application = try XCTUnwrap(app)
+        var settled: CameraReading?
+        var current: CameraReading?
         let predicate = NSPredicate { _, _ in
-            guard camera.exists, let reading = CameraReading(camera.label), condition(reading) else { return false }
-            matched = reading
-            return true
+            guard let screen = try? application.snapshot() else { return false }
+            var nodes: [any XCUIElementSnapshot] = [screen]
+            settled = nil
+            current = nil
+            while let node = nodes.popLast() {
+                if node.elementType == .staticText {
+                    switch node.identifier {
+                    case "validation.seekViewport": settled = CameraReading(node.label)
+                    case "validation.seekViewportLatest": current = CameraReading(node.label)
+                    default: break
+                    }
+                }
+                if settled != nil && current != nil { break }
+                nodes.append(contentsOf: node.children)
+            }
+            guard let settled else { return false }
+            return condition(settled)
         }
-        let reading = XCTNSPredicateExpectation(predicate: predicate, object: camera)
+        let reading = XCTNSPredicateExpectation(predicate: predicate, object: application)
         let result = XCTWaiter.wait(for: [reading], timeout: 10)
-        let settled = matched ?? (camera.exists ? CameraReading(camera.label) : nil)
-        let current = latest.exists ? CameraReading(latest.label) : nil
         let passed = result == .completed
         let message = "ELSEPIN_UI_SEEK_CAMERA checkpoint=\(checkpoint.rawValue) outcome=\(passed ? "pass" : "fail")"
             + " settled=\(settled?.diagnostic ?? "unavailable") latest=\(current?.diagnostic ?? "unavailable")"

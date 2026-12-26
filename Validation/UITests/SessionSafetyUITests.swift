@@ -145,7 +145,9 @@ final class SessionSafetyUITests: XCTestCase {
         let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons["Allow"]
         if !teleport.exists, allow.waitForExistence(timeout: 3) { allow.tap() }
         dismissPermission()
-        ready(teleport)
+        // The first-use prompt can arrive after launch. Keep watching until
+        // the prepared pin is available within the existing setup deadline.
+        requireValidationStart(teleport, timeout: 12)
         teleport.tap()
     }
 
