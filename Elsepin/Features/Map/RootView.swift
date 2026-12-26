@@ -368,6 +368,7 @@ private struct MapTabContent: View {
                         Spacer(minLength: 0)
                         BottomControlsView(showNotice: showNotice,
                             controlsEnabled: isVisible,
+                            availableWidth: max(0, geometry.size.width - 32),
                             availableHeight: max(0, geometry.size.height - toolsHeight - 38))
                             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { trayFrame = $0 }
                     }
@@ -504,6 +505,7 @@ struct BottomControlsView: View {
     @EnvironmentObject private var preferences: SessionPreferences
     let showNotice: (String) -> Void
     var controlsEnabled = true
+    var availableWidth: CGFloat = 0
     var availableHeight: CGFloat = .infinity
     @State private var collapsed = false
     @State private var routeDetailsCollapsed = false
@@ -561,47 +563,26 @@ struct BottomControlsView: View {
             } else if session.journey != nil {
                 compactJourneyPanel
             } else {
-            if session.joystickActive && collapsed {
-                JoystickPad(radius: 27, inputEnabled: joystickInputEnabled) { session.updateJoystick(vector: $0) }
+                if session.joystickActive && collapsed {
+                    JoystickPad(radius: 27, inputEnabled: joystickInputEnabled) { session.updateJoystick(vector: $0) }
 #if ELSEPIN_UI_TESTING
-                    .modifier(ValidationJoystickTrayProbe(point: session.simulated.map { RoutePoint($0) }))
+                        .modifier(ValidationJoystickTrayProbe(point: session.simulated.map { RoutePoint($0) }))
 #endif
-                    .frame(maxWidth: .infinity, alignment: .trailing)
-            }
-            VStack(spacing: 0) {
-                if planner.preparedRoute != nil && !session.joystickActive {
-                    if !collapsed { preparedHeader }
-                } else {
-                    collapsibleDetails
+                        .frame(maxWidth: .infinity, alignment: .trailing)
                 }
-                VStack(spacing: traySpacing) {
-                    if collapsed, planner.preparedRoute != nil, !session.joystickActive {
-                        let layout = typeSize.isAccessibilitySize
-                            ? AnyLayout(VStackLayout(spacing: 4)) : AnyLayout(HStackLayout(spacing: 4))
-                        layout {
-                            primaryActions
-                            preparedOptions
-                        }
+                VStack(spacing: 0) {
+                    if inlineJoystick {
+                        joystickControls
                     } else {
-                        primaryActions
-                    }
-                    let shortcutsLayout = typeSize.isAccessibilitySize
-                        ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 4))
-                    if planner.preparedRoute == nil || session.joystickActive {
-                        HStack(alignment: .center, spacing: 4) {
-                            shortcutsLayout { trayItems }
-                            if canCollapse { panelHandle }
-                        }
+                        standardControls
                     }
                 }
-                .padding(.bottom, 4)
-            }
-            .padding(.horizontal, activeTrayInset)
-            .padding(.top, scale.compactMetric(regular: 12, compact: 6, textSize: typeSize))
-            .modifier(ControlPanelStyle())
-            .accessibilityElement(children: .contain)
-            .accessibilityIdentifier("map.actionTray")
-            .shadow(color: .black.opacity(0.12), radius: 20, y: 8)
+                .padding(.horizontal, activeTrayInset)
+                .padding(.top, scale.compactMetric(regular: 12, compact: 6, textSize: typeSize))
+                .modifier(ControlPanelStyle())
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("map.actionTray")
+                .shadow(color: .black.opacity(0.12), radius: 20, y: 8)
             }
         }
         .sheet(isPresented: $showMovementSheet) { MovementControlsSheet() }
@@ -638,6 +619,71 @@ struct BottomControlsView: View {
         }
         .onAppear { if !handleTouchActive { handleDrag.gestureDidReset() } }
         .onDisappear { interruptHandle() }
+    }
+
+    // Reserve the entire pad and a gap before measuring the two rows.
+    // Extra shortcuts, recovery and route actions keep their full-width rows.
+    @ScaledMetric(relativeTo: .subheadline) private var joystickRowWidth: CGFloat = 226
+    private let joystickPadColumn: CGFloat = 108 // 92 pt touch area plus 16 pt separation
+    private var inlineJoystick: Bool {
+        session.joystickActive && session.hasSession && !session.recoveryAvailable &&
+            !session.pinIsPreview && planner.preparedRoute == nil &&
+            preferences.panelShortcuts == [.joystick] && !typeSize.isAccessibilitySize &&
+            availableWidth - 2 * activeTrayInset >= joystickPadColumn + max(200, joystickRowWidth)
+    }
+
+    private var joystickControls: some View {
+        VStack(spacing: 0) {
+            collapsibleDetails
+            HStack(spacing: 4) {
+                stopSpoofing
+                trayItems
+                panelHandle
+            }
+        }
+        .padding(.trailing, collapsed ? 0 : joystickPadColumn)
+        .overlay(alignment: .trailing) {
+            if !collapsed {
+                expandedJoystickPad
+                    .opacity(expansion)
+                    .allowsHitTesting(!handleTouchActive)
+            }
+        }
+        .padding(.bottom, 4)
+    }
+
+    private var expandedJoystickPad: some View {
+        JoystickPad(radius: 32, inputEnabled: joystickInputEnabled) { session.updateJoystick(vector: $0) }
+            .transition(.identity)
+    }
+
+    @ViewBuilder private var standardControls: some View {
+        if planner.preparedRoute != nil && !session.joystickActive {
+            if !collapsed { preparedHeader }
+        } else {
+            collapsibleDetails
+        }
+        VStack(spacing: traySpacing) {
+            if collapsed, planner.preparedRoute != nil, !session.joystickActive {
+                let layout = typeSize.isAccessibilitySize
+                    ? AnyLayout(VStackLayout(spacing: 4)) : AnyLayout(HStackLayout(spacing: 4))
+                layout {
+                    primaryActions
+                    preparedOptions
+                }
+            } else {
+                primaryActions
+            }
+            let shortcutsLayout = typeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 4))
+            if planner.preparedRoute == nil || session.joystickActive {
+                HStack(alignment: .center, spacing: 4) {
+                    shortcutsLayout { trayItems }
+                    if canCollapse { panelHandle }
+                }
+            }
+        }
+        .padding(.bottom, 4)
     }
 
     private var collapsibleDetails: some View {
@@ -1141,7 +1187,13 @@ struct BottomControlsView: View {
                     Spacer(minLength: 0)
                 }
             }
-            if session.joystickActive {
+            if inlineJoystick {
+                HStack(spacing: 8) {
+                    RouteModeMenu()
+                    Spacer(minLength: 0)
+                    speedButton
+                }
+            } else if session.joystickActive {
                 HStack(spacing: 16) {
                     VStack(alignment: .leading, spacing: 2) {
                         RouteModeMenu()
@@ -1154,8 +1206,7 @@ struct BottomControlsView: View {
                             // second set of joystick accessibility controls mounted.
                             Color.clear.allowsHitTesting(false).accessibilityHidden(true)
                         } else {
-                            JoystickPad(radius: 32, inputEnabled: joystickInputEnabled) { session.updateJoystick(vector: $0) }
-                                .transition(.identity)
+                            expandedJoystickPad
                         }
                     }
                     .frame(width: 96, height: 96)

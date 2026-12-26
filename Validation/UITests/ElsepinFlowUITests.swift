@@ -1235,6 +1235,14 @@ final class ElsepinFlowUITests: XCTestCase {
 
         let stop = app.buttons["session.stop"]
         verifyCompactMapTray(primary: stop, evidence: "joystick-tray")
+        stop.tap()
+        let confirmation = app.alerts["session.stopConfirmation"]
+        XCTAssertTrue(confirmation.waitForExistence(timeout: 5))
+        captureLayout("joystick-tray-stop-confirmation", app.screenshot())
+        confirmation.buttons["Cancel"].tap()
+        XCTAssertTrue(confirmation.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(stop.isHittable && joystick.isHittable)
+        XCTAssertTrue(app.buttons["Adjust movement speed"].isHittable)
         let handle = app.buttons["map.trayHandle"]
         handle.tap()
         let directions = app.buttons.matching(identifier: "Move up on map")
@@ -1341,6 +1349,32 @@ final class ElsepinFlowUITests: XCTestCase {
             } else {
                 XCTAssertTrue(tray.exists)
                 trayBounds = tray.frame
+                let mode = app.buttons["Change travel mode"]
+                let speed = app.buttons["Adjust movement speed"]
+                let stop = app.buttons["session.stop"]
+                let shortcut = app.buttons["Joystick"]
+                let handle = app.buttons["map.trayHandle"]
+                let controls = [mode, speed, stop, shortcut, handle]
+                let frames = controls.map { $0.frame }
+                print("JOYSTICK_TRAY frame=\(trayBounds) controls=\(frames) pad=\(bounds)")
+                captureLayout("joystick-drive-controls", app.screenshot())
+                for (i, control) in controls.enumerated() {
+                    let frame = frames[i]
+                    XCTAssertTrue(control.isEnabled && control.isHittable, control.label)
+                    XCTAssertGreaterThanOrEqual(min(frame.width, frame.height), 44, control.label)
+                    XCTAssertTrue(trayBounds.insetBy(dx: -1, dy: -1).contains(frame), control.label)
+                    XCTAssertFalse(frame.intersects(bounds), control.label)
+                    for other in frames.dropFirst(i + 1) {
+                        XCTAssertFalse(frame.intersects(other), control.label)
+                    }
+                }
+                // Default Ultra compact at standard system text on a regular iPhone.
+                if app.frame.width >= 375 {
+                    XCTAssertLessThanOrEqual(trayBounds.height, 116, "Keep both rows beside the full-size pad")
+                    XCTAssertEqual(mode.frame.midY, speed.frame.midY, accuracy: 2)
+                    XCTAssertEqual(stop.frame.midY, shortcut.frame.midY, accuracy: 2)
+                    XCTAssertEqual(stop.frame.midY, handle.frame.midY, accuracy: 2)
+                }
             }
             XCTAssertTrue(trayBounds.insetBy(dx: -1, dy: -1).contains(bounds))
             close.tap()
