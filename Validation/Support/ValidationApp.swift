@@ -87,9 +87,10 @@ enum ValidationFixture {
     static var firstLaunch: Bool { scenario == "first-launch" }
     static var drawnRoute: Bool { scenario == "drawn-route" }
     static var routeReconnect: Bool { scenario == "route-reconnect" }
-    static var routePace: Bool { scenario == "route-pace" || routePaceSteady || routePaceDwell }
+    static var routePace: Bool { scenario == "route-pace" || routePaceSteady || routePaceDwell || routeChain }
     static var routePaceSteady: Bool { scenario == "route-pace-steady" }
     static var routePaceDwell: Bool { scenario == "route-pace-dwell" }
+    static var routeChain: Bool { scenario == "route-pace-next" }
     static var routeSeekResult: String? { ProcessInfo.processInfo.environment["ELSEPIN_TEST_SEEK_RESULT"] }
     static var tightTurns: Bool { scenario == "route-tight-turns" }
     static var tightTurnSpeed: Double {
@@ -219,6 +220,15 @@ enum ValidationFixture {
     static var replacementRoute: PlannedRoute {
         makeRoute(Array(points.reversed()), start: longName, end: "Test replacement destination")
     }
+    @MainActor static func nextRoutePlanner() -> RoutePlanner {
+        guard routeChain else { return RoutePlanner() }
+        // The synthetic stop and endpoints are off the road network. Keep the
+        // editor's actual endpoints and let the normal continuity checks run.
+        return RoutePlanner { start, end, stops, _, _, _, _ in
+            guard stops.isEmpty else { throw URLError(.badServerResponse) }
+            return [makeRoute([start.coordinate, end.coordinate], start: start.name, end: end.name)]
+        }
+    }
     fileprivate static func makeRoute(_ points: [CLLocationCoordinate2D], start: String, end: String,
                                   source: RoutePathSource = .drawn, instructions: [RouteInstruction] = []) -> PlannedRoute {
         let track = RouteTrack(points.map { RoutePoint($0) })!
@@ -324,6 +334,10 @@ enum ValidationFixture {
         if scenario.hasPrefix("home-solid") { defaults.set(false, forKey: "locus.glassPanel") }
         if joystickViewport { defaults.set([TravelMode.drive.rawValue: 90.0], forKey: UsualSpeedRules.preferenceKey) }
         if speedResetScope { defaults.set([TravelMode.drive.rawValue: 31.0], forKey: UsualSpeedRules.preferenceKey) }
+        if routeChain {
+            // The independent return planner should use Run, not the saved 90 mph drive.
+            defaults.set(TravelMode.run.rawValue, forKey: NewRouteDefaults.movementKey)
+        }
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         try? FileManager.default.removeItem(at: support.appendingPathComponent("Locus"))
         try? FileManager.default.removeItem(at: support.appendingPathComponent("SessionState/location-may-remain"))
@@ -370,7 +384,7 @@ enum ValidationFixture {
             // Give the steady fixture time for the 23-second pace window
             // and native Pause/Resume interactions before arrival.
             let steadyLatitudes = routePaceSteady ? [40.770, 40.815, 40.860] : [40.770, 40.785, 40.800]
-            let pacePoints = routePaceDwell ? [
+            let pacePoints = routePaceDwell || routeChain ? [
                 CLLocationCoordinate2D(latitude: 40.7700, longitude: -73.981),
                 CLLocationCoordinate2D(latitude: 40.7705, longitude: -73.981),
                 CLLocationCoordinate2D(latitude: 40.7705, longitude: -73.9802)
@@ -388,7 +402,7 @@ enum ValidationFixture {
                 try? RoadLimitFiles(workspace: AppDataWorkspace.shared.context).clear()
             }
             if ProcessInfo.processInfo.arguments.contains("--drive-limit-fixture") { ValidationDriveLimits.seed() }
-            if routePaceDwell {
+            if routePaceDwell || routeChain {
                 paceRoute.stops = [RouteStop(name: "Test four-second stop",
                     metres: paceRoute.track.cumulative[1], waitSeconds: 4)]
             }
@@ -920,6 +934,7 @@ private struct ValidationHost: View {
                     onPreviewTeleport: ValidationFixture.scenario == "search-cache" ? { _ in } : nil,
                     onChoose: { _ in showSearch = false })
                     .environmentObject(library)
+                    #if !ELSEPIN_LIVE_SEARCH
                     .safeAreaInset(edge: .bottom) {
                         if ValidationFixture.scenario == "search-cache" {
                             HStack {
@@ -928,6 +943,7 @@ private struct ValidationHost: View {
                             }
                         }
                     }
+                    #endif
             }
             .sheet(item: $stalePinDraft) { draft in PinEditor(draft: draft) }
             .environmentObject(session).environmentObject(session.recovery)

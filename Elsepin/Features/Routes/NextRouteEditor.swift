@@ -9,7 +9,11 @@ struct NextRouteEditor: View {
     @EnvironmentObject private var session: SpoofSession
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var typeSize
+#if ELSEPIN_UI_TESTING && targetEnvironment(simulator)
+    @StateObject private var nextPlanner = ValidationFixture.nextRoutePlanner()
+#else
     @StateObject private var nextPlanner = RoutePlanner()
+#endif
     @State private var showSearch = false
     @State private var pendingDestination: RoutePlace?
     @State private var showPlanner = false
