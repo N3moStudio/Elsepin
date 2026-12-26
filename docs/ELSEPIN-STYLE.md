@@ -1,6 +1,6 @@
 # Elsepin · Design and decisions
 
-**N3mo Studio · 26 December 2026 · iPhone review 2.7.9 (158 candidate)**
+**N3mo Studio · 26 December 2026 · iPhone review 2.7.9 (159 candidate)**
 
 > Start here in a new chat. Preserve Elsepin’s existing SwiftUI components, native type and compact spacing. Make the next useful action obvious. Carry out the current request only. Keep suggestions marked Held separate from requested work.
 
@@ -27,7 +27,7 @@ This guide follows the **review build**. For a question about the installed vers
 - **Map options** announces the selected map style. Keep the choices and display order. A newly started joystick shows its marker in place of the coincident teleport pin until they separate. Keep saved markers, new pin previews and adjusted pins available. On the glass tray use the stronger text color for the next stop and path information.
 - **Saved movement** uses the legs of a trip in Favorites, Recent routes, reminders and history. Show Mixed for different travel modes. A change of speed alone does not make the route mixed. Preserve the original path and base mode.
 - **Edit path and Edit drawing** keep disabled actions visibly dimmed at their full size. Use the same S, numbered stops and F on the editor map and the timeline. Only intermediate stops count toward stop numbers. Scale the overview and map focus to keep the endpoints of a short drawing distinguishable.
-- **Route preview** uses Show start, Show stop and Show finish for the map-only action. Use the same compact type for Overview and Preview. Keep Preview beside the map focus action in the header, clear of the pins. Wrap the controls if necessary. After Show route, fit both endpoints between the map tools and the prepared card. Respect manual pans and the user’s return to detail. Start route remains an explicit departure. In Appearance, Show on map groups Saved pins and Named areas. Hide a redundant pin under the last-known marker without hiding a selected preview.
+- **Route preview** uses Show start, Show stop and Show finish for the map-only action. Use the same compact type for Overview and Preview. Measure the icon and text together. Keep both visible and the control one row tall at standard text size. Keep Preview beside the map focus action in the header, clear of the pins. Wrap the controls if necessary. After Show route, fit both endpoints between the map tools and the prepared card. Respect manual pans and the user’s return to detail. Start route remains an explicit departure. In Appearance, Show on map groups Saved pins and Named areas. Hide a redundant pin under the last-known marker without hiding a selected preview.
 - **Save route** suggests the first free numbered name when the generated title already exists. Preserve explicit names and existing trips, including legacy names. Keep the 40-character limit for new names.
 - **Plan a route → Stops**. Tap the stop name to change the location. Keep the wait on its own clock row. If directions fail, center the pin picker on the stop being corrected. Retain the stop’s identity, wait and incoming leg. Preserve Restore previous route after another unsuccessful attempt.
 - **Find a stop** keeps the address, distance from the route, position along the trip and any detour estimate in the same supporting color as the search guidance.

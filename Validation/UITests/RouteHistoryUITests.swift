@@ -284,6 +284,9 @@ final class RouteHistoryUITests: XCTestCase {
             let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", next), object: focus)
             XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 4), .completed)
             XCTAssertTrue(app.buttons["Show route"].isHittable)
+            XCTAssertGreaterThanOrEqual(focus.frame.height, 44)
+            XCTAssertLessThanOrEqual(focus.frame.height, 52)
+            XCTAssertGreaterThanOrEqual(focus.frame.width, 80)
             capture("drawing-05-focus-\(step)")
         }
         tap(planner.buttons["Cancel"])

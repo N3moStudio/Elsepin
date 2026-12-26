@@ -2,9 +2,11 @@
 
 ## App review · 26 December 2026 UTC
 
-The [review branch](https://github.com/N3moStudio/Elsepin/tree/review/drive-traffic-and-route-ui) includes the privately delivered [build 157](https://github.com/N3moStudio/Elsepin/actions/runs/52014200588). Main and the public release remain on earlier builds. Check the [design decisions](ELSEPIN-STYLE.md), [record of changes](CHANGE-LEDGER.md) and [test results](../qa/NATIVE-RESULTS.md). Use iPhone 17 Pro Max at standard system text and preserve Ultra compact. Keep the map clear, controls reachable and setup interactive. The ten Welcome art candidates remain private and undecided.
+The [review branch](https://github.com/N3moStudio/Elsepin/tree/review/drive-traffic-and-route-ui) includes the privately delivered [build 158](https://github.com/N3moStudio/Elsepin/actions/runs/52021630295). Main and the public release remain on earlier builds. Check the [design decisions](ELSEPIN-STYLE.md), [record of changes](CHANGE-LEDGER.md) and [test results](../qa/NATIVE-RESULTS.md). Use iPhone 17 Pro Max at standard system text and preserve Ultra compact. Keep the map clear, controls reachable and setup interactive. The ten Welcome art candidates remain private and undecided.
 
-**158 candidate**. Where to? → Park Bakery → Plan route with no starting point showed Import from Maps behind disabled Show route. Extend the existing footer background to this state without moving any controls. Verify Cancel still preserves an earlier preview.
+**159 candidate**. The route map focus action lost its visible title and grew into a tall pill after the sizing change in 156. Use a compact icon and caption together. Check the frame and read the screenshots for every stop and Overview.
+
+**Build 158** passed 1,030 macOS tests. Private package and project verified. Signing is required and the private Stop video is absent. Where to? → Park Bakery → Plan route with no starting point showed Import from Maps behind disabled Show route. Extend the existing footer background to this state without moving any controls. Verify Cancel still preserves an earlier preview.
 
 **Build 157** passed 1,030 macOS tests. The generated project, app and extensions, and private transfer match. The IPA needs signing. The private Stop video is absent. [Source](https://github.com/N3moStudio/Elsepin/commit/b432510) · [Reminder checks](https://github.com/N3moStudio/Elsepin/actions/runs/52014183803)
 

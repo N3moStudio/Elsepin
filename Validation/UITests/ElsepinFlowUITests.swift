@@ -482,6 +482,8 @@ final class ElsepinFlowUITests: XCTestCase {
             let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "Show " + label), object: cycle)
             XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 4), .completed)
             XCTAssertGreaterThanOrEqual(cycle.frame.height, 44)
+            XCTAssertLessThanOrEqual(cycle.frame.height, 52, "The focus control must stay compact at standard text size")
+            XCTAssertGreaterThanOrEqual(cycle.frame.width, 80, "Leave room for the icon and next action")
             XCTAssertTrue(app.frame.contains(cycle.frame))
             XCTAssertFalse(cycle.frame.intersects(preview.frame))
             if step == 0 || step == 2 || step == 4 { captureLayout("preview-focus-\(step)", app.screenshot()) }
@@ -6206,9 +6208,12 @@ final class ElsepinFlowUITests: XCTestCase {
     }
 
     private func readRouteSnapshot() throws -> [[String: Any]] {
-        let snapshot = app.staticTexts["validation.routeLibrarySnapshot"]
+        // The readback view can mount before its first payload arrives.
+        let snapshot = app.staticTexts.matching(NSPredicate(
+            format: "identifier == %@ AND label != ''", "validation.routeLibrarySnapshot")).firstMatch
         XCTAssertTrue(snapshot.waitForExistence(timeout: 10))
         let text = snapshot.label
+        XCTAssertFalse(text.isEmpty)
         let data: Data
         if text.hasPrefix("lzfse:") {
             let bytes = try XCTUnwrap(Data(base64Encoded: String(text.dropFirst("lzfse:".count))))
@@ -6228,8 +6233,13 @@ final class ElsepinFlowUITests: XCTestCase {
         app.buttons["Choose action"].tap()
         let add = app.buttons["routeSearch.addStop"].firstMatch
         XCTAssertTrue(add.waitForExistence(timeout: 10)); add.tap()
-        let confirm = app.buttons["Hold location and add stop"].firstMatch
+        // The map and the outgoing picker can both be in the hierarchy.
+        // Scope the query to the alert. Verify the escape action as well.
+        let alert = app.alerts["Hold location and edit this route?"]
+        let confirm = alert.buttons["Hold location and add stop"]
         XCTAssertTrue(confirm.waitForExistence(timeout: 10))
+        XCTAssertTrue(confirm.isEnabled && confirm.isHittable)
+        XCTAssertTrue(alert.buttons["Cancel"].isHittable)
         return confirm
     }
 

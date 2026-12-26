@@ -962,9 +962,13 @@ struct RoutePlannerSheet: View {
                     }
                 }
             } label: {
-                Label(overview ? title : "Show " + title.lowercased(), systemImage: overview ? "map" : "scope")
-                    .font(.caption.weight(.semibold))
-                    .fixedSize(horizontal: !typeSize.isAccessibilitySize, vertical: true)
+                // Let ViewThatFits measure the whole caption. The automatic
+                // list label can collapse to its symbol in a constrained row.
+                HStack(spacing: 5) {
+                    Image(systemName: overview ? "map" : "scope")
+                    Text(overview ? title : "Show " + title.lowercased())
+                }
+                .font(.caption.weight(.semibold))
             }.buttonStyle(PlannerMapControlStyle())
                 .accessibilityLabel("Show \(title)")
                 .accessibilityHint("Moves the preview map only")
