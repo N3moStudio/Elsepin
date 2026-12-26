@@ -174,13 +174,9 @@ struct MovementSpeedControl: View {
             .accessibilityLabel("Turn off simulated traffic")
     }
 
-    private var speedTitle: String {
-        guard mode == .drive else { return "Speed" }
-        guard let route = session.activeRoute else { return "Driving speed" }
-        if route.manualDriveMPH != nil { return "Driving speed" }
-        return session.currentPlannedSection?.mode == .drive || route.stops.isEmpty
-            ? "Speed for this leg" : "Driving speed"
-    }
+    // A live edit applies to the whole drive, even when the plan currently
+    // supplies a different target for each leg.
+    private var speedTitle: String { mode == .drive ? "Driving speed" : "Speed" }
 
     private func driveSpeedDetail(at metres: Double, manual: Bool) -> String {
         let limit = session.activeRoute?.roadLimits?.limit(at: metres)
@@ -285,7 +281,7 @@ struct MovementSpeedControl: View {
                     .accessibilityIdentifier("movement.resetSpeed")
                 }
                 if showScope {
-                    Text(mode == .drive ? "Changing speed sets one speed for all driving legs." : "Speed changes this section. Mode changes the rest of the route.")
+                    Text(mode == .drive ? "Edits apply to all driving legs." : "Speed changes this section. Mode changes the rest of the route.")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
                 if session.joystickActive {

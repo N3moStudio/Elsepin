@@ -78,7 +78,7 @@ struct NextRouteEditor: View {
                 if let existing {
                     chosen = existing.prepared
                     nextPlanner.useSaved(existing.route.savedTrip(name: existing.route.name, mode: existing.mode,
-                        speed: existing.speedMPH, smooth: existing.smoothMovement, arrival: .stay))
+                        speed: existing.speedMPH, smooth: existing.smoothMovement, arrival: existing.arrival))
                     _ = nextPlanner.prepareSelectedRoute(mode: existing.mode, speedMPH: existing.speedMPH, smoothMovement: existing.smoothMovement)
                     waitSeconds = existing.waitSeconds
                     start = !existing.automatically ? .manually : (existing.waitSeconds > 0 ? .delayed : .arrival)
@@ -118,7 +118,8 @@ struct NextRouteEditor: View {
     private func save() {
         guard let chosen else { return }
         let plan = NextRoutePlan(route: chosen.route, mode: chosen.mode, speedMPH: chosen.speedMPH,
-            smoothMovement: chosen.smoothMovement, waitSeconds: start == .delayed ? StopDuration.normalized(waitSeconds) : 0,
+            smoothMovement: chosen.smoothMovement, arrival: chosen.arrival,
+            waitSeconds: start == .delayed ? StopDuration.normalized(waitSeconds) : 0,
             automatically: start != .manually)
         guard plan.begins(at: source) else {
             error = "The next path must begin within 5 metres of this route’s end. Edit its start or choose a matching travel mode."

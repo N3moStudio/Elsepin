@@ -7,6 +7,9 @@ struct NextRoutePlan {
     let mode: TravelMode
     let speedMPH: Double
     let smoothMovement: Bool
+    // Prefills the preview choice at the second destination. The prepared
+    // route has no further queued departure.
+    let arrival: ArrivalChoice
     let waitSeconds: Double
     let automatically: Bool
 
@@ -17,7 +20,7 @@ struct NextRoutePlan {
         return "\(route.destination.name) · \(departure)"
     }
     var prepared: PreparedRoute {
-        PreparedRoute(route: route, mode: mode, speedMPH: speedMPH, smoothMovement: smoothMovement,
+        PreparedRoute(route: route, mode: mode, speedMPH: speedMPH, smoothMovement: smoothMovement, arrival: arrival,
             waypoints: [], usesStoredPath: true, sectionChoices: [:])
     }
     func begins(at source: PlannedRoute) -> Bool {
