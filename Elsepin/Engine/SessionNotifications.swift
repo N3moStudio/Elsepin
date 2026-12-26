@@ -18,7 +18,7 @@ final class SessionNotifications: NSObject, UNUserNotificationCenterDelegate {
     private static let reminderIDs = [reminderID, limitID] + (0..<10).map { "\(reminderID).\($0)" }
     static let connectionID = "locus.session.connection"
     @MainActor private var pairingCleanup: AnyCancellable?
-    @MainActor private var safetyScheduleID = UUID()
+    @MainActor private static let reminders = NotificationWorkQueue()
 
     @MainActor
     func install() {
@@ -41,7 +41,7 @@ final class SessionNotifications: NSObject, UNUserNotificationCenterDelegate {
         content.title = title
         content.body = message
         content.sound = .default
-        addLogged(UNNotificationRequest(
+        Self.addLogged(UNNotificationRequest(
             identifier: Self.connectionID, content: content, trigger: nil))
     }
 
@@ -49,12 +49,10 @@ final class SessionNotifications: NSObject, UNUserNotificationCenterDelegate {
     /// A finite session can have at most ten half-hour slots. Schedule only
     /// those before the boundary so stale check-ins cannot outlive a limit.
     @MainActor func scheduleSafety(_ schedule: SessionSafety) {
-        let id = UUID()
-        safetyScheduleID = id
-        if schedule.deadline == nil {
-            // Preserve the system's repeating interval on relaunch. Replacing
-            // the request every time the app opens can postpone it indefinitely.
-            Task { @MainActor in
+        Self.reminders.enqueue(replacing: Self.reminderID) {
+            if schedule.deadline == nil {
+                // Preserve the system's repeating interval on relaunch. Replacing
+                // the request every time the app opens can postpone it indefinitely.
                 let pending = await UNUserNotificationCenter.current().pendingNotificationRequests()
                 let matches = pending.contains { request in
                     guard request.identifier == Self.reminderID,
@@ -62,16 +60,16 @@ final class SessionNotifications: NSObject, UNUserNotificationCenterDelegate {
                     return trigger.repeats && trigger.timeInterval == schedule.spacing &&
                         request.content.userInfo["sessionStart"] as? Double == schedule.start.timeIntervalSince1970
                 }
-                guard self.safetyScheduleID == id, !matches else { return }
-                self.replaceSafetyNotifications(schedule)
+                guard !matches else { return }
             }
-        } else {
-            replaceSafetyNotifications(schedule)
+            guard !Task.isCancelled else { return }
+            await Self.replaceSafetyNotifications(schedule)
         }
     }
 
-    @MainActor private func replaceSafetyNotifications(_ schedule: SessionSafety) {
-        cancelReminder()
+    private static func replaceSafetyNotifications(_ schedule: SessionSafety) async {
+        await clearReminders()
+        guard !Task.isCancelled else { return }
         let now = Date()
         let content = UNMutableNotificationContent()
         content.title = "Check your Elsepin session"
@@ -81,27 +79,36 @@ final class SessionNotifications: NSObject, UNUserNotificationCenterDelegate {
         if let end = schedule.deadline {
             guard end > now else { return }
             for (index, date) in schedule.pendingCheckIns(at: now).enumerated() {
-                addLogged(UNNotificationRequest(identifier: "\(Self.reminderID).\(index)", content: content,
-                    trigger: UNTimeIntervalNotificationTrigger(timeInterval: max(1, date.timeIntervalSince(now)), repeats: false)))
+                guard !Task.isCancelled else { return }
+                guard date > Date() else { continue }
+                await scheduleLogged(UNNotificationRequest(identifier: "\(Self.reminderID).\(index)", content: content,
+                    trigger: UNTimeIntervalNotificationTrigger(timeInterval: NotificationWorkQueue.interval(until: date), repeats: false)))
             }
+            guard !Task.isCancelled else { return }
             let limit = UNMutableNotificationContent()
             limit.title = "Session limit reached"
             limit.body = "Open Elsepin to check that the location was cleared."
             limit.sound = .default
-            addLogged(UNNotificationRequest(identifier: Self.limitID, content: limit,
-                trigger: UNTimeIntervalNotificationTrigger(timeInterval: max(1, end.timeIntervalSince(now)), repeats: false)))
+            await scheduleLogged(UNNotificationRequest(identifier: Self.limitID, content: limit,
+                trigger: UNTimeIntervalNotificationTrigger(timeInterval: NotificationWorkQueue.interval(until: end), repeats: false)))
         } else {
-            addLogged(UNNotificationRequest(identifier: Self.reminderID, content: content,
+            await scheduleLogged(UNNotificationRequest(identifier: Self.reminderID, content: content,
                 trigger: UNTimeIntervalNotificationTrigger(timeInterval: schedule.spacing, repeats: true)))
         }
     }
 
     @MainActor func cancelReminder() {
-        safetyScheduleID = UUID()
+        Self.reminders.cancel(Self.reminderID)
+        Self.reminders.enqueue { await Self.clearReminders() }
+    }
+
+    private static func clearReminders() async {
         DeveloperLogStore.shared.record("reminder_cancel_requested")
-        let center = UNUserNotificationCenter.current()
-        center.removePendingNotificationRequests(withIdentifiers: Self.reminderIDs)
-        center.removeDeliveredNotifications(withIdentifiers: Self.reminderIDs)
+        await NotificationWorkQueue.remove {
+            let center = UNUserNotificationCenter.current()
+            center.removePendingNotificationRequests(withIdentifiers: Self.reminderIDs)
+            center.removeDeliveredNotifications(withIdentifiers: Self.reminderIDs)
+        }
     }
 
     func userNotificationCenter(_ center: UNUserNotificationCenter,
@@ -159,13 +166,20 @@ final class SessionNotifications: NSObject, UNUserNotificationCenterDelegate {
         completionHandler()
     }
 
-    private func addLogged(_ request: UNNotificationRequest) {
+    private static func scheduleLogged(_ request: UNNotificationRequest) async {
+        await withCheckedContinuation { continuation in
+            addLogged(request) { continuation.resume() }
+        }
+    }
+
+    private static func addLogged(_ request: UNNotificationRequest, completion: @escaping @Sendable () -> Void = {}) {
         DeveloperLogStore.shared.record("notification_requested", ["id": request.identifier,
             "title": request.content.title, "body": request.content.body, "scheduled": String(request.trigger != nil)])
         UNUserNotificationCenter.current().add(request) { error in
             var details = ["id": request.identifier, "result": error == nil ? "accepted_by_iOS_not_proof_seen" : "failed"]
             if let error = error as NSError? { details["error_domain"] = error.domain; details["error_code"] = String(error.code) }
             DeveloperLogStore.shared.record("notification_request_result", details)
+            completion()
         }
     }
 }

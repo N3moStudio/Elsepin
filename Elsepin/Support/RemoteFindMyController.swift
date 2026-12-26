@@ -57,6 +57,7 @@ final class RemoteFindMyController: ObservableObject {
     private var lastLoggedLifeState: RemoteFindMyState?
     private let notificationID = "locus.findmy.checks"
     private let deadlineID = "locus.findmy.deadline"
+    private let notifications = NotificationWorkQueue()
     private let key: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
         kSecAttrService as String: "ShiftRemoteFindMy", kSecAttrAccount as String: "owner"]
 
@@ -239,7 +240,13 @@ final class RemoteFindMyController: ObservableObject {
         return dates.filter { $0 > now }.min()
     }
     private func clearDeliveredAlerts() {
-        UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [notificationID, deadlineID, "shift.life360.checks"])
+        let ids = [notificationID, deadlineID, "shift.life360.checks"]
+        for id in ids { notifications.cancel(id) }
+        notifications.enqueue {
+            await NotificationWorkQueue.remove {
+                UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ids)
+            }
+        }
     }
     func stop() {
         guard RemoteCheckLifecyclePolicy.needsTeardown(
@@ -250,7 +257,7 @@ final class RemoteFindMyController: ObservableObject {
         ticket = UUID(); task?.cancel(); task = nil; network?.invalidateAndCancel(); network = nil
         response = nil; checking = false; checkedAt = nil; checkMessage = nil; transportState = .ready; cancelDeadline()
         session?.remoteCheckDidChange()
-        UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [notificationID, deadlineID, "shift.life360.checks"])
+        clearDeliveredAlerts()
         // Best effort deletion; the helper also expires the lease without a reply.
         if let oldLink {
             Task {
@@ -338,12 +345,12 @@ final class RemoteFindMyController: ObservableObject {
         let lifeValue = life360State
         if lifeGate.shouldNotify(lifeValue, now: Date(), lastFresh: lastLifeFresh), let message = lifeValue.life360Warning {
             cancelDeadline()
-            notify(id: "shift.life360.checks", title: lifeValue.life360Title, body: checkMessage ?? message, delay: nil)
+            notify(id: "shift.life360.checks", title: lifeValue.life360Title, body: checkMessage ?? message)
         }
         guard let message = value.warning else { return }
         if gate.shouldNotify(value, now: Date(), lastFresh: lastFresh) {
             cancelDeadline()
-            notify(id: notificationID, title: value.title, body: checkMessage ?? message, delay: nil)
+            notify(id: notificationID, title: value.title, body: checkMessage ?? message)
         }
     }
     private func scheduleDeadline() {
@@ -351,17 +358,32 @@ final class RemoteFindMyController: ObservableObject {
         // Downloading an older matching fix must not buy a new 3-minute window.
         let dates = (findMyEnabled ? [reportDate ?? began] : []) + (life360Enabled ? [life360ReportDate ?? began] : [])
         let sourceTime = dates.min() ?? began
-        let delay = max(1, sourceTime.addingTimeInterval(180).timeIntervalSinceNow)
         notify(id: deadlineID, title: "Cloud checks freshness reminder",
-            body: "One or more enabled services may have an old location report, or checks may have paused. Open Elsepin for the latest Find My and Life360 status.", delay: delay)
+            body: "One or more enabled services may have an old location report, or checks may have paused. Open Elsepin for the latest Find My and Life360 status.",
+            deadline: sourceTime.addingTimeInterval(180))
     }
-    private func cancelDeadline() { UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [deadlineID]) }
-    private func notify(id: String, title: String, body: String, delay: TimeInterval?) {
-        let content = UNMutableNotificationContent(); content.title = title; content.body = body; content.sound = .default
-        let trigger = delay.map { UNTimeIntervalNotificationTrigger(timeInterval: $0, repeats: false) }
-        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: id, content: content, trigger: trigger)) { error in
-            DeveloperLogStore.shared.record("remote_findmy_notification", ["id": id,
-                "result": error == nil ? "accepted_by_iOS_not_proof_seen" : "failed"])
+    private func cancelDeadline() {
+        notifications.cancel(deadlineID)
+        notifications.enqueue { [deadlineID] in
+            await NotificationWorkQueue.remove {
+                UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [deadlineID])
+            }
+        }
+    }
+    private func notify(id: String, title: String, body: String, deadline: Date? = nil) {
+        notifications.enqueue(replacing: id) {
+            let content = UNMutableNotificationContent(); content.title = title; content.body = body; content.sound = .default
+            let trigger = deadline.map {
+                UNTimeIntervalNotificationTrigger(timeInterval: NotificationWorkQueue.interval(until: $0), repeats: false)
+            }
+            let request = UNNotificationRequest(identifier: id, content: content, trigger: trigger)
+            await withCheckedContinuation { continuation in
+                UNUserNotificationCenter.current().add(request) { error in
+                    DeveloperLogStore.shared.record("remote_findmy_notification", ["id": id,
+                        "result": error == nil ? "accepted_by_iOS_not_proof_seen" : "failed"])
+                    continuation.resume()
+                }
+            }
         }
     }
     private static func client(_ link: RemoteFindMyLink, connectionTest: Bool = false) -> URLSession {

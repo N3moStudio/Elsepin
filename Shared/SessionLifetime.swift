@@ -272,6 +272,48 @@ struct SessionSafety: Codable, Equatable {
     }
 }
 
+/// Submit from the main actor in event order. Each request waits for the
+/// previous one to finish, including asynchronous notification center replies.
+/// Cleanup always runs, even when a newer schedule supersedes a pending one.
+@MainActor
+final class NotificationWorkQueue {
+    private var tail: Task<Void, Never>?
+    private var schedules: [String: Task<Void, Never>] = [:]
+
+    @discardableResult
+    func enqueue(replacing identifier: String? = nil,
+                 _ work: @escaping @Sendable () async -> Void) -> Task<Void, Never> {
+        if let identifier { cancel(identifier) }
+        let task = Task.detached(priority: .userInitiated) { [previous = tail] in
+            await previous?.value
+            guard !Task.isCancelled else { return }
+            await work()
+        }
+        if let identifier { schedules[identifier] = task }
+        tail = task
+        return task
+    }
+
+    func cancel(_ identifier: String) {
+        schedules.removeValue(forKey: identifier)?.cancel()
+    }
+
+    // Removing notifications can block in a synchronous system call. Keep
+    // that wait off both the main thread and Swift's cooperative thread pool.
+    nonisolated static func remove(_ work: @escaping @Sendable () -> Void) async {
+        await withCheckedContinuation { continuation in
+            DispatchQueue.global(qos: .userInitiated).async {
+                work()
+                continuation.resume()
+            }
+        }
+    }
+
+    nonisolated static func interval(until deadline: Date, now: Date = Date()) -> TimeInterval {
+        max(1, deadline.timeIntervalSince(now))
+    }
+}
+
 /// A post-clear sample is separate from the transport result. Never infer what
 /// another app displays from a coordinate or distance to the simulated point.
 enum PostClearFix: Equatable {
