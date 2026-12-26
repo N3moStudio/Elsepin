@@ -5,20 +5,26 @@ import MapKit
 import SwiftUI
 import UIKit
 import Darwin
+import Combine
 
-enum ValidationGestureTrace {
+@MainActor enum ValidationGestureTrace {
+    // Avoid writing preferences and invalidating the map inside a recognizer
+    // delegate. Deliver one in-memory trace after the input has settled.
+    static let events = CurrentValueSubject<String, Never>("")
     static func record(_ value: String) {
-        let previous = UserDefaults.standard.string(forKey: "validation.gestureTrace") ?? ""
-        UserDefaults.standard.set(String((previous + " | " + value).suffix(1800)), forKey: "validation.gestureTrace")
+        events.send(String((events.value + " | " + value).suffix(1800)))
     }
 }
 
 struct ValidationGestureTraceView: View {
-    @AppStorage("validation.gestureTrace") private var trace = "No gesture events"
+    @State private var trace = "No gesture events"
     var body: some View {
         if !ProcessInfo.processInfo.arguments.contains("--guided-capture") {
             Text(trace).font(.system(size: 8)).lineLimit(8)
                 .accessibilityIdentifier("validation.gestureTrace").allowsHitTesting(false)
+                .onReceive(ValidationGestureTrace.events.debounce(for: .milliseconds(650), scheduler: RunLoop.main)) {
+                    if !$0.isEmpty { trace = $0 }
+                }
         }
     }
 }

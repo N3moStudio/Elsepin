@@ -6,6 +6,8 @@ The [review branch](https://github.com/N3moStudio/Elsepin/tree/review/drive-traf
 
 **Build 156** passed 1,026 Swift tests on macOS. The private upload matches the package and generated project. Signing is required. The private Stop video is absent. [Review source](https://github.com/N3moStudio/Elsepin/commit/7bc4aee) · [Focused checks](https://github.com/N3moStudio/Elsepin/actions/runs/52005046487).
 
+**Saved pin hold**. The first hold panned the map twice across two attempts. Subsequent presses hit the original screen position after the marker moved. Check the pin’s current lower edge before each press. Log misses separately. There was no location command. This change affects validation only.
+
 **Using 156**. In Plan a route, tap the stop name to change its location even when directions cannot connect. The clock edits the wait. Keep Restore previous route and Retry directions available. The existing Overview button uses the same compact type as Preview. Show the report sharing label in the theme’s contrasting foreground. Only the planner and report preview changed in the app. Local and simulator checks are tracked separately. No public release.
 
 **Drive results on 155**. [Reset passed](https://github.com/N3moStudio/Elsepin/actions/runs/51992785364). The slider set both driving targets to 90 mph. Restoring street speeds returned 42 and 51 mph on retry. The leg-only check timed out opening Route details and then lost its simulated connection on the next attempt. Preserve the safety timeout. [Saved changes](https://github.com/N3moStudio/Elsepin/actions/runs/51988752980) retained the trip and speed. A live stop missed the path and both full-library attempts failed before Save.

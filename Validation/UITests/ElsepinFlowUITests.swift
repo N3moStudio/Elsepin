@@ -1850,26 +1850,29 @@ final class ElsepinFlowUITests: XCTestCase {
         XCTAssertTrue(pin.waitForExistence(timeout: 12))
         // MapKit can report a visible custom annotation as unhittable.
         // Exercise the actual gesture surface at the annotation’s lower edge.
-        let frame = pin.frame
-        XCTAssertFalse(frame.isEmpty)
-        XCTAssertTrue(app.frame.contains(frame))
         let coordinate = app.staticTexts["validation.adjustedPin"]
         let before = coordinate.label
-        let bottom = app.coordinate(withNormalizedOffset: .zero)
-            .withOffset(CGVector(dx: frame.midX, dy: frame.minY + frame.height * 0.85))
-        // A cold simulator can drop the first synthetic long press before the
-        // pin's gesture recognizer attaches. Hold the same lower edge again
-        // instead of loosening what this check is about.
+        XCTAssertNotEqual(before, "none")
         var adjusted = false
-        for _ in 0..<3 where !adjusted {
+        for attempt in 1...3 where !adjusted {
+            // A missed hold can pan the map. A fixed screen point would now
+            // press bare ground. Always use the same lower edge of the pin.
+            let frame = pin.frame
+            XCTAssertFalse(frame.isEmpty)
+            XCTAssertTrue(app.frame.contains(frame))
+            let bottom = app.coordinate(withNormalizedOffset: .zero)
+                .withOffset(CGVector(dx: frame.midX, dy: frame.minY + frame.height * 0.85))
             // Keep the original recognition threshold. Leave the lens visible
             // after dragging so the recording also shows the zoomed map tiles.
             bottom.press(forDuration: 0.35, thenDragTo: bottom.withOffset(CGVector(dx: 65, dy: -35)),
                          withVelocity: .slow, thenHoldForDuration: 4)
             let moved = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in coordinate.label != before }, object: nil)
             adjusted = XCTWaiter.wait(for: [moved], timeout: 6) == .completed
+            XCTAssertEqual(app.staticTexts["validation.pinCommand"].label, "No location sent")
+            if !adjusted { capture("pin-missed-hold-\(attempt)") }
         }
         XCTAssertTrue(adjusted, "Holding the pin's lower edge must move only the preview")
+        XCTAssertNotEqual(coordinate.label, "none")
         XCTAssertEqual(app.staticTexts["validation.pinCommand"].label, "No location sent")
         capture("32-pin-lower-edge-adjustment")
     }
