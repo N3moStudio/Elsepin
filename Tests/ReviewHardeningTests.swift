@@ -135,6 +135,7 @@ private actor ControlledGPXLoader {
         await loader.finish("second",result:.success(document)); await settle(model)
         let selection = model.takeSelection()
         XCTAssertEqual(selection?.name, "Path")
+        XCTAssertEqual(selection?.nameWasGenerated, false)
         XCTAssertEqual(selection?.points, document.points)
     }
     func testGapSelectionDefaultsToOneSectionButExplicitJoinRemainsAvailable() async {

@@ -668,6 +668,8 @@ final class ElsepinBackupUITests: XCTestCase {
         visible(app.buttons["Export backup"]).tap()
         let everything = app.buttons["Export settings & library"]
         XCTAssertTrue(everything.waitForExistence(timeout: 10))
+        XCTAssertTrue(everything.isEnabled && everything.isHittable)
+        XCTAssertGreaterThanOrEqual(everything.frame.height, 44)
         capture("files-export-everything")
         everything.tap()
         openLocalFilesStorage()

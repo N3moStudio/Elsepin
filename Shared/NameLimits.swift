@@ -28,7 +28,9 @@ enum NameLimit {
 
     /// Resolve a collision only while prefilling a new name. People can still
     /// pick any valid name themselves, including one used by another trip.
-    func suggestion(_ text: String, avoiding names: [String]) -> String {
+    func suggestion(_ text: String, avoiding names: [String], preservingExplicitName: Bool = false) -> String {
+        // Preserve the editable text. The new-name limit still applies at Save.
+        if preservingExplicitName { return Self.normalized(text) }
         let base = suggestion(text)
         let used = Set(names.map { Self.normalized($0).lowercased() })
         guard !base.isEmpty, used.contains(base.lowercased()) else { return base }

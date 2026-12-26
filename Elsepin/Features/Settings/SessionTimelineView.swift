@@ -35,7 +35,9 @@ struct ProblemMomentSheet: View {
                     } else if error == nil { ProgressView("Saving this moment…") }
                     if !marked, let error { Text(error).foregroundStyle(ElsepinTheme.statusWarn) }
                 } footer: {
-                    Text("The timestamp stays in your local log. You choose whether to export it in Diagnostics.")
+                    if marked {
+                        Text("The timestamp stays in your local log. You choose whether to export it in Diagnostics.")
+                    }
                 }.elsepinSettingsRows()
                 if marked {
                     Section {

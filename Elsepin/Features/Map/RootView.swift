@@ -115,7 +115,7 @@ struct RootView: View {
             guard !reset.isResetting, tripLibrary.isCurrentWorkspace,
                   session.journey == nil, !session.isBusy, !planner.isDrawing, !planner.isPresented else { return }
             selectedTab = .map
-            planner.useCustom(selection.points.map(\.coordinate), source: .gpx, name: selection.name)
+            planner.useGPX(selection)
             if let error = planner.error { session.lastError = error }
         }) {
             GPXImportReviewView(model: gpxImport) { pendingGPX = $0 }

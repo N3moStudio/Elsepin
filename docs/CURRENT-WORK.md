@@ -4,6 +4,8 @@
 
 The [review branch](https://github.com/N3moStudio/Elsepin/tree/review/drive-traffic-and-route-ui) includes the privately delivered [build 158](https://github.com/N3moStudio/Elsepin/actions/runs/52021630295). Main and the public release remain on earlier builds. Check the [design decisions](ELSEPIN-STYLE.md), [record of changes](CHANGE-LEDGER.md) and [test results](../qa/NATIVE-RESULTS.md). Use iPhone 17 Pro Max at standard system text and preserve Ultra compact. Keep the map clear, controls reachable and setup interactive. The ten Welcome art candidates remain private and undecided.
 
+**160 candidate**. Keep a supplied GPX title on Save route, including on a round trip from a saved route. The import creates a separate draft. Keep numbered suggestions for generated names. On the export confirmation, use the approved contrasting foreground. Mark this moment only describes local storage after a successful write. [Backup tests](https://github.com/N3moStudio/Elsepin/actions/runs/51994362413). The local suite passed 1,012 Swift and 186 script tests. Check the native Files and logging paths separately.
+
 **159 candidate**. The route map focus action lost its visible title and grew into a tall pill after the sizing change in 156. Use a compact icon and caption together. Check the frame and read the screenshots for every stop and Overview.
 
 **Build 158** passed 1,030 macOS tests. Private package and project verified. Signing is required and the private Stop video is absent. Where to? → Park Bakery → Plan route with no starting point showed Import from Maps behind disabled Show route. Extend the existing footer background to this state without moving any controls. Verify Cancel still preserves an earlier preview.

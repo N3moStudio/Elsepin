@@ -135,6 +135,7 @@ struct LibraryBackupView: View {
                         } label: {
                             Text("Export \(exportScope.title.lowercased())")
                                 .font(.body.weight(.semibold))
+                                .foregroundStyle(ElsepinTheme.onAccent)
                                 .frame(maxWidth: .infinity, minHeight: 44)
                         }
                         .buttonStyle(.borderedProminent).tint(ElsepinTheme.accent)

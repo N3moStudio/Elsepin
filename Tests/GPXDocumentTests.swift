@@ -30,6 +30,32 @@ final class GPXDocumentTests: XCTestCase {
         XCTAssertTrue(sections.paths[0].hasGaps)
     }
 
+    func testOnlyGeneratedTitlesGetNumberedWhenSavingAnotherCopy() throws {
+        let unnamed = track(points: [(1, 2), (3, 4)])
+        let supplied = unnamed.replacingOccurrences(of: "<trk>", with: "<trk><name>Track 1</name>")
+        let paths = try GPXDocument.parse(gpx(unnamed + supplied)).paths
+        XCTAssertEqual(paths.map(\.name), ["Track 1", "Track 1"])
+        XCTAssertEqual(paths.map(\.nameWasGenerated), [true, false])
+        let suggestions = paths.map {
+            NameLimit.route.suggestion($0.name, avoiding: ["Track 1"], preservingExplicitName: !$0.nameWasGenerated)
+        }
+        XCTAssertEqual(suggestions, ["Track 1 (2)", "Track 1"])
+    }
+
+    func testExportedTrackTitleSurvivesReimportAndLongNamesStillNeedEditing() throws {
+        let route = try GPXDocument.parse(gpx(track(points: [(1, 2), (3, 4)])))
+        let title = "Harbor & hill"
+        let file = GPXDocument.export(route.points, name: title)
+        let path = try XCTUnwrap(GPXDocument.parse(Data(file.utf8)).paths.first)
+        XCTAssertFalse(path.nameWasGenerated)
+        XCTAssertEqual(NameLimit.route.suggestion(path.name, avoiding: [title],
+                                                  preservingExplicitName: !path.nameWasGenerated), title)
+        let long = String(repeating: "a", count: 41)
+        let suggested = NameLimit.route.suggestion(long, avoiding: [long], preservingExplicitName: true)
+        XCTAssertEqual(suggested, long)
+        XCTAssertFalse(NameLimit.route.acceptsSave(suggested, replacing: nil))
+    }
+
     func testTrackAttributesWorkInEitherOrderAndQuotes() throws {
         let data = gpx("""
         <trk><trkseg>

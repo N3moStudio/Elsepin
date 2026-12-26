@@ -9,6 +9,9 @@ struct GPXPath: Identifiable, Equatable, Sendable {
     let name: String
     let kind: GPXPathKind
     let segments: [[RoutePoint]]
+    // An explicit <name> can itself be "Track 1". Keep its origin separate
+    // from the display string so only generated titles get numbered.
+    var nameWasGenerated = false
     var points: [RoutePoint] { segments.count == 1 ? segments[0] : segments.flatMap { $0 } }
     var hasGaps: Bool {
         zip(segments, segments.dropFirst()).contains { left, right in
@@ -201,7 +204,7 @@ private final class GPXParserDelegate: NSObject, XMLParserDelegate {
                 let kind: GPXPathKind = stack.last == "trk" ? .track : .route
                 let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
                 paths.append(GPXPath(id: paths.count, name: title.isEmpty ? "\(kind == .track ? "Track" : "Route") \(paths.count + 1)" : title,
-                                     kind: kind, segments: nonempty))
+                                     kind: kind, segments: nonempty, nameWasGenerated: title.isEmpty))
             }
         }
         if !stack.isEmpty { stack.removeLast() }
@@ -212,7 +215,7 @@ private final class GPXParserDelegate: NSObject, XMLParserDelegate {
     private func fail(_ error: GPXImportError, _ parser: XMLParser) { failure = failure ?? error; parser.abortParsing() }
     func result() throws -> GPXImport {
         var result = paths
-        if !waypoints.isEmpty { result.append(GPXPath(id: result.count, name: "Waypoints in file order", kind: .waypoints, segments: [waypoints])) }
+        if !waypoints.isEmpty { result.append(GPXPath(id: result.count, name: "Waypoints in file order", kind: .waypoints, segments: [waypoints], nameWasGenerated: true)) }
         guard !result.isEmpty else { throw GPXImportError.noPath }
         return GPXImport(paths: result, waypointCount: waypoints.count)
     }

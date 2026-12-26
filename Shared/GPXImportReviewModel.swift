@@ -3,6 +3,7 @@ import Combine
 
 struct GPXSelection {
     let name: String
+    let nameWasGenerated: Bool
     let points: [RoutePoint]
 }
 
@@ -66,7 +67,7 @@ struct GPXSelection {
     }
     func takeSelection() -> GPXSelection? {
         guard workspace == currentWorkspace(), canImport, let path = selectedPath else { cancel(); return nil }
-        let result = GPXSelection(name: path.name, points: selectedPoints)
+        let result = GPXSelection(name: path.name, nameWasGenerated: path.nameWasGenerated, points: selectedPoints)
         cancel()
         return result
     }

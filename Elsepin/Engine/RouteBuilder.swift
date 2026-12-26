@@ -24,6 +24,7 @@ extension TripCheckpoint {
 struct PlannedRoute: Identifiable {
     let id = UUID()
     var name: String
+    var hasExplicitName = false
     var origin: RoutePlace
     var destination: RoutePlace
     let coordinates: [CLLocationCoordinate2D]

@@ -385,7 +385,7 @@ struct RoutePlannerSheet: View {
                 guard let selection = pendingGPX else { return }
                 pendingGPX = nil
                 guard library.isCurrentWorkspace, session.journey == nil, !session.isBusy else { return }
-                planner.useCustom(selection.points.map(\.coordinate), source: .gpx, name: selection.name)
+                planner.useGPX(selection)
             }) {
                 GPXImportReviewView(model: gpxImport, onChooseAnother: {
                     pendingGPX = nil
@@ -698,7 +698,10 @@ struct RoutePlannerSheet: View {
     }
 
     private var suggestedTripName: String {
-        savedTripName ?? NameLimit.route.suggestion(route?.name ?? "", avoiding: library.trips.map(\.name))
+        if let savedTripName { return savedTripName }
+        guard let route else { return "" }
+        return NameLimit.route.suggestion(route.name, avoiding: library.trips.map(\.name),
+                                          preservingExplicitName: route.hasExplicitName)
     }
 
     private var canSaveTripName: Bool {

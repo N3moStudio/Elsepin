@@ -338,6 +338,8 @@ extension SettingsSearchUITests {
         XCTAssertTrue(disabled.waitForExistence(timeout: 5))
         XCTAssertFalse(app.staticTexts["Moment saved"].exists)
         XCTAssertFalse(app.buttons["Save note"].exists)
+        let timestamp = app.staticTexts["The timestamp stays in your local log. You choose whether to export it in Diagnostics."]
+        XCTAssertFalse(timestamp.exists)
         capture("timeline-03-recording-required")
         tap(sheet.buttons["Done"])
         XCTAssertTrue(sheet.waitForNonExistence(timeout: 5))
@@ -354,6 +356,7 @@ extension SettingsSearchUITests {
         let save = app.buttons["Save note"]
         XCTAssertTrue(save.exists)
         XCTAssertFalse(save.isEnabled)
+        XCTAssertTrue(timestamp.exists)
         capture("timeline-05-moment-saved")
         let field = app.textViews.firstMatch.exists ? app.textViews.firstMatch : app.textFields.firstMatch
         tap(field)

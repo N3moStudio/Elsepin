@@ -685,9 +685,15 @@ final class RoutePlanner: ObservableObject {
             }
         }
     }
-    func useCustom(_ coordinates: [CLLocationCoordinate2D], source: RoutePathSource, name: String? = nil) {
+    func useGPX(_ selection: GPXSelection) {
+        useCustom(selection.points.map(\.coordinate), source: .gpx, name: selection.name,
+                  nameWasGenerated: selection.nameWasGenerated)
+    }
+
+    func useCustom(_ coordinates: [CLLocationCoordinate2D], source: RoutePathSource,
+                   name: String? = nil, nameWasGenerated: Bool = false) {
         draftNextRoute = nil
-        guard let route = RouteBuilder.customRoute(coordinates, source: source) else {
+        guard var route = RouteBuilder.customRoute(coordinates, source: source) else {
             error = "Choose at least two different, valid points for the path."
             return
         }
@@ -703,16 +709,16 @@ final class RoutePlanner: ObservableObject {
         usesStoredPath = true
         origin = route.origin
         destination = route.destination
-        alternatives = [route]
-        // A name that came with the file or provider is data, not a new user
-        // name. Keep it in full up to the stored-format limit.
+        // Keep a supplied name up to the stored-format limit.
         if let name {
             let imported = String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(120))
             if !imported.isEmpty {
                 draftName = imported
-                for index in alternatives.indices { alternatives[index].name = imported }
+                route.name = imported
+                route.hasExplicitName = !nameWasGenerated
             }
         }
+        alternatives = [route]
         selectedID = route.id
         error = nil
         isPresented = true
@@ -877,7 +883,10 @@ final class RoutePlanner: ObservableObject {
             return
         }
         draftName = name
-        for index in alternatives.indices { alternatives[index].name = name }
+        for index in alternatives.indices {
+            alternatives[index].name = name
+            alternatives[index].hasExplicitName = true
+        }
     }
 
     func replaceWaypoint(_ id: UUID, with place: RoutePlace, mode: TravelMode) {

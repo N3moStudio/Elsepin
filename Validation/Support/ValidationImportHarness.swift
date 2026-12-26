@@ -94,7 +94,7 @@ struct ValidationImportHarness: View {
             return
         }
         let points = selection.points
-        planner.useCustom(points.map(\.coordinate), source: .gpx, name: selection.name)
+        planner.useGPX(selection)
         guard let route = planner.selectedRoute, route.id != draft?.id, route.name == selection.name,
               RoutePoint(route.origin.coordinate) == points.first, RoutePoint(route.destination.coordinate) == points.last,
               route.source == .gpx, route.stops.isEmpty, planner.waypoints.isEmpty else {
