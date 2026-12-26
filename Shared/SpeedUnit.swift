@@ -35,6 +35,27 @@ enum SpeedUnit: String, Codable, CaseIterable, Identifiable {
     }
 }
 
+/// Resolve only a drag that passes the actual end of the thumb's travel.
+/// The two centers may be reversed in right-to-left interfaces.
+enum SpeedSliderEndpoint {
+    case minimum, maximum
+
+    static func reached(from start: CGPoint, to end: CGPoint,
+                        minimumX: CGFloat, maximumX: CGFloat) -> Self? {
+        guard start.x.isFinite, start.y.isFinite, end.x.isFinite, end.y.isFinite,
+              minimumX.isFinite, maximumX.isFinite, minimumX != maximumX else { return nil }
+        let dx = end.x - start.x
+        guard abs(dx) >= 4, abs(dx) > abs(end.y - start.y) else { return nil }
+        if dx < 0, end.x <= min(minimumX, maximumX) {
+            return minimumX < maximumX ? .minimum : .maximum
+        }
+        if dx > 0, end.x >= max(minimumX, maximumX) {
+            return minimumX < maximumX ? .maximum : .minimum
+        }
+        return nil
+    }
+}
+
 enum SpeedConversion {
     static func metresPerSecond(mph: Double) -> Double { mph * 0.44704 }
     static func mph(metresPerSecond: Double) -> Double { metresPerSecond / 0.44704 }

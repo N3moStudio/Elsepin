@@ -25,6 +25,10 @@ struct PlaceActionPanel: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var contentHeight: CGFloat = 150
 
+    // A nested sheet can scale a 44 pt control below 43 pt on screen.
+    // Use the standard action size and take the extra space from outer padding.
+    private let actionSize: CGFloat = 48
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 8 + scale.extraTextSpacing) {
@@ -36,7 +40,7 @@ struct PlaceActionPanel: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     Button { dismiss() } label: {
                         Image(systemName: "xmark").font(.subheadline.weight(.semibold))
-                            .frame(width: 44, height: 44).contentShape(Rectangle())
+                            .frame(width: actionSize, height: actionSize).contentShape(Rectangle())
                     }
                     .accessibilityLabel("Close place actions")
                 }
@@ -50,7 +54,7 @@ struct PlaceActionPanel: View {
                     }
                 }
             }
-            .padding(.horizontal, 20).padding(.vertical, 14 + scale.extraTextSpacing)
+            .padding(.horizontal, 20).padding(.vertical, 10 + scale.extraTextSpacing)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = ceil($0) }
         }
         .scrollBounceBehavior(.basedOnSize)
@@ -80,7 +84,7 @@ struct PlaceActionPanel: View {
                     Text(title(for: action)).font(.subheadline.weight(.semibold))
                         .fixedSize(horizontal: horizontal, vertical: true)
                 }
-                .frame(maxWidth: .infinity, minHeight: 44, alignment: horizontal ? .center : .leading)
+                .frame(maxWidth: .infinity, minHeight: actionSize, alignment: horizontal ? .center : .leading)
                 .contentShape(Rectangle())
             }
             .accessibilityHint(action == .showPin ? "Preview on the map before teleporting" : "")

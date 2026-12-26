@@ -4,7 +4,13 @@
 
 Based on `49dc853`. Editing a saved route now retains its favorite state. The fixture uses the saved ID because a generated title can be shorter than the destination. **Where to?** keeps Cancel search in the field row for ordinary lookups. The pin card exposes the favorite state. Speed input is accepted synchronously and reconciled after release. The reset implementation is unchanged. The new Drive check distinguishes a 42 mph target, a 25 mph mapped cap, a custom 31 mph usual speed, a second leg at 51 mph and a 19 mph gap.
 
-The 18 [historical selectors](../qa/failures.csv) and six guardrails are indexed separately. Local probes passed for persistence at 1 and 50 records, a single new trip, 40 simulated slider sweeps and reset scope. Native gestures, screenshots, SpringBoard and live cycling are pending. No package or release.
+The 18 [historical selectors](../qa/failures.csv) and six guardrails are indexed separately. Local probes passed for persistence at 1 and 50 records, a single new trip, 40 simulated slider sweeps and reset scope. The first native pass at `8b9e618` used iOS 26.2 on hosted macOS 15. No package or release.
+
+- [Map and safety](https://github.com/N3moStudio/Elsepin/actions/runs/51870078183) passed six on the first attempt and Minimize UI on retry. Both joystick pans stopped at 18.8 m. Keep the 20 m threshold, use a longer pan and press the actual switch thumb once.
+- [Speed and reset](https://github.com/N3moStudio/Elsepin/actions/runs/51870036632) passed reset, including a custom usual speed. Identical reverse swipes to 1% ended at 1.3 and 2.9 mph. Use actual thumb travel at release without waiting to apply changes or overwriting a later reset.
+- [Routes and search](https://github.com/N3moStudio/Elsepin/actions/runs/51870063125) passed identity, capacity, pin refresh, row stability and four extra cases. Review caught an unintended 1.4 to 3 mph change in the fixture and an obscured save confirmation. Start through the saved planner path, verify the speed and bring the notice clear of Show route. Place buttons measured 42.25 pt. Use 48 pt controls with less outer padding. Live cycling returned no cycling steps in either city, twice.
+- [My widget](https://github.com/N3moStudio/Elsepin/actions/runs/51870104484) displayed Weekend with Cedar Point. Home gained one widget but WidgetCenter reported two extra configurations after editing. Check the exact count after Add and again after a fresh launch preserving the layout. [Saved shortcuts](https://github.com/N3moStudio/Elsepin/actions/runs/51870093839) passed.
+- [Route seek](https://github.com/N3moStudio/Elsepin/actions/runs/51870120942) passed the pending-pan check and seven related checks. The separate backward-jump case could not acquire a background assertion during app launch on either attempt.
 
 ## Speed, Files and camera verification after 145 · 25 December 2026 UTC
 

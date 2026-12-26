@@ -109,7 +109,7 @@ Ask what a tap does. Use the existing style in `Elsepin/Support/ElsepinDesign.sw
 
 **After Stop spoofing.** In private build 145, the map and Connection Doctor send Stop immediately. After the phone accepts a clear, play the original daisy film with its own scrolling code and music. Preserve the original rendering and timing. A recreation, including the simulator fixture, is excluded from the app. Only include a clean master cleared for distribution in a public build. Play locally and respect Silent Mode. Keep the first complete viewing free of controls. Show **Skip** on subsequent plays in that workspace. Pause while inactive. Failed clears, retries, automatic stops, arrival and Cancel never start the film. If iOS reports that simulation persists, return to the clear warning immediately. The animation is not proof of a fresh GPS fix.
 
-**Geometry and feedback.** Standard action surfaces have a 48 pt minimum height and 13 pt horizontal padding. Compact and row minimums are 44 pt. Give standalone icons at least 44 × 44 pt. Make the whole intended label, including trailing whitespace, tappable. Keep adjacent menus, toggles, help, favorite and delete buttons as separate targets. A gray fill on an ordinary link can read as disabled. Reserve disabled styling for a genuine prerequisite.
+**Geometry and feedback.** Standard action surfaces have a 48 pt minimum height and 13 pt horizontal padding. Compact and row minimums are 44 pt. Give standalone icons at least 44 × 44 pt. Make the whole intended label, including trailing whitespace, tappable. In a nested place sheet, use 48 pt actions and a 48 pt close target so the displayed targets still clear 44 pt. Keep the compact row height by taking the extra space from the outer padding. Keep adjacent menus, toggles, help, favorite and delete buttons as separate targets. A gray fill on an ordinary link can read as disabled. Reserve disabled styling for a genuine prerequisite.
 
 Rows dim to 62% while pressed. Standard buttons use 78% pressed opacity and 0.975 scale. Disabled opacity is 40%. Standard press motion is 0.16 s. Immediate map feedback applies on touch-down and settles with a 0.24 s damped release. Reduce Motion suppresses scaling and animation. Do not delay the action to finish a visual effect. Preserve `SafetyActionStyle` for 46 pt safety capsules and `PlannerMapControlStyle` for 44 pt map tools.
 
@@ -179,7 +179,7 @@ On the review branch after build 145, **Settings → Map & movement → Route de
 
 #### Usual speeds
 
-While dragging, the thumb follows the finger. Apply each change and the release, then show the final accepted speed when the sheet reopens. **Use usual speed** restores the chosen mode’s usual target. On a planned driving leg, keep the path, other legs and saved gap choices intact.
+While dragging, the thumb follows the finger. Apply each change and the release, then show the final accepted speed when the sheet reopens. A horizontal swipe past the end of the thumb’s travel selects the exact limit. Interior releases keep native tracking. **Use usual speed** restores the chosen mode’s usual target. On a planned driving leg, keep the path, other legs and saved gap choices intact.
 
 | Travel mode | Starting mph | Allowed mph | Slider step in selected units |
 | --- | ---: | ---: | ---: |

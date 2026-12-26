@@ -48,8 +48,8 @@ def check_results(directory, suite):
     if set(history) != set(groups()[suite]):
         raise ValueError('Wrong XCTest selection')
     for test, states in history.items():
-        if not states or states[-1] != 'passed':
-            raise ValueError(f'{test} did not pass: {states}')
+        if states != ['passed']:
+            raise ValueError(f'{test} requires a single clean pass: {states}')
 
 
 if __name__ == '__main__':

@@ -37,7 +37,7 @@ struct RoutePlannerSheet: View {
     @State private var pathStop: PathStopTarget?
     @State private var showSaveTrip = false
     @State private var tripName = ""
-    @State private var savedNotice: String?
+    @State private var savedNoticeID: UUID?
     @State private var showPractice = false
     @State private var showStopOrder = false
     @State private var pendingOrder: (ids: [UUID], routeID: UUID, generation: UUID)?
@@ -106,52 +106,58 @@ struct RoutePlannerSheet: View {
 
     var body: some View {
         NavigationStack {
-            List {
-                routePreview(route)
-                routeTimeline.elsepinSettingsRows()
-                if !hasJourney && !nextRouteMode {
-                    Section {
-                        NavigationLink {
-                            MapsRouteImportView()
-                        } label: {
-                            Label("Import from Maps", systemImage: "link").frame(minHeight: 44)
-                        }
-                        .disabled(planner.isLoading)
-                        .accessibilityIdentifier("route.importMaps")
-                    }.elsepinSettingsRows()
-                }
-                if planner.isLoading {
-                    Section { ProgressView("Finding route…").frame(maxWidth: .infinity, minHeight: 44, alignment: .leading) }
-                        .listRowBackground(Color.clear)
-                }
-                if !hasJourney && planner.alternatives.count > 1 { alternatives.elsepinSettingsRows() }
-                if let route { routeSummary(route).elsepinSettingsRows() }
-                if !nextRouteMode, !hasJourney, route != nil {
-                    Section("After arrival") {
-                        Button { showNextRoute = true } label: {
-                            LabeledContent("Next route") {
-                                HStack(spacing: 6) {
-                                    Text(planner.draftNextRoute?.summary ?? "None")
-                                        .multilineTextAlignment(.trailing)
-                                    Image(systemName: "chevron.right").font(.caption.weight(.semibold))
-                                }
-                                .font(.subheadline.weight(.medium))
-                                .foregroundStyle(ElsepinTheme.accent)
-                                .padding(.horizontal, 12).padding(.vertical, 8)
-                                .background(ElsepinTheme.accent.opacity(0.09), in: RoundedRectangle(cornerRadius: 12))
+            ScrollViewReader { reader in
+                List {
+                    routePreview(route)
+                    routeTimeline.elsepinSettingsRows()
+                    if !hasJourney && !nextRouteMode {
+                        Section {
+                            NavigationLink {
+                                MapsRouteImportView()
+                            } label: {
+                                Label("Import from Maps", systemImage: "link").frame(minHeight: 44)
                             }
-                            .frame(minHeight: 44).contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Next route")
-                        .accessibilityValue(planner.draftNextRoute?.summary ?? "None")
-                        .accessibilityIdentifier("route.next")
-                        if planner.draftNextRoute != nil {
-                            Button("Remove next route", role: .destructive) { planner.draftNextRoute = nil }
-                        }
-                    }.elsepinSettingsRows()
+                            .disabled(planner.isLoading)
+                            .accessibilityIdentifier("route.importMaps")
+                        }.elsepinSettingsRows()
+                    }
+                    if planner.isLoading {
+                        Section { ProgressView("Finding route…").frame(maxWidth: .infinity, minHeight: 44, alignment: .leading) }
+                            .listRowBackground(Color.clear)
+                    }
+                    if !hasJourney && planner.alternatives.count > 1 { alternatives.elsepinSettingsRows() }
+                    if let route { routeSummary(route).elsepinSettingsRows() }
+                    if !nextRouteMode, !hasJourney, route != nil {
+                        Section("After arrival") {
+                            Button { showNextRoute = true } label: {
+                                LabeledContent("Next route") {
+                                    HStack(spacing: 6) {
+                                        Text(planner.draftNextRoute?.summary ?? "None")
+                                            .multilineTextAlignment(.trailing)
+                                        Image(systemName: "chevron.right").font(.caption.weight(.semibold))
+                                    }
+                                    .font(.subheadline.weight(.medium))
+                                    .foregroundStyle(ElsepinTheme.accent)
+                                    .padding(.horizontal, 12).padding(.vertical, 8)
+                                    .background(ElsepinTheme.accent.opacity(0.09), in: RoundedRectangle(cornerRadius: 12))
+                                }
+                                .frame(minHeight: 44).contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Next route")
+                            .accessibilityValue(planner.draftNextRoute?.summary ?? "None")
+                            .accessibilityIdentifier("route.next")
+                            if planner.draftNextRoute != nil {
+                                Button("Remove next route", role: .destructive) { planner.draftNextRoute = nil }
+                            }
+                        }.elsepinSettingsRows()
+                    }
+                    routeOptions
                 }
-                routeOptions
+                .onChange(of: savedNoticeID) { _, notice in
+                    // Only scroll far enough to clear the fixed route actions.
+                    if let notice { reader.scrollTo(notice) }
+                }
             }
             .elsepinSettingsScreen().textCase(nil)
             .loggedNavigationTitle(hasJourney ? "Your route" : "Plan a route")
@@ -345,7 +351,7 @@ struct RoutePlannerSheet: View {
                             if hasJourney { session.rememberSavedTrip(id, routeID: route.id) }
                             else { planner.editingTripID = id; planner.renameRoute(tripName) }
                         }
-                        savedNotice = "Trip saved with its place names and stops."
+                        savedNoticeID = UUID()
                     }
                 }.disabled(!canSaveTripName)
             } message: {
@@ -1205,7 +1211,11 @@ struct RoutePlannerSheet: View {
                 Label((hasJourney ? session.activeSavedTripID : planner.editingTripID) != nil ? "Save changes" : "Save route", systemImage: "star")
                     .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
             }.buttonStyle(.borderless)
-            if let savedNotice { Text(savedNotice).font(.caption).foregroundStyle(.secondary) }
+            if let savedNoticeID {
+                Text("Trip saved with its place names and stops.")
+                    .font(.caption).foregroundStyle(.secondary)
+                    .id(savedNoticeID)
+            }
             if let error = library.error { Text(error).font(.caption).foregroundStyle(ElsepinTheme.statusWarn) }
         } header: { Text("Summary") }
     }

@@ -250,6 +250,9 @@ enum ValidationFixture {
             }, routeReplacementRequest.rawValue as CFString, nil, .deliverImmediately)
         }
         if scenario == "home-solid", ProcessInfo.processInfo.arguments.contains("--preserve-panel-shortcuts") { return }
+        // Recreating the Weekend fixture assigns new IDs to a layout that is
+        // already installed on the Home Screen.
+        if scenario == "widget-home-screen", ProcessInfo.processInfo.arguments.contains("--preserve-widget-test-data") { return }
         if scenario == "backup-settings", ProcessInfo.processInfo.arguments.contains("--preserve-backup-test-data") { return }
         if let files = nativeGPXFiles {
             if ProcessInfo.processInfo.arguments.contains("--preserve-gpx-test-data") { return }
@@ -984,10 +987,16 @@ private struct ValidationHost: View {
                               let route = trip.plannedRoute else {
                             preconditionFailure("Missing or unreadable saved-route fixture")
                         }
-                        guard session.followRoute(route, pairing: pairing, smoothing: trip.smoothMovement) else {
+                        // Start through the saved-trip path so editing inherits
+                        // the saved speed and arrival choice as well as the ID.
+                        let planner = RoutePlanner()
+                        planner.useSaved(trip, prepared: route)
+                        guard planner.prepareSelectedRoute(mode: trip.mode, speedMPH: trip.speedMPH,
+                                                           smoothMovement: trip.smoothMovement),
+                              let prepared = planner.preparedRoute,
+                              session.startPreparedRoute(prepared, pairing: pairing) else {
                             preconditionFailure("Could not start the saved-route fixture")
                         }
-                        session.rememberSavedTrip(id, routeID: route.id)
                         precondition(session.activeSavedTripID == id, "Lost the saved route before editing")
                     } else {
                         _ = session.followRoute(ValidationFixture.route, pairing: pairing, smoothing: false)

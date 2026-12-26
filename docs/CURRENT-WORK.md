@@ -2,7 +2,7 @@
 
 ## Native QA on the route review branch
 
-The [historical cases](../qa/failures.csv) cover 18 scenarios across previous revisions. Fast slider movement is one of them. **Use usual speed** is a separate guardrail. This pass preserves the saved route ID and favorite state, keeps the search header on one row during ordinary lookups and checks the speed accepted after finger lift. Isolated Swift checks passed for saved routes, slider event sequences and reset scope. Native tests and screenshot review are pending. See the [change ledger](CHANGE-LEDGER.md) and [review procedure](SCREEN-REVIEW.md).
+The [historical cases](../qa/failures.csv) cover 18 scenarios across previous revisions. Fast slider movement is one of them. **Use usual speed** is a separate guardrail. This pass preserves the saved route ID and favorite state, keeps the search header on one row during ordinary lookups and checks the speed accepted after finger lift. Isolated Swift checks passed for saved routes, slider event sequences and reset scope. The first native pass at `8b9e618` ran all 18 and reset. Reset passed. The fast reverse swipe missed the minimum twice. The focused recheck covers that release, map gestures, widget registration, saved speed, save confirmation visibility and rendered place-action sizes. See the [change ledger](CHANGE-LEDGER.md) and [review procedure](SCREEN-REVIEW.md).
 
 ## Route review after build 145 · 25 December 2026 UTC
 

@@ -42,6 +42,11 @@ private struct TrackingSpeedSlider: UIViewRepresentable {
     func makeUIView(context: Context) -> UISlider {
         let slider = UISlider()
         slider.isContinuous = true
+        let touch = context.coordinator.touch
+        touch.cancelsTouchesInView = false
+        touch.delaysTouchesBegan = false
+        touch.delaysTouchesEnded = false
+        slider.addGestureRecognizer(touch)
         slider.setContentHuggingPriority(.defaultLow, for: .horizontal)
         slider.addTarget(context.coordinator, action: #selector(Coordinator.began(_:)), for: .touchDown)
         slider.addTarget(context.coordinator, action: #selector(Coordinator.changed(_:)), for: .valueChanged)
@@ -67,7 +72,9 @@ private struct TrackingSpeedSlider: UIViewRepresentable {
     @MainActor final class Coordinator: NSObject {
         var owner: TrackingSpeedSlider
         init(_ owner: TrackingSpeedSlider) { self.owner = owner }
+        let touch = SliderTouch(target: nil, action: nil)
         private var pendingRelease: UUID?
+        private var reachedEndpoint = false
         var finishing: Bool { pendingRelease != nil }
 
         @objc func began(_ slider: UISlider) {
@@ -77,7 +84,18 @@ private struct TrackingSpeedSlider: UIViewRepresentable {
             #endif
         }
 
-        @objc func changed(_ slider: UISlider) { apply(slider, phase: "change") }
+        @objc func changed(_ slider: UISlider) {
+            if reachedEndpoint {
+                // UIKit can repeat its pre-release value after touch-up. The
+                // actual endpoint was already accepted. Never write it twice.
+                slider.setValue(Float(owner.unit.value(fromMPH: owner.mph)), animated: false)
+                #if ELSEPIN_UI_TESTING
+                trace(slider, phase: "change", selected: owner.mph)
+                #endif
+                return
+            }
+            apply(slider, phase: "change")
+        }
 
         @objc func ended(_ slider: UISlider) {
             // UIKit can deliver a final valueChanged in the touch-up dispatch.
@@ -85,6 +103,10 @@ private struct TrackingSpeedSlider: UIViewRepresentable {
             // value only after that dispatch, without a delayed binding write.
             let release = UUID()
             pendingRelease = release
+            if let edge = touch.endpoint(in: slider) {
+                reachedEndpoint = true
+                slider.setValue(edge == .minimum ? slider.minimumValue : slider.maximumValue, animated: false)
+            }
             apply(slider, phase: "lift")
             DispatchQueue.main.async { [weak self, weak slider] in
                 guard let self, let slider, self.pendingRelease == release else { return }
@@ -94,12 +116,14 @@ private struct TrackingSpeedSlider: UIViewRepresentable {
 
         @objc func cancelled(_ slider: UISlider) {
             pendingRelease = nil
+            reachedEndpoint = false
             apply(slider, phase: "cancel")
         }
 
         func finish(_ slider: UISlider) {
             guard finishing else { return }
             pendingRelease = nil
+            reachedEndpoint = false
             #if ELSEPIN_UI_TESTING
             let selected = selectedMPH(slider)
             #endif
@@ -135,6 +159,56 @@ private struct TrackingSpeedSlider: UIViewRepresentable {
                 requested: owner.unit.value(fromMPH: selected), binding: owner.unit.value(fromMPH: owner.mph))
         }
         #endif
+    }
+}
+
+/// Observe the actual release without recognizing a gesture or competing with
+/// UISlider, scrolling, or Back. A fast swipe can finish beyond the last
+/// thumb position reported by UIKit. Interior releases keep native tracking.
+private final class SliderTouch: UIGestureRecognizer {
+    private weak var finger: UITouch?
+    private var start: CGPoint?
+    private var end: CGPoint?
+
+    override func canPrevent(_ preventedGestureRecognizer: UIGestureRecognizer) -> Bool { false }
+    override func canBePrevented(by preventingGestureRecognizer: UIGestureRecognizer) -> Bool { false }
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+        end = nil
+        guard touches.count == 1, let first = touches.first,
+              finger == nil || finger?.phase == .ended || finger?.phase == .cancelled else {
+            start = nil
+            state = .failed
+            return
+        }
+        finger = first
+        start = first.location(in: view)
+    }
+
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
+        if let finger, touches.contains(finger) { end = finger.location(in: view) }
+        state = .failed
+    }
+
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) {
+        start = nil
+        end = nil
+        state = .failed
+    }
+
+    func endpoint(in slider: UISlider) -> SpeedSliderEndpoint? {
+        defer { finger = nil; start = nil; end = nil }
+        guard let start, let point = end ?? finger?.location(in: slider) else { return nil }
+        let bounds = slider.bounds
+        let track = slider.trackRect(forBounds: bounds)
+        let low = slider.thumbRect(forBounds: bounds, trackRect: track, value: slider.minimumValue).midX
+        let high = slider.thumbRect(forBounds: bounds, trackRect: track, value: slider.maximumValue).midX
+        #if ELSEPIN_UI_TESTING
+        if ValidationSpeedSliderTrace.enabled {
+            print("SPEED_TOUCH start=\(start.x) end=\(point.x) limits=\(low),\(high) raw=\(slider.value)")
+        }
+        #endif
+        return SpeedSliderEndpoint.reached(from: start, to: point, minimumX: low, maximumX: high)
     }
 }
 

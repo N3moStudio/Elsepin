@@ -1350,11 +1350,17 @@ final class ElsepinFlowUITests: XCTestCase {
             }
 
             let y = (max(status.frame.maxY, close.frame.maxY) + trayBounds.minY) / 2
-            let panStart = CGPoint(x: app.frame.midX - 34, y: y)
+            // At this zoom a 100 pt drag moved the camera only 18.8 m.
+            // Cross the middle of the open map, away from both tool rails.
+            let panStart = CGPoint(x: app.frame.midX - 90, y: y)
+            let panEnd = CGPoint(x: app.frame.midX + 90, y: y + 18)
+            XCTAssertTrue(app.frame.contains(panStart) && app.frame.contains(panEnd))
+            captureLayout(name + "-before-pan", app.screenshot())
             coordinate(at: panStart).press(forDuration: 0.05,
-                thenDragTo: coordinate(at: CGPoint(x: panStart.x + 100, y: panStart.y + 18)),
+                thenDragTo: coordinate(at: panEnd),
                 withVelocity: .slow, thenHoldForDuration: 0)
             let panned = try reading("\(name) pan") { $0.manual && $0.center.distance(from: initial.center) > 20 }
+            print("JOYSTICK_PAN \(name) metres=\(panned.center.distance(from: initial.center))")
             XCTAssertEqual(panned.point.distance(from: initial.point), 0, accuracy: 1,
                            "A map pan must move only the camera")
 
@@ -2489,6 +2495,16 @@ final class ElsepinFlowUITests: XCTestCase {
         let kind = custom ? "ElsepinSavedWidget" : "LocusLibrary"
         let installed = app.staticTexts.matching(NSPredicate(format: "label == %@", "Installed · " + kind))
         let before = installed.count
+        func verifyRegistration(_ stage: String) {
+            let registered = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                installed.count == before + 1
+            }, object: nil)
+            XCTAssertEqual(XCTWaiter.wait(for: [registered], timeout: 20), .completed,
+                           "WidgetCenter must confirm one new \(kind) widget after \(stage)")
+            XCTAssertEqual(installed.count, before + 1)
+            XCTAssertFalse(app.buttons["session.stop"].exists)
+            print("WIDGET_REGISTRATION \(kind) \(stage) before=\(before) after=\(installed.count)")
+        }
         capture("home-widget-00-library")
         let spring = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         func snapshot(_ name: String) {
@@ -2505,7 +2521,7 @@ final class ElsepinFlowUITests: XCTestCase {
             spring.descendants(matching: .any).matching(NSPredicate(format: "label ==[c] %@", label)).firstMatch
         }
         XCUIDevice.shared.press(.home)
-        let icons = spring.icons.matching(NSPredicate(format: "label BEGINSWITH[c] 'Elsepin' AND value != 'Widget'"))
+        let icons = spring.icons.matching(NSPredicate(format: "label ==[c] 'Elsepin' AND value != 'Widget'"))
         func visibleIcon() -> XCUIElement? {
             icons.allElementsBoundByIndex.first { $0.isHittable }
         }
@@ -2515,6 +2531,8 @@ final class ElsepinFlowUITests: XCTestCase {
         }
         snapshot("home-widget-01-home")
         guard let icon = visibleIcon() else { return XCTFail("Missing Elsepin icon") }
+        let widgets = spring.icons.matching(NSPredicate(format: "label == 'Elsepin' AND value == 'Widget'"))
+        let homeCount = widgets.count
         icon.press(forDuration: 1.0)
         let edit = control("Edit Home Screen")
         _ = edit.waitForExistence(timeout: 6)
@@ -2568,12 +2586,22 @@ final class ElsepinFlowUITests: XCTestCase {
         if done.waitForExistence(timeout: 7), done.isHittable { done.tap() }
         XCTAssertTrue(add.waitForNonExistence(timeout: 5))
         // A gallery preview is a button. Only the installed widget is an icon.
-        let widget = spring.icons.matching(NSPredicate(format: "label == 'Elsepin' AND value == 'Widget'")).firstMatch
+        let widget = widgets.firstMatch
         let onHomeScreen = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == true AND hittable == true"),
                                                      object: widget)
         XCTAssertEqual(XCTWaiter.wait(for: [onHomeScreen], timeout: 8), .completed)
+        XCTAssertEqual(widgets.count, homeCount + 1)
         snapshot("home-widget-07-installed")
+        app.activate()
+        verifyRegistration("Add")
+        capture("home-widget-08-registered")
         if custom {
+            // Check Add independently of Edit. After choosing a preset, read
+            // the persisted configurations from a fresh host, without reseeding.
+            app.terminate()
+            app.launchArguments.append("--preserve-widget-test-data")
+            XCTAssertTrue(widget.waitForExistence(timeout: 8) && widget.isHittable)
+            XCTAssertEqual(widgets.count, homeCount + 1)
             widget.press(forDuration: 1.0)
             let editWidget = control("Edit Widget")
             _ = editWidget.waitForExistence(timeout: 6)
@@ -2596,20 +2624,15 @@ final class ElsepinFlowUITests: XCTestCase {
             XCTAssertTrue(chosen.waitForExistence(timeout: 6))
             snapshot("my-system-05-chosen")
             spring.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.81)).tap()
-            let cedar = spring.descendants(matching: .any).matching(NSPredicate(
-                format: "label CONTAINS[c] 'Cedar Point'")).firstMatch
+            let cedar = widget.buttons["Preview pin, Cedar Point"]
             XCTAssertTrue(cedar.waitForExistence(timeout: 22))
             snapshot("my-system-06-configured")
             XCTAssertTrue(cedar.exists, "Home Screen has not loaded the selected layout")
+            XCTAssertEqual(widgets.count, homeCount + 1)
+            app.launch()
+            verifyRegistration("Weekend")
+            capture("my-system-07-registered")
         }
-        app.activate()
-        let registered = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            installed.count == before + 1
-        }, object: nil)
-        XCTAssertEqual(XCTWaiter.wait(for: [registered], timeout: 20), .completed,
-                       "WidgetCenter must confirm one new \(kind) widget")
-        XCTAssertFalse(app.buttons["session.stop"].exists)
-        capture("home-widget-08-registered")
     }
 
     func testWidgetThemeAndLayoutAreIndependentOfTheApp() {
@@ -5008,7 +5031,17 @@ final class ElsepinFlowUITests: XCTestCase {
         action.tap()
         XCTAssertTrue(alert.waitForExistence(timeout: 5))
         alert.buttons["Save"].tap()
-        XCTAssertTrue(app.staticTexts["Trip saved with its place names and stops."].waitForExistence(timeout: 10))
+        let notice = app.staticTexts["Trip saved with its place names and stops."]
+        XCTAssertTrue(notice.waitForExistence(timeout: 10))
+        let footer = app.buttons["Show route"]
+        XCTAssertTrue(footer.isHittable)
+        let visible = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            let frame = notice.frame
+            return !frame.isEmpty && frame.minY >= self.app.navigationBars["Plan a route"].frame.maxY
+                && frame.maxY <= footer.frame.minY
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [visible], timeout: 5), .completed,
+                       "The confirmation must be visible without scrolling past Show route")
         capture("40-" + scenario + "-saved")
         app.navigationBars.buttons["Cancel"].tap()
         XCTAssertTrue(app.buttons["validation.readRouteLibrary"].waitForExistence(timeout: 10))
@@ -5020,6 +5053,13 @@ final class ElsepinFlowUITests: XCTestCase {
             if saved && id == originalID {
                 XCTAssertEqual(current["favorite"] as? Bool, favorite)
                 XCTAssertEqual(current["folder"] as? String, "Route QA")
+                let savedSpeed = try XCTUnwrap(original["speedMPH"] as? Double)
+                XCTAssertEqual(savedSpeed, 1.4, accuracy: 0.0001)
+                XCTAssertEqual(try XCTUnwrap(current["speedMPH"] as? Double), savedSpeed, accuracy: 0.0001)
+                for key in ["mode", "arrival"] {
+                    XCTAssertEqual(current[key] as? String, try XCTUnwrap(original[key] as? String), key)
+                }
+                XCTAssertEqual(current["smoothMovement"] as? Bool, try XCTUnwrap(original["smoothMovement"] as? Bool))
                 XCTAssertEqual(current["name"] as? String, original["name"] as? String)
                 XCTAssertEqual(current["destinationName"] as? String, original["destinationName"] as? String)
                 let stops = try XCTUnwrap(current["stops"] as? [[String: Any]])
@@ -6156,7 +6196,10 @@ extension ElsepinFlowUITests {
             if control.frame.width > 100 {
                 control.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
             } else {
-                control.tap()
+                // On iOS 26 a short press on the track midpoint could leave
+                // the control unchanged. Press the current thumb exactly once.
+                let thumb = CGVector(dx: enabled ? 0.25 : 0.75, dy: 0.5)
+                control.coordinate(withNormalizedOffset: thumb).press(forDuration: 0.15)
             }
             let changed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", value), object: control)
             XCTAssertEqual(XCTWaiter.wait(for: [changed], timeout: 6), .completed)
@@ -6770,12 +6813,17 @@ extension ElsepinFlowUITests {
             result.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
             let close = app.buttons["Close place actions"]
             XCTAssertTrue(close.waitForExistence(timeout: 5))
+            XCTAssertTrue(close.isHittable)
+            XCTAssertGreaterThanOrEqual(close.frame.width, 44)
+            XCTAssertGreaterThanOrEqual(close.frame.height, 44)
             XCTAssertTrue(app.staticTexts["Test cafe result for cafe"].exists)
             for (id, label) in [("showPin", "Show pin"), ("planRoute", "Plan route"), ("savePin", "Save pin")] {
                 let action = app.buttons["placeSearch." + id]
                 XCTAssertTrue(action.exists)
                 XCTAssertEqual(action.label, label)
                 XCTAssertTrue(action.isHittable)
+                print("PLACE_ACTION \(size) \(id) \(action.frame)")
+                XCTAssertGreaterThanOrEqual(action.frame.width, 44)
                 XCTAssertGreaterThanOrEqual(action.frame.height, 44)
             }
             capture("where-to-" + size + "-02-actions")
@@ -6799,6 +6847,7 @@ extension ElsepinFlowUITests {
         selectSmallInterfaceScale(towardTop: true)
         app.tabBars.buttons["Map"].tap()
         let small = try searchResultHeight("small")
+        print("SEARCH_TEXT_HEIGHT small=\(small) standard=\(standard)")
         XCTAssertLessThan(small, standard, "Search result text heights: Small \(small) pt, Standard \(standard) pt")
     }
 

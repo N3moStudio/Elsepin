@@ -2,6 +2,29 @@ import XCTest
 @testable import SessionPresentation
 
 final class SpeedUnitTests: XCTestCase {
+    func testFastReleasesUseActualThumbTravelInBothDirections() {
+        func release(_ start: CGFloat, _ end: CGFloat, rtl: Bool = false, dy: CGFloat = 0) -> SpeedSliderEndpoint? {
+            SpeedSliderEndpoint.reached(from: CGPoint(x: start, y: 0), to: CGPoint(x: end, y: dy),
+                                        minimumX: rtl ? 207 : 18, maximumX: rtl ? 18 : 207)
+        }
+        // iPhone 17 simulator, 224.7 pt slider. The reverse sweep ended
+        // near x=2.2 even when the raw thumb stopped at 1.3 or 2.9 mph.
+        XCTAssertEqual(release(206.88, 2.20), .minimum)
+        XCTAssertEqual(release(134.86, 222.40), .maximum)
+        XCTAssertEqual(release(206.88, 2.20, rtl: true), .maximum)
+        XCTAssertEqual(release(134.86, 222.40, rtl: true), .minimum)
+        XCTAssertEqual(release(120, 18), .minimum)
+        XCTAssertEqual(release(120, 207), .maximum)
+        XCTAssertNil(release(206, 19))
+        XCTAssertNil(release(18, 206))
+        XCTAssertNil(release(15, 14))
+        XCTAssertNil(release(10, 16))
+        XCTAssertNil(release(20, 14, dy: 80))
+        XCTAssertNil(release(.nan, 2))
+        XCTAssertNil(SpeedSliderEndpoint.reached(from: .zero, to: CGPoint(x: 500, y: 0),
+                                                minimumX: 0, maximumX: 0))
+    }
+
     func testStretchLengthIsSeparateFromRoutePositionOnEitherSideOfUTurn() {
         let mile = 1609.344
         let before = RoadSpeedProfile.Span(start: 4.1 * mile, end: 4.4 * mile, metresPerSecond: nil)
