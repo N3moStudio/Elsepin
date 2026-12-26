@@ -359,9 +359,11 @@ final class ElsepinFlowUITests: XCTestCase {
         add(evidence)
     }
 
-    private func launchRoutes(large: Bool = false, mixedLeg: Bool = false, roadLimits: Bool = false) {
+    private func launchRoutes(large: Bool = false, mixedLeg: Bool = false, roadLimits: Bool = false,
+                              savedPins: Bool = false) {
         let scenario = mixedLeg ? "route-editing-mixed" : "route-editing"
-        launch(roadLimits ? "route-editing-limits" : scenario, large: large, narrow: false)
+        let fixture = roadLimits ? "route-editing-limits" : scenario
+        launch(savedPins ? "route-editing-saved-pins" : fixture, large: large, narrow: false)
         let report = app.staticTexts["validation.routeRules"]
         let passed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == 'Passed'"), object: report)
         XCTAssertEqual(XCTWaiter.wait(for: [passed], timeout: 20), .completed, report.label)
@@ -864,6 +866,72 @@ final class ElsepinFlowUITests: XCTestCase {
         keptBike.tap()
         XCTAssertEqual(try XCTUnwrap(Double((app.sliders.firstMatch.value as? String ?? "").components(separatedBy: " ")[0])), bike, accuracy: 0.11)
         capture("29-reopened-custom-ebike-speed")
+    }
+
+    func testAddStopIncludesUnstarredSavedPinsAndPreservesExistingRoute() throws {
+        launchRoutes(savedPins: true)
+        let before = try savedSnapshot()
+        let original = try XCTUnwrap(before["saved"] as? NSDictionary)
+        let requests = try XCTUnwrap(before["directionsRequests"] as? Int)
+        let planner = app.navigationBars["Plan a route"]
+        let addStop = app.buttons["Add stop"]
+        let originalPond = app.buttons["Stop 2, Test pond"]
+        let inserted = app.buttons["Stop 2, Willow arch"]
+        func selectPin(_ step: String) -> XCUIElement {
+            routeControl(addStop).tap()
+            XCTAssertTrue(app.navigationBars["Find a stop"].waitForExistence(timeout: 8))
+            XCTAssertTrue(app.buttons["Coffee"].waitForExistence(timeout: 8))
+            let cedar = app.buttons["Cedar overlook"]
+            let willow = app.buttons["Willow arch"]
+            let birch = revealLayoutElement(app.buttons["Birch bridge"])
+            XCTAssertTrue(cedar.isHittable && willow.isHittable)
+            XCTAssertLessThan(cedar.frame.maxY, willow.frame.midY)
+            XCTAssertLessThan(willow.frame.maxY, birch.frame.midY)
+            XCTAssertFalse(app.buttons["Distant station"].exists)
+            captureLayout("saved-stop-\(step)-picker", app.screenshot())
+            willow.tap()
+            let confirm = app.alerts["Recalculate this path?"]
+            XCTAssertTrue(confirm.waitForExistence(timeout: 8))
+            XCTAssertTrue(confirm.buttons["Keep current path"].isHittable)
+            XCTAssertTrue(confirm.buttons["Recalculate route"].isHittable)
+            captureLayout("saved-stop-\(step)-confirm", app.screenshot())
+            return confirm
+        }
+
+        app.buttons["Open saved route"].tap()
+        XCTAssertTrue(planner.waitForExistence(timeout: 5))
+        XCTAssertTrue(routeControl(originalPond).exists)
+        captureLayout("saved-stop-01-original", app.screenshot())
+        let keep = selectPin("02")
+        keep.buttons["Keep current path"].tap()
+        XCTAssertTrue(keep.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(routeControl(originalPond).exists)
+        XCTAssertFalse(inserted.exists)
+        captureLayout("saved-stop-03-kept", app.screenshot())
+
+        let recalculate = selectPin("04")
+        recalculate.buttons["Recalculate route"].tap()
+        XCTAssertTrue(recalculate.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Show route"].waitForExistence(timeout: 8))
+        XCTAssertTrue(routeControl(inserted).isHittable)
+        XCTAssertTrue(routeControl(app.buttons["Wait at Willow arch, 1 min"]).exists)
+        captureLayout("saved-stop-05-edited", app.screenshot())
+        XCTAssertTrue(routeControl(app.buttons["Stop 3, Test pond"]).exists)
+        XCTAssertTrue(routeControl(app.buttons["Save changes"]).isEnabled)
+        XCTAssertFalse(app.buttons["session.stop"].exists)
+        captureLayout("saved-stop-05a-before-cancel", app.screenshot())
+        closeRoute()
+
+        let after = try savedSnapshot()
+        XCTAssertEqual(after["directionsRequests"] as? Int, requests + 1)
+        XCTAssertEqual(after["count"] as? Int, before["count"] as? Int)
+        XCTAssertEqual(try XCTUnwrap(after["saved"] as? NSDictionary), original)
+        app.buttons["Reopen last saved route"].tap()
+        XCTAssertTrue(planner.waitForExistence(timeout: 5))
+        XCTAssertTrue(routeControl(originalPond).exists)
+        XCTAssertFalse(inserted.exists)
+        captureLayout("saved-stop-06-reopened", app.screenshot())
+        closeRoute()
     }
 
     func testPassThroughStopCancelsAndPersistsAfterReopening() throws {

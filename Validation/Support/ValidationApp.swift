@@ -482,6 +482,19 @@ enum ValidationFixture {
                 UserDefaults.standard.set([saved.id.uuidString], forKey: "locus.widget.selected")
                 UserDefaults.standard.set(saved.id.uuidString, forKey: "locus.widget.primary")
             }
+        } else if scenario == "route-editing-saved-pins" {
+            // Preserve library order, deliberately different from route order.
+            let track = route.track
+            func pin(_ name: String, at fraction: Double, favorite: Bool) -> SavedPlace {
+                let point = track.point(at: track.length * fraction)
+                return SavedPlace(name: name, latitude: point.latitude, longitude: point.longitude, favorite: favorite)
+            }
+            SavedPlace.save([
+                pin("Cedar overlook", at: 0.85, favorite: true),
+                pin("Willow arch", at: 0.5, favorite: false),
+                pin("Birch bridge", at: 0.15, favorite: true),
+                SavedPlace(name: "Distant station", latitude: 42.36, longitude: -71.06, favorite: false)
+            ], key: "locus.favorites")
         } else if scenario != "empty" && !firstLaunch && !drawnRoute {
             SavedPlace.save([SavedPlace(name: longName, latitude: points[1].latitude,
                 longitude: points[1].longitude, favorite: true)], key: "locus.favorites")
@@ -746,7 +759,7 @@ private struct ValidationHost: View {
                 ValidationWidgetGallery(shortcut: $shortcut, details: $details)
             }
             else if ValidationFixture.scenario == "joystick-presets" { ValidationJoystickPresets() }
-            else if ["route-editing", "route-editing-mixed", "route-editing-limits"].contains(ValidationFixture.scenario) { ValidationRouteHarness() }
+            else if ["route-editing", "route-editing-mixed", "route-editing-limits", "route-editing-saved-pins"].contains(ValidationFixture.scenario) { ValidationRouteHarness() }
             else if ValidationFixture.scenario == "import-review" { ValidationImportHarness() }
             else if ValidationFixture.scenario.hasPrefix("backup-") { ValidationBackupHarness() }
             else if ValidationFixture.scenario == "deleted-selection" { NavigationStack { RecentlyDeletedView() } }

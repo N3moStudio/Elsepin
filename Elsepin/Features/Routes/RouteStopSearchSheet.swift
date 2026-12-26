@@ -264,7 +264,7 @@ private struct RouteStopSearchContent: View {
 
     private func refreshSavedPlaces() {
         model.refreshProgress(in: session)
-        nearbySaved = model.alongRoute(session.favorites)
+        nearbySaved = model.alongRoute(session.savedPins)
         nearbyRecents = model.alongRoute(session.recents, limit: 8)
     }
 
