@@ -63,6 +63,7 @@ final class RoutePlanner: ObservableObject {
     private var draftContinuationNote: String?
     @Published var draftArrival: ArrivalChoice = .stay
     @Published private(set) var continuationLoading = false
+    @Published private(set) var continuationError: String?
     @Published var draftMode: TravelMode = .walk
     @Published var draftSpeedMPH = 3.0
     @Published var draftSmoothMovement = false
@@ -348,8 +349,16 @@ final class RoutePlanner: ObservableObject {
         preparedRoute?.editingTripID = id
         editingTripID = id
     }
+    func setArrivalChoice(_ choice: ArrivalChoice, session: SpoofSession) {
+        guard session.arrivalChoice != choice else { return }
+        // A late response for Return must never replace a newly selected Repeat or Stay.
+        if continuationLoading { cancel() }
+        continuationError = nil
+        session.arrivalChoice = choice
+    }
+
     func previewContinuation(choice: ArrivalChoice, session: SpoofSession) {
-        guard choice != .stay, !continuationLoading, session.journey?.state == .arrived,
+        guard choice != .stay, choice == session.arrivalChoice, !continuationLoading, session.journey?.state == .arrived,
               let original = session.activeRoute, let coordinate = session.simulated else { return }
         cancel()
         continuationLoading = true
@@ -361,18 +370,18 @@ final class RoutePlanner: ObservableObject {
         let preferWalking = preferWalkingPaths
         task = Task { [weak self, weak session] in
             do {
-                let route = try await RouteContinuation.make(original: original, from: coordinate,
+                let (route, note) = try await RouteContinuation.make(original: original, from: coordinate,
                     choice: choice, mode: mode, speed: speed, preferWalking: preferWalking)
                 guard let self, let session, !Task.isCancelled, generation == token,
-                      session.activeRoute?.id == original.id, session.journey?.state == .arrived else {
+                      session.activeRoute?.id == original.id, session.journey?.state == .arrived,
+                      session.arrivalChoice == choice else {
                     if let self, self.generation == token { self.continuationLoading = false; self.task = nil }
                     return
                 }
                 session.stopRoute()
                 guard session.journey == nil else { self.continuationLoading = false; self.task = nil; return }
                 preparedRoute = PreparedRoute(route: route, mode: mode, speedMPH: speed, smoothMovement: smooth,
-                    continuationNote: choice == .repeatTrip ? "Includes the path back to the start, then one repeat. Review the map before starting." : "New directions back to the start. Review the map before starting.",
-                    waypoints: [], usesStoredPath: true, sectionChoices: [:])
+                    continuationNote: note, waypoints: [], usesStoredPath: true, sectionChoices: [:])
                 continuationLoading = false
                 task = nil
                 isPresented = false
@@ -380,7 +389,9 @@ final class RoutePlanner: ObservableObject {
                 guard let self, !Task.isCancelled, self.generation == token else { return }
                 self.continuationLoading = false
                 self.task = nil
-                self.error = error.localizedDescription
+                guard let session, session.activeRoute?.id == original.id,
+                      session.journey?.state == .arrived, session.arrivalChoice == choice else { return }
+                self.continuationError = error.localizedDescription
             }
         }
     }
@@ -546,6 +557,7 @@ final class RoutePlanner: ObservableObject {
         task = nil
         isLoading = false
         continuationLoading = false
+        continuationError = nil
     }
     func rebuild(mode: TravelMode) {
         let edit = selectedRoute == nil ? pendingPathEdit : PathEdit(legID: nil, choices: [:])

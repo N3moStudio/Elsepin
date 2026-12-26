@@ -87,10 +87,11 @@ enum ValidationFixture {
     static var firstLaunch: Bool { scenario == "first-launch" }
     static var drawnRoute: Bool { scenario == "drawn-route" }
     static var routeReconnect: Bool { scenario == "route-reconnect" }
-    static var routePace: Bool { scenario == "route-pace" || routePaceSteady || routePaceDwell || routeChain }
+    static var routePace: Bool { scenario == "route-pace" || routePaceSteady || routePaceDwell || routeChain || routeLoop }
     static var routePaceSteady: Bool { scenario == "route-pace-steady" }
     static var routePaceDwell: Bool { scenario == "route-pace-dwell" || routePausedStop }
     static var routePausedStop: Bool { scenario == "route-paused-stop" }
+    static var routeLoop: Bool { scenario == "route-pace-loop" }
     static var routeChain: Bool { scenario == "route-pace-next" }
     static var routeSeekResult: String? { ProcessInfo.processInfo.environment["ELSEPIN_TEST_SEEK_RESULT"] }
     static var tightTurns: Bool { scenario == "route-tight-turns" }
@@ -385,7 +386,7 @@ enum ValidationFixture {
             // Give the steady fixture time for the 23-second pace window
             // and native Pause/Resume interactions before arrival.
             let steadyLatitudes = routePaceSteady ? [40.770, 40.815, 40.860] : [40.770, 40.785, 40.800]
-            let pacePoints = routePaceDwell || routeChain ? [
+            var pacePoints = routePaceDwell || routeChain || routeLoop ? [
                 CLLocationCoordinate2D(latitude: 40.7700, longitude: -73.981),
                 CLLocationCoordinate2D(latitude: 40.7705, longitude: -73.981),
                 CLLocationCoordinate2D(latitude: 40.7705, longitude: -73.9802)
@@ -393,7 +394,8 @@ enum ValidationFixture {
                 CLLocationCoordinate2D(latitude: $0, longitude: -73.981)
             }
             let simple = ProcessInfo.processInfo.arguments.contains("--tour-simple")
-            var paceRoute = makeRoute(pacePoints, start: "Museum Mile", end: "Riverside Park")
+            if routeLoop { pacePoints.append(pacePoints[0]) }
+            var paceRoute = makeRoute(pacePoints, start: "Museum Mile", end: routeLoop ? "Museum Mile" : "Riverside Park")
             if ProcessInfo.processInfo.arguments.contains("--download-drive-preview") {
                 // Public California road segment from the recorded data, not a phone trace.
                 paceRoute = makeRoute([
@@ -407,7 +409,7 @@ enum ValidationFixture {
                 paceRoute.stops = [RouteStop(name: routePausedStop ? "Museum stop" : "Test four-second stop",
                     metres: paceRoute.track.cumulative[1], waitSeconds: routePausedStop ? 45 : 4)]
             }
-            guard TripLibrary().save(route: paceRoute, name: paceTripName, mode: .drive,
+            guard TripLibrary().save(route: paceRoute, name: routeLoop ? "Museum loop" : paceTripName, mode: .drive,
                                      speed: simple ? 30 : 90, smooth: false, favorite: true) else {
                 preconditionFailure("Could not seed the disposable pace route")
             }

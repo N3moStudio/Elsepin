@@ -5021,6 +5021,72 @@ final class ElsepinFlowUITests: XCTestCase {
         XCTAssertLessThanOrEqual(resumeStep, 90 * 0.44704 * 0.85)
     }
 
+    func testClosedRouteReturnExplainsArrivalAndRepeatWaitsForStart() throws {
+        launch("route-pace-loop", narrow: false, cellular: false)
+        openLibrary()
+        let loop = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Museum loop")).firstMatch
+        XCTAssertTrue(loop.waitForExistence(timeout: 10))
+        loop.tap()
+        XCTAssertTrue(app.navigationBars["Plan a route"].waitForExistence(timeout: 8))
+        routeControl(app.buttons["At destination, Stay here"]).tap()
+        app.buttons["Plan a return trip"].tap()
+        XCTAssertTrue(app.buttons["At destination, Plan a return trip"].waitForExistence(timeout: 6))
+        captureLayout("loop-01-return-requested", app.screenshot())
+        app.buttons["Show route"].tap()
+        let start = app.buttons["Start route"]
+        XCTAssertTrue(start.waitForExistence(timeout: 8))
+        let beforeStart = ProcessInfo.processInfo.systemUptime
+        start.tap()
+        let arrived = app.staticTexts["Arrived"]
+        XCTAssertTrue(arrived.waitForExistence(timeout: 25))
+        XCTAssertFalse(app.buttons["session.pause"].exists)
+        let preview = app.buttons["Preview return trip"]
+        XCTAssertTrue(preview.waitForExistence(timeout: 5))
+        captureLayout("loop-02-arrived", app.screenshot())
+        preview.tap()
+        let alreadyHome = app.staticTexts["You're already at the start of this route. Choose Stay here or Repeat instead."]
+        XCTAssertTrue(alreadyHome.waitForExistence(timeout: 5))
+        XCTAssertTrue(arrived.exists)
+        XCTAssertFalse(start.exists)
+        captureLayout("loop-03-already-at-start", app.screenshot())
+        let outbound = try readPlaybackTrace(attachmentName: "loop-outbound")
+        let first = try XCTUnwrap(outbound.first)
+        XCTAssertGreaterThanOrEqual(first.startedAt, beforeStart)
+        XCTAssertEqual(first.latitude, 40.7700, accuracy: 0.000001)
+        XCTAssertEqual(first.longitude, -73.981, accuracy: 0.000001)
+        XCTAssertTrue(outbound.contains { first.distance(to: $0) > 40 })
+        XCTAssertLessThan(first.distance(to: try XCTUnwrap(outbound.last)), 0.1)
+
+        let next = app.buttons["route.arrivalNext"]
+        XCTAssertTrue(next.isHittable)
+        next.tap()
+        app.buttons["Repeat this route"].tap()
+        let repeatPreview = app.buttons["Preview repeat trip"]
+        XCTAssertTrue(repeatPreview.waitForExistence(timeout: 5))
+        XCTAssertTrue(alreadyHome.waitForNonExistence(timeout: 5))
+        XCTAssertFalse(preview.exists)
+        XCTAssertFalse(start.exists)
+        captureLayout("loop-04-repeat-selected", app.screenshot())
+        repeatPreview.tap()
+        XCTAssertTrue(start.waitForExistence(timeout: 8))
+        XCTAssertTrue(start.isEnabled && start.isHittable)
+        XCTAssertTrue(app.staticTexts["Repeats this route once from here."].exists)
+        XCTAssertFalse(app.buttons["session.pause"].exists)
+        captureLayout("loop-05-repeat-preview", app.screenshot())
+        let discard = app.buttons["Discard route preview"]
+        XCTAssertTrue(discard.isHittable)
+        discard.tap()
+        XCTAssertTrue(start.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["session.stop"].waitForExistence(timeout: 6))
+        captureLayout("loop-06-still-holding", app.screenshot())
+        let held = try readPlaybackTrace(attachmentName: "loop-after-discard")
+        XCTAssertGreaterThanOrEqual(held.count, outbound.count)
+        XCTAssertTrue(held.dropFirst(outbound.count).allSatisfy { first.distance(to: $0) < 0.1 },
+                      "Previewing or dismissing a repeat must leave the phone at the start")
+        confirmStop()
+        XCTAssertTrue(app.buttons["session.stop"].waitForNonExistence(timeout: 10))
+    }
+
     func testNextRouteStartsOnArrivalAndMovesBackToOrigin() throws {
         try checkReturnToStart(delayed: false)
     }

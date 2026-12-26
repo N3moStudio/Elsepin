@@ -32,9 +32,10 @@ struct ArrivalControls: View {
             }
         } else if session.journey?.state == .arrived {
             VStack(spacing: 8) {
-                Picker("Next", selection: $session.arrivalChoice) {
+                Picker("Next", selection: Binding(get: { session.arrivalChoice },
+                    set: { planner.setArrivalChoice($0, session: session) })) {
                     ForEach(ArrivalChoice.allCases) { Text($0.title).tag($0) }
-                }.pickerStyle(.menu)
+                }.pickerStyle(.menu).accessibilityIdentifier("route.arrivalNext")
                 if planner.continuationLoading {
                     HStack {
                         ProgressView("Finding connecting path…")
@@ -47,7 +48,7 @@ struct ArrivalControls: View {
                             .font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
                     }.buttonStyle(.bordered).disabled(session.isBusy)
                 }
-                if let error = planner.error { Text(error).font(.caption).foregroundStyle(ElsepinTheme.statusWarn) }
+                if let error = planner.continuationError { Text(error).font(.caption).foregroundStyle(ElsepinTheme.statusWarn) }
             }
         }
     }

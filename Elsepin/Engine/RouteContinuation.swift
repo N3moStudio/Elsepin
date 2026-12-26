@@ -4,7 +4,7 @@ import MapKit
 enum RouteContinuation {
     static func make(original: PlannedRoute, from coordinate: CLLocationCoordinate2D,
                      choice: ArrivalChoice, mode: TravelMode, speed: Double,
-                     preferWalking: Bool) async throws -> PlannedRoute {
+                     preferWalking: Bool) async throws -> (route: PlannedRoute, note: String) {
         let first = original.track.point(at: 0)
         let current = RoutePoint(coordinate)
         let start = RoutePlace(name: "Current simulated location", coordinate: coordinate)
@@ -18,7 +18,7 @@ enum RouteContinuation {
         try Task.checkCancellation()
         if choice == .returnTrip {
             guard let connector else { throw ContinuationError.alreadyAtStart }
-            return connector
+            return (connector, "New directions back to the start. Review the map before starting.")
         }
         guard choice == .repeatTrip else { throw ContinuationError.noPath }
         var prefix = [current]
@@ -55,7 +55,7 @@ enum RouteContinuation {
                                            source: connector?.source ?? .drawn), at: 0)
         }
         pathSpans[pathSpans.count - 1].endMetres = track.length
-        return PlannedRoute(name: "Repeat \(original.name)", origin: start, destination: original.destination,
+        let route = PlannedRoute(name: "Repeat \(original.name)", origin: start, destination: original.destination,
             coordinates: track.points.map(\.coordinate), track: track,
             source: connector.map { $0.source == original.source ? original.source : .mixedModes } ?? original.source, distance: track.length,
             notices: (connector?.notices ?? []) + [offset > 0
@@ -64,6 +64,10 @@ enum RouteContinuation {
             appleTravelTime: nil, instructions: instructions, calculatedAt: Date(), stops: stops,
             storedMode: mode, travelSections: sections,
             pathSpans: RoutePathSpan.valid(pathSpans, length: track.length) ? pathSpans : [])
+        let note = offset > 0
+            ? "Includes the path back to the start, then one repeat. Review the map before starting."
+            : "Repeats this route once from here."
+        return (route, note)
     }
     enum ContinuationError: LocalizedError {
         case noPath, alreadyAtStart, tooManySections

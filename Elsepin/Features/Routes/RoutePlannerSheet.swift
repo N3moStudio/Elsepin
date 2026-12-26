@@ -715,7 +715,7 @@ struct RoutePlannerSheet: View {
 
     private var arrivalPicker: some View {
         Picker("At destination", selection: Binding(get: { hasJourney ? session.arrivalChoice : planner.draftArrival },
-            set: { if hasJourney { session.arrivalChoice = $0 } else { planner.draftArrival = $0 } })) {
+            set: { if hasJourney { planner.setArrivalChoice($0, session: session) } else { planner.draftArrival = $0 } })) {
             ForEach(ArrivalChoice.allCases) { choice in Text(choice.title).tag(choice) }
         }
         // Automatic picker style inside the compound destination List row can
