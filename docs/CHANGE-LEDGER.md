@@ -1,16 +1,25 @@
 # Elsepin Change Ledger
 
-## Build 147 · speed release
+## Private iPhone build 147 · 26 December 2026 UTC
+
+[Native checks, screenshots reviewed and open issues](../qa/NATIVE-RESULTS.md). 13 of 18 original tests passed on the first attempt of their latest completed check. Three passed on retry. My widget and live cycling failed. The first speed attempt timed out waiting for Resume before the slider opened. On retry the target held 3.6 mph through five late updates. Both drags moved in order. The upper target held through 19 late updates. Reopening showed 6.0 and 1.0 mph. Follow stayed on after reopening Camera. The first joystick attempt showed a lost simulated connection after closing Mode & speed. On retry, diagonal steering restored follow after a 35.2 m pan in both layouts. My widget registered once on the first Add. Editing it remains unverified.
+
+- [Build 147](https://github.com/N3moStudio/Elsepin/actions/runs/51901985399) at `c62f2e4` packaged app source `a1a0c9c`. [Build 146](https://github.com/N3moStudio/Elsepin/actions/runs/51900494972) at `5b2fdc3` packaged `1b1b44e`. Each pickup branch differs from its review source only in the packaging workflow. The later change at `15f79c6` affects the UI test alone. XcodeGen regenerated the checked-in project from the same specification used in the native build.
+- The retrieved packages and private delivery copies matched the build checksums. We checked the versions and executable presence for Elsepin 2.7.9 and both extensions, app identity, assets and 13 icon choices, the Metal shader, WireGuard helper and absence of simulator fixtures. Neither package contains the private Stop film or the experimental VPN extension. No signed iPhone run or release.
+- SHA-256 for build 147 is `4cabf05609d00114509b307043fbd97b316b981adfead9de674c462d3d17cb3d`. For build 146 it is `e4fbc02a12472d3ef4f4d7e37dd10a0a988c30cbc85af2bce352e266690161be`.
+- Build 147 passed all 1,007 Swift tests on macOS. The [native route job](https://github.com/N3moStudio/Elsepin/actions/runs/51899686384) passed 1,007 package tests and all four route UI checks. Linux passed the 987-test portable subset, 179 script tests and separate replay probes. The replay injected stale values following a release and reset. The native macOS run covers the full Swift package.
+
+### Build 147 · speed release
 
 [Build 146](https://github.com/N3moStudio/Elsepin/actions/runs/51899663847) passed reset on the first try. A forward gesture was cancelled before any movement. The retry reached both endpoints without reversing. Both setup traces showed the same problem after releasing inside the track. The target rose from 3.6 to 3.8 mph while the finger position stayed at 117 pt. Close the completed drag until the next touch, keyboard or assistive adjustment. Log any late native values with the restored thumb and target. Check the interior release as well as both sweeps and calculate the gesture coordinates from one frame. The same velocity and assertions apply. Local replay of the stale values, an intervening reset and a new adjustment passed.
 
-## Build 146 · follow-up to the native QA review
+### Build 146 · follow-up to the native QA review
 
 - The owner accepts a walking fallback with a clear label. Keep the separate live cycling diagnostic unchanged.
 - The slider now tracks the horizontal distance from the initial grab. The sweep test checks the direction of each finger, thumb and accepted target sample. Reset, precise endpoints and minimum intermediate counts remain required.
 - If directions do not join, check only alternatives already returned for the same path type. Keep the 25 m limit. The warning has its own row in Stops. Exercise a disconnected stop and Restore previous route separately from the live save test.
 - The failed Follow capture showed the switch on. Read it directly within the existing six seconds and check after reopening Camera. Read each widget count twice from fresh configurations and verify the unconfigured widget actually renders. Both are validation changes.
-- Local checks passed 28 speed and routing policy tests and 179 script tests. Native evidence is pending.
+- Local checks passed 28 speed and routing policy tests and 179 script tests. See the linked native results for each attempt.
 
 ## Simulator review after build 145 · 26 December 2026 UTC
 

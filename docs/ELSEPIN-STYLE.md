@@ -1,6 +1,6 @@
 # Elsepin · Design and decisions
 
-**N3mo Studio · 24 December 2026 · iPhone review 2.7.9**
+**N3mo Studio · 26 December 2026 · iPhone review 2.7.9 (147)**
 
 > Start here in a new chat. Preserve Elsepin’s existing SwiftUI components, native type and compact spacing. Make the next useful action obvious. Carry out the current request only. Keep suggestions marked Held separate from requested work.
 
@@ -181,7 +181,7 @@ On the review branch after build 145, **Settings → Map & movement → Route de
 
 While dragging, the thumb follows the finger. Apply each change and the release, then show the final accepted speed when the sheet reopens. A horizontal swipe past the end of the thumb’s travel selects the exact limit. Track the distance from the original grab point so the user can reverse direction without lifting. After release, ignore any delayed animation values until the user starts another adjustment. Keep the native appearance, track taps and accessibility controls. **Use usual speed** restores the chosen mode’s usual target. On a planned driving leg, keep the path, other legs and saved gap choices intact.
 
-**Prior evidence before build 146.** The [simulator checks](../qa/NATIVE-RESULTS.md) confirmed both endpoints on release and after reopening. The reverse drag briefly increased speed on one attempt. Keep smooth tracking open. Reset restored Walk to 3 mph and Drive to the custom 31 mph, with the 25 mph mapped cap intact.
+**Build 147 [simulator review](../qa/NATIVE-RESULTS.md).** The first speed attempt timed out waiting for Resume before the slider opened. On retry the target held 3.6 mph through five late updates. Both drags moved in order. The upper target held through 19 late updates. Reopening showed 6.0 and 1.0 mph. Reset passed first try in both builds. Walk returned from 4 to 3 mph and Drive from 42 to the custom 31 mph. The 25 mph cap, next leg at 51 mph and 19 mph gap stayed intact. Check physical touch feel and sustained pace on a signed phone.
 
 | Travel mode | Starting mph | Allowed mph | Slider step in selected units |
 | --- | ---: | ---: | ---: |

@@ -1,14 +1,14 @@
 # Current work
 
-## Build 147 · speed release check
+## Private test build 147 · 26 December 2026 UTC
 
-A completed drag now ignores delayed slider animation values. The simulator check includes an interior release, both sweep directions and reset. Evidence is pending.
+Elsepin 2.7.9 (147) was delivered privately from the [review branch](https://github.com/N3moStudio/Elsepin/tree/review/drive-traffic-and-route-ui). The public release is unchanged. Device signing, signed widgets and sustained movement on an iPhone still need verification. This package omits the private Stop film.
 
-## Build 146 · iPhone test candidate
+**[Native results](../qa/NATIVE-RESULTS.md)** · 13 of 18 original tests passed on the first attempt of their latest completed check. Three passed on retry. My widget and live cycling failed. The first speed attempt timed out waiting for Resume before the slider opened. On retry the target held 3.6 mph through five late updates. Both drags moved in order. The upper target held through 19 late updates. Reopening showed 6.0 and 1.0 mph. Reset passed first try in both builds, including the 31 mph custom default with a 25 mph mapped cap. The labeled walking fallback is approved. Keep the live cycling diagnostic intact.
 
-The owner accepts clearly labeled walking directions when cycling is unavailable. The live cycling test still requires actual bike steps. In **Mode & speed**, dragging now uses the original grab point. **Plan a route** puts a directions failure above the stops and checks other returned paths of the same kind for a connected route. Follow and widget tests check fresh state. Local speed and route rules passed. The four route tests and the reset check passed. The speed sweep passed on retry. See the release issue above.
+The route error now has its own row above the stops. Saving a new trip, restoring after a disconnected stop and changing an unavailable leg to Drive passed. Follow stayed on after reopening Camera. The first joystick attempt showed a lost simulated connection after closing Mode & speed. On retry, diagonal steering restored follow after a 35.2 m pan in both layouts. My widget registered once on the first Add. Editing it remains unverified. See the [design guide](ELSEPIN-STYLE.md) and [change ledger](CHANGE-LEDGER.md).
 
-## Native QA on the route review branch · 26 December 2026 UTC
+## Earlier QA after build 145 · 26 December 2026 UTC
 
 The [review branch](https://github.com/N3moStudio/Elsepin/tree/review/drive-traffic-and-route-ui) is unshipped. [14 of 18 original cases](../qa/NATIVE-RESULTS.md) passed cleanly on their latest check across revisions. Two passed on retry. **Fast slider movement** reached both exact limits but reversed briefly on one attempt. The camera check timed out verifying the Follow switch. **Use usual speed** passed separately twice, including a custom Drive speed with a mapped cap. Live cycling and My widget failed. An extra unsaved-trip check stopped before Save and exposed an overlapping directions warning.
 
@@ -16,7 +16,7 @@ In **Map → Joystick** at Ultra compact with the default shortcut and standard 
 
 ## Route review after build 145 · 25 December 2026 UTC
 
-Use the [review branch](https://github.com/N3moStudio/Elsepin/tree/review/drive-traffic-and-route-ui) for this work. The changes below are unshipped. Build 145 remains the latest private package. The opening artwork is a candidate and the decision is deferred.
+Use the [review branch](https://github.com/N3moStudio/Elsepin/tree/review/drive-traffic-and-route-ui) for this work. The changes below are unshipped. Build 145 was the private package for that review. The opening artwork is a candidate and the decision is deferred.
 
 Map dragging, Undo, the compact tray and per-leg speeds passed simulator checks. The [latest route checks](https://github.com/N3moStudio/Elsepin/actions/runs/51756854655/attempts/2) verified one-tap restoration of mapped limits during travel, GPX export and import through Files, and settings backup. The speed test retried to open the sample route. [Use usual speed and camera direction and zoom](https://github.com/N3moStudio/Elsepin/actions/runs/51747275747) passed on the same app code. The last change at `92deb3f` affected only the tests.
 

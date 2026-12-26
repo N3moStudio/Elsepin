@@ -1,4 +1,43 @@
-# Elsepin simulator results after build 145
+# Elsepin simulator results · builds 146 and 147
+
+**13 of 18 original tests passed on the first attempt of their latest completed check. Three passed on retry. My widget and live cycling failed.** Reset is a separate check. The first 18 cases include the speed sweep. This report combines the latest completed run for each case on the [review branch](https://github.com/N3moStudio/Elsepin/tree/review/drive-traffic-and-route-ui). The earlier review below covers all 18. This follow-up exercised the affected cases and supporting flows. It did not repeat the entire suite on build 147.
+
+## What changed
+
+- **Map → ⋯ → Mode & speed.** Build 146 followed the distance from the initial grab. Its first forward drag was cancelled before movement. The retry moved from 3.8 to 4.8 to 6.0 mph and back through 4.8 to 1.0. Both attempts exposed a different fault. After an interior lift at 3.6 mph the finger stayed at 117 pt while the target rose to 3.8. Build 147 holds the last accepted speed until a new adjustment. The check also compares the release with the final value, records late changes, and uses the same frame for both gesture coordinates. The first speed attempt timed out waiting for Resume before the slider opened. On retry the target held 3.6 mph through five late updates. Both drags moved in order. The upper target held through 19 late updates. Reopening showed 6.0 and 1.0 mph.
+- **Use usual speed.** Reset passed first try in both builds. Walk returned from 4 to 3 mph and Drive from 42 to the custom 31 mph. The 25 mph cap, next leg at 51 mph and 19 mph gap stayed intact.
+- **Plan a route → Add stop.** The planner checks existing alternatives of the same type against the unchanged 25 m join limit. The live unsaved trip saved exactly once. A separate forced disconnection placed the warning above the stop and wait time. Restore returned to the prior route. Changing an unavailable Walk leg to Drive restored its preview without starting travel. The live run did not exercise every alternative.
+- **Map → Joystick.** Follow stayed on after reopening Camera. The first joystick attempt showed a lost simulated connection after closing Mode & speed. On retry, diagonal steering restored follow after a 35.2 m pan in both layouts. During the first attempt a five-second lookup for the joystick took over a minute. The failure capture showed Connection lost with Reconnect and Stop in place of the pad. We cannot establish when the simulated link dropped or why. The connection safety deadline and test assertion are unchanged. The expanded tray remains 104 pt and the collapsed controls take 82 pt with Ultra compact, the default shortcut and standard text.
+- **Home Screen → Elsepin → My widget.** The first Add registered one widget and rendered its setup instructions. After the test terminated the host, SpringBoard left the Edit Widget menu open. The retry added another icon but the reported count stayed at one. The recheck returns Home normally, requires the menu to dismiss, and relaunches the host after editing. It still requires exactly one new installation after both Add and Edit. See the replacement job below for the pending recheck.
+- **Cycling.** A clearly labeled walking fallback is approved. The unchanged [live test](https://github.com/N3moStudio/Elsepin/actions/runs/51870063125) still requires real bicycle steps. Its two failed attempts count as one failed case. We did not repeat it.
+
+## Follow-up evidence
+
+[Build 146 source](https://github.com/N3moStudio/Elsepin/commit/1b1b44e) · [Build 147 source and speed tests](https://github.com/N3moStudio/Elsepin/commit/a1a0c9c) · [widget test only](https://github.com/N3moStudio/Elsepin/commit/15f79c6). Results show every attempt for each selector. The frame counts are available over listed for the first run and the focused recheck. Scores follow the [review rubric](REVIEW.md) in order of next action, meaning, consistency, reachability and recovery. The camera, route and recovery checks after case 19 are additional scenarios. Cases 21 and 22 in the local viewer show the earlier tray review.
+
+| Case | Action | Build 146 | Focused recheck | Frames | Review | What we saw |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | Joystick follow | [fail → pass](https://github.com/N3moStudio/Elsepin/actions/runs/51899698877) | — | 36/37 | 2/2/1/?/2 · open | The first attempt lost the simulated connection after leaving Mode & speed. Reconnect and Stop replaced the pad. On retry the 104 pt tray had five 44 pt controls and a 92 pt pad. After each 35.2 m pan, steering restored follow in both layouts. The connection failure is unresolved. |
+| 4 | Fast speed sweeps | [fail → pass](https://github.com/N3moStudio/Elsepin/actions/runs/51899663847) | [fail → pass](https://github.com/N3moStudio/Elsepin/actions/runs/51901948409) | 60/61 · 19/20 | 2/2/2/2/2 · pass | The first attempt timed out before the paused route was ready. On retry, releasing at 3.6 mph held through five late updates. Both drags moved in order and the sheet reopened at 6.0 and 1.0 mph. Physical touch feel is unverified. |
+| 6 | Minimize UI during travel | [pass](https://github.com/N3moStudio/Elsepin/actions/runs/51899698877) | — | 4/4 | 2/2/1/2/2 · pass | Minimize UI switched on and off with one press each. The active route, Pause and Stop stayed available. Restoring the tools and stopping the session returned to the map. Map detail shows through the controls. |
+| 8 | My widget | [fail → fail](https://github.com/N3moStudio/Elsepin/actions/runs/51899673058) | — | 133/135 | 2/2/2/0/? · blocked | The first add loaded the unconfigured widget and registered once. The Edit Widget menu stayed open after the test closed the app. A second Add on the same simulator showed two icons with only one registered widget. |
+| 10 | Edit a saved route | [pass](https://github.com/N3moStudio/Elsepin/actions/runs/51899686384) | — | 7/7 | 2/2/2/2/2 · pass | The existing route retained its ID, folder, star and 1.4 mph setting with the added stop. The confirmation stayed visible above Show route. Cancel left the editor usable. |
+| 15 | Saved shortcuts widget | [fail → pass](https://github.com/N3moStudio/Elsepin/actions/runs/51899711139) | — | 34/35 | 2/2/2/2/2 · pass | Home Screen editing did not open on the first attempt. On retry, one Saved shortcuts widget appeared with Oak Terrace, Riverside Walk, East Gate and Cedar Point. WidgetCenter reported one new widget. Travel stayed off. |
+| 19 | Use usual speed | [pass](https://github.com/N3moStudio/Elsepin/actions/runs/51899663847) | [pass](https://github.com/N3moStudio/Elsepin/actions/runs/51901948409) | 11/11 · 11/11 | 2/2/2/2/2 · pass | Reset passed first try in both builds. Walk returned from 4 to 3 mph and Drive from 42 to the custom 31 mph. The 25 mph cap, next leg at 51 mph and 19 mph gap stayed intact. |
+| 20 | Save a new trip | [pass](https://github.com/N3moStudio/Elsepin/actions/runs/51899686384) | — | 7/7 | 2/2/2/2/2 · pass | The live directions request succeeded. Save route created exactly one new trip, the original record stayed unchanged and the confirmation appeared above Show route. Case 23 checks the earlier warning separately. |
+| 23 | Restore a disconnected route | [pass](https://github.com/N3moStudio/Elsepin/actions/runs/51899686384) | — | 6/6 | 2/2/2/2/2 · pass | A forced directions error in the simulator left the warning, Dropped pin, the wait time and both recovery controls readable. Restore removed the new stop and restored Show route. Cancel returned to the map without changing the saved library. |
+| 24 | Recover from unavailable walking directions | [pass](https://github.com/N3moStudio/Elsepin/actions/runs/51899686384) | — | 4/4 | 2/2/2/2/2 · pass | When walking directions were unavailable, Mode & speed stayed accessible. Selecting Drive brought the preview back, removed Retry directions and left movement off. |
+| 25 | Reopen Camera settings | [pass](https://github.com/N3moStudio/Elsepin/actions/runs/51899698877) | — | 2/2 | 2/2/1/2/2 · pass | Follow and orientation was off initially. It stayed on when Camera closed and reopened, including during joystick travel. The main map remained reachable. The validation banner partly covers the title. |
+
+We inspected 334 of 340 listed screenshots, including automatic retries. Missing frames remain unverified in case 1 in 51899698877 (26) · case 4 in 51899663847 (52) · case 4 in 51901948409 (11) · case 8 in 51899673058 (64, 133) · case 15 in 51899711139 (20).
+
+GitHub [canceled the original widget job](https://github.com/N3moStudio/Elsepin/actions/runs/51902390767) after 28 minutes without a Mac. No simulator step ran. The [replacement job](https://github.com/N3moStudio/Elsepin/actions/runs/51905551264) uses the same source and selector on macOS 26.
+
+## Test packages and limits
+
+The [build 146 run](https://github.com/N3moStudio/Elsepin/actions/runs/51900494972) replaced a [stalled checkout](https://github.com/N3moStudio/Elsepin/actions/runs/51899690727) before it ran any tests. The [build 147 run](https://github.com/N3moStudio/Elsepin/actions/runs/51901985399) passed all 1,007 Swift tests and packaged the reviewed app with Xcode 26.6 and the iOS 26.5 SDK. Both packages were verified and delivered privately. The public release remains unchanged. The app and both extensions (widgets and Live Activities, and Share) still require device signing. No private Stop movie was available. These runs cannot verify phone installation, sustained movement, pairing, signed widget access or physical touch feel. The simulator used disposable data and standard system text. Device checks for keyboard input and VoiceOver remain open.
+
+## Previous review after build 145
 
 **14 of 18 passed on the first attempt of their latest check.** Two passed only on retry (the fast slider sweep and the joystick camera check). Two failed (live cycling and My widget). Reset passed separately on both revisions. An additional unsaved-trip check failed before Save. These results span revisions on [the route review branch](https://github.com/N3moStudio/Elsepin/tree/review/drive-traffic-and-route-ui). All 18 original cases ran.
 
@@ -6,7 +45,7 @@ The first pass had 12 clean passes, one pass on retry and five failures. We revi
 
 The [18 original cases](failures.csv) span earlier revisions. The fast sweep is case 4. Reset is a separate check in row 19. The first pass used [8b9e618](https://github.com/N3moStudio/Elsepin/commit/8b9e6188d876d2b9ce956c6cd6234c0ed1d54eb5). The focused recheck used [7bc48bc](https://github.com/N3moStudio/Elsepin/commit/7bc48bcda951f4f07e87d96d968931e095a3d41f). The replacement job for the custom widget ran at [cb93be0](https://github.com/N3moStudio/Elsepin/commit/cb93be03fe70dd698f0013a191aaaceb681f94dd) with the same widget code and test. See below for the separate joystick layout request on that revision. Each result links to the run for that selector. A workflow can fail because a different selector failed. The two columns show every XCTest attempt, including automatic retries. A dash means the case was outside the focused recheck.
 
-## Test results and visual review
+### Test results and visual review
 
 Frames are available images over the number in the XCTest manifest for each pass. Missing files remain unverified. The [manual review](REVIEW.md) scores next action, meaning, visual consistency, reachability and recovery from 0 to 2 each. A question mark means that dimension remains open. The scores cover the latest reviewed frames and the exercised actions only. Pass requires 9/10 or more with no unknowns or blockers. A test result alone cannot certify a screen.
 
@@ -32,7 +71,7 @@ Frames are available images over the number in the XCTest manifest for each pass
 | 18 | Unconfirmed clear | [pass](https://github.com/N3moStudio/Elsepin/actions/runs/51870078183) | — | 3/3 · — | 2/2/2/2/2 · pass | Hide was accessible while the simulated clear was pending. The failure sheet offered Retry clear and the map retained that action after Done. Neither Hide nor Retry was tapped. |
 | 19 | Use usual speed | [pass](https://github.com/N3moStudio/Elsepin/actions/runs/51870036632) | [pass](https://github.com/N3moStudio/Elsepin/actions/runs/51877221770) | 11/11 · 11/11 | 2/2/2/2/2 · pass | Both runs restored Walk from 4 to 3 mph and Drive from 42 to the custom 31 mph. The 25 mph cap, second leg at 51 mph and 19 mph gap remained intact. |
 
-## Supporting checks
+### Supporting checks
 
 - The [first speed run](https://github.com/N3moStudio/Elsepin/actions/runs/51870036632) recorded 1.3 and 2.9 mph after lifting at the minimum. The [recheck](https://github.com/N3moStudio/Elsepin/actions/runs/51877221770) recorded 6.0, 3.4, 4.1, 4.3 and 1.0 mph on the first reverse sweep. Its retry recorded 6.0, 5.7, 3.5, 2.8, 1.9, 1.8 and 1.0 mph. The final target survived reopening both times. Reset passed separately on the first attempt in each run.
 - The [first routes run](https://github.com/N3moStudio/Elsepin/actions/runs/51870063125) also passed the unstarred and unsaved trip cases, cancellation and interrupted search. Reviewing the screens exposed a saved-speed mismatch in the test setup and a success message behind the footer. The focused checks open the saved planner, assert the speed and check the confirmation above Show route.
@@ -44,7 +83,7 @@ Frames are available images over the number in the XCTest manifest for each pass
 - Both custom widget attempts on iOS 26.5 logged interrupted connections to SpringBoard after Add Widget. The first lost its snapshot connection. The second timed out waiting for a hittable installed widget. The Home Screen process restarted and logged a reset of its icon state. The cause is unknown. The gallery preview alone cannot verify an installation. Neither attempt reached the new registration checks. This does not establish whether the original discrepancy is in the app, WidgetKit or the test environment.
 - For the original set plus reset, the first pass provided 575 of 586 listed images. The focused recheck provided 226 of 229. Missing attachments stay unverified. The counts exclude the subsequent tray work and the supporting tests.
 
-## Joystick size feedback
+### Joystick size feedback
 
 After comparing the original expanded tray with the minimized view, the owner asked to save map space even when expanded. These are separate checks of that new request.
 
@@ -54,15 +93,15 @@ After comparing the original expanded tray with the minimized view, the owner as
 - The first camera attempt passed expanded steering, then timed out checking **Settings → Minimize UI → Camera → Follow and orientation**. The switch appears on in the next available capture. Camera frame 57 is missing, leaving 73 of 74 images across the three cases. The retry passed, including both 35.2 m pans. This leaves the switch timing open. The separate Minimize UI state and the collapsed joystick bar are different layouts.
 - These measurements cover Ultra compact with the default Joystick shortcut and standard text on a simulated iPhone 17. The tests tapped the chevron. Dragging the tray, additional shortcut configurations, enlarged text and physical devices remain unverified.
 
-## Open questions for the next review
+### Open questions in that review
 
 - **Speed and Follow.** Compare each reverse-drag sample with the thumb position and the speed accepted by the model. Check the Follow switch value at the timeout and after reopening settings. Preserve the monotonic movement and switch assertions.
 - **Live cycling.** Verify a real bicycle route with cycling steps. A fallback to walking does not qualify.
 - **My widget.** Compare the configuration identifiers immediately before Add, after Add and after Edit on a stable Home Screen. A successful gallery preview or a working Saved shortcuts widget cannot settle the duplicate count.
 - **Unsaved trip.** Check the failed directions state with the same stop, keep its warning clear of the rows and verify exactly one saved record after recovery.
 
-## Scope
+### Scope of the earlier review
 
-Apple simulator tests used disposable data and standard system text. The search test also checked the app’s own size settings. Home Screen checks used distinct simulators. These runs did not validate a signed phone, real pairing, device power use or production widget entitlements. No IPA was produced.
+Apple simulator tests used disposable data and standard system text. The search test also checked the app’s own size settings. Home Screen checks used distinct simulators. These runs did not validate a signed phone, real pairing, device power use or production widget entitlements. That earlier review did not produce an IPA.
 
 See [the review procedure](../docs/SCREEN-REVIEW.md) to inspect the original captures. The linked Actions runs retain the evidence archives for seven days. Record the case, run, frame, expected action and observed result with any feedback.
