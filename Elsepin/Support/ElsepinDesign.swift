@@ -76,6 +76,7 @@ struct ElsepinActionStyle: ButtonStyle {
     var horizontalPadding: CGFloat = 13
     var fullWidth = false
     var overMap = false
+    var disabledRowOpacity: Double = 0.4
     @Environment(\.isEnabled) private var enabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var foreground: Color { kind == .primary ? ElsepinTheme.onAccent : kind == .destructive ? ElsepinTheme.danger : .primary }
@@ -100,7 +101,7 @@ struct ElsepinActionStyle: ButtonStyle {
             configuration.label
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 .contentShape(Rectangle())
-                .opacity(enabled ? (configuration.isPressed ? 0.62 : 1) : 0.4)
+                .opacity(enabled ? (configuration.isPressed ? 0.62 : 1) : disabledRowOpacity)
         } else if immediatePress {
             let pressed = enabled && configuration.isPressed
             surface

@@ -987,6 +987,7 @@ struct PlacesView: View {
                                 choosingGPX = true
                             }
                             .disabled(!canCreateRoute)
+                            .opacity(canCreateRoute ? 1 : 0.45)
                             .accessibilityIdentifier("library.importGPX")
                             .accessibilityHint("Choose a downloaded route to review before starting.")
                         }
@@ -1047,7 +1048,10 @@ struct PlacesView: View {
             case .pins:
                 pins
             case .routes:
-                Section { SavedTripsSection(onChoose: onTrip, favoritesOnly: false) }.elsepinSettingsRows()
+                Section {
+                    if library.isReady && session.journey != nil { routeAvailability }
+                    SavedTripsSection(onChoose: onTrip, favoritesOnly: false)
+                }.elsepinSettingsRows()
             case .areas:
                 Section { NamedAreasSection(onEdit: editArea) }.elsepinSettingsRows()
             case .favorites:
@@ -1068,6 +1072,13 @@ struct PlacesView: View {
                 }.elsepinSettingsRows()
             }
         }
+    }
+
+    private var routeAvailability: some View {
+        Label("End your current route to open or import another.", systemImage: "lock")
+            .elsepinSupportingText()
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityIdentifier("library.routeAvailability")
     }
 
     @ViewBuilder private var categoryNavigation: some View {
@@ -1102,7 +1113,7 @@ struct PlacesView: View {
                 .background {
                     if selected {
                         Capsule()
-                            .fill(colorScheme == .dark ? Color.black.opacity(0.36) : Color.white.opacity(0.85))
+                            .fill(Color.primary.opacity(colorScheme == .dark ? 0.16 : 0.09))
                             .matchedGeometryEffect(id: "selection", in: categorySelection)
                             .allowsHitTesting(false)
                     }
@@ -1235,6 +1246,9 @@ struct PlacesView: View {
 
     private var favorites: some View {
         Section {
+            if library.isReady && session.journey != nil && library.trips.contains(where: \.isFavorite) {
+                routeAvailability
+            }
             if library.isReady && favoriteCount == 0 { Text("No favorites yet").elsepinSupportingText() }
             let order = orderedIDs
             if order.isEmpty || !library.isReady {
@@ -1250,9 +1264,6 @@ struct PlacesView: View {
                     }
                 }
                 if let error = library.error { Text(error).font(.caption).foregroundStyle(ElsepinTheme.statusWarn) }
-                if session.journey != nil && library.trips.contains(where: \.isFavorite) {
-                    Text("Stop your current route before opening another.").elsepinSupportingText()
-                }
             }
         }.elsepinSettingsRows()
     }

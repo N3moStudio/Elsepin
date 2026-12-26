@@ -117,16 +117,13 @@ struct SavedTripsSection: View {
             let trips = onlyTrip.map { [$0] } ?? (favoritesOnly ? library.trips.filter(\.isFavorite) : library.trips)
             if !favoritesOnly && trips.isEmpty { Text("No routes").elsepinSupportingText() }
             ForEach(trips) { tripRow($0) }
-            if copyNotice != nil || (onlyTrip == nil && (library.error != nil || session.journey != nil)) {
+            if copyNotice != nil || (onlyTrip == nil && library.error != nil) {
                 Group {
                     if let copyNotice {
                         Label(copyNotice, systemImage: "checkmark.circle").font(.caption).foregroundStyle(.secondary)
                     }
                     if onlyTrip == nil, let error = library.error {
                         Text(error).font(.caption).foregroundStyle(ElsepinTheme.statusWarn)
-                    }
-                    if onlyTrip == nil, session.journey != nil {
-                        Text("Stop your current route before opening another.").elsepinSupportingText()
                     }
                 }.elsepinSettingsRows()
             }
@@ -168,7 +165,8 @@ struct SavedTripsSection: View {
                 .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(ElsepinActionStyle(kind: .row))
+            // Options still apply to this route while opening it is unavailable.
+            .buttonStyle(ElsepinActionStyle(kind: .row, disabledRowOpacity: 0.86))
             .disabled(session.journey != nil || session.isBusy)
             .accessibilityValue(preparing ? "Preparing route" : "")
             .accessibilityHint("Opens the saved path in the planner. You choose when to start.")

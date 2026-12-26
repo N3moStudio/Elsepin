@@ -210,6 +210,7 @@ struct RecentlyDeletedView: View {
         }
         .font(.subheadline.weight(.semibold))
         .buttonStyle(.borderless)
+        .tint(ElsepinTheme.danger)
     }
 
     private func selectionRow(_ item: DeletedLibraryItem) -> some View {

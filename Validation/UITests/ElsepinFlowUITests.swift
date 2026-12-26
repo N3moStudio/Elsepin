@@ -4042,7 +4042,16 @@ final class ElsepinFlowUITests: XCTestCase {
         let list = app.collectionViews.firstMatch
         XCTAssertTrue(list.waitForExistence(timeout: 5))
         XCTAssertTrue(routes.isSelected)
+        XCTAssertTrue(app.buttons["library.importGPX"].exists)
         XCTAssertFalse(app.buttons["library.importGPX"].isEnabled, "Import cannot replace an active route")
+        let reason = app.descendants(matching: .any)["library.routeAvailability"].firstMatch
+        XCTAssertTrue(reason.waitForExistence(timeout: 5))
+        let saved = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Untouched route 1")).firstMatch
+        XCTAssertTrue(saved.exists)
+        XCTAssertFalse(saved.isEnabled)
+        XCTAssertTrue(app.buttons["Options for Untouched route 1"].isHittable)
+        XCTAssertLessThanOrEqual(reason.frame.maxY, saved.frame.minY)
+        captureLayout("library-active-route-availability", app.screenshot())
         list.swipeUp()
         XCTAssertFalse(routes.exists && routes.isHittable, "Category selector stayed fixed above the rows")
         for _ in 0..<8 {
@@ -4144,6 +4153,7 @@ final class ElsepinFlowUITests: XCTestCase {
         app.buttons["recentlyDeleted.deleteSelected"].tap()
         let confirmation = app.alerts.firstMatch
         XCTAssertTrue(confirmation.waitForExistence(timeout: 5))
+        captureLayout("library-delete-area-confirmation", app.screenshot())
         confirmation.buttons["Permanently delete"].tap()
         XCTAssertTrue(area.waitForNonExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Nothing recently deleted"].exists)
