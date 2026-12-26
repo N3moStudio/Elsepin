@@ -1,10 +1,12 @@
 # Elsepin · Design and decisions
 
-**N3mo Studio · 26 December 2026 · iPhone review 2.7.9 (153) and follow-up**
+**N3mo Studio · 26 December 2026 · iPhone review 2.7.9 (154)**
 
 > Start here in a new chat. Preserve Elsepin’s existing SwiftUI components, native type and compact spacing. Make the next useful action obvious. Carry out the current request only. Keep suggestions marked Held separate from requested work.
 
 ## 1 · Start here
+
+Keep review work proportionate. Group failures by cause. Prioritize movement, Stop, saved data and reachable controls. Keep the existing Settings structure and choices. Show the visible difference before expanding the scope of a UI change. Recheck only affected actions and record any remaining uncertainty.
 
 [Project status](CURRENT-WORK.md) · [Review source](https://github.com/N3moStudio/Elsepin/tree/review/drive-traffic-and-route-ui) · [Phone checklist](PHONE-137.md) · [Recorded checks](https://github.com/N3moStudio/Elsepin/blob/review/drive-traffic-and-route-ui/docs/CHANGE-LEDGER.md)
 
