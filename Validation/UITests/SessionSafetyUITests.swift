@@ -56,6 +56,29 @@ final class SessionSafetyUITests: XCTestCase {
         }
     }
 
+    // The pending state is transient. Read the geometry and mutually exclusive
+    // controls in one accessibility snapshot, and hit-test the live button.
+    private func checkPendingClear(_ hide: XCUIElement, capture name: String) throws {
+        let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        shot.name = name
+        shot.lifetime = .keepAlways
+        add(shot)
+        let screen = try app.snapshot()
+        var nodes: [any XCUIElementSnapshot] = [screen]
+        var index = 0
+        while index < nodes.count {
+            let children = nodes[index].children
+            nodes.append(contentsOf: children)
+            index += 1
+        }
+        XCTAssertTrue(nodes.contains { $0.identifier == "safety.pending" })
+        XCTAssertFalse(nodes.contains { $0.identifier == "safety.retry" || $0.identifier == "safety.unconfirmed" })
+        let action = try XCTUnwrap(nodes.first { $0.elementType == .button && $0.label == "Hide" })
+        XCTAssertTrue(action.isEnabled && !action.frame.isEmpty)
+        XCTAssertTrue(screen.frame.contains(action.frame), "Clipped Hide action")
+        XCTAssertTrue(hide.isHittable)
+    }
+
     private func tour(simple: Bool) {
         launch(["--start-spotlight"] + (simple ? ["--tour-simple"] : []))
         let prefix = simple ? "S" : "A"
@@ -244,19 +267,22 @@ final class SessionSafetyUITests: XCTestCase {
         XCTAssertTrue(app.buttons["session.stop"].waitForNonExistence(timeout: 6))
     }
 
-    func testUnconfirmedClear() {
+    func testUnconfirmedClear() throws {
         startHold("--auto-stop-due", "--inspect-pending-clear", "--fail-clear")
         let pending = app.staticTexts["safety.pending"]
         XCTAssertTrue(pending.waitForExistence(timeout: 5))
         let hide = app.buttons["Hide"].firstMatch
-        checkSheetActions(hide)
-        capture("T08-checking")
+        XCTAssertTrue(hide.isHittable)
+        try checkPendingClear(hide, capture: "T08-checking")
+        XCTAssertTrue(pending.exists)
         let retry = app.buttons["safety.retry"]
-        XCTAssertFalse(retry.exists)
-        XCTAssertTrue(pending.exists && hide.isHittable)
+        let acknowledged = XCTDarwinNotificationExpectation(
+            notificationName: "com.n3mostudio.elsepin.validation.clear-released")
         let release = CFNotificationName(rawValue: "com.n3mostudio.elsepin.validation.release-clear" as CFString)
         CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), release, nil, nil, true)
         XCTAssertTrue(retry.waitForExistence(timeout: 14))
+        XCTAssertEqual(XCTWaiter.wait(for: [acknowledged], timeout: 1), .completed,
+                       "The simulator must acknowledge release with a valid token within the real clear deadline")
         XCTAssertFalse(pending.exists)
         XCTAssertFalse(hide.exists)
         XCTAssertEqual(retry.label, "Retry clear")
@@ -281,7 +307,7 @@ final class SessionSafetyUITests: XCTestCase {
         capture("T11-accepted")
     }
 
-    func testRetryThenHidePendingClearKeepsMapWarning() {
+    func testRetryThenHidePendingClearKeepsMapWarning() throws {
         // Both requests stay in flight before the simulator adapter rejects them.
         startHold("--auto-stop-due", "--wait-clear", "--fail-clear")
         let pending = app.staticTexts["safety.pending"]
@@ -289,9 +315,7 @@ final class SessionSafetyUITests: XCTestCase {
         let hide = app.buttons["Hide"].firstMatch
         let warning = app.staticTexts["safety.unconfirmed"]
         XCTAssertTrue(pending.waitForExistence(timeout: 5))
-        checkSheetActions(hide)
-        XCTAssertFalse(retry.exists)
-        capture("T13-initial-clear-pending")
+        try checkPendingClear(hide, capture: "T13-initial-clear-pending")
 
         ready(retry, timeout: 15)
         XCTAssertTrue(warning.exists)
@@ -300,9 +324,7 @@ final class SessionSafetyUITests: XCTestCase {
         capture("T13-retry-on-sheet")
         retry.tap()
         XCTAssertTrue(pending.waitForExistence(timeout: 5))
-        XCTAssertFalse(warning.exists || retry.exists)
-        checkSheetActions(hide)
-        capture("T13-retry-pending")
+        try checkPendingClear(hide, capture: "T13-retry-pending")
         hide.tap()
 
         let mapPending = app.staticTexts["map.clearPending"]

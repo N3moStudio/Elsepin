@@ -7507,7 +7507,8 @@ extension ElsepinFlowUITests {
     }
 
     private func saveAndReadPin(_ name: String, coordinates: String, evidence: String) {
-        let editor = app.descendants(matching: .any)["pin.quickEditor"].firstMatch
+        // Query the editor container directly while the result sheet closes.
+        let editor = app.otherElements.matching(identifier: "pin.quickEditor").firstMatch
         XCTAssertTrue(editor.waitForExistence(timeout: 10))
         XCTAssertEqual(app.textFields["Pin name"].value as? String, name)
         XCTAssertFalse(app.staticTexts[coordinates].exists)
@@ -7565,10 +7566,17 @@ extension ElsepinFlowUITests {
             .matching(NSPredicate(format: "label CONTAINS 'Middle cafe'")).firstMatch
         XCTAssertTrue(result.waitForExistence(timeout: 10))
         result.tap()
-        app.buttons["routeSearch.savePin"].firstMatch.tap()
+        let save = app.buttons["routeSearch.savePin"].firstMatch
+        XCTAssertTrue(save.isEnabled && save.isHittable)
+        captureLayout("along-route-pin-actions", app.screenshot())
+        let opened = ProcessInfo.processInfo.systemUptime
+        save.tap()
         saveAndReadPin("Middle cafe", coordinates: "40.76200, -73.79100", evidence: "along-route-save-pin")
         XCTAssertTrue(pause.waitForExistence(timeout: 5))
         XCTAssertTrue(pause.label.contains("Resume"))
+        XCTAssertTrue(pause.isHittable && app.buttons["session.stop"].isHittable)
+        print("ALONG_ROUTE_PIN_ROUND_TRIP seconds=\(ProcessInfo.processInfo.systemUptime - opened)")
+        captureLayout("along-route-saved-still-paused", app.screenshot())
         XCTAssertFalse(app.buttons["Hold location and add stop"].exists)
         confirmStop()
         XCTAssertTrue(app.buttons["session.stop"].waitForNonExistence(timeout: 10))

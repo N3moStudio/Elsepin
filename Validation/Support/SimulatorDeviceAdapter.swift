@@ -2,6 +2,7 @@
 #error("Validation adapters must never compile into a device app")
 #endif
 import Combine
+import CoreFoundation
 import Foundation
 import UniformTypeIdentifiers
 
@@ -207,10 +208,15 @@ enum LocationEngine {
             return .failure(.tunnelUnreachable)
         }
         if ProcessInfo.processInfo.arguments.contains("--inspect-pending-clear") {
+            let started = ContinuousClock.now
             await pendingClear.wait(after: 0, timeout: SessionTiming.operationDeadline)
-            let released = await pendingClear.revision > 0
-            precondition(released && SessionLifetime.shared.acceptsClear(token),
-                         "Pending clear probe missed the real clear deadline")
+            // A missed release fails the runner's acknowledgment check. Keep the
+            // simulator alive so it can show the real unconfirmed-clear state.
+            guard await pendingClear.revision > 0, !Task.isCancelled,
+                  started.duration(to: .now) < .seconds(SessionTiming.operationDeadline),
+                  SessionLifetime.shared.acceptsClear(token) else { return .failure(.notActive) }
+            let reply = CFNotificationName(rawValue: "com.n3mostudio.elsepin.validation.clear-released" as CFString)
+            CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), reply, nil, nil, true)
         } else if ProcessInfo.processInfo.arguments.contains("--wait-clear") {
             try? await Task.sleep(for: .seconds(9))
         }
