@@ -26,6 +26,22 @@ enum NameLimit {
         return String(prefix)
     }
 
+    /// Resolve a collision only while prefilling a new name. People can still
+    /// pick any valid name themselves, including one used by another trip.
+    func suggestion(_ text: String, avoiding names: [String]) -> String {
+        let base = suggestion(text)
+        let used = Set(names.map { Self.normalized($0).lowercased() })
+        guard !base.isEmpty, used.contains(base.lowercased()) else { return base }
+        var number = 2
+        while true {
+            let suffix = " (\(number))"
+            let stem = base.prefix(maximumCharacters - suffix.count)
+            let candidate = Self.normalized(String(stem)) + suffix
+            if !used.contains(candidate.lowercased()) { return candidate }
+            number += 1
+        }
+    }
+
     func nearLimit(_ text: String) -> Bool {
         Self.count(text) > maximumCharacters - 5
     }

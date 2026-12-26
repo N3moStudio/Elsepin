@@ -20,6 +20,7 @@ This guide follows the **review build**. For a question about the installed vers
 
 - Keep Ultra Compact on the larger screen. Use the extra space to keep more of the map visible. Preserve full tap targets and native page gestures. Avoid an extra control for a choice that follows from the route.
 - Use short, familiar labels that describe what the next tap will do. In the live speed sheet, use **Driving speed**. A temporary edit covers all driving legs. In Route details show the active targets. Keep the planned leg values for editing and saving.
+- **Save route** suggests the first free numbered name when the generated title already exists. Preserve explicit names and existing trips, including legacy names. Keep the 40-character limit for new names.
 - **Find a stop → Saved places** includes nearby saved pins even if unstarred. Keep the current corridor and library order. A second planned route retains its own arrival preference. Repeat and return remain explicit previews. Changing the arrival choice invalidates the previous preview request and its message. If a loop ends at its start, Repeat stays there until Start route and needs no connector.
 - **Settings → Report a problem** uses Elsepin’s name in previews and shared text. Include personal notes only when requested. Leave compatibility identifiers and backup formats intact.
 - **Plan a route → Change path** retains the eight-stop limit on new directions. Above it, suggest removing stops or keeping the route. Moving a stop cannot bypass that limit.

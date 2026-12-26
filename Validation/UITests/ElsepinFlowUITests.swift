@@ -5902,13 +5902,16 @@ final class ElsepinFlowUITests: XCTestCase {
         action.tap()
         let alert = app.alerts["Save trip"]
         XCTAssertTrue(alert.waitForExistence(timeout: 5))
-        if saved { XCTAssertEqual(alert.textFields.firstMatch.value as? String, original["name"] as? String) }
+        let originalName = try XCTUnwrap(original["name"] as? String)
+        let suggestedName = saved ? originalName : originalName + " (2)"
+        XCTAssertEqual(alert.textFields.firstMatch.value as? String, suggestedName)
         capture(scenario + "-04-save")
         alert.buttons["Cancel"].tap()
         XCTAssertTrue(alert.waitForNonExistence(timeout: 5))
         XCTAssertTrue(action.isHittable)
         action.tap()
         XCTAssertTrue(alert.waitForExistence(timeout: 5))
+        XCTAssertEqual(alert.textFields.firstMatch.value as? String, suggestedName)
         alert.buttons["Save"].tap()
         let notice = app.staticTexts["Trip saved with its place names and stops."]
         XCTAssertTrue(notice.waitForExistence(timeout: 10))
@@ -5952,6 +5955,7 @@ final class ElsepinFlowUITests: XCTestCase {
         if !saved {
             let newTrips = after.filter { current in !before.contains { $0["id"] as? String == current["id"] as? String } }
             XCTAssertEqual(newTrips.count, 1)
+            XCTAssertEqual(newTrips.first?["name"] as? String, suggestedName)
             XCTAssertEqual((newTrips.first?["stops"] as? [[String: Any]])?.count, 1)
             XCTAssertEqual((newTrips.first?["stops"] as? [[String: Any]])?.first?["name"] as? String, "Dropped pin")
         }
@@ -6017,7 +6021,12 @@ final class ElsepinFlowUITests: XCTestCase {
             let first = rows.matching(NSPredicate(format: "label CONTAINS 'Cache probe provider call'")).firstMatch
             XCTAssertTrue(first.waitForExistence(timeout: 10))
             XCTAssertTrue(app.buttons["Cancel"].waitForNonExistence(timeout: 10))
-            return rows.allElementsBoundByIndex.map(\.label)
+            XCTAssertTrue(app.navigationBars["Along your route"].exists, "The route browser closed while searching")
+            XCTAssertFalse(app.buttons["Reconnect"].exists, "The active trip lost its connection")
+            let labels = rows.allElementsBoundByIndex.map(\.label)
+            XCTAssertTrue(app.navigationBars["Along your route"].exists, "The route browser closed during readback")
+            capture("route-search-cache-answers")
+            return labels
         }
         let initial = probe()
         XCTAssertGreaterThan(initial.count, 1, "The provider was asked about several route windows")
@@ -6083,8 +6092,12 @@ final class ElsepinFlowUITests: XCTestCase {
         XCTAssertTrue(app.buttons["session.stop"].exists, "The live route must remain active until explicit confirmation")
         // Dismiss the final confirmation too, then open and close a fresh search.
         // The abandoned stop must not make the old confirmation appear again.
-        if app.buttons["Cancel"].exists { app.buttons["Cancel"].tap() }
-        else { search.tap() }
+        let cancel = app.alerts["Hold location and edit this route?"].buttons["Cancel"]
+        XCTAssertTrue(cancel.waitForExistence(timeout: 5))
+        XCTAssertTrue(cancel.isEnabled && cancel.isHittable)
+        XCTAssertFalse(cancel.frame.intersects(confirm.frame))
+        capture("route-search-cancel-hold")
+        cancel.tap()
         XCTAssertTrue(confirm.waitForNonExistence(timeout: 5))
         XCTAssertTrue(app.buttons["session.pause"].exists)
         search.tap()

@@ -5,6 +5,9 @@ import Network
 import MapKit
 import UIKit
 import UserNotifications
+#if ELSEPIN_UI_TESTING && targetEnvironment(simulator)
+import OSLog
+#endif
 
 enum SpoofStatus: Equatable {
     case idle, connecting, active, reconnecting, stopping, unverified
@@ -202,6 +205,7 @@ final class SpoofSession: ObservableObject {
     private var automaticStop = false
 #if ELSEPIN_UI_TESTING && targetEnvironment(simulator)
     private var injectedSafetyBoundary = false
+    private var nextEvidenceCheck: TimeInterval?
 #endif
     var mapLowPower: Bool { preferences.mapPower.enabled(systemLowPower: lowPower) }
     @Published private(set) var lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
@@ -2234,6 +2238,9 @@ final class SpoofSession: ObservableObject {
         monitorTask = Task { [weak self] in
             while !Task.isCancelled {
                 guard let delay = self?.monitorDelay else { return }
+                #if ELSEPIN_UI_TESTING && targetEnvironment(simulator)
+                self?.nextEvidenceCheck = ProcessInfo.processInfo.systemUptime + delay
+                #endif
                 do { try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000)) } catch { return }
                 guard let self else { return }
                 checkEvidence()
@@ -2282,6 +2289,16 @@ final class SpoofSession: ObservableObject {
         let stale = status == .active && !SessionTiming.isFresh(lastConfirmedAt, lifetime: connectionEvidenceLifetime)
         if openingDeadline == nil, (timedOut || stale), sessionRequested, !status.isDropped {
             SessionLifetime.shared.revokeWrites(writeToken)
+            #if ELSEPIN_UI_TESTING && targetEnvironment(simulator)
+            // Elapsed seconds only. Distinguish an overdue monitor from a pending write
+            // without recording a place, route, query or device identifier.
+            let now = Date()
+            let age = lastConfirmedAt.map { now.timeIntervalSince($0) } ?? -1
+            let pending = operationStartedAt.map { now.timeIntervalSince($0) } ?? -1
+            let late = nextEvidenceCheck.map { max(0, ProcessInfo.processInfo.systemUptime - $0) } ?? -1
+            Logger(subsystem: "ElsepinValidation", category: "Session").error(
+                "EVIDENCE_DROP confirmation_s=\(age, privacy: .public) pending_s=\(pending, privacy: .public) late_s=\(late, privacy: .public)")
+            #endif
             epoch += 1
             activeWriteID = nil
             sendInFlight = false

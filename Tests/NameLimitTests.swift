@@ -2,6 +2,27 @@ import XCTest
 @testable import SessionPresentation
 
 final class NameLimitTests: XCTestCase {
+    func testNewRouteSuggestionsAvoidExistingNamesWithoutRenamingAnEdit() {
+        let limit = NameLimit.route
+        let names = [" Park ", "PARK (2)", "Park (4)"]
+        XCTAssertEqual(limit.suggestion("Park", avoiding: names), "Park (3)")
+        XCTAssertEqual(limit.suggestion("Lake", avoiding: names), "Lake")
+        XCTAssertEqual(limit.suggestion("", avoiding: names), "")
+        XCTAssertTrue(limit.acceptsSave("Park", replacing: "Park"))
+        XCTAssertTrue(limit.acceptsNewName("Park"))
+    }
+
+    func testRouteSuggestionsReserveRoomForTheSuffixAfterShortening() {
+        let limit = NameLimit.route
+        let long = String(repeating: "👩‍👩‍👦", count: 45)
+        let shortened = limit.suggestion(long)
+        let names = [shortened] + (2...9).map { String(shortened.prefix(36)) + " (\($0))" }
+        let candidate = limit.suggestion(long, avoiding: names)
+        XCTAssertEqual(candidate, String(shortened.prefix(35)) + " (10)")
+        XCTAssertEqual(candidate.count, 40)
+        XCTAssertFalse(names.contains(candidate))
+    }
+
     func testEachNameLimitAndLateCounter() {
         for kind in [NameLimit.pin, .route, .stop, .area] {
             let size = kind == .route ? 40 : 30

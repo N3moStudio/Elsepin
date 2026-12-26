@@ -587,7 +587,8 @@ struct RoutePlannerSheet: View {
             }.disabled(route == nil)
             if place.id == RoutePlacesEditor.startID {
                 Button("Name route", systemImage: "point.topleft.down.curvedto.point.bottomright.up") {
-                    tripName = savedTripName ?? NameLimit.route.suggestion(route?.name ?? ""); showSaveTrip = true
+                    tripName = suggestedTripName
+                    showSaveTrip = true
                 }.disabled(route == nil)
             }
             if place.wait != nil {
@@ -682,6 +683,10 @@ struct RoutePlannerSheet: View {
     private var savedTripName: String? {
         let id = hasJourney ? session.activeSavedTripID : planner.editingTripID
         return id.flatMap { id in library.trips.first { $0.id == id }?.name }
+    }
+
+    private var suggestedTripName: String {
+        savedTripName ?? NameLimit.route.suggestion(route?.name ?? "", avoiding: library.trips.map(\.name))
     }
 
     private var canSaveTripName: Bool {
@@ -1228,7 +1233,7 @@ struct RoutePlannerSheet: View {
                 LabeledContent("Road speed limits", value: roadLimitSummary(route))
             }
             Button {
-                tripName = library.trips.first(where: { $0.id == (hasJourney ? session.activeSavedTripID : planner.editingTripID) })?.name ?? NameLimit.route.suggestion(route.name)
+                tripName = suggestedTripName
                 showSaveTrip = true
             } label: {
                 Label((hasJourney ? session.activeSavedTripID : planner.editingTripID) != nil ? "Save changes" : "Save route", systemImage: "star")

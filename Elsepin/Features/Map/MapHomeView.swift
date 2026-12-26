@@ -1122,12 +1122,12 @@ struct MapHomeView: View {
                 .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { browsedRoute = nil } } }
             }
         }
-        .confirmationDialog("Hold location and edit this route?", isPresented: $showBrowseStopConfirmation, titleVisibility: .visible) {
-                Button("Hold location and add stop") { beginBrowseStopEdit() }
-                Button("Cancel", role: .cancel) { pendingBrowseStop = nil }
-            } message: {
-                Text("Travel stops at your last location. Review the added stop, then tap Start to travel again from the route’s start.")
-            }
+        .alert("Hold location and edit this route?", isPresented: $showBrowseStopConfirmation) {
+            Button("Hold location and add stop") { beginBrowseStopEdit() }
+            Button("Cancel", role: .cancel) { pendingBrowseStop = nil }
+        } message: {
+            Text("Your location stays here while you edit. Tap Show route, then Start route to travel from the beginning.")
+        }
         .onChange(of: session.journey == nil) { _, stopped in
             if stopped { finishBrowseStopEditIfReady() }
         }
