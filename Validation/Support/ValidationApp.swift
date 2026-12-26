@@ -89,7 +89,8 @@ enum ValidationFixture {
     static var routeReconnect: Bool { scenario == "route-reconnect" }
     static var routePace: Bool { scenario == "route-pace" || routePaceSteady || routePaceDwell || routeChain }
     static var routePaceSteady: Bool { scenario == "route-pace-steady" }
-    static var routePaceDwell: Bool { scenario == "route-pace-dwell" }
+    static var routePaceDwell: Bool { scenario == "route-pace-dwell" || routePausedStop }
+    static var routePausedStop: Bool { scenario == "route-paused-stop" }
     static var routeChain: Bool { scenario == "route-pace-next" }
     static var routeSeekResult: String? { ProcessInfo.processInfo.environment["ELSEPIN_TEST_SEEK_RESULT"] }
     static var tightTurns: Bool { scenario == "route-tight-turns" }
@@ -403,8 +404,8 @@ enum ValidationFixture {
             }
             if ProcessInfo.processInfo.arguments.contains("--drive-limit-fixture") { ValidationDriveLimits.seed() }
             if routePaceDwell || routeChain {
-                paceRoute.stops = [RouteStop(name: "Test four-second stop",
-                    metres: paceRoute.track.cumulative[1], waitSeconds: 4)]
+                paceRoute.stops = [RouteStop(name: routePausedStop ? "Museum stop" : "Test four-second stop",
+                    metres: paceRoute.track.cumulative[1], waitSeconds: routePausedStop ? 45 : 4)]
             }
             guard TripLibrary().save(route: paceRoute, name: paceTripName, mode: .drive,
                                      speed: simple ? 30 : 90, smooth: false, favorite: true) else {
@@ -634,6 +635,18 @@ private struct ValidationRouteSeekRelease: View {
     }
 }
 
+// Match ElsepinApp. The Welcome pages set their own scheme, including
+// light status icons on the dark opening artwork.
+private struct ValidationAppearance: ViewModifier {
+    let welcome: Bool
+    let scheme: ColorScheme?
+
+    @ViewBuilder func body(content: Content) -> some View {
+        if welcome { content }
+        else { content.preferredColorScheme(scheme) }
+    }
+}
+
 private struct ValidationHost: View {
     @Environment(\.scenePhase) private var scenePhase
     @StateObject private var directions = PreviewDirections()
@@ -789,8 +802,9 @@ private struct ValidationHost: View {
                 let overlay = VStack(spacing: 0) {
                 Text("SIMULATOR TEST DATA")
                     .accessibilityIdentifier("validation.banner")
-                    .accessibilityValue(ValidationFixture.speedResetScope ? speedResetSnapshot : routeIndexBackend)
-                if ValidationFixture.routeIdentityScenario {
+                    .accessibilityValue(ValidationFixture.speedResetScope || ValidationFixture.routePausedStop
+                        ? speedResetSnapshot : routeIndexBackend)
+                if ValidationFixture.routeIdentityScenario || ValidationFixture.routePausedStop {
                     Button("Read route library") {
                         routeLibrarySnapshot = ValidationFixture.storedRoutes()
                     }.accessibilityIdentifier("validation.readRouteLibrary")
@@ -970,7 +984,7 @@ private struct ValidationHost: View {
             .environment(\.elsepinIconDesign, preferences.iconSelection.design)
             .environment(\.stopNetworkPathOverride, ValidationFixture.stopNetworkPath)
             .environment(\.dynamicTypeSize, ValidationFixture.largeText ? .accessibility5 : .large)
-            .preferredColorScheme(colorScheme)
+            .modifier(ValidationAppearance(welcome: showsWelcome, scheme: colorScheme))
             .tint(ElsepinPalette.color(.accent, style: preferences.visualStyle))
             .onReceive(NotificationCenter.default.publisher(for: ValidationFixture.routeReplacementRequest)) { _ in
                 Task { await replaceRoute() }

@@ -390,7 +390,8 @@ struct RouteExtrasControls: View {
                 }
                 Spacer()
                 Button { session.continueFromStop() } label: {
-                    Text("Continue now").padding(.horizontal, 8).frame(minHeight: 44).contentShape(Rectangle())
+                    Text(session.routePaused ? "Skip wait" : "Continue now")
+                        .padding(.horizontal, 8).frame(minHeight: 44).contentShape(Rectangle())
                 }.buttonStyle(.plain).disabled(!session.canEditRouteMovement || !session.isSpoofing)
             }.font(.caption.weight(.semibold))
         }

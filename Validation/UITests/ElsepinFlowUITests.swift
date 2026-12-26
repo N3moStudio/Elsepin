@@ -3473,6 +3473,7 @@ final class ElsepinFlowUITests: XCTestCase {
         swipeBack(to: "goal")
         XCTAssertTrue(goal.isSelected)
         swipeBack(to: "intro")
+        captureLayout("welcome-returned-to-intro", app.screenshot())
         app.buttons["welcome.begin"].tap()
         assertWelcomePage("goal")
         XCTAssertTrue(goal.isSelected)
@@ -3570,6 +3571,7 @@ final class ElsepinFlowUITests: XCTestCase {
         assertWelcomePage("goal")
         XCTAssertTrue(testing.isSelected)
         XCTAssertTrue(restricted.isSelected)
+        captureLayout("welcome-two-answers", app.screenshot())
         revealWelcomeElement(restricted).tap()
         XCTAssertFalse(restricted.isSelected)
         XCTAssertTrue(testing.isSelected)
@@ -3607,6 +3609,7 @@ final class ElsepinFlowUITests: XCTestCase {
         assertFixedControls()
         XCTAssertTrue(ease.isSelected)
         XCTAssertTrue(price.isSelected)
+        captureLayout("welcome-priorities-retained", app.screenshot())
         back.tap()
         assertWelcomePage("goal")
         assertFixedControls()
@@ -4983,8 +4986,12 @@ final class ElsepinFlowUITests: XCTestCase {
         try checkReturnToStart(delayed: true)
     }
 
-    private func checkReturnToStart(delayed: Bool) throws {
-        let name = delayed ? "chain-delayed" : "chain-immediate"
+    private enum ReturnDeparture: String {
+        case manual = "Manually", onArrival = "On arrival", delayed = "After a delay"
+    }
+
+    private func startOutbound(name: String, departureChoice: ReturnDeparture, repeatAtDestination: Bool = false) -> TimeInterval {
+        let delayed = departureChoice == .delayed
         launch("route-pace-next", narrow: false, cellular: false)
         openLibrary()
         let trip = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Test straight drive")).firstMatch
@@ -5004,7 +5011,7 @@ final class ElsepinFlowUITests: XCTestCase {
         let use = app.buttons["Use this route"]
         XCTAssertTrue(use.waitForExistence(timeout: 10))
         XCTAssertTrue(use.isEnabled)
-        if delayed {
+        if repeatAtDestination {
             routeControl(app.buttons["At destination, Stay here"]).tap()
             let repeatTrip = app.buttons["Repeat this route"]
             XCTAssertTrue(repeatTrip.waitForExistence(timeout: 5))
@@ -5017,7 +5024,7 @@ final class ElsepinFlowUITests: XCTestCase {
         XCTAssertTrue(editor.waitForExistence(timeout: 5))
         XCTAssertTrue(save.isEnabled)
         app.buttons["nextRoute.start"].tap()
-        app.buttons[delayed ? "After a delay" : "On arrival"].tap()
+        app.buttons[departureChoice.rawValue].tap()
         if delayed {
             XCTAssertTrue(app.pickerWheels.firstMatch.waitForExistence(timeout: 5))
             let preset = app.buttons["Wait 15 sec"]
@@ -5032,10 +5039,10 @@ final class ElsepinFlowUITests: XCTestCase {
         captureLayout("\(name)-02-departure", app.screenshot())
         save.tap()
         XCTAssertTrue(planner.waitForExistence(timeout: 5))
-        let departure = delayed ? "After 15 sec" : "On arrival"
+        let departure = delayed ? "After 15 sec" : departureChoice.rawValue
         XCTAssertEqual(routeControl(next).value as? String, "Museum Mile · \(departure)")
         captureLayout("\(name)-03-saved", app.screenshot())
-        if delayed {
+        if repeatAtDestination {
             next.tap()
             XCTAssertTrue(editor.waitForExistence(timeout: 5))
             let edit = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Edit next route")).firstMatch
@@ -5061,6 +5068,13 @@ final class ElsepinFlowUITests: XCTestCase {
         XCTAssertTrue(destination.waitForExistence(timeout: 10))
         XCTAssertEqual(destination.label, "Riverside Park")
         captureLayout("\(name)-04-outbound", app.screenshot())
+        return beforeStart
+    }
+
+    private func checkReturnToStart(delayed: Bool) throws {
+        let name = delayed ? "chain-delayed" : "chain-immediate"
+        let beforeStart = startOutbound(name: name, departureChoice: delayed ? .delayed : .onArrival, repeatAtDestination: delayed)
+        let destination = app.staticTexts["route.destinationName"]
         if delayed {
             XCTAssertTrue(app.staticTexts["Starts in"].waitForExistence(timeout: 20))
             XCTAssertEqual(destination.label, "Riverside Park")
@@ -5144,6 +5158,101 @@ final class ElsepinFlowUITests: XCTestCase {
             XCTAssertTrue(held.dropFirst(writes.count).allSatisfy { returned.distance(to: $0) < 0.01 },
                           "The arrival choice may offer a preview but must never start another trip")
         }
+        confirmStop()
+        XCTAssertTrue(app.buttons["session.stop"].waitForNonExistence(timeout: 10))
+    }
+
+    private func checkHeldAtRiverside(_ writes: [ConfirmedPlaybackWrite], after start: TimeInterval) throws -> ConfirmedPlaybackWrite {
+        let origin = try XCTUnwrap(writes.first)
+        XCTAssertGreaterThanOrEqual(origin.startedAt, start, "Preview must never dispatch a location")
+        XCTAssertEqual(origin.latitude, 40.7700, accuracy: 0.000001)
+        XCTAssertEqual(origin.longitude, -73.981, accuracy: 0.000001)
+        let arrival = try XCTUnwrap(writes.firstIndex {
+            abs($0.latitude - 40.7705) < 0.00000001 && abs($0.longitude + 73.9802) < 0.00000001
+        })
+        let turn = writes[arrival]
+        XCTAssertTrue(writes[arrival...].allSatisfy { turn.distance(to: $0) < 0.01 },
+                      "A queued trip must not move the held location without permission")
+        return turn
+    }
+
+    func testNextRouteManualStartHoldsUntilExplicitDeparture() throws {
+        let name = "chain-manual"
+        let beforeStart = startOutbound(name: name, departureChoice: .manual)
+        let start = app.buttons["Start next route"]
+        XCTAssertTrue(start.waitForExistence(timeout: 20))
+        XCTAssertTrue(app.staticTexts["Arrived"].exists)
+        XCTAssertEqual(app.staticTexts["route.destinationName"].label, "Riverside Park")
+        XCTAssertTrue(app.buttons["Cancel next route"].isHittable)
+        XCTAssertFalse(app.staticTexts["Starts in"].exists)
+        XCTAssertFalse(app.buttons["session.pause"].exists)
+        captureLayout("\(name)-05-waiting", app.screenshot())
+        observePlayback(for: 4)
+        let held = try readPlaybackTrace(attachmentName: "\(name)-before-explicit-start")
+        let turn = try checkHeldAtRiverside(held, after: beforeStart)
+        let origin = try XCTUnwrap(held.first)
+        XCTAssertTrue(start.isEnabled && start.isHittable)
+        let tappedAt = ProcessInfo.processInfo.systemUptime
+        start.tap()
+        let returning = app.staticTexts.matching(NSPredicate(
+            format: "identifier == %@ AND label == %@", "route.destinationName", "Museum Mile")).firstMatch
+        XCTAssertTrue(returning.waitForExistence(timeout: 10))
+        XCTAssertFalse(start.exists)
+        XCTAssertFalse(app.buttons["Cancel next route"].exists)
+        XCTAssertFalse(app.staticTexts["Arrived"].exists)
+        XCTAssertTrue(waitForPlaybackAction("Pause").isHittable)
+        captureLayout("\(name)-06-returning", app.screenshot())
+        observePlayback(for: 3)
+        let writes = try readPlaybackTrace(attachmentName: "\(name)-after-explicit-start")
+        let moving = writes.dropFirst(held.count).filter { turn.distance(to: $0) > 0.01 }
+        let first = try XCTUnwrap(moving.first)
+        let last = try XCTUnwrap(moving.last)
+        XCTAssertGreaterThanOrEqual(tappedAt - turn.confirmedAt, 4)
+        XCTAssertGreaterThanOrEqual(first.startedAt, tappedAt, "Return movement preceded Start next route")
+        XCTAssertGreaterThan(moving.count, 3, "The return should progress through confirmed points")
+        XCTAssertLessThan(origin.distance(to: last), origin.distance(to: turn) - 3)
+        print("ROUTE_CHAIN \(name) held=\(tappedAt - turn.confirmedAt) departure=\(first.startedAt - tappedAt) returnWrites=\(moving.count)")
+        confirmStop()
+        XCTAssertTrue(app.buttons["session.stop"].waitForNonExistence(timeout: 10))
+    }
+
+    func testCancelNextRouteDuringCountdownHoldsPastDeadline() throws {
+        let name = "chain-cancel"
+        let beforeStart = startOutbound(name: name, departureChoice: .delayed)
+        let countdown = app.staticTexts["Starts in"]
+        XCTAssertTrue(countdown.waitForExistence(timeout: 20))
+        let observedAt = ProcessInfo.processInfo.systemUptime
+        let cancel = app.buttons["Cancel next route"]
+        XCTAssertTrue(cancel.isHittable)
+        XCTAssertFalse(app.buttons["Start next route"].exists)
+        captureLayout("\(name)-05-countdown", app.screenshot())
+        let held = try readPlaybackTrace(attachmentName: "\(name)-before-cancel")
+        let turn = try checkHeldAtRiverside(held, after: beforeStart)
+        cancel.tap()
+        XCTAssertTrue(countdown.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(cancel.waitForNonExistence(timeout: 5))
+        XCTAssertLessThan(ProcessInfo.processInfo.systemUptime - turn.confirmedAt, 15,
+                          "Cancel must take effect before the countdown could expire")
+        captureLayout("\(name)-06-cancelled", app.screenshot())
+
+        // Countdown observation is later than the real start. Wait a full
+        // refresh interval beyond this upper bound to require fresh evidence.
+        let latestDeadline = observedAt + 15
+        observePlayback(for: max(0, latestDeadline + 17 - ProcessInfo.processInfo.systemUptime))
+        let writes = try readPlaybackTrace(attachmentName: "\(name)-past-deadline")
+        let stillHeld = try checkHeldAtRiverside(writes, after: beforeStart)
+        XCTAssertEqual(stillHeld.confirmedAt, turn.confirmedAt)
+        let refreshed = try XCTUnwrap(writes.last)
+        XCTAssertGreaterThan(refreshed.startedAt, latestDeadline, "Missing confirmation after the cancelled departure")
+        XCTAssertTrue(app.staticTexts["Arrived"].exists)
+        XCTAssertEqual(app.staticTexts["route.destinationName"].label, "Riverside Park")
+        XCTAssertFalse(countdown.exists)
+        XCTAssertFalse(cancel.exists)
+        XCTAssertFalse(app.buttons["Start next route"].exists)
+        XCTAssertFalse(app.buttons["session.pause"].exists)
+        XCTAssertTrue(app.buttons["session.stop"].isHittable)
+        captureLayout("\(name)-07-held-past-deadline", app.screenshot())
+        print("ROUTE_CHAIN \(name) held=\(refreshed.confirmedAt - turn.confirmedAt) confirmedPastDeadline=\(refreshed.startedAt - latestDeadline)")
         confirmStop()
         XCTAssertTrue(app.buttons["session.stop"].waitForNonExistence(timeout: 10))
     }
@@ -7837,5 +7946,138 @@ extension ElsepinFlowUITests {
         }
         XCTAssertLessThanOrEqual(text.frame.maxY, viewportFrame.maxY + 1, "The last line must scroll into view")
         XCTAssertGreaterThan(text.frame.maxY, viewportFrame.minY)
+    }
+}
+
+extension ElsepinFlowUITests {
+    func testPausedStopSkipsWaitOnlyAndArrivedDriveKeepsItsPlan() throws {
+        launch("route-paused-stop", narrow: false, cellular: false)
+        let stop = app.buttons["session.stop"]
+        func record(_ stage: String) { captureLayout("paused-stop-" + stage, app.screenshot()) }
+        func savedPlan() throws -> Data {
+            let trips = try routeLibrarySnapshot()
+            XCTAssertEqual(trips.count, 1)
+            XCTAssertEqual(trips.first?["speedMPH"] as? Double, 90)
+            let stops = try XCTUnwrap(trips.first?["stops"] as? [[String: Any]])
+            XCTAssertEqual(stops.first?["waitSeconds"] as? Double, 45)
+            return try JSONSerialization.data(withJSONObject: trips, options: [.sortedKeys])
+        }
+        let saved = try savedPlan()
+        openLibrary()
+        let trip = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Test straight drive")).firstMatch
+        XCTAssertTrue(trip.waitForExistence(timeout: 10))
+        trip.tap()
+        XCTAssertTrue(app.navigationBars["Plan a route"].waitForExistence(timeout: 10))
+        app.buttons["Show route"].tap()
+        let start = app.buttons["Start route"]
+        XCTAssertTrue(start.waitForExistence(timeout: 10))
+        record("01-preview")
+        start.tap()
+
+        let proceed = app.buttons["Continue now"]
+        XCTAssertTrue(proceed.waitForExistence(timeout: 12))
+        XCTAssertTrue(proceed.isHittable && proceed.isEnabled)
+        record("02-waiting")
+        waitForPlaybackAction("Pause").tap()
+        let resume = waitForPlaybackAction("Resume")
+        let skip = app.buttons["Skip wait"]
+        XCTAssertTrue(skip.waitForExistence(timeout: 5))
+        XCTAssertTrue(skip.isEnabled && skip.isHittable && stop.isHittable)
+        XCTAssertFalse(proceed.exists)
+        let paused = try readPlaybackTrace()
+        let museum = try XCTUnwrap(paused.last)
+        XCTAssertEqual(museum.latitude, 40.7705, accuracy: 0.000001)
+        XCTAssertEqual(museum.longitude, -73.981, accuracy: 0.000001)
+        record("03-paused")
+        skip.tap()
+        XCTAssertTrue(skip.waitForNonExistence(timeout: 5))
+        XCTAssertFalse(proceed.exists)
+        XCTAssertTrue(resume.isHittable && resume.isEnabled && stop.isHittable)
+        record("04-wait-skipped")
+
+        // Include a real held-location refresh at the default ten-second interval.
+        observePlayback(for: 11)
+        let held = try readPlaybackTrace(attachmentName: "paused-stop-held-confirmations")
+        XCTAssertGreaterThan(held.count, paused.count)
+        XCTAssertTrue(held.dropFirst(paused.count).allSatisfy { museum.distance(to: $0) < 0.01 })
+        XCTAssertTrue(resume.isHittable && resume.isEnabled)
+        let resumedAt = ProcessInfo.processInfo.systemUptime
+        resume.tap()
+        let arrived = app.staticTexts["Arrived"]
+        XCTAssertTrue(arrived.waitForExistence(timeout: 12))
+        XCTAssertTrue(stop.isHittable)
+        XCTAssertFalse(app.buttons["session.pause"].exists)
+        let completed = try readPlaybackTrace(attachmentName: "paused-stop-resumed-confirmations")
+        let departure = try XCTUnwrap(completed.dropFirst(paused.count).first { museum.distance(to: $0) > 0.01 })
+        XCTAssertGreaterThanOrEqual(departure.startedAt, resumedAt)
+        let destination = try XCTUnwrap(completed.last)
+        let heldThrough = ProcessInfo.processInfo.systemUptime + 11
+        XCTAssertEqual(destination.latitude, 40.7705, accuracy: 0.000001)
+        XCTAssertEqual(destination.longitude, -73.9802, accuracy: 0.000001)
+        let plan = try speedSnapshot()
+        XCTAssertNil(plan.manual)
+        XCTAssertEqual(plan.stops.first?.waitSeconds, 45)
+        record("05-arrived")
+
+        let slider = app.sliders["movement.speedSlider"]
+        let target = app.staticTexts["movement.targetSpeed"]
+        let sheet = app.navigationBars["Mode & speed"]
+        func openSpeed() {
+            app.buttons["route.actions"].tap()
+            let movement = app.buttons["Mode & speed"]
+            XCTAssertTrue(movement.waitForExistence(timeout: 5))
+            XCTAssertTrue(movement.isEnabled && movement.isHittable)
+            movement.tap()
+            XCTAssertTrue(slider.waitForExistence(timeout: 5))
+            XCTAssertTrue(slider.isEnabled && slider.isHittable)
+        }
+        func verifySpeed(_ text: String) {
+            XCTAssertEqual(routeControlReadback(timeout: 5, read: { target.label }, until: { $0 == text }), text)
+            XCTAssertEqual(slider.value as? String, text)
+        }
+        func closeSpeed() {
+            sheet.buttons["Done"].tap()
+            XCTAssertTrue(sheet.waitForNonExistence(timeout: 5))
+            XCTAssertTrue(arrived.exists && stop.isHittable)
+            XCTAssertFalse(app.buttons["session.pause"].exists)
+        }
+        openSpeed()
+        verifySpeed("90.0 mph")
+        record("06-held-drive")
+        let thumb = slider.coordinate(withNormalizedOffset: CGVector(dx: 0.94, dy: 0.5))
+        thumb.press(forDuration: 0.1, thenDragTo: slider.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.5)))
+        verifySpeed("1.0 mph")
+        record("07-manual")
+        closeSpeed()
+        var manual = plan
+        manual.manual = 1
+        manual.effectiveSpeeds = plan.legs.map { $0.mode == "drive" ? 1 : $0.speedMPH }
+        XCTAssertEqual(try speedSnapshot(), manual)
+        XCTAssertEqual(try savedPlan(), saved)
+
+        openSpeed()
+        verifySpeed("1.0 mph")
+        let restore = app.buttons["Restore leg speeds"]
+        XCTAssertTrue(restore.isEnabled && restore.isHittable)
+        record("08-reopened")
+        restore.tap()
+        verifySpeed("90.0 mph")
+        XCTAssertFalse(restore.exists)
+        record("09-restored")
+        closeSpeed()
+        XCTAssertEqual(try speedSnapshot(), plan)
+        XCTAssertEqual(try savedPlan(), saved)
+        // Require a real destination refresh even if the control checks finished quickly.
+        let remaining = heldThrough - ProcessInfo.processInfo.systemUptime
+        if remaining > 0 { observePlayback(for: remaining) }
+        let after = try readPlaybackTrace(attachmentName: "paused-stop-arrived-drive-confirmations")
+        XCTAssertGreaterThan(after.count, completed.count)
+        XCTAssertTrue(after.dropFirst(completed.count).allSatisfy { destination.distance(to: $0) < 0.01 })
+        XCTAssertTrue(arrived.exists && stop.isHittable)
+        record("10-still-arrived")
+        confirmStop()
+        XCTAssertTrue(stop.waitForNonExistence(timeout: 10))
+        XCTAssertFalse(arrived.exists)
+        record("11-stopped")
     }
 }

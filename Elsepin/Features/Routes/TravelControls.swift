@@ -199,12 +199,15 @@ struct MovementSpeedControl: View {
         // Compute scope when the original plan changes, never on each drag or
         // location update. Limit data can contain tens of thousands of zones.
         let plan = session.activeRoute
+        let driveTarget = mode == .drive && !session.joystickActive && plan != nil
+        let canEditSpeed = driveTarget ? session.canEditDriveSpeed : session.canEditRouteMovement
         let sections = session.routeSectionSettingsEnabled ? plan?.travelSections ?? [] : []
         let fallback = sections.isEmpty ? session.plannedSpeedMPH(for: .drive) : 0
         let scope = RestoreScope(route: plan?.id, profile: plan?.roadLimits?.id,
                                  sections: sections, fallback: fallback, drive: mode == .drive)
         TargetSpeedControl(mph: Binding(get: { session.speedMPH(for: mode) }, set: changeTarget), mode: mode,
                            title: speedTitle, inMovementSheet: true)
+            .disabled(driveTarget && !canEditSpeed)
             .tint(ElsepinTheme.accent)
             .task(id: scope) {
                 guard scope.drive, let plan, let profile = plan.roadLimits else {
@@ -232,7 +235,7 @@ struct MovementSpeedControl: View {
                     session.setManualDriveMPH(follow ? nil : session.speedMPH(for: .drive), routeID: routeID)
                 }), detail: driveSpeedDetail(at: trip.travelledMetres, manual: manual), minimumRowHeight: 48,
                 rowTitle: manual ? restoreTitle : "Follow mapped limits")
-                .disabled(!session.canEditRouteMovement || !session.routeActive)
+                .disabled(!canEditSpeed)
         }
         let canReset = preferences.speedUnit.formatted(mph: session.speedMPH(for: mode)) != usualSpeed
         if manual, let route = session.activeRoute, route.roadLimits?.zones.isEmpty != false {
@@ -245,7 +248,7 @@ struct MovementSpeedControl: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .disabled(!session.canEditRouteMovement || !session.routeActive)
+            .disabled(!canEditSpeed)
         }
         let needsStatus = !manual && mode == .drive && session.journey != nil && session.activeRoute?.roadLimits?.zones.isEmpty != false
         let showScope = session.routeSectionSettingsEnabled && session.journey != nil && !manual
@@ -275,7 +278,7 @@ struct MovementSpeedControl: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .disabled(!session.canEditRouteMovement)
+                    .disabled(!canEditSpeed)
                     .accessibilityLabel("Use usual speed")
                     .accessibilityValue(usualSpeed)
                     .accessibilityIdentifier("movement.resetSpeed")

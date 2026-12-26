@@ -1554,10 +1554,17 @@ final class SpoofSession: ObservableObject {
         return mode == .eBike ? EBikeSpeed.clamped(eBikeSpeedMPH) : mode.clampedSpeedMPH(modeSpeeds[mode.rawValue] ?? usualSpeedMPH(for: mode))
     }
 
+    // An arrived route still holds the destination. A later preview or a jump
+    // back onto the route uses this speed, without restarting playback here.
+    var canEditDriveSpeed: Bool {
+        guard canEditRouteMovement, isSpoofing, activeRoute != nil, travelMode == .drive,
+              let journey, !restoredRouteAwaitingConnection, journey.state != .interrupted,
+              (currentPlannedSection?.mode ?? travelMode) == .drive else { return false }
+        return routeActive || journey.state == .arrived
+    }
+
     func setManualDriveMPH(_ mph: Double?, routeID: UUID) {
-        guard routeActive, canEditRouteMovement, travelMode == .drive,
-              let route = activeRoute, route.id == routeID,
-              (currentPlannedSection?.mode ?? travelMode) == .drive,
+        guard canEditDriveSpeed, let route = activeRoute, route.id == routeID,
               mph?.isFinite != false else { return }
         let target = mph.map { TravelMode.drive.clampedSpeedMPH($0) }
         guard target != route.manualDriveMPH else { return }
