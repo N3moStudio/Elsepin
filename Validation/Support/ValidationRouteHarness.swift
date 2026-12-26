@@ -189,24 +189,24 @@ private final class ValidationRouteDriver: ObservableObject {
                                             longitude: (start.coordinate.longitude + end.coordinate.longitude) / 2)
         let points = [start.coordinate, middle, end.coordinate]
         let track = RouteTrack(points.map(RoutePoint.init))!
-        var result = PlannedRoute(name: end.name, origin: start, destination: end, coordinates: points,
-            track: track, source: .apple(mode.routeNetwork), distance: track.length, notices: [], appleTravelTime: nil,
-            instructions: [.init(id: 0, text: "Fixture turn", endDistance: track.length)], calculatedAt: Date())
-        result.storedMode = mode
-        result.stops = stops.enumerated().map { index, stop in
-            RouteStop(id: stop.id, name: stop.name, metres: result.track.length * Double(index + 1) / Double(stops.count + 1),
+        let routeStops = stops.enumerated().map { index, stop in
+            RouteStop(id: stop.id, name: stop.name, metres: track.length * Double(index + 1) / Double(stops.count + 1),
                       waitSeconds: stop.waitSeconds)
         }
         let ids = stops.map(\.id) + [RouteLegChoice.destinationID]
-        let boundaries = [0.0] + result.stops.map(\.metres) + [result.track.length]
-        result.travelSections = ids.enumerated().map { index, id in
+        let boundaries = [0.0] + routeStops.map(\.metres) + [track.length]
+        let sections = ids.enumerated().map { index, id in
             let choice = choices[id] ?? .init(mode: mode, speedMPH: speed)
             return RouteTravelSection(id: id, startMetres: boundaries[index], endMetres: boundaries[index + 1], mode: choice.mode, speedMPH: choice.speedMPH)
         }
-        result.pathSpans = result.travelSections.map {
+        let spans = sections.map {
             RoutePathSpan(startMetres: $0.startMetres, endMetres: $0.endMetres, source: .apple($0.mode.routeNetwork))
         }
-        return [result]
+        let source = RouteDirectionsPolicy.itinerarySource(spans.map(\.source))
+        return [PlannedRoute(name: end.name, origin: start, destination: end, coordinates: points,
+            track: track, source: source, distance: track.length, notices: [], appleTravelTime: nil,
+            instructions: [.init(id: 0, text: "Fixture turn", endDistance: track.length)], calculatedAt: Date(),
+            stops: routeStops, storedMode: mode, travelSections: sections, pathSpans: spans)]
     }
     let trip: SavedTrip
 
@@ -361,6 +361,7 @@ private final class ValidationRouteDriver: ObservableObject {
               "Saved leg did not request the chosen directions", failures: &failures)
         if let recalculated = planner.selectedRoute {
             let cafeID = stops[0].id
+            check(recalculated.source == .mixedModes, "A driving leg and walking legs need a mixed route summary", failures: &failures)
             check(recalculated.pathFamily(to: cafeID) == "Drive path"
                     && planner.pathAlternative?.actionTitle(for: cafeID) == "Restore previous Walk/Run path",
                   "Mixed itinerary labeled the leg by movement or route-wide source", failures: &failures)
@@ -643,7 +644,8 @@ struct ValidationRouteHarness: View {
                 guard !started else { return }; started = true
                 preferences.speedUnit = .mph
                 await driver.exercise(session: session)
-                let seed = ValidationFixture.scenario == "route-editing-mixed" ? driver.savedTripWithMixedFirstLeg() : driver.trip
+                var seed = ValidationFixture.scenario == "route-editing-mixed" ? driver.savedTripWithMixedFirstLeg() : driver.trip
+                if ProcessInfo.processInfo.arguments.contains("--starred-saved-route") { seed.favorite = true }
                 do { _ = try library.merge([seed]) }
                 catch { driver.report = "Could not seed disposable route: \(error)" }
                 lastID = driver.trip.id

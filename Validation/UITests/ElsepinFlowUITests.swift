@@ -132,9 +132,10 @@ final class ElsepinFlowUITests: XCTestCase {
                         guidedCapture: Bool = false, welcomePairing: Bool = false, retainedLibraryItem: Bool = false,
                         resetWelcomeInstallationLock: Bool = false, seedLegacyWelcomeLock: Bool = false, routeBrowserFixture: Bool = false,
                         simpleDrive: Bool = false, missingPairing: Bool = false, extendedUndo: Bool = false, pairingUIFixture: Bool = false,
-                        prepareHold: Bool = false) {
+                        prepareHold: Bool = false, starredSavedRoute: Bool = false) {
         app = XCUIApplication()
         app.launchArguments = ["--elsepin-ui-test"]
+        if starredSavedRoute { app.launchArguments.append("--starred-saved-route") }
         if pairingUIFixture { app.launchArguments.append("--pairing-ui-fixture") }
         if prepareHold { app.launchArguments.append("--prepare-held-session") }
         if extendedUndo { app.launchArguments += ["-locus.teleportUndoSeconds", "30"] }
@@ -360,10 +361,10 @@ final class ElsepinFlowUITests: XCTestCase {
     }
 
     private func launchRoutes(large: Bool = false, mixedLeg: Bool = false, roadLimits: Bool = false,
-                              savedPins: Bool = false) {
+                              savedPins: Bool = false, starredSavedRoute: Bool = false) {
         let scenario = mixedLeg ? "route-editing-mixed" : "route-editing"
         let fixture = roadLimits ? "route-editing-limits" : scenario
-        launch(savedPins ? "route-editing-saved-pins" : fixture, large: large, narrow: false)
+        launch(savedPins ? "route-editing-saved-pins" : fixture, large: large, narrow: false, starredSavedRoute: starredSavedRoute)
         let report = app.staticTexts["validation.routeRules"]
         let passed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == 'Passed'"), object: report)
         XCTAssertEqual(XCTWaiter.wait(for: [passed], timeout: 20), .completed, report.label)
@@ -1031,6 +1032,7 @@ final class ElsepinFlowUITests: XCTestCase {
         launchRoutes()
         let snapshotBefore = try savedSnapshot()
         let before = try XCTUnwrap(snapshotBefore["saved"] as? [String: Any])
+        XCTAssertNil(before["favorite"], "Start with a saved route that has never been starred")
         let requestsBefore = try XCTUnwrap(snapshotBefore["directionsRequests"] as? Int)
         app.buttons["Open saved route"].tap()
         routeControl(app.buttons["Movement to Test cafe"]).tap()
@@ -1053,6 +1055,7 @@ final class ElsepinFlowUITests: XCTestCase {
         XCTAssertEqual(snapshotAfter["directionsRequests"] as? Int, requestsBefore + 1)
         XCTAssertEqual(snapshotAfter["count"] as? Int, snapshotBefore["count"] as? Int)
         XCTAssertEqual(saved["id"] as? String, before["id"] as? String)
+        XCTAssertNil(saved["favorite"], "Save changes must leave the unstarred route's flag untouched")
         let sections = try XCTUnwrap(saved["travelSections"] as? [[String: Any]])
         XCTAssertEqual(sections.map { $0["mode"] as? String }, ["drive", "walk", "walk"])
         let originalStops = try XCTUnwrap(before["stops"] as? [[String: Any]])
@@ -1066,9 +1069,11 @@ final class ElsepinFlowUITests: XCTestCase {
     }
 
     func testReopenedLegKeepsRecalculatedPathAndSpeedWithoutRestoreToggle() throws {
-        launchRoutes()
+        launchRoutes(starredSavedRoute: true)
         let original = try savedSnapshot()
         let trip = try XCTUnwrap(original["saved"] as? [String: Any])
+        XCTAssertEqual(trip["favorite"] as? Bool, true, "Start with a starred route on disk")
+        let originalID = try XCTUnwrap(trip["id"] as? String)
         let points = try XCTUnwrap(trip["points"] as? NSArray)
         let requests = try XCTUnwrap(original["directionsRequests"] as? Int)
         app.buttons["Open saved route"].tap()
@@ -1127,12 +1132,14 @@ final class ElsepinFlowUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts[String(format: "%.1f mph", speed)].exists)
         app.buttons["Done"].tap()
         XCTAssertTrue(plannerBar.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["This path includes sections with different travel modes."].waitForExistence(timeout: 5))
         captureLayout("route-planner-after-leg-edit", app.screenshot())
         saveRouteChanges()
         closeRoute()
 
         let result = try savedSnapshot()
         let saved = try XCTUnwrap(result["saved"] as? [String: Any])
+        XCTAssertEqual(saved["id"] as? String, originalID)
         XCTAssertEqual(saved["favorite"] as? Bool, true)
         XCTAssertEqual(result["count"] as? Int, original["count"] as? Int)
         XCTAssertEqual(result["directionsRequests"] as? Int, requests + 1)
@@ -1155,6 +1162,7 @@ final class ElsepinFlowUITests: XCTestCase {
         routeControl(moveToCafe).tap()
         XCTAssertTrue(app.buttons["Drive"].isSelected)
         XCTAssertEqual(app.sliders["Drive speed in miles per hour"].value as? String, "23.0 mph")
+        captureLayout("route-mixed-leg-incoming-drive", app.screenshot())
         app.buttons["Done"].tap()
         saveRouteChanges()
         closeRoute()
@@ -1171,6 +1179,10 @@ final class ElsepinFlowUITests: XCTestCase {
         XCTAssertTrue(routeControl(app.buttons["Keep path"]).isSelected)
         app.buttons["New directions"].tap()
         app.buttons["Done"].tap()
+        XCTAssertTrue(app.navigationBars["Plan a route"].waitForExistence(timeout: 5))
+        let walking = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value BEGINSWITH %@", "Walk · "), object: moveToCafe)
+        XCTAssertEqual(XCTWaiter.wait(for: [walking], timeout: 8), .completed)
+        captureLayout("route-mixed-leg-after-walk-edit", app.screenshot())
         saveRouteChanges()
         closeRoute()
         XCTAssertEqual(try savedSnapshot()["directionsRequests"] as? Int, requestsBefore + 1)
