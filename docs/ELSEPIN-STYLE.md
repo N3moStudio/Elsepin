@@ -252,7 +252,7 @@ Start in mph, offer km/h. The quick minus and plus buttons change by one display
 - **After arrival → Next route.** Give None a visible selection control. Start next route offers Manually, On arrival and After a delay. Only After a delay shows a timer. Keep the default manual.
 - **Options.** The approved version is one indented list without subgroup headings. Keep the disclosure and expanded controls in one group with full-width separators. Order movement, path editing and file actions. Give Smooth route movement an independent info button with a single OK action. Smoothing affects braking and acceleration. Show Road speed limits under Add stop when any leg uses Drive movement. Keeping a Drive path with only E-bike movement does not enable speed maps. Indent the contents one step while extending each divider across the entire card. Move places on map edits the current plan. Start a new drawing with the pencil on the main map. Keep it out of an existing plan. Hide planning-only actions during a trip.
 - **Route map.** Center a pin on the tap and keep one floating Use this pin action. Dragging a place should track the finger and create one undo step. Leave the route unchanged when canceled.
-- **Search.** Keep Search area contextual to route searches or an active filter. It must not compete with normal idle search.
+- **Search.** Keep Search area contextual to route searches or an active filter. It must not compete with normal idle search. After a successful text search, show results without repeating the same search button. Tapping the field brings that action back. Keep it available after an error, for empty results and for broadening a suggestion.
 
 ### Moving, speed and road limits
 

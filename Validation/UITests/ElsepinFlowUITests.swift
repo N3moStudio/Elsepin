@@ -6783,9 +6783,17 @@ final class ElsepinFlowUITests: XCTestCase {
         XCTAssertTrue(field.waitForExistence(timeout: 10)); field.tap(); field.typeText("retry\n")
         XCTAssertTrue(app.staticTexts["You’re offline. Reconnect to search the map."].waitForExistence(timeout: 10))
         capture("09-search-failed")
-        app.buttons["Search for “retry”"].tap()
+        let submit = app.buttons["Search for “retry”"]
+        XCTAssertTrue(submit.isHittable)
+        submit.tap()
         XCTAssertTrue(app.staticTexts["Test cafe result for retry"].waitForExistence(timeout: 10))
+        XCTAssertTrue(submit.waitForNonExistence(timeout: 5))
         capture("10-search-retried")
+        field.tap()
+        XCTAssertTrue(submit.waitForExistence(timeout: 5))
+        XCTAssertTrue(submit.isEnabled)
+        XCTAssertTrue(app.staticTexts["Test cafe result for retry"].exists)
+        capture("11-search-refocused")
     }
 
     func testRepeatedPlaceSearchReusesProviderResponse() {

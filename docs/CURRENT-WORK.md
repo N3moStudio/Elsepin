@@ -2,11 +2,13 @@
 
 ## App review · 26 December 2026 UTC
 
-The [review branch](https://github.com/N3moStudio/Elsepin/tree/review/drive-traffic-and-route-ui) has changes beyond the privately delivered [build 149](https://github.com/N3moStudio/Elsepin/actions/runs/51912625871). Main and the public release remain on earlier builds. Check the [design decisions](ELSEPIN-STYLE.md), [record of changes](CHANGE-LEDGER.md) and [test results](../qa/NATIVE-RESULTS.md). Use iPhone 17 Pro Max at standard system text and preserve Ultra compact. Keep the map clear, controls reachable and setup interactive. The ten Welcome art candidates remain private and undecided.
+The [review branch](https://github.com/N3moStudio/Elsepin/tree/review/drive-traffic-and-route-ui) has changes beyond the privately delivered [build 150](https://github.com/N3moStudio/Elsepin/actions/runs/51921921289). Main and the public release remain on earlier builds. Check the [design decisions](ELSEPIN-STYLE.md), [record of changes](CHANGE-LEDGER.md) and [test results](../qa/NATIVE-RESULTS.md). Use iPhone 17 Pro Max at standard system text and preserve Ultra compact. Keep the map clear, controls reachable and setup interactive. The ten Welcome art candidates remain private and undecided.
 
 **149** changed widget configuration discovery, the arrival choice on a second route, nearby unstarred pins in Add stop, live driving targets in Route details, Settings search and permanent pin deletion copy. The packaging job passed 1,013 Swift tests. Device signing and on-phone tests are still required. The private Stop film is absent.
 
 **After 150** the connection checklist and external provider title follow the same conventions as adjacent rows. The pairing error names Manage pairing. Native comparison of Map and Settings is pending. Problem reports identify Elsepin and routes above eight stops no longer suggest an unavailable way to change the path. The review also covers saved route history, drawing points, editing pins, canceling recovery, named areas and excluding optional report notes.
+
+**Place search**. All 12 checks reached the expected result on iOS 27.2, with retries at startup and while reading the favorite button. Removed the redundant search action from successful text results. Check Retry and refocusing the field separately.
 
 **Pro Max speed**. Both restore actions, one-tap reset and fast drags passed on iOS 26.5. The revised wording distinguishes slider and +/− edits across driving legs from a reset of just this leg when following a plan. Expanded camera steering worked. The connection dropped before the minimized check and accessibility timed out on relaunch. The isolated recheck retains both steering checks.
 
@@ -18,7 +20,7 @@ The [review branch](https://github.com/N3moStudio/Elsepin/tree/review/drive-traf
 
 **Privacy recheck**. On iOS 26.2, Delete all saved pins showed Delete without a visible Cancel. The follow-up uses a two-action native alert in Privacy & history and Saved place recovery. Verify both buttons and the retained library. Add stop → Saved places passed on the Pro Max for unstarred pins, recalculation and cancel.
 
-**Build 150 in review** addresses the held Drive slider and distinguishes Skip wait from Resume. Settings changes are under simulator review. Record failures and retries individually. In particular, check Restore starting presets in light and dark, manual and delayed departures, saved-pin search, Privacy & history and the Home Screen widget. The iOS 27.2 Pro Max simulator verified both entry points to Pair on this iPhone after moving the action above Extensions & signing. A new pass covers the compact Add stop ahead form, duplicate stop titles, higher contrast on the moving map and explicit Recent speed wording. Older tests do not certify later edits.
+**Build 150** passed 1,013 Swift tests on macOS. The app, Share and widget extensions match build 150. The private IPA needs signing and omits the private Stop film. It addresses the held Drive slider and distinguishes Skip wait from Resume. Settings changes are under simulator review. Record failures and retries individually. In particular, check Restore starting presets in light and dark, manual and delayed departures, saved-pin search, Privacy & history and the Home Screen widget. The iOS 27.2 Pro Max simulator verified both entry points to Pair on this iPhone after moving the action above Extensions & signing. A new pass covers the compact Add stop ahead form, duplicate stop titles, higher contrast on the moving map and explicit Recent speed wording. Older tests do not certify later edits.
 
 ## Private test build 148 · 26 December 2026 UTC
 

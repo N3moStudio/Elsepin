@@ -49,6 +49,7 @@ struct RoutePlaceSearchSheet: View {
     @State private var switchToMapPin = false
     @State private var pendingDeviceOrigin: RoutePlace?
     @State private var searchResults: [PlaceSearchResult]?
+    @State private var resultsFromSuggestion = false
     @State private var searchArea: MKCoordinateRegion?
     @State private var showSearchArea = false
     #if ELSEPIN_UI_TESTING
@@ -184,9 +185,13 @@ struct RoutePlaceSearchSheet: View {
                         }
                     }
                     if let resultNote, searchResults?.isEmpty == false { Text(resultNote).elsepinSupportingText() }
-                    Button("Search for “\(query)”", action: searchAll)
-                        .elsepinRowAction()
-                        .disabled(isResolving || query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    // A finished text search already shows these matches. Refocusing
+                    // the field still allows resubmission without changing the text.
+                    if searchResults?.isEmpty != false || resultsFromSuggestion || searchFocused || error != nil {
+                        Button("Search for “\(query)”", action: searchAll)
+                            .elsepinRowAction()
+                            .disabled(isResolving || query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    }
                 }
                 if let error { Text(error).elsepinSupportingText() }
             }
@@ -664,7 +669,10 @@ struct RoutePlaceSearchSheet: View {
             return named
         }
         if suggestion, matches.count == 1, let result = matches.first { choose(result) }
-        else { searchResults = matches }
+        else {
+            resultsFromSuggestion = suggestion
+            searchResults = matches
+        }
     }
 }
 
