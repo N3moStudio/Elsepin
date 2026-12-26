@@ -4117,6 +4117,48 @@ final class ElsepinFlowUITests: XCTestCase {
         captureLayout("build-119-library-favorites", app.screenshot())
     }
 
+    func testRecentlyDeletedSelectAllCancelAndDeselectPreserveEveryItem() {
+        launch("home-native-library", narrow: false, guidedCapture: true, retainedLibraryItem: true)
+        openLibrary()
+        revealLayoutElement(app.buttons["library.recentlyDeleted"]).tap()
+        let select = app.buttons["recentlyDeleted.select"]
+        XCTAssertTrue(select.waitForExistence(timeout: 5))
+        select.tap()
+        let all = app.buttons["recentlyDeleted.selectAll"]
+        let delete = app.buttons["recentlyDeleted.deleteSelected"]
+        let restore = app.buttons["recentlyDeleted.restoreSelected"]
+        let names = ["Old pin", "Old route", "Old area"]
+        XCTAssertTrue(all.waitForExistence(timeout: 5))
+        XCTAssertEqual(all.label, "Select All")
+        XCTAssertTrue(restore.exists && delete.exists)
+        XCTAssertFalse(restore.isEnabled || delete.isEnabled)
+        all.tap()
+        XCTAssertTrue(app.staticTexts["3 selected"].waitForExistence(timeout: 5))
+        XCTAssertEqual(all.label, "Deselect All")
+        XCTAssertTrue(restore.isEnabled && restore.isHittable && delete.isEnabled && delete.isHittable)
+        XCTAssertGreaterThanOrEqual(delete.frame.height, 44)
+        XCTAssertFalse(restore.frame.intersects(delete.frame))
+        capture("all-library-items-selected")
+        delete.tap()
+        let alert = app.alerts.firstMatch
+        XCTAssertTrue(alert.waitForExistence(timeout: 5))
+        XCTAssertTrue(alert.buttons["Permanently delete"].isHittable)
+        capture("cancel-permanent-deletion")
+        alert.buttons["Cancel"].tap()
+        XCTAssertTrue(alert.waitForNonExistence(timeout: 5))
+        for name in names { XCTAssertTrue(app.buttons["recentlyDeleted.row." + name].isSelected) }
+        all.tap()
+        XCTAssertEqual(all.label, "Select All")
+        for name in names {
+            let item = app.buttons["recentlyDeleted.row." + name]
+            XCTAssertTrue(item.exists && !item.isSelected)
+        }
+        XCTAssertFalse(restore.isEnabled || delete.isEnabled)
+        capture("all-library-items-deselected")
+        select.tap()
+        XCTAssertTrue(all.waitForNonExistence(timeout: 5))
+    }
+
     func testRecentlyDeletedSelectionSpansLibraryCategories() {
         launch("home-native-library", narrow: false, guidedCapture: true, retainedLibraryItem: true)
         openLibrary()

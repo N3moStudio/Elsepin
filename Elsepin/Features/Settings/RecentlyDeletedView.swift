@@ -81,11 +81,12 @@ struct RecentlyDeletedView: View {
                 if selecting {
                     ToolbarItem(placement: .topBarLeading) {
                         let allSelected = selection.ids.count == orderedItems.count
-                        Button(allSelected ? "Deselect All" : "Select All") {
+                        Button(allSelected ? "Deselect" : "Select All") {
                             sweep = nil
                             if allSelected { selection.ids.removeAll() }
                             else { selection.selectAll(orderedItems, now: Date()) }
                         }
+                        .accessibilityLabel(allSelected ? "Deselect All" : "Select All")
                         .accessibilityIdentifier("recentlyDeleted.selectAll")
                     }
                 }
@@ -203,6 +204,7 @@ struct RecentlyDeletedView: View {
     private func deleteButton(action: @escaping () -> Void) -> some View {
         Button(role: .destructive, action: action) {
             Text("Delete permanently")
+                .foregroundStyle(ElsepinTheme.danger)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(minWidth: 44, minHeight: 44)
                 .multilineTextAlignment(.leading)
@@ -210,7 +212,6 @@ struct RecentlyDeletedView: View {
         }
         .font(.subheadline.weight(.semibold))
         .buttonStyle(.borderless)
-        .tint(ElsepinTheme.danger)
     }
 
     private func selectionRow(_ item: DeletedLibraryItem) -> some View {
