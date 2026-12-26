@@ -3391,6 +3391,72 @@ final class ElsepinFlowUITests: XCTestCase {
         XCTAssertTrue(goal.isSelected)
     }
 
+    func testWelcomePartialBackDragTracksBothPagesAndCancels() throws {
+        launch("first-launch", narrow: false, guidedCapture: true, resetWelcomeInstallationLock: true)
+        assertWelcomePage("intro")
+        app.buttons["welcome.begin"].tap()
+        assertWelcomePage("goal")
+        revealWelcomeElement(app.buttons["welcome.goal.testing"]).tap()
+        let next = app.buttons["welcome.continue"]
+        next.tap()
+        assertWelcomePage("priority")
+        let ease = revealWelcomeElement(app.buttons["welcome.priority.ease"])
+        ease.tap()
+        next.tap()
+        assertWelcomePage("map")
+        let advanced = revealWelcomeElement(app.buttons["welcome.map.advanced"])
+        advanced.tap()
+        XCTAssertTrue(advanced.isSelected)
+        let back = app.buttons["welcome.back"]
+        let backFrame = back.frame
+        let nextFrame = next.frame
+        let title = app.staticTexts["welcome.map.title"]
+        let origin = title.frame
+        let width = app.frame.width
+        captureLayout("welcome-back-before", app.screenshot())
+
+        func drag(_ fraction: CGFloat, expecting page: String) throws {
+            let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.006, dy: 0.48))
+            let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.006 + fraction, dy: 0.48))
+            start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.5)
+            assertWelcomePage(page)
+            // XCTest blocks through lift. Read the two page frames measured
+            // by SwiftUI during the hold, before any settling animation.
+            let evidence = try XCTUnwrap(back.value as? String)
+            let offsets = evidence.split(separator: "|").compactMap { Double($0) }
+            let outgoing = try XCTUnwrap(offsets.first)
+            let revealed = try XCTUnwrap(offsets.last)
+            XCTAssertEqual(offsets.count, 2)
+            XCTAssertEqual(outgoing, Double(width * fraction), accuracy: 16)
+            XCTAssertEqual(revealed, outgoing, accuracy: 2)
+            print("WELCOME_BACK drag=\(width * fraction) shifted=\(outgoing) revealed=\(revealed) page=\(page)")
+            XCTAssertEqual(back.frame, backFrame)
+            XCTAssertEqual(next.frame, nextFrame)
+        }
+
+        try drag(0.20, expecting: "map")
+        XCTAssertEqual(title.frame, origin)
+        XCTAssertTrue(advanced.isSelected && next.isEnabled)
+        captureLayout("welcome-back-cancelled", app.screenshot())
+        try drag(0.65, expecting: "priority")
+        XCTAssertTrue(ease.isSelected)
+        captureLayout("welcome-back-committed", app.screenshot())
+        next.tap()
+        assertWelcomePage("map")
+        XCTAssertTrue(advanced.isSelected)
+        XCTAssertEqual(title.frame, origin)
+        captureLayout("welcome-back-return", app.screenshot())
+        next.tap()
+        assertWelcomePage("comparison")
+        captureLayout("welcome-comparison-before-back", app.screenshot())
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.006, dy: 0.48))
+        let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.74, dy: 0.48))
+        start.press(forDuration: 0.05, thenDragTo: end)
+        assertWelcomePage("map")
+        XCTAssertTrue(advanced.isSelected)
+        captureLayout("welcome-comparison-returned-map", app.screenshot())
+    }
+
     func testFirstQuizAllowsMultipleSelectionsBeforeContinuing() {
         launch("first-launch", narrow: false, guidedCapture: true)
         let next = app.buttons["welcome.continue"]

@@ -180,7 +180,9 @@ struct FirstRunView: View {
 private struct WelcomeBackGesture: UIGestureRecognizerRepresentable {
     let rightToLeft: Bool
     let enabled: Bool
-    let back: () -> Void
+    let width: CGFloat
+    let track: (CGFloat) -> Void
+    let finish: (Bool) -> Void
 
     func makeUIGestureRecognizer(context: Context) -> UIScreenEdgePanGestureRecognizer {
         let gesture = UIScreenEdgePanGestureRecognizer()
@@ -190,17 +192,27 @@ private struct WelcomeBackGesture: UIGestureRecognizerRepresentable {
     }
 
     func updateUIGestureRecognizer(_ gesture: UIScreenEdgePanGestureRecognizer, context: Context) {
-        gesture.isEnabled = enabled
+        let edge: UIRectEdge = rightToLeft ? .right : .left
+        if gesture.edges != edge { gesture.edges = edge }
+        if gesture.isEnabled != enabled { gesture.isEnabled = enabled }
     }
 
     func handleUIGestureRecognizerAction(_ gesture: UIScreenEdgePanGestureRecognizer, context: Context) {
-        guard enabled, gesture.state == .ended else { return }
         let offset = gesture.translation(in: gesture.view)
         let direction: CGFloat = rightToLeft ? -1 : 1
         let distance = direction * offset.x
-        let speed = direction * gesture.velocity(in: gesture.view).x
-        guard distance > abs(offset.y), distance > 56 || (distance > 24 && speed > 500) else { return }
-        back()
+        switch gesture.state {
+        case .began, .changed:
+            guard enabled, width > 0 else { return }
+            // Use the current position, not the furthest point of the swipe.
+            track(min(width, max(0, distance)))
+        case .ended:
+            let speed = direction * gesture.velocity(in: gesture.view).x
+            let deliberate = distance >= width / 3 || (distance > 24 && speed > 500)
+            finish(enabled && width > 0 && distance > abs(offset.y) && speed > -100 && deliberate)
+        case .cancelled, .failed: finish(false)
+        default: break
+        }
     }
 }
 
@@ -208,7 +220,15 @@ private struct WelcomeQuizView: View {
     let onFinish: () -> Void
     @Environment(\.layoutDirection) private var layoutDirection
     @State private var slide = WelcomeSlide.intro
-    @State private var pushingQuestion = false
+    @State private var transitioning = false
+    @State private var pageWidth: CGFloat = 0
+    @State private var backDistance: CGFloat?
+    private var canAct: Bool { !transitioning && backDistance == nil }
+    private var previous: WelcomeSlide? { WelcomeSlide(rawValue: slide.rawValue - 1) }
+    #if ELSEPIN_UI_TESTING && targetEnvironment(simulator)
+    @State private var outgoingShift: CGFloat = 0
+    @State private var incomingReveal: CGFloat = 0
+    #endif
     @State private var mapChoice: MapViewMode?
     @State private var showingSafety = false
     @EnvironmentObject private var preferences: SessionPreferences
@@ -243,41 +263,74 @@ private struct WelcomeQuizView: View {
     }
 
     private var quiz: some View {
-        VStack(spacing: 0) {
-            if !isIntro { navigation }
-            GeometryReader { proxy in
-                if slide.isQuestion {
-                    // Keep all three pages in the same coordinate space. Only the
-                    // question moves, so Back and Continue stay under the thumb.
-                    ZStack {
-                        ForEach(WelcomeSlide.questions, id: \.self) { item in
-                            scrollPage(item, size: proxy.size)
-                                .offset(x: CGFloat(item.rawValue - slide.rawValue) * proxy.size.width)
-                                .accessibilityHidden(item != slide)
-                                .allowsHitTesting(item == slide)
-                        }
-                    }
-                    .clipped()
-                } else {
-                    scrollPage(slide, size: proxy.size)
-                }
+        let shift = reduceMotion ? 0 : backDistance ?? 0
+        let betweenQuestions = slide.isQuestion && previous?.isQuestion == true
+        return ZStack {
+            // Intro and comparison have different chrome. Move their complete
+            // surfaces, while the three questions share fixed navigation.
+            if !betweenQuestions, backDistance != nil, !reduceMotion, let previous {
+                surface(previous, questionShift: 0)
+                    .offset(x: shift - pageWidth)
+                    .accessibilityHidden(true)
+                    .allowsHitTesting(false)
             }
+            surface(slide, questionShift: betweenQuestions ? shift : 0)
+                .offset(x: betweenQuestions ? 0 : shift)
+                .allowsHitTesting(canAct)
         }
-        .safeAreaInset(edge: .bottom, spacing: 0) { footer }
-        .allowsHitTesting(!pushingQuestion)
+        .contentShape(Rectangle())
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
+            pageWidth = width
+            if !transitioning { backDistance = nil }
+        }
         .gesture(WelcomeBackGesture(rightToLeft: layoutDirection == .rightToLeft,
-                                    enabled: !isIntro && !pushingQuestion && legalDocument == nil,
-                                    back: back))
-        .background {
-            if isIntro { welcomeBackground }
-            else { canvas.ignoresSafeArea() }
+                                    enabled: !isIntro && !transitioning && legalDocument == nil && scenePhase == .active,
+                                    width: pageWidth, track: trackBack, finish: finishBack))
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active && !transitioning { backDistance = nil }
         }
-        .tint(accent)
-        .foregroundStyle(isIntro ? .white : ink)
         .preferredColorScheme(isIntro ? .dark : preferences.colorScheme)
         .sensoryFeedback(.selection, trigger: goals)
         .sensoryFeedback(.selection, trigger: priorities)
         .sheet(item: $legalDocument) { WelcomeLegalView(document: $0).preferredColorScheme(preferences.colorScheme) }
+    }
+
+    private func surface(_ current: WelcomeSlide, questionShift: CGFloat) -> some View {
+        VStack(spacing: 0) {
+            if current != .intro { navigation(current) }
+            GeometryReader { proxy in
+                if current.isQuestion {
+                    ZStack {
+                        ForEach(WelcomeSlide.questions, id: \.self) { item in
+                            scrollPage(item, size: proxy.size)
+                                #if ELSEPIN_UI_TESTING && targetEnvironment(simulator)
+                                .onGeometryChange(for: CGFloat.self) {
+                                    $0.frame(in: .named("welcome.questions")).minX
+                                } action: { x in
+                                    guard backDistance != nil, !transitioning, current == slide else { return }
+                                    if item == slide { outgoingShift = abs(x) }
+                                    if item == previous { incomingReveal = pageWidth - abs(x) }
+                                }
+                                #endif
+                                .offset(x: CGFloat(item.rawValue - current.rawValue) * proxy.size.width + questionShift)
+                                .accessibilityHidden(item != current)
+                                .allowsHitTesting(item == current)
+                        }
+                    }
+                    .coordinateSpace(name: "welcome.questions")
+                    .clipped()
+                } else {
+                    scrollPage(current, size: proxy.size)
+                }
+            }
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) { footer(current) }
+        .background {
+            if current == .intro { welcomeBackground }
+            else { canvas.ignoresSafeArea() }
+        }
+        .tint(accent)
+        .foregroundStyle(current == .intro ? .white : ink)
     }
 
     private func scrollPage(_ item: WelcomeSlide, size: CGSize) -> some View {
@@ -308,10 +361,10 @@ private struct WelcomeQuizView: View {
         .accessibilityHidden(true)
     }
 
-    private var navigation: some View {
+    private func navigation(_ current: WelcomeSlide) -> some View {
         ZStack {
-            if slide.isQuestion {
-                let number = slide.rawValue
+            if current.isQuestion {
+                let number = current.rawValue
                 HStack(spacing: 5) {
                     ForEach(1...3, id: \.self) { step in
                         Capsule()
@@ -323,7 +376,7 @@ private struct WelcomeQuizView: View {
                 .accessibilityLabel("Question \(number) of 3")
             }
             HStack {
-                if !isIntro {
+                if current != .intro {
                     Button(action: back) {
                         Image(systemName: "chevron.backward")
                             .font(.body.weight(.semibold))
@@ -333,6 +386,9 @@ private struct WelcomeQuizView: View {
                     .buttonStyle(ElsepinSettingsPressStyle())
                     .accessibilityLabel("Back")
                     .accessibilityIdentifier("welcome.back")
+                    #if ELSEPIN_UI_TESTING && targetEnvironment(simulator)
+                    .accessibilityValue(Text(verbatim: "\(outgoingShift)|\(incomingReveal)"))
+                    #endif
                 }
                 Spacer()
             }
@@ -431,7 +487,7 @@ private struct WelcomeQuizView: View {
 
     private func answer(_ title: String, symbol: String, selected: Bool,
                         id: String, select: @escaping () -> Void) -> some View {
-        Button(action: select) {
+        Button { if canAct { select() } } label: {
             HStack(spacing: 12) {
                 Image(systemName: symbol)
                     .font(.body.weight(.medium))
@@ -461,7 +517,7 @@ private struct WelcomeQuizView: View {
         let selected = mapChoice == mode
         let detail = mode == .simple ? "Search, drop pins, teleport and follow routes."
             : "Add route drawing, a joystick and custom map controls."
-        return Button { mapChoice = mode } label: {
+        return Button { if canAct { mapChoice = mode } } label: {
             HStack(spacing: 12) {
                 WelcomeMapPreview(mode: mode)
                     .frame(width: 78, height: 104)
@@ -492,30 +548,30 @@ private struct WelcomeQuizView: View {
         .accessibilityIdentifier("welcome.map." + mode.rawValue)
     }
 
-    private var footer: some View {
+    private func footer(_ current: WelcomeSlide) -> some View {
         VStack(spacing: 4) {
-            primaryAction
-                .disabled((slide == .goal && goals.isEmpty) || (slide == .priority && priorities.isEmpty)
-                          || (slide == .map && mapChoice == nil))
-                .accessibilityIdentifier(actionID)
-            if isIntro { legalLinks }
+            primaryAction(current)
+                .disabled((current == .goal && goals.isEmpty) || (current == .priority && priorities.isEmpty)
+                          || (current == .map && mapChoice == nil))
+                .accessibilityIdentifier(actionID(current))
+            if current == .intro { legalLinks }
         }
         .padding(.horizontal, 24)
         .padding(.top, 10)
-        .padding(.bottom, isIntro ? 1 : 10)
+        .padding(.bottom, current == .intro ? 1 : 10)
         .frame(maxWidth: 560).frame(maxWidth: .infinity)
-        .background { if !isIntro { canvas } }
+        .background { if current != .intro { canvas } }
     }
 
-    @ViewBuilder private var primaryAction: some View {
+    @ViewBuilder private func primaryAction(_ current: WelcomeSlide) -> some View {
         let button = Button(action: advance) {
             Text("Continue").font(.headline)
                 .padding(.vertical, 12)
                 .frame(maxWidth: .infinity, minHeight: 54)
                 .contentShape(Capsule())
-                .background { if isIntro { Capsule().fill(.white) } }
+                .background { if current == .intro { Capsule().fill(.white) } }
         }
-        if isIntro {
+        if current == .intro {
             button.buttonStyle(ElsepinSettingsPressStyle())
                 .foregroundStyle(Color(red: 0.09, green: 0.10, blue: 0.14))
         } else {
@@ -537,7 +593,7 @@ private struct WelcomeQuizView: View {
     }
 
     private func legalLink(_ document: WelcomeLegalDocument) -> some View {
-        Button { legalDocument = document } label: {
+        Button { if canAct { legalDocument = document } } label: {
             Text(document.title)
                 .font(.footnote.weight(.medium))
                 .multilineTextAlignment(.center)
@@ -549,8 +605,8 @@ private struct WelcomeQuizView: View {
         .accessibilityIdentifier("welcome." + document.rawValue)
     }
 
-    private var actionID: String {
-        switch slide {
+    private func actionID(_ current: WelcomeSlide) -> String {
+        switch current {
         case .intro: "welcome.begin"
         case .goal, .priority, .map: "welcome.continue"
         case .comparison: "welcome.open"
@@ -558,7 +614,7 @@ private struct WelcomeQuizView: View {
     }
 
     private func advance() {
-        guard !pushingQuestion else { return }
+        guard canAct else { return }
         switch slide {
         case .intro: go(to: .goal)
         case .goal:
@@ -573,29 +629,53 @@ private struct WelcomeQuizView: View {
     }
 
     private func back() {
-        guard !pushingQuestion else { return }
-        switch slide {
-        case .intro: break
-        case .goal: go(to: .intro)
-        case .priority: go(to: .goal)
-        case .map: go(to: .priority)
-        case .comparison: go(to: .map)
+        guard canAct, let previous else { return }
+        go(to: previous)
+    }
+
+    private func trackBack(_ distance: CGFloat) {
+        guard !transitioning, previous != nil, scenePhase == .active else { return }
+        #if ELSEPIN_UI_TESTING && targetEnvironment(simulator)
+        if backDistance == nil { outgoingShift = 0; incomingReveal = 0 }
+        #endif
+        backDistance = distance
+    }
+
+    private func finishBack(_ commit: Bool) {
+        guard !transitioning, let distance = backDistance, let previous else { return }
+        let destination = commit ? previous : slide
+        let target = commit ? pageWidth : 0
+        let remaining = abs(target - distance) / max(1, pageWidth)
+        transitioning = true
+        if commit { titleFocus = nil }
+        withAnimation(motion(to: previous, fraction: remaining), completionCriteria: .removed) {
+            backDistance = target
+        } completion: {
+            // Both pages have already reached their final positions. Swap the
+            // logical page and clear the offset in the same unanimated update.
+            backDistance = nil
+            slide = destination
+            transitioning = false
+            if commit { titleFocus = destination }
         }
+    }
+
+    private func motion(to destination: WelcomeSlide, fraction: CGFloat = 1) -> Animation? {
+        guard !reduceMotion, fraction > 0 else { return nil }
+        if slide.isQuestion && destination.isQuestion {
+            return .timingCurve(1.0 / 3, 0, 2.0 / 3, 1, duration: 0.34 * Double(fraction))
+        }
+        return .easeOut(duration: 0.18 * Double(fraction))
     }
 
     private func go(to destination: WelcomeSlide) {
         titleFocus = nil
-        let push = slide.isQuestion && destination.isQuestion && !reduceMotion
-        // Symmetric easing matches the page-push preview in both directions.
-        let motion: Animation = push
-            ? .timingCurve(1.0 / 3, 0, 2.0 / 3, 1, duration: 0.34)
-            : .easeOut(duration: 0.18)
-        pushingQuestion = push
-        withAnimation(reduceMotion ? nil : motion, completionCriteria: .removed) {
+        transitioning = true
+        withAnimation(motion(to: destination), completionCriteria: .removed) {
             slide = destination
         } completion: {
             guard slide == destination else { return }
-            pushingQuestion = false
+            transitioning = false
             if destination == .comparison {
                 UIAccessibility.post(notification: .screenChanged, argument: nil)
             } else {
