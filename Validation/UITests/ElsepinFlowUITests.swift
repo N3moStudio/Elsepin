@@ -2676,17 +2676,22 @@ final class ElsepinFlowUITests: XCTestCase {
         verifyRegistration("Add")
         capture("home-widget-08-registered")
         if custom {
-            // Check Add independently of Edit. After choosing a preset, read
-            // the persisted configurations from a fresh host, without reseeding.
-            app.terminate()
+            // Return to Home normally. Killing the host here can invalidate the
+            // widget's remote accessibility tree while SpringBoard is editing.
+            XCUIDevice.shared.press(.home)
+            XCTAssertTrue(spring.wait(for: .runningForeground, timeout: 8))
             XCTAssertTrue(widget.waitForExistence(timeout: 8) && widget.isHittable)
             XCTAssertEqual(widgets.count, homeCount + 1)
             widget.press(forDuration: 1.0)
-            let editWidget = control("Edit Widget")
+            let editWidget = spring.buttons["Edit Widget"].firstMatch
             _ = editWidget.waitForExistence(timeout: 6)
             snapshot("my-system-02-menu")
             guard editWidget.exists && editWidget.isHittable else { return XCTFail("No Edit Widget action") }
             editWidget.tap()
+            guard editWidget.waitForNonExistence(timeout: 8) else {
+                snapshot("my-system-edit-menu-still-open")
+                return XCTFail("Edit Widget did not dismiss the Home Screen menu")
+            }
             // SpringBoard exposes the label as inert text and the value as a separate button.
             let field = spring.buttons["Choose"].firstMatch
             _ = field.waitForExistence(timeout: 8)
@@ -2708,6 +2713,8 @@ final class ElsepinFlowUITests: XCTestCase {
             snapshot("my-system-06-configured")
             XCTAssertTrue(cedar.exists, "Home Screen has not loaded the selected layout")
             XCTAssertEqual(widgets.count, homeCount + 1)
+            // Verify the persisted selection from a fresh host without reseeding.
+            app.terminate()
             app.launch()
             verifyRegistration("Weekend")
             capture("my-system-07-registered")
