@@ -1,6 +1,6 @@
 # Elsepin · Design and decisions
 
-**N3mo Studio · 26 December 2026 · iPhone review 2.7.9 (152)**
+**N3mo Studio · 26 December 2026 · iPhone review 2.7.9 (152) and follow-up**
 
 > Start here in a new chat. Preserve Elsepin’s existing SwiftUI components, native type and compact spacing. Make the next useful action obvious. Carry out the current request only. Keep suggestions marked Held separate from requested work.
 
@@ -162,7 +162,7 @@ Keep the actual wrapper’s accessibility identifiers, activity state, guides an
 - **Stop film.** The review branch requests playback audio just for the film, including when the silent switch is on. Check the actual sound and audio recovery on a phone.
 
 - **Welcome → questions.** Keep page push B. For taps, keep the 0.34 s question transition and the shorter 0.18 s transitions elsewhere. For an edge drag, reveal the previous page as the finger moves. Sliding back toward the edge reduces the reveal. On release, complete a deliberate swipe or settle back from the release position. Cancellation and Back preserve all answers. Keep the navigation and footer steady between questions. Only the current page accepts input and VoiceOver focus. Reduce Motion skips the animation.
-- **Built.** The quick tour counts nine screens across six topics. Search, place and travel use one each. Appearance, Connection and Session safety each have a find and a detail screen. Keep Skip tour, real destinations and correct numbering. A reordered Settings screen must update tour anchors.
+- **Built.** The quick tour counts nine screens across six topics. Search, place and travel use one each. Appearance, Connection and Session safety each have a find and a detail screen. Keep Skip tour, real destinations and correct numbering. Bookmark opens the editor and Save confirms. Explain Last location update in the context of a running session. Keep Next inside the card during transitions. A reordered Settings screen must update tour anchors.
 - **Copy.** Start with the outcome or immediate action. Prefer “Choose a start”, “Retry directions”, “Turn off traffic” and “Retry clear”. Show the consequence where the user decides. Long diagnostic explanations belong in Connection Doctor. Show specific uncertainty and one useful action. Keep a real safety warning even when shortening it.
 - **Loading.** Show progress while work is active. Preserve existing content across a Control Center interruption. Avoid decorative loops, arbitrary delays, blank gray placeholders and a second modal just to change speed. Preserve existing progress exceptions in `docs/NATIVE-PROGRESS.md`.
 

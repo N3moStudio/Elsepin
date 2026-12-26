@@ -70,7 +70,7 @@ struct SpotlightCard: View {
             Text(message).font(.subheadline).fixedSize(horizontal: false, vertical: true)
             Button(action: advance) {
                 Text(actionTitle).frame(maxWidth: .infinity, minHeight: 44)
-            }.buttonStyle(ElsepinActionStyle(compact: true))
+            }.buttonStyle(ElsepinActionStyle(immediatePress: true, compact: true))
                 .accessibilityIdentifier("tour.next")
                 .padding(.top, 7)
         }
@@ -141,10 +141,10 @@ struct MapSpotlight: View {
                 : "Search for an address or tap the map to drop a pin. This tour won’t change your location."
         case .place:
             heading = "Choose how to get there"
-            message = "Route here previews a trip. Teleport here moves you immediately. Bookmark saves the pin. The example below won’t move you."
+            message = "Route here shows a preview. Teleport here moves you right away. Tap the bookmark, then Save to keep a pin. This example won’t move you."
         default:
             heading = "Follow your route"
-            message = "The green check at the top means your iPhone accepted the latest update. Tap the turn for directions. Use ••• at the bottom for speed and route options."
+            message = "The green check means your iPhone accepted the location. During a trip, tap the turn for directions or ••• for speed and route options."
         }
         return SpotlightCard(step: step, title: heading, message: message,
                              actionTitle: step == .travel ? "Open Settings" : "Next",
@@ -236,7 +236,7 @@ struct SettingsSpotlight: View {
     private var heading: String {
         switch step {
         case .appearance: "Switch views anytime"
-        case .connection: "Read the last update"
+        case .connection: "Check your connection"
         default: "Set your limits"
         }
     }
@@ -248,7 +248,7 @@ struct SettingsSpotlight: View {
             if !pairing.hasPairingFile && !session.hasSession {
                 return "Pair your iPhone here when you’re ready. During a session, Last location update shows when iOS last responded."
             }
-            return "Last location update shows when iOS last responded. A saved pairing alone doesn’t mean your location is updating."
+            return "During a session, Last location update shows when iOS last responded. A saved pairing alone doesn’t mean your location is updating."
         default: return "Auto-stop starts off. Check-ins remind you to stop or keep going. If a clear isn’t confirmed, reopen Elsepin and tap Retry clear."
         }
     }

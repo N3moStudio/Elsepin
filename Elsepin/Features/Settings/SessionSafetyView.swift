@@ -201,7 +201,7 @@ private struct SessionSafetySheet: View {
             .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
                 Text(title).font(.headline).accessibilityIdentifier(id)
-                detail().font(.subheadline).foregroundStyle(.secondary)
+                detail().elsepinSupportingText()
             }
             .fixedSize(horizontal: false, vertical: true)
         }

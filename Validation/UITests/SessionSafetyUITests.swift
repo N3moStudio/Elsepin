@@ -96,6 +96,9 @@ final class SessionSafetyUITests: XCTestCase {
             }
             capture(prefix + "0\(i)-b-step")
             ready(next)
+            XCTAssertGreaterThan(next.frame.minY, step.frame.maxY)
+            XCTAssertTrue(app.frame.contains(next.frame))
+            if i == 5 { XCTAssertEqual(step.label, "Check your connection") }
             next.tap()
         }
         XCTAssertTrue(next.waitForNonExistence(timeout: 6))
@@ -306,9 +309,15 @@ final class SessionSafetyUITests: XCTestCase {
         let mapRetry = app.buttons["map.retryClear"]
         XCTAssertTrue(pending.waitForNonExistence(timeout: 5))
         XCTAssertTrue(mapPending.waitForExistence(timeout: 5))
+        // Capture while the retry is pending. The adapter can finish while
+        // XCTest takes further snapshots of the map controls.
+        let pendingShot = XCTAttachment(screenshot: app.screenshot())
+        pendingShot.name = "T13-pending-after-hide"
+        pendingShot.lifetime = .keepAlways
+        add(pendingShot)
+        XCTAssertTrue(mapPending.exists)
         XCTAssertFalse(mapRetry.exists || app.buttons["session.stop"].exists)
         ready(app.buttons["map.clearDetails"])
-        capture("T13-pending-after-hide")
 
         ready(mapRetry, timeout: 15)
         XCTAssertTrue(mapRetry.isEnabled)

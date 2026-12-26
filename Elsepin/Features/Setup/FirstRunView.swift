@@ -972,7 +972,7 @@ struct SafetyNoticeView: View {
                     .accessibilityIdentifier("safety.title")
                     .accessibilityFocused($titleFocus)
                 Text("Other apps may show your simulated location. Elsepin can’t verify which location 911 would receive.")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(ElsepinPalette.color(.muted, style: style))
                 VStack(alignment: .leading, spacing: 10) {
                     Label("In an emergency", systemImage: "staroflife.fill")
                         .font(.headline)
@@ -985,7 +985,7 @@ struct SafetyNoticeView: View {
                 .background(surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
                 .accessibilityIdentifier("safety.emergency")
                 Text("Use Elsepin at your own risk. We can’t guarantee your safety or the accuracy of emergency location data.")
-                    .font(.footnote).foregroundStyle(.secondary)
+                    .font(.footnote).foregroundStyle(ElsepinPalette.color(.muted, style: style))
                 if onAccept == nil { termsButton }
             }
             .padding(.horizontal, 24)
