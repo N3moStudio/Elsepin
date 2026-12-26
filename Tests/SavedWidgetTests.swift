@@ -7,6 +7,39 @@ final class SavedWidgetTests: XCTestCase {
         .init(id: UUID(), title: "\(route ? "Route" : "Pin") \(i)", kind: route ? "trip" : "place")
     }
 
+    func testConfiguredLayoutUsesItsUUIDAcrossPublicationAndRenaming() throws {
+        let items = [fixture(1), fixture(2, route: true)]
+        var first = SavedWidget(name: "Weekday")
+        first.append(items[0])
+        var selected = SavedWidget(name: "Weekend")
+        selected.id = try XCTUnwrap(UUID(uuidString: "ABCDEF01-2345-6789-ABCD-EF0123456789"))
+        selected.append(items[1])
+        let library = WidgetLibrary(items: items, presets: [first, selected])
+        let data = try JSONEncoder().encode(library)
+        var snapshot = try JSONDecoder().decode(WidgetLibrary.self, from: data)
+        XCTAssertTrue(snapshot.valid)
+        let id = selected.id.uuidString
+        XCTAssertEqual(snapshot.savedWidget(id: id), selected)
+        XCTAssertEqual(snapshot.savedWidget(id: id.lowercased()), selected)
+        selected.name = "Renamed"
+        snapshot.presets = [selected, first]
+        XCTAssertEqual(snapshot.savedWidget(id: id), selected)
+        XCTAssertEqual(snapshot.savedWidget(id: id)?.slots(in: snapshot), [items[1]])
+    }
+
+    func testUnconfiguredMalformedAndDeletedLayoutIDsDoNotSelectAnotherWidget() {
+        let item = fixture(1)
+        var replacement = SavedWidget(name: "Weekend")
+        replacement.append(item)
+        let original = SavedWidget(name: "Weekend")
+        let library = WidgetLibrary(items: [item], presets: [replacement])
+        XCTAssertNil(library.savedWidget(id: nil))
+        XCTAssertNil(library.savedWidget(id: ""))
+        XCTAssertNil(library.savedWidget(id: "Weekend"))
+        XCTAssertNil(library.savedWidget(id: original.id.uuidString))
+        XCTAssertNil(library.savedWidget(id: "place:" + replacement.id.uuidString))
+    }
+
     func testEveryKindOrderLayoutPositionAndDestination() throws {
         var combinations = 0, arrangements = 0, moves = 0
         for count in 1...4 {

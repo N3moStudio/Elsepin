@@ -2,49 +2,24 @@ import SwiftUI
 import WidgetKit
 import AppIntents
 
-struct SavedWidgetEntity: AppEntity {
-    static let typeDisplayRepresentation: TypeDisplayRepresentation = "My widget"
-    static let defaultQuery = SavedWidgetQuery()
-    let id: String
-    let name: String
-    var displayRepresentation: DisplayRepresentation { DisplayRepresentation(title: "\(name)") }
-}
-
-struct SavedWidgetQuery: EntityStringQuery {
-    func entities(for identifiers: [String]) async throws -> [SavedWidgetEntity] {
-        let values = WidgetLibrary.read()?.presets ?? []
-        return identifiers.compactMap { id in
-            guard UUID(uuidString: id) != nil else { return nil }
-            let widget = values.first { $0.id.uuidString == id }
-            return SavedWidgetEntity(id: id, name: widget?.name ?? "Widget unavailable")
-        }
-    }
-
-    func suggestedEntities() async throws -> [SavedWidgetEntity] {
-        (WidgetLibrary.read()?.presets ?? []).map { SavedWidgetEntity(id: $0.id.uuidString, name: $0.name) }
-    }
-
-    func entities(matching string: String) async throws -> [SavedWidgetEntity] {
-        try await suggestedEntities().filter { $0.name.localizedCaseInsensitiveContains(string) }
-    }
-}
-
-struct SavedWidgetConfiguration: WidgetConfigurationIntent {
-    static var title: LocalizedStringResource = "My widget"
-    static var description = IntentDescription("Choose a layout you saved in Elsepin.")
-    @Parameter(title: "Saved widget") var preset: SavedWidgetEntity?
-}
-
 private struct SavedWidgetEntry: TimelineEntry {
     let date = Date()
     let library: WidgetLibrary?
     let widget: SavedWidget?
+    #if targetEnvironment(simulator)
+    var hasSelection = false
+    #endif
     let style = ElsepinWidgetAppearance.read().style
 
     static func current(_ configuration: SavedWidgetConfiguration) -> Self {
         let library = WidgetLibrary.read()
-        let preset = library?.presets?.first { $0.id.uuidString == configuration.preset?.id }
-        return Self(library: library, widget: preset)
+        let id = configuration.preset?.id
+        let widget = library?.savedWidget(id: id)
+        #if targetEnvironment(simulator)
+        return Self(library: library, widget: widget, hasSelection: id != nil)
+        #else
+        return Self(library: library, widget: widget)
+        #endif
     }
 
     static var sample: Self {
@@ -89,6 +64,11 @@ private struct SavedWidgetEntryView: View {
                             entry.library?.presets?.isEmpty != false ? "Create a widget in Elsepin settings." :
                             "Hold this widget and choose Edit Widget to select a saved layout.")
                         .font(.subheadline)
+                        #if targetEnvironment(simulator)
+                        // Distinguish a missing intent from a stale selection in
+                        // system accessibility captures without exporting its ID.
+                        .accessibilityIdentifier(entry.hasSelection ? "widget.preset.unresolved" : "widget.preset.unselected")
+                        #endif
                 }.foregroundStyle(colors.color(colors.text))
             }
         }.containerBackground(for: .widget) {

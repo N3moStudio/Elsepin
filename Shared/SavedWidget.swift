@@ -1,4 +1,8 @@
 import Foundation
+#if os(iOS)
+import AppIntents
+import WidgetKit
+#endif
 
 /// Positions have a stable reading order. Changing the layout never changes the
 /// destination order. The editor and the extension use exactly the same frames.
@@ -173,3 +177,50 @@ enum SavedWidgetStore {
         try prepareSave(widgets, to: defaults)()
     }
 }
+
+extension WidgetLibrary {
+    /// Widget selections refer to a particular saved layout. Match UUIDs by
+    /// value and never substitute another layout, even one with the same name.
+    func savedWidget(id: String?) -> SavedWidget? {
+        guard let id, let uuid = UUID(uuidString: id) else { return nil }
+        return presets?.first { $0.id == uuid }
+    }
+}
+
+#if os(iOS)
+// WidgetCenter decodes configuration intents in the containing app as well
+// as the extension. Both targets need the same intent, parameter and query.
+// Read only the published app-group snapshot, never the host's private store.
+struct SavedWidgetEntity: AppEntity {
+    static let typeDisplayRepresentation: TypeDisplayRepresentation = "My widget"
+    static let defaultQuery = SavedWidgetQuery()
+    let id: String
+    let name: String
+    var displayRepresentation: DisplayRepresentation { DisplayRepresentation(title: "\(name)") }
+}
+
+struct SavedWidgetQuery: EntityStringQuery {
+    func entities(for identifiers: [String]) async throws -> [SavedWidgetEntity] {
+        let library = WidgetLibrary.read()
+        return identifiers.compactMap { id in
+            guard UUID(uuidString: id) != nil else { return nil }
+            let widget = library?.savedWidget(id: id)
+            return SavedWidgetEntity(id: id, name: widget?.name ?? "Widget unavailable")
+        }
+    }
+
+    func suggestedEntities() async throws -> [SavedWidgetEntity] {
+        (WidgetLibrary.read()?.presets ?? []).map { SavedWidgetEntity(id: $0.id.uuidString, name: $0.name) }
+    }
+
+    func entities(matching string: String) async throws -> [SavedWidgetEntity] {
+        try await suggestedEntities().filter { $0.name.localizedCaseInsensitiveContains(string) }
+    }
+}
+
+struct SavedWidgetConfiguration: WidgetConfigurationIntent {
+    static var title: LocalizedStringResource = "My widget"
+    static var description = IntentDescription("Choose a layout you saved in Elsepin.")
+    @Parameter(title: "Saved widget") var preset: SavedWidgetEntity?
+}
+#endif
