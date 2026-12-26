@@ -1,8 +1,12 @@
 # Current work
 
+## Build 149 · app-wide review in progress
+
+The latest delivered package at the start of this review was 148. Check the [design decisions](ELSEPIN-STYLE.md) for iPhone 17 Pro Max. Review the full app at standard system text. Track actual native results and missing evidence separately. The review branch changes how the host reads widget configurations, keeps second-route arrival choices, includes unstarred pins in Add stop and clarifies driving speeds, Settings search and permanent deletion. These changes await native verification. The ten Welcome art candidates remain private and undecided.
+
 ## Build 148 · interaction review
 
-The owner requested interactive onboarding Back, smaller **Mode & speed** sheets and one driving target until the plan is restored. Explicit speed edits during a drive now override the driving legs. Restore returns to the original plan. **Use usual speed** remains separate. The new artwork is under review. Native results are pending.
+The owner requested interactive onboarding Back, smaller **Mode & speed** sheets and one driving target until the plan is restored. Explicit speed edits during a drive now override the driving legs. Restore returns to the original plan. **Use usual speed** remains separate. The new artwork is under review. Three Drive checks, reset, fast slider sweeps and joystick follow all passed first try. The separate onboarding check is pending.
 
 ## Private test build 147 · 26 December 2026 UTC
 
