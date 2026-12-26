@@ -249,3 +249,133 @@ final class SettingsSearchUITests: XCTestCase {
         add(shot)
     }
 }
+
+extension SettingsSearchUITests {
+    func testTimelineMarksOnlyWhileRecordingAndKeepsNoteAfterRelaunch() throws {
+        continueAfterFailure = false
+        defer { app.terminate() }
+        launchHistoryFixture()
+
+        let settings = app.navigationBars["Settings"]
+        let diagnostics = app.navigationBars["Diagnostics"]
+        let timeline = app.navigationBars["Session timeline"]
+        let sheet = app.navigationBars["Mark this moment"]
+        let mark = app.buttons["Mark this moment"]
+        let off = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Recording is off.")).firstMatch
+        let note = "Simulator moment " + String(UUID().uuidString.prefix(8))
+        let entry = app.cells.containing(.staticText, identifier: note)
+
+        func openDiagnostics() {
+            tap(app.tabBars.buttons["Settings"])
+            XCTAssertTrue(settings.waitForExistence(timeout: 5))
+            let link = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Diagnostics")).firstMatch
+            reveal(link)
+            link.tap()
+            XCTAssertTrue(diagnostics.waitForExistence(timeout: 5))
+        }
+
+        func recordingSwitch() -> XCUIElement {
+            let row = app.switches["Record developer log"].firstMatch
+            XCTAssertTrue(row.waitForExistence(timeout: 5))
+            let thumb = row.descendants(matching: .switch).firstMatch
+            return thumb.exists ? thumb : row
+        }
+
+        func setRecording(_ value: String) {
+            let control = recordingSwitch()
+            ready(control)
+            if control.value as? String != value {
+                let x: CGFloat = control.frame.width > 100 ? 0.9 : 0.5
+                control.coordinate(withNormalizedOffset: CGVector(dx: x, dy: 0.5)).tap()
+            }
+            let updated = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", value), object: control)
+            XCTAssertEqual(XCTWaiter.wait(for: [updated], timeout: 5), .completed)
+        }
+
+        func openTimeline() {
+            let link = app.buttons["Session timeline"]
+            if !link.exists { tap(app.buttons["Log tools"]) }
+            tap(link)
+            XCTAssertTrue(timeline.waitForExistence(timeout: 5))
+            ready(mark)
+            XCTAssertFalse(app.buttons["Something went wrong"].exists)
+        }
+
+        func backToDiagnostics() {
+            tap(timeline.buttons.firstMatch)
+            XCTAssertTrue(diagnostics.waitForExistence(timeout: 5))
+            XCTAssertTrue(timeline.waitForNonExistence(timeout: 5))
+            ready(recordingSwitch())
+        }
+
+        func checkMarker() {
+            // The active timeline refreshes every five seconds. Do not pull to
+            // refresh or reopen it to make a newly saved note appear.
+            XCTAssertTrue(entry.firstMatch.waitForExistence(timeout: 12))
+            XCTAssertEqual(entry.count, 1)
+            let row = entry.firstMatch
+            XCTAssertTrue(row.staticTexts["Moment you marked"].exists)
+            XCTAssertFalse(row.staticTexts["Something went wrong"].exists)
+            XCTAssertTrue(row.buttons["Export around this moment"].exists)
+        }
+
+        openDiagnostics()
+        let original = try XCTUnwrap(recordingSwitch().value as? String)
+        XCTAssertTrue(["0", "1"].contains(original))
+        setRecording("0")
+        capture("timeline-01-recording-off")
+        openTimeline()
+        XCTAssertTrue(off.waitForExistence(timeout: 8))
+        capture("timeline-02-off")
+        tap(mark)
+        XCTAssertTrue(sheet.waitForExistence(timeout: 5))
+        let disabled = app.staticTexts["Developer log recording is off. Turn it on in Settings → Diagnostics, then mark a new moment."]
+        XCTAssertTrue(disabled.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["Moment saved"].exists)
+        XCTAssertFalse(app.buttons["Save note"].exists)
+        capture("timeline-03-recording-required")
+        tap(sheet.buttons["Done"])
+        XCTAssertTrue(sheet.waitForNonExistence(timeout: 5))
+        backToDiagnostics()
+
+        setRecording("1")
+        capture("timeline-04-recording-on")
+        openTimeline()
+        XCTAssertTrue(off.waitForNonExistence(timeout: 8))
+        tap(mark)
+        XCTAssertTrue(sheet.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Moment saved"].waitForExistence(timeout: 8))
+        XCTAssertFalse(disabled.exists)
+        let save = app.buttons["Save note"]
+        XCTAssertTrue(save.exists)
+        XCTAssertFalse(save.isEnabled)
+        capture("timeline-05-moment-saved")
+        let field = app.textViews.firstMatch.exists ? app.textViews.firstMatch : app.textFields.firstMatch
+        tap(field)
+        field.typeText(note)
+        ready(save)
+        capture("timeline-06-note")
+        save.tap()
+        XCTAssertTrue(sheet.waitForNonExistence(timeout: 8))
+        XCTAssertTrue(timeline.waitForExistence(timeout: 5))
+        checkMarker()
+        capture("timeline-07-updated")
+        backToDiagnostics()
+        setRecording(original)
+        tap(diagnostics.buttons.firstMatch)
+        XCTAssertTrue(settings.waitForExistence(timeout: 5))
+
+        launchHistoryFixture(relaunch: true)
+        openDiagnostics()
+        XCTAssertEqual(recordingSwitch().value as? String, original)
+        openTimeline()
+        checkMarker()
+        XCTAssertEqual(off.exists, original == "0")
+        capture("timeline-08-retained")
+        backToDiagnostics()
+        XCTAssertEqual(recordingSwitch().value as? String, original)
+        tap(diagnostics.buttons.firstMatch)
+        XCTAssertTrue(settings.waitForExistence(timeout: 5))
+        capture("timeline-09-back")
+    }
+}
