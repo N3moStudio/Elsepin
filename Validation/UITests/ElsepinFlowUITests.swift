@@ -4600,6 +4600,84 @@ final class ElsepinFlowUITests: XCTestCase {
 
     private enum DriveRestorePlan: String { case street, legs }
 
+    // Verify the trip controls together, independently of the marker editor,
+    // mapped limit, camera and settings tests. Use a real drag on the map.
+    func testDriveSpeedPauseRestoreAndStop() throws {
+        launch("paused", narrow: false, cellular: false, speedResetScope: true, restorePlan: .legs)
+        let pause = app.buttons["session.pause"]
+        let stop = app.buttons["session.stop"]
+        let recent = app.staticTexts["route.recentSpeed"]
+        let slider = app.sliders["movement.speedSlider"]
+        let editor = app.navigationBars["Mode & speed"]
+        func checkState(paused: Bool) {
+            let control = XCTNSPredicateExpectation(
+                predicate: NSPredicate(format: "label == %@ AND enabled == true", paused ? "Resume" : "Pause"),
+                object: pause)
+            XCTAssertEqual(XCTWaiter.wait(for: [control], timeout: 10), .completed)
+            let zero = "Recent speed, " + 0.0.formatted(.number.precision(.fractionLength(1))) + " mph"
+            let reading = paused ? NSPredicate(format: "label == %@", zero)
+                : NSPredicate(format: "label BEGINSWITH 'Recent speed, ' AND label ENDSWITH ' mph' AND label != %@", zero)
+            let measured = XCTNSPredicateExpectation(predicate: reading, object: recent)
+            XCTAssertEqual(XCTWaiter.wait(for: [measured], timeout: 10), .completed)
+            XCTAssertTrue(pause.isHittable && stop.isHittable)
+        }
+        func openSpeed() {
+            app.buttons["Route controls and shortcuts"].tap()
+            let speed = app.buttons["Mode & speed"]
+            XCTAssertTrue(speed.waitForExistence(timeout: 8))
+            speed.tap()
+            XCTAssertTrue(slider.waitForExistence(timeout: 5))
+            XCTAssertTrue(slider.isHittable)
+        }
+        func closeSpeed() {
+            editor.buttons["Done"].tap()
+            XCTAssertTrue(editor.waitForNonExistence(timeout: 5))
+        }
+        checkState(paused: true)
+        let plan = try speedSnapshot()
+        XCTAssertNil(plan.manual)
+        XCTAssertEqual(plan.effectiveSpeeds, [42, 51])
+        openSpeed()
+        let thumb = slider.coordinate(withNormalizedOffset: CGVector(dx: 0.47, dy: 0.5))
+        thumb.press(forDuration: 0.1, thenDragTo: slider.coordinate(withNormalizedOffset: CGVector(dx: 0.21, dy: 0.5)))
+        let selected = try XCTUnwrap(slider.value as? String)
+        XCTAssertEqual(app.staticTexts["movement.targetSpeed"].label, selected)
+        captureLayout("drive-check-1-selected", app.screenshot())
+        closeSpeed()
+        let edited = try speedSnapshot()
+        let target = try XCTUnwrap(edited.manual)
+        XCTAssertTrue(target > 1 && target < 42, "The drag must select an intermediate target")
+        XCTAssertEqual(selected, target.formatted(.number.precision(.fractionLength(1))) + " mph")
+        var expected = plan
+        expected.manual = target
+        expected.effectiveSpeeds = [target, target]
+        XCTAssertEqual(edited, expected)
+        pause.tap()
+        checkState(paused: false)
+        captureLayout("drive-check-2-moving", app.screenshot())
+        pause.tap()
+        checkState(paused: true)
+        XCTAssertEqual(try speedSnapshot(), edited)
+        captureLayout("drive-check-3-paused", app.screenshot())
+        openSpeed()
+        XCTAssertEqual(slider.value as? String, selected)
+        let restore = app.buttons["Restore leg speeds"]
+        XCTAssertTrue(restore.isHittable)
+        restore.tap()
+        XCTAssertTrue(restore.waitForNonExistence(timeout: 5))
+        XCTAssertEqual(slider.value as? String, "42.0 mph")
+        captureLayout("drive-check-4-restored", app.screenshot())
+        closeSpeed()
+        XCTAssertEqual(try speedSnapshot(), plan)
+        pause.tap()
+        checkState(paused: false)
+        confirmStop()
+        XCTAssertTrue(app.buttons["map.whereTo"].waitForExistence(timeout: 10))
+        XCTAssertFalse(pause.exists || stop.exists || app.buttons["map.retryClear"].exists)
+        XCTAssertFalse(app.descendants(matching: .any)["map.movingLocationMarker"].firstMatch.exists)
+        captureLayout("drive-check-5-cleared", app.screenshot())
+    }
+
     func testLiveDriveRestoresStreetSpeedsAfterManualChanges() throws {
         try checkDriveRestoration(.street)
     }
