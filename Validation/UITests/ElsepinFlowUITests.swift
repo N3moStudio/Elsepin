@@ -4546,7 +4546,11 @@ final class ElsepinFlowUITests: XCTestCase {
         func verify(_ mph: Int, manual: Bool) {
             XCTAssertTrue(app.staticTexts["Driving speed"].exists)
             XCTAssertFalse(app.staticTexts["Speed for this leg"].exists)
-            if !manual { XCTAssertTrue(app.staticTexts["Edits apply to all driving legs."].exists) }
+            let scope = app.staticTexts["The slider and +/− set speed for all driving legs."]
+            XCTAssertEqual(scope.exists, !manual)
+            let reset = app.buttons["movement.resetSpeed"]
+            XCTAssertTrue(reset.isHittable)
+            XCTAssertEqual(reset.label, manual ? "Use usual speed" : "Use usual speed for this leg")
             let expected = "\(mph).0 mph"
             XCTAssertEqual(routeControlReadback(timeout: 5, read: { target.label }, until: { $0 == expected }), expected)
             XCTAssertEqual(slider.value as? String, expected)
@@ -4700,7 +4704,7 @@ final class ElsepinFlowUITests: XCTestCase {
         XCTAssertTrue(reset.isEnabled)
         XCTAssertGreaterThanOrEqual(reset.frame.height, 44, "Reset action bounds: \(reset.frame)")
         capture(prefix + "-compact")
-        XCTAssertEqual(reset.label, "Use usual speed")
+        XCTAssertEqual(reset.label, scopedDrive ? "Use usual speed for this leg" : "Use usual speed")
         let target = try XCTUnwrap(reset.value as? String)
         XCTAssertFalse(target.isEmpty)
         XCTAssertEqual(target, scopedDrive ? "31.0 mph" : "3.0 mph")

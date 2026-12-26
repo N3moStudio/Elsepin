@@ -268,10 +268,12 @@ struct MovementSpeedControl: View {
                     }
                 }
                 if canReset {
+                    let thisLeg = showScope && mode == .drive && session.currentPlannedSection?.mode == .drive
+                    let resetTitle = thisLeg ? "Use usual speed for this leg" : "Use usual speed"
                     Button {
                         changeCurrentSpeed(session.usualSpeedMPH(for: mode))
                     } label: {
-                        Label("Use usual speed · \(usualSpeed)", systemImage: "arrow.counterclockwise")
+                        Label("\(resetTitle) · \(usualSpeed)", systemImage: "arrow.counterclockwise")
                             .font(.subheadline.weight(.medium)).padding(.horizontal, 12)
                             .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
                             .background(ElsepinTheme.accent.opacity(0.09), in: RoundedRectangle(cornerRadius: 12))
@@ -279,12 +281,12 @@ struct MovementSpeedControl: View {
                     }
                     .buttonStyle(.plain)
                     .disabled(!canEditSpeed)
-                    .accessibilityLabel("Use usual speed")
+                    .accessibilityLabel(Text(resetTitle))
                     .accessibilityValue(usualSpeed)
                     .accessibilityIdentifier("movement.resetSpeed")
                 }
                 if showScope {
-                    Text(mode == .drive ? "Edits apply to all driving legs." : "Speed changes this section. Mode changes the rest of the route.")
+                    Text(mode == .drive ? "The slider and +/− set speed for all driving legs." : "Speed changes this section. Mode changes the rest of the route.")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
                 if session.joystickActive {
