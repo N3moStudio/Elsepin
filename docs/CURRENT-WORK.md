@@ -4,6 +4,8 @@
 
 The [review branch](https://github.com/N3moStudio/Elsepin/tree/review/drive-traffic-and-route-ui) has changes beyond the privately delivered [build 150](https://github.com/N3moStudio/Elsepin/actions/runs/51921921289). Main and the public release remain on earlier builds. Check the [design decisions](ELSEPIN-STYLE.md), [record of changes](CHANGE-LEDGER.md) and [test results](../qa/NATIVE-RESULTS.md). Use iPhone 17 Pro Max at standard system text and preserve Ultra compact. Keep the map clear, controls reachable and setup interactive. The ten Welcome art candidates remain private and undecided.
 
+**Build 151 in review**. [Source](https://github.com/N3moStudio/Elsepin/commit/fc0be48) · [Package check](https://github.com/N3moStudio/Elsepin/actions/runs/51933182798). The ongoing iPhone walkthrough records first attempts and retries. Keep native checks, screenshot review and real phone acceptance separate.
+
 **149** changed widget configuration discovery, the arrival choice on a second route, nearby unstarred pins in Add stop, live driving targets in Route details, Settings search and permanent pin deletion copy. The packaging job passed 1,013 Swift tests. Device signing and on-phone tests are still required. The private Stop film is absent.
 
 **After 150** the connection checklist and external provider title follow the same conventions as adjacent rows. The pairing error names Manage pairing. Native comparison of Map and Settings is pending. Problem reports identify Elsepin and routes above eight stops no longer suggest an unavailable way to change the path. The review also covers saved route history, drawing points, editing pins, canceling recovery, named areas and excluding optional report notes.

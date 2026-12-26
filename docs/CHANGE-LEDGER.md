@@ -1,5 +1,11 @@
 # Elsepin Change Ledger
 
+## Pro Max review · 26 December 2026 UTC
+
+- **151 in review**. [Source](https://github.com/N3moStudio/Elsepin/commit/fc0be48) · [Packaging](https://github.com/N3moStudio/Elsepin/actions/runs/51933182798) · [Native evidence and unresolved checks](../qa/NATIVE-RESULTS.md). The updated comparison keeps the final plan above Continue. Next route separates the second arrival from the first and shows timing before Start route. The keyboard, pin and address checks measure touch areas. Cleanup of old reminders leaves the main thread free. Local validation passed 998 portable Swift tests and 183 script tests. Verify on iOS before treating these changes as accepted.
+- **150 delivered privately**. [Source](https://github.com/N3moStudio/Elsepin/commit/4fb9827) · [Package](https://github.com/N3moStudio/Elsepin/actions/runs/51921921289). Includes the compact stop editor, Settings reset and pairing fixes and distinguishes Skip wait from Resume. Xcode 26.6 passed 1,013 tests. Checked app and extension IDs, SDK, Metal library, icon choices, project match and identical SHA-256 after private transfer. Needs signing. The private Stop film is absent.
+- **Evidence scope**. Read each result with its revision. The same iPhone 17 Pro Max model used several iOS simulator versions. Keep launch interruptions, first attempts and later corrections separately visible. Live cycling still needs a true cycling route. A labeled walking alternative is acceptable.
+
 ## Private iPhone build 149 · 26 December 2026 UTC
 
 [Source](https://github.com/N3moStudio/Elsepin/commit/415fc9d) · [Package](https://github.com/N3moStudio/Elsepin/actions/runs/51912625871) · [Onboarding](https://github.com/N3moStudio/Elsepin/actions/runs/51908649329) · [Planner](https://github.com/N3moStudio/Elsepin/actions/runs/51910772996) · [Pro Max catalog](https://github.com/N3moStudio/Elsepin/actions/runs/51910958960)
