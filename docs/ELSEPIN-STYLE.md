@@ -1,6 +1,6 @@
 # Elsepin · Design and decisions
 
-**N3mo Studio · 26 December 2026 · iPhone review 2.7.9 (151)**
+**N3mo Studio · 26 December 2026 · iPhone review 2.7.9 (151) and follow-up**
 
 > Start here in a new chat. Preserve Elsepin’s existing SwiftUI components, native type and compact spacing. Make the next useful action obvious. Carry out the current request only. Keep suggestions marked Held separate from requested work.
 
@@ -21,6 +21,7 @@ This guide follows the **review build**. For a question about the installed vers
 - Keep Ultra Compact on the larger screen. Use the extra space to keep more of the map visible. Preserve full tap targets and native page gestures. Avoid an extra control for a choice that follows from the route.
 - Use short, familiar labels that describe what the next tap will do. In the live speed sheet, use **Driving speed**. A temporary edit covers all driving legs. In Route details show the active targets. Keep the planned leg values for editing and saving.
 - **Save pin** stays 230 points high at regular text. Keep Save, Cancel and Add to Favorites at least 44 points on screen after sheet scaling. Keep the full address expandable and unselected shortcuts legible on the map.
+- **Saved movement** uses the legs of a trip in Favorites, Recent routes, reminders and history. Show Mixed for different travel modes. A change of speed alone does not make the route mixed. Preserve the original path and base mode.
 - **Save route** suggests the first free numbered name when the generated title already exists. Preserve explicit names and existing trips, including legacy names. Keep the 40-character limit for new names.
 - **Find a stop → Saved places** includes nearby saved pins even if unstarred. Keep the current corridor and library order. A second planned route retains its own arrival preference. Repeat and return remain explicit previews. Changing the arrival choice invalidates the previous preview request and its message. If a loop ends at its start, Repeat stays there until Start route and needs no connector.
 - **Settings → Report a problem** uses Elsepin’s name in previews and shared text. Include personal notes only when requested. Leave compatibility identifiers and backup formats intact.
@@ -270,7 +271,7 @@ Start in mph, offer km/h. The quick minus and plus buttons change by one display
 
 ### Connection recovery · Stay on the map
 
-- **After build 145.** Show LocalDevVPN, WireGuard, then Clash Mi. Each provider has its own instructions. Show WireGuard as optional when another provider is selected. Distinguish tunnel detection, connection verification and pairing. A handoff is never evidence of a connected tunnel. LocalDevVPN’s upstream GitHub build needs compatible signing. WireGuard uses the iOS document handoff. Clash Mi opens separately after profile export. Use the filename in the Save action even after export. Save once, then offer Open in WireGuard or Open Clash Mi.
+- **After build 145.** Show LocalDevVPN, WireGuard, then Clash Mi. Each provider has its own instructions. Elsepin VPN status describes the built-in provider only. Direct Wi-Fi states when the phone gets no reply. Show WireGuard as optional when another provider is selected. Distinguish tunnel detection, connection verification and pairing. A handoff is never evidence of a connected tunnel. LocalDevVPN’s upstream GitHub build needs compatible signing. WireGuard uses the iOS document handoff. Clash Mi opens separately after profile export. Use the filename in the Save action even after export. Save once, then offer Open in WireGuard or Open Clash Mi.
 - **Review 142 and later.** Offer Clash Mi as an optional local file export. No external subscription or automatic switch. LocalDevVPN and Clash Mi share the default destination. iOS can show a route without telling us which app owns it. Keep provider and pairing separate. Preserve the LocalDevVPN advanced address. Dismissing an export never changes providers.
 - **WireGuard.** A selected VPN, an interface, a local peer, the saved pairing and a reachable service are distinct. On failure, give a specific next step for the profile, route, helper or missing reply. Only an explicit pairing rejection calls for re-pairing. Allow at most one retry for a transient route failure, within the original check deadline. Never retry a location command as part of a setup check.
 - **Wi-Fi.** With an existing pairing, a matching external VPN may attempt the authenticated connection on cellular. Initial pairing and Direct Wi-Fi still need Wi-Fi. No automatic travel, no provider fallback and no new check during a session or pending clear.

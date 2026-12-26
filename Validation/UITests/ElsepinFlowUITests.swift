@@ -564,7 +564,13 @@ final class ElsepinFlowUITests: XCTestCase {
         XCTAssertEqual(target.label, "86.0 mph")
         captureLayout("road-limits-02-adjust-target", app.screenshot())
         page.buttons.firstMatch.tap()
-        XCTAssertTrue((routeControl(leg).value as? String)?.contains("86.0 mph") == true)
+        XCTAssertTrue(page.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["Plan a route"].exists)
+        // The leg is above Road speed limits and can be unmounted by List.
+        let updated = routeControl(leg, towardTopWhenMissing: true)
+        XCTAssertTrue(updated.isHittable)
+        XCTAssertTrue((updated.value as? String)?.contains("Drive · 86.0 mph") == true)
+        captureLayout("road-limits-03-updated-leg", app.screenshot())
         XCTAssertFalse(app.buttons["session.stop"].exists)
     }
 
@@ -704,7 +710,7 @@ final class ElsepinFlowUITests: XCTestCase {
         XCTAssertTrue(report.label.hasPrefix("Passed"), report.label)
     }
 
-    private func routeControl(_ element: XCUIElement) -> XCUIElement {
+    private func routeControl(_ element: XCUIElement, towardTopWhenMissing: Bool = false) -> XCUIElement {
         for _ in 0..<9 {
             var bottom = app.frame.maxY - 60
             for label in ["Show route", "Save route & preview", "End route"] {
@@ -715,7 +721,7 @@ final class ElsepinFlowUITests: XCTestCase {
             // XCTest can call a partially covered row hittable even though
             // its center lies beneath the sticky preview or playback controls.
             if element.exists && element.isHittable && element.frame.minY >= top && element.frame.maxY <= bottom { return element }
-            let isAbove = element.exists && element.frame.minY < top
+            let isAbove = element.exists ? element.frame.minY < top : towardTopWhenMissing
             if app.launchArguments.contains("--large-text") {
                 // The fixed Show route footer can reach the usual swipe start.
                 // Stay in the exposed scroll band and outside the preview map.
@@ -2021,7 +2027,7 @@ final class ElsepinFlowUITests: XCTestCase {
 
     func testDirectWiFiFixtureKeepsExternalPathWhenServiceIsUnavailable() {
         let outcomes = [
-            ("direct-wifi-no-reply", "No endpoint reply", "W34-direct-no-reply"),
+            ("direct-wifi-no-reply", "No reply over Wi-Fi", "W34-direct-no-reply"),
             ("direct-wifi-pairing-rejected", "Pairing failed", "W35-direct-pairing-failed"),
             ("direct-wifi-unavailable", "Developer service unavailable", "W36-direct-unavailable")
         ]
@@ -2178,6 +2184,9 @@ final class ElsepinFlowUITests: XCTestCase {
         builtIn.tap()
         let sheet = app.navigationBars["Built-in VPN"]
         XCTAssertTrue(sheet.waitForExistence(timeout: 5))
+        let status = app.descendants(matching: .any)["developmentTunnel.systemStatus"].firstMatch
+        XCTAssertTrue(status.isHittable)
+        XCTAssertTrue(status.label.contains("Elsepin VPN"), status.label)
         attachScreenshot("checklist-built-in-options")
         sheet.buttons["Done"].tap()
         XCTAssertTrue(sheet.waitForNonExistence(timeout: 5))
@@ -4950,7 +4959,13 @@ final class ElsepinFlowUITests: XCTestCase {
         let movement = app.buttons["Mode & speed"].firstMatch
         XCTAssertTrue(movement.waitForExistence(timeout: 5))
         captureLayout("road-speed-simple-menu", app.screenshot())
-        movement.tap()
+        // Resolve the visible menu once. Asking XCTest to scroll this item
+        // while the map moves behind it can lose the row's hit point.
+        let window = app.frame
+        let row = movement.frame
+        XCTAssertTrue(movement.isEnabled && !row.isEmpty && window.contains(row))
+        app.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: row.midX - window.minX, dy: row.midY - window.minY)).tap()
         let speed = app.staticTexts["movement.targetSpeed"]
         XCTAssertTrue(speed.waitForExistence(timeout: 6))
         let before = speed.label
@@ -5757,6 +5772,9 @@ final class ElsepinFlowUITests: XCTestCase {
         let saved = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Drawn path")).firstMatch
         XCTAssertTrue(saved.waitForExistence(timeout: 10))
         XCTAssertTrue(saved.isHittable)
+        capture("new-drawn-route-favorites-mode")
+        XCTAssertTrue(saved.label.contains("Drive route"), saved.label)
+        XCTAssertFalse(saved.label.contains("Walk route"))
         saved.tap()
         XCTAssertTrue(planner.waitForExistence(timeout: 10))
         routeControl(movement).tap()

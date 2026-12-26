@@ -492,7 +492,7 @@ private struct RouteReminderReview: View {
                         paired: pairing.hasPairingFile, confirmed: session.isSpoofing)
                     VStack(alignment: .leading, spacing: 6) {
                         Text(trip.name).font(.title2.bold()).lineLimit(2)
-                        Text("\(trip.mode.title) · \(trip.originName) → \(trip.destinationName)")
+                        Text("\(trip.movementTitle) · \(trip.originName) → \(trip.destinationName)")
                             .font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
                     }
                     NavigationLink {

@@ -21,7 +21,7 @@ struct PairedDeveloperConnectionSection: View {
         case .idle: return "Unchecked"
         case .checking: return "Checking…"
         case .verified: return "Paired service reached"
-        case .failed(.directWiFiUnavailable): return "No endpoint reply"
+        case .failed(.directWiFiUnavailable): return "No reply over Wi-Fi"
         case .failed(.pairingRejected): return "Pairing failed"
         case .failed(.serviceUnavailable): return "Developer service unavailable"
         case .failed(let issue): return issue.title

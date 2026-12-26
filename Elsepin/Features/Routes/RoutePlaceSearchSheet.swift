@@ -138,7 +138,7 @@ struct RoutePlaceSearchSheet: View {
                                     let current = saved ?? recent.trip
                                     HStack(spacing: 10) {
                                         let endpoints = "\(current.originName) → \(current.destinationName)"
-                                        placeRow(saved?.name ?? endpoints, subtitle: saved == nil ? current.mode.title : endpoints,
+                                        placeRow(saved?.name ?? endpoints, subtitle: saved == nil ? current.movementTitle : endpoints,
                                                  symbol: "point.topleft.down.curvedto.point.bottomright.up",
                                                  kind: saved == nil ? "Recent route" : "Saved route")
                                         if current.isFavorite { Image(systemName: "star.fill").font(.caption) }

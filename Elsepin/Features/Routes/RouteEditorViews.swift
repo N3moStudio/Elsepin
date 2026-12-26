@@ -367,7 +367,7 @@ struct RouteWaypointEditor: View {
                             .frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
                     }.disabled(undoFrames.isEmpty || draggingID != nil)
                 }.buttonStyle(.borderless).padding(.horizontal)
-                Text("The orange dashed line shows stop order. Reorder or remove stops in the timeline after saving.")
+                Text("The orange line shows stop order. Reorder or remove stops in the planner.")
                     .font(.caption).foregroundStyle(.secondary).padding(.horizontal)
             }.padding(.bottom)
             .elsepinScreen().loggedNavigationTitle("Edit route on map").navigationBarTitleDisplayMode(.inline)

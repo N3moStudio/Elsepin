@@ -151,7 +151,7 @@ struct SavedTripsSection: View {
                     }
                     VStack(alignment: .leading, spacing: 4 + scale.extraTextSpacing) {
                         Text(trip.name).elsepinTitle(.body, fallbackWeight: .semibold).foregroundStyle(.primary)
-                        Text("\(trip.mode.title) \(kind) · \(detail)")
+                        Text("\(trip.movementTitle) \(kind) · \(detail)")
                             .elsepinSupportingText(.subheadline).lineLimit(typeSize.isAccessibilitySize ? nil : 2)
                         if let date = reminders.date(for: trip.id) {
                             Label(reminders.denied ? "Notifications off" : date.formatted(date: .abbreviated, time: .shortened),

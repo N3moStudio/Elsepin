@@ -238,6 +238,31 @@ final class TripFeaturesTests: XCTestCase {
                   source: .walkingForCycling(fallback: true), instructions: [],
                   stops: [RouteStop(name: "Cafe", metres: 100, waitSeconds: 120)], calculatedAt: Date())
     }
+    func testMovementTitleReflectsActualLegsWithoutRewritingTheBaseMode() throws {
+        var value = trip()
+        XCTAssertEqual(value.movementTitle, "E-bike")
+        let length = try XCTUnwrap(value.validatedTrack).length
+        let drive = RouteTravelSection(id: UUID(), startMetres: 0, endMetres: length, mode: .drive, speedMPH: 90)
+        value.travelSections = [drive]
+        XCTAssertTrue(value.isValid)
+        XCTAssertEqual(value.movementTitle, "Drive")
+        var first = drive
+        first.endMetres = 100
+        var second = RouteTravelSection(id: UUID(), startMetres: 100, endMetres: length, mode: .drive, speedMPH: 31)
+        value.travelSections = [first, second]
+        XCTAssertTrue(value.isValid)
+        XCTAssertEqual(value.movementTitle, "Drive")
+        second.mode = .walk
+        second.speedMPH = 3
+        value.travelSections = [first, second]
+        XCTAssertTrue(value.isValid)
+        XCTAssertEqual(value.movementTitle, "Mixed")
+        let restored = try JSONDecoder().decode(SavedTrip.self, from: JSONEncoder().encode(value))
+        XCTAssertEqual(restored, value)
+        XCTAssertEqual(restored.mode, .eBike)
+        XCTAssertEqual(restored.movementTitle, "Mixed")
+    }
+
     func testSavedTripRoundTripsGeometryModeSpeedProvenanceAndStops() throws {
         let original = trip()
         XCTAssertTrue(original.isValid)

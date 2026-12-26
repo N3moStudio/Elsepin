@@ -474,6 +474,13 @@ struct SavedTrip: Identifiable, Codable, Equatable {
     var pathSpans: [RoutePathSpan]? = nil
     var isFavorite: Bool { favorite ?? false }
 
+    /// A saved leg can change movement without replacing the original path
+    /// or default mode. Show what the route will actually use.
+    var movementTitle: String {
+        guard let sections = travelSections, let first = sections.first else { return mode.title }
+        return sections.dropFirst().allSatisfy { $0.mode == first.mode } ? first.mode.title : "Mixed"
+    }
+
     func duplicated(existingNames: Set<String>, now: Date = Date()) -> Self {
         var copy = self
         copy.id = UUID()

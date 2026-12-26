@@ -76,7 +76,7 @@ struct DevelopmentTunnelSigningSection: View {
 
     private var localSection: some View {
         Section {
-            LabeledContent("iOS VPN", value: controller.statusText)
+            LabeledContent("Elsepin VPN", value: controller.statusText)
                 .accessibilityIdentifier("developmentTunnel.systemStatus")
             if let detail = controller.detail {
                 Text(detail).font(.footnote).foregroundStyle(.secondary)

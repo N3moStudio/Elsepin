@@ -986,7 +986,12 @@ struct RoutePlannerSheet: View {
 
     // Outside the scrolling list so choosing a mode never hides Show route.
     private var routeActions: some View {
-        VStack(spacing: 6) {
+        let routeNote = hasJourney ? nil : route.flatMap { route in
+            route.cyclingWarning ?? route.source.plannerNote(
+                modes: route.travelSections.map(\.mode), defaultMode: displayMode
+            )
+        }
+        return VStack(spacing: 6) {
             if hasJourney {
                 RoutePlaybackControls(onStop: { dismiss() })
             } else {
@@ -1010,12 +1015,8 @@ struct RoutePlannerSheet: View {
                     .buttonStyle(.bordered)
                     .accessibilityHint("Keeps your chosen places and requests a new preview. Does not start movement.")
                 }
-                if let route {
-                    if let note = route.cyclingWarning ?? route.source.plannerNote(
-                        modes: route.travelSections.map(\.mode), defaultMode: displayMode
-                    ) {
-                        Text(note).font(.caption.weight(.medium)).foregroundStyle(ElsepinTheme.statusWarn)
-                    }
+                if let routeNote {
+                    Text(routeNote).font(.caption.weight(.medium)).foregroundStyle(ElsepinTheme.statusWarn)
                 }
                 if planningCycling, planner.preferWalkingPaths, !planner.usesStoredPath,
                    !planner.isLoading, route != nil || readiness.offersDirections {
@@ -1052,7 +1053,7 @@ struct RoutePlannerSheet: View {
         .padding(12).frame(maxWidth: .infinity)
         .elsepinGlass(.regular, in: RoundedRectangle(cornerRadius: 22))
         .padding(.horizontal, 16).padding(.vertical, 8)
-        .background { if hasJourney || directionsError != nil { ElsepinSettingsCanvas() } }
+        .background { if hasJourney || directionsError != nil || routeNote != nil { ElsepinSettingsCanvas() } }
     }
 
     private var canShowRoute: Bool {
