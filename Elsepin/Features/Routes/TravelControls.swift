@@ -43,6 +43,7 @@ struct TargetSpeedControl: View {
     @Binding var mph: Double
     let mode: TravelMode
     var title = "Speed"
+    var inMovementSheet = false
 
     private func adjust(_ delta: Double) {
         let unit = preferences.speedUnit
@@ -50,7 +51,10 @@ struct TargetSpeedControl: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        // The inset sheet scales a 44 pt control to about 42 pt. Take the
+        // extra width out of the gaps so the slider keeps its full travel.
+        let side: CGFloat = inMovementSheet ? 48 : 44
+        VStack(alignment: .leading, spacing: inMovementSheet ? 2 : 8) {
             HStack {
                 Label(title, systemImage: "speedometer")
                 Spacer()
@@ -58,14 +62,14 @@ struct TargetSpeedControl: View {
                     .accessibilityIdentifier("movement.targetSpeed")
             }
             .font(.subheadline)
-            HStack(spacing: 8) {
+            HStack(spacing: inMovementSheet ? 4 : 8) {
                 Button { adjust(-1) } label: {
-                    Image(systemName: "minus.circle").frame(width: 44, height: 44).contentShape(Rectangle())
+                    Image(systemName: "minus.circle").frame(width: side, height: side).contentShape(Rectangle())
                 }
                 .accessibilityLabel("Decrease speed")
-                SpeedSlider(mph: $mph, mode: mode)
+                SpeedSlider(mph: $mph, mode: mode).frame(minHeight: side)
                 Button { adjust(1) } label: {
-                    Image(systemName: "plus.circle").frame(width: 44, height: 44).contentShape(Rectangle())
+                    Image(systemName: "plus.circle").frame(width: side, height: side).contentShape(Rectangle())
                 }
                 .accessibilityLabel("Increase speed")
             }
@@ -77,6 +81,8 @@ struct TargetSpeedControl: View {
 struct DriveSpeedPicker: View {
     @Binding var followsLimits: Bool
     var detail: String
+    var minimumRowHeight: CGFloat = 44
+    var rowTitle: LocalizedStringKey = "Follow mapped limits"
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
@@ -86,7 +92,7 @@ struct DriveSpeedPicker: View {
                 followsLimits.toggle()
             } label: {
                 HStack {
-                    Text("Follow mapped limits")
+                    Text(rowTitle)
                         .font(.subheadline.weight(.medium))
                     Spacer(minLength: 8)
                     Toggle("", isOn: .constant(followsLimits))
@@ -95,12 +101,12 @@ struct DriveSpeedPicker: View {
                         .tint(ElsepinTheme.accent)
                         .allowsHitTesting(false)
                 }
-                .frame(maxWidth: .infinity, minHeight: 44)
+                .frame(maxWidth: .infinity, minHeight: minimumRowHeight)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityRepresentation {
-                Toggle("Follow mapped limits", isOn: $followsLimits)
+                Toggle(rowTitle, isOn: $followsLimits)
                     .toggleStyle(.switch)
                     .accessibilityIdentifier("movement.driveSpeedMode")
                     .accessibilityHint("Turn off to use one driving speed. Turn on to restore saved limits and speeds.")
@@ -120,7 +126,31 @@ struct MovementSpeedControl: View {
     @State private var editedRoute: UUID?
     private var mode: TravelMode { session.travelMode }
 
+    private struct RestoreScope: Equatable {
+        let route, profile: UUID?
+        let sections: [RouteTravelSection]
+        let fallback: Double
+        let drive: Bool
+    }
+    @State private var streetChanges = false
+    private var restoreTitle: LocalizedStringKey {
+        streetChanges ? "Restore street speeds" : "Restore leg speeds"
+    }
+
+    // An explicit live edit sets one driving target. Leave all per-leg and
+    // gap choices untouched so a single action can restore the whole plan.
     private func changeTarget(_ mph: Double) {
+        if mode == .drive, !session.joystickActive, let route = session.activeRoute {
+            session.setManualDriveMPH(mph, routeID: route.id)
+            editedRoute = route.id
+        } else {
+            changeCurrentSpeed(mph)
+        }
+    }
+
+    // Reset is separate from a slider edit. While following a plan it restores
+    // only the current leg's usual target, preserving mapped caps and gaps.
+    private func changeCurrentSpeed(_ mph: Double) {
         if mode == .drive, let route = session.activeRoute, route.manualDriveMPH != nil {
             session.setManualDriveMPH(mph, routeID: route.id)
             editedRoute = route.id
@@ -147,16 +177,15 @@ struct MovementSpeedControl: View {
     private var speedTitle: String {
         guard mode == .drive else { return "Speed" }
         guard let route = session.activeRoute else { return "Driving speed" }
-        if route.manualDriveMPH == nil, session.currentPlannedSection?.mode == .drive {
-            return "Speed for this leg"
-        }
-        return route.stops.isEmpty ? "Speed for this leg" : "Speed for all driving legs"
+        if route.manualDriveMPH != nil { return "Driving speed" }
+        return session.currentPlannedSection?.mode == .drive || route.stops.isEmpty
+            ? "Speed for this leg" : "Driving speed"
     }
 
     private func driveSpeedDetail(at metres: Double, manual: Bool) -> String {
         let limit = session.activeRoute?.roadLimits?.limit(at: metres)
         let mapped = limit.map { preferences.speedUnit.formatted(mph: SpeedConversion.mph(metresPerSecond: $0)) }
-        if manual { return "Using one speed on all driving legs." }
+        if manual { return "One speed for all driving legs. Mapped limits are off." }
         if let mph = session.activeRoute?.appliedRoadLimits?.stretchMPH(at: metres) {
             return "Custom speed here · \(preferences.speedUnit.formatted(mph: mph)). Only for this stretch."
         }
@@ -171,11 +200,29 @@ struct MovementSpeedControl: View {
     var body: some View {
         let usualSpeed = preferences.speedUnit.formatted(mph: session.usualSpeedMPH(for: mode))
         let manual = mode == .drive && session.activeRoute?.manualDriveMPH != nil
-        // Keep the switch in a dedicated native row. In a shared form cell the
-        // expanded settings and speed controls can intercept its tap.
+        // Compute scope when the original plan changes, never on each drag or
+        // location update. Limit data can contain tens of thousands of zones.
+        let plan = session.activeRoute
+        let sections = session.routeSectionSettingsEnabled ? plan?.travelSections ?? [] : []
+        let fallback = sections.isEmpty ? session.plannedSpeedMPH(for: .drive) : 0
+        let scope = RestoreScope(route: plan?.id, profile: plan?.roadLimits?.id,
+                                 sections: sections, fallback: fallback, drive: mode == .drive)
         TargetSpeedControl(mph: Binding(get: { session.speedMPH(for: mode) }, set: changeTarget), mode: mode,
-                           title: speedTitle)
+                           title: speedTitle, inMovementSheet: true)
             .tint(ElsepinTheme.accent)
+            .task(id: scope) {
+                guard scope.drive, let plan, let profile = plan.roadLimits else {
+                    streetChanges = false
+                    return
+                }
+                let length = plan.track.length
+                let stops = plan.stops.map(\.metres)
+                let result = await Task.detached(priority: .userInitiated) {
+                    profile.variesWithinDrivingLeg(sections: sections, stops: stops,
+                                                  length: length, fallbackMPH: fallback)
+                }.value
+                if !Task.isCancelled { streetChanges = result }
+            }
             .onDisappear {
                 if let editedRoute { session.finishRouteSpeedEdit(routeID: editedRoute) }
                 editedRoute = nil
@@ -187,16 +234,28 @@ struct MovementSpeedControl: View {
                 get: { session.activeRoute?.manualDriveMPH == nil },
                 set: { follow in
                     session.setManualDriveMPH(follow ? nil : session.speedMPH(for: .drive), routeID: routeID)
-                }), detail: driveSpeedDetail(at: trip.travelledMetres, manual: manual))
+                }), detail: driveSpeedDetail(at: trip.travelledMetres, manual: manual), minimumRowHeight: 48,
+                rowTitle: manual ? restoreTitle : "Follow mapped limits")
                 .disabled(!session.canEditRouteMovement || !session.routeActive)
         }
-        // An empty VStack still occupies a white Form row at the usual speed.
         let canReset = preferences.speedUnit.formatted(mph: session.speedMPH(for: mode)) != usualSpeed
-        let needsStatus = mode == .drive && session.journey != nil && session.activeRoute?.roadLimits?.zones.isEmpty != false
+        if manual, let route = session.activeRoute, route.roadLimits?.zones.isEmpty != false {
+            Button {
+                session.setManualDriveMPH(nil, routeID: route.id)
+            } label: {
+                Label(restoreTitle, systemImage: "arrow.uturn.backward")
+                    .font(.subheadline.weight(.medium))
+                    .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(!session.canEditRouteMovement || !session.routeActive)
+        }
+        let needsStatus = !manual && mode == .drive && session.journey != nil && session.activeRoute?.roadLimits?.zones.isEmpty != false
         let showScope = session.routeSectionSettingsEnabled && session.journey != nil && !manual
         let hasTraffic = session.activeRoute?.traffic != nil && session.journey != nil
         if canReset || needsStatus || showScope || hasTraffic || session.joystickActive {
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 4) {
                 if needsStatus, let trip = session.journey {
                     Text(driveSpeedDetail(at: trip.travelledMetres, manual: manual))
                         .font(.footnote).foregroundStyle(.secondary)
@@ -211,7 +270,7 @@ struct MovementSpeedControl: View {
                 }
                 if canReset {
                     Button {
-                        changeTarget(session.usualSpeedMPH(for: mode))
+                        changeCurrentSpeed(session.usualSpeedMPH(for: mode))
                     } label: {
                         Label("Use usual speed · \(usualSpeed)", systemImage: "arrow.counterclockwise")
                             .font(.subheadline.weight(.medium)).padding(.horizontal, 12)
@@ -226,7 +285,7 @@ struct MovementSpeedControl: View {
                     .accessibilityIdentifier("movement.resetSpeed")
                 }
                 if showScope {
-                    Text("Speed changes this section. Mode changes the rest of the route.")
+                    Text(mode == .drive ? "Changing speed sets one speed for all driving legs." : "Speed changes this section. Mode changes the rest of the route.")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
                 if session.joystickActive {
@@ -242,37 +301,65 @@ struct MovementSpeedControl: View {
 struct MovementControlsSheet: View {
     @EnvironmentObject private var session: SpoofSession
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.interfaceScale) private var scale
+
+    // Choose a size from the route context, never from the changing speed.
+    // Appearing or hiding the reset action must not move a held slider.
+    private var detents: Set<PresentationDetent> {
+        guard !typeSize.isAccessibilitySize, !session.routeRerouting else { return [.large] }
+        var height: CGFloat = session.journey == nil ? 248 : 296
+        if session.journey != nil {
+            if session.travelMode == .drive {
+                height += session.activeRoute?.roadLimits?.zones.isEmpty == false ? 80 : 48
+            }
+            if session.routeSectionSettingsEnabled { height += 36 }
+            if session.activeRoute?.traffic != nil { height += 48 }
+        }
+        height += scale.compactMetric(regular: 18, compact: 4, step: 2, textSize: typeSize)
+        return [.height(height), .large]
+    }
+
     var body: some View {
         NavigationStack {
-            Form {
-                Section { MovementSpeedControl() }.elsepinSettingsRows()
-                if session.journey != nil {
-                    Section {
-                        if session.activeRoute?.traffic == nil {
-                            Toggle("Smooth route movement", isOn: Binding(get: { session.currentSmoothMovement },
-                                set: { session.setCurrentRouteSmoothing($0) }))
-                                .disabled(!session.canEditRouteMovement)
-                        } else {
-                            Text("Simulated traffic varies speed and smooths braking.").font(.footnote)
+            ScrollView {
+                ElsepinSettingsCard {
+                    VStack(alignment: .leading, spacing: 4 + scale.extraTextSpacing) {
+                        MovementSpeedControl()
+                        if session.journey != nil {
+                            Divider()
+                            if session.activeRoute?.traffic == nil {
+                                Toggle("Smooth route movement", isOn: Binding(get: { session.currentSmoothMovement },
+                                    set: { session.setCurrentRouteSmoothing($0) }))
+                                    .frame(minHeight: 48)
+                                    .disabled(!session.canEditRouteMovement)
+                            } else {
+                                Text("Simulated traffic varies speed and smooths braking.").font(.footnote)
+                            }
+                            RecentRouteSpeedLabel(showTitle: true).font(.footnote).foregroundStyle(.secondary)
+                                .accessibilityIdentifier("movement.recentSpeed")
                         }
-                        RecentRouteSpeedLabel(showTitle: true).font(.footnote).foregroundStyle(.secondary)
-                    }.elsepinSettingsRows()
+                        if session.routeRerouting {
+                            Divider()
+                            ProgressView("Finding your new route…")
+                            Button("Cancel route change") { session.cancelReroute() }
+                                .buttonStyle(ElsepinActionStyle(kind: .row))
+                        }
+                    }
+                    .padding(.horizontal, 16).padding(.vertical, 10)
                 }
-                if session.routeRerouting {
-                    Section {
-                        ProgressView("Finding your new route…")
-                        Button("Cancel route change") { session.cancelReroute() }
-                    }.elsepinSettingsRows()
-                }
+                .padding(.horizontal, 16).padding(.vertical, 4)
             }
-            .elsepinScreen().loggedNavigationTitle("Mode & speed")
+            .scrollBounceBehavior(.basedOnSize)
+            .background { ElsepinSettingsCanvas() }
+            .loggedNavigationTitle("Mode & speed")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) { RouteModeMenu() }
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
             }
         }
-        .presentationDetents([.medium, .large])
+        .presentationDetents(detents)
     }
 }
 

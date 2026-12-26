@@ -515,10 +515,11 @@ final class SpoofSession: ObservableObject {
         let paused = routeActive && routePaused && progress.state == .paused
         let pauseID = paused ? TripRecoveryStore.PauseIdentity(worker: routeWorkerID, route: route.id,
             linkedTrip: activeSavedTripID) : nil
-        recovery.save(TripCheckpoint(trip: trip, metres: progress.travelledMetres, stops: stopProgress,
-                                    confirmedAt: confirmedAt, savedAt: Date(), arrival: arrivalChoice,
-                                    roadLimits: route.roadLimits, manualDriveMPH: route.manualDriveMPH, traffic: route.traffic),
-                      resumeAutomatically: routeActive && !routePaused, pauseID: pauseID, force: force)
+        var checkpoint = TripCheckpoint(trip: trip, metres: progress.travelledMetres, stops: stopProgress,
+                                        confirmedAt: confirmedAt, savedAt: Date(), arrival: arrivalChoice,
+                                        roadLimits: route.roadLimits, traffic: route.traffic)
+        checkpoint.activeDriveMPH = route.manualDriveMPH
+        recovery.save(checkpoint, resumeAutomatically: routeActive && !routePaused, pauseID: pauseID, force: force)
     }
 
     var backupPreferences: BackupPreferences {
@@ -1545,7 +1546,7 @@ final class SpoofSession: ObservableObject {
         return plannedSpeedMPH(for: mode)
     }
 
-    private func plannedSpeedMPH(for mode: TravelMode) -> Double {
+    func plannedSpeedMPH(for mode: TravelMode) -> Double {
         if joystickActive, mode == travelMode { return joystickSpeedOverride ?? usualSpeedMPH(for: mode) }
         if let section = currentPlannedSection, section.mode == mode {
             return mode.clampedSpeedMPH(sectionSpeedOverrides[section.id] ?? section.speedMPH)
@@ -1555,11 +1556,12 @@ final class SpoofSession: ObservableObject {
 
     func setManualDriveMPH(_ mph: Double?, routeID: UUID) {
         guard routeActive, canEditRouteMovement, travelMode == .drive,
-              let route = activeRoute, route.id == routeID, route.roadLimits?.zones.isEmpty == false,
+              let route = activeRoute, route.id == routeID,
+              (currentPlannedSection?.mode ?? travelMode) == .drive,
               mph?.isFinite != false else { return }
         let target = mph.map { TravelMode.drive.clampedSpeedMPH($0) }
         guard target != route.manualDriveMPH else { return }
-        activeRoute?.manualDriveMPH = target
+        activeRoute?.setActiveDriveMPH(target, mode: travelMode)
         speedRevision += 1
         routeControls.signal()
         // A mode switch warrants a checkpoint. Let the regular write throttle
@@ -1619,7 +1621,12 @@ final class SpoofSession: ObservableObject {
         guard journey == nil || !travelMode.needsRouteChoice(changingTo: mode) || keepCurrentPath else { return }
         let preserveSpeed = routeSectionSettingsEnabled && mode == travelMode ? plannedSpeedMPH(for: mode) : nil
         let changedMode = mode != travelMode
-        if mode != .drive { disableTraffic() }
+        if mode != .drive {
+            disableTraffic()
+            // An explicit mode replacement discards the remaining driving legs.
+            // Passing through a planned walking leg keeps the drive override.
+            activeRoute?.manualDriveMPH = nil
+        }
         routeSectionSettingsEnabled = false
         activeRoute?.travelSections = []
         sectionSpeedOverrides = [:]

@@ -28,8 +28,20 @@ struct TripCheckpoint: Codable, Equatable {
     // Omitted by earlier checkpoints. A manual drive must retain the map so
     // switching back after recovery needs neither a network nor a new import.
     var manualDriveMPH: Double?
+    // Keep the original map requirement for manualDriveMPH. A drive without
+    // recorded limits can still have planned legs and custom gap speeds.
+    var unmappedDriveMPH: Double?
     // Only this interrupted journey retains the exact simulated waits.
     var traffic: DriveTraffic? = nil
+
+    var activeDriveMPH: Double? {
+        get { manualDriveMPH ?? unmappedDriveMPH }
+        set {
+            let mapped = roadLimits?.zones.isEmpty == false
+            manualDriveMPH = mapped ? newValue : nil
+            unmappedDriveMPH = mapped ? nil : newValue
+        }
+    }
 
     var isValid: Bool {
         guard version == 1, let length = trip.validatedTrack?.length else { return false }
@@ -44,6 +56,13 @@ struct TripCheckpoint: Codable, Equatable {
         if let manualDriveMPH {
             guard manualDriveMPH.isFinite, TravelMode.drive.speedRangeMPH.contains(manualDriveMPH),
                   roadLimits?.zones.isEmpty == false else { return false }
+        }
+        if let unmappedDriveMPH {
+            guard manualDriveMPH == nil, unmappedDriveMPH.isFinite,
+                  TravelMode.drive.speedRangeMPH.contains(unmappedDriveMPH),
+                  RouteTravelSection.hasDrivingLeg(trip.travelSections ?? [], fallback: trip.mode),
+                  roadLimits == nil || (roadLimits?.zones.isEmpty == true && roadLimits?.hasCustomSpeeds == true)
+            else { return false }
         }
         if let traffic {
             guard DriveTraffic.supports(mode: trip.mode, sections: trip.travelSections ?? []),

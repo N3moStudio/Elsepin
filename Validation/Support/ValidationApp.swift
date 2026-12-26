@@ -167,9 +167,18 @@ enum ValidationFixture {
                 RouteTravelSection(id: RouteLegChoice.destinationID, startMetres: boundary, endMetres: length,
                                    mode: .drive, speedMPH: 51)
             ]
-            let limits = RoadSpeedProfile(date: 20260810, zones: [
-                .init(start: 0, end: boundary, metresPerSecond: SpeedConversion.metresPerSecond(mph: 25))
-            ])
+            let arguments = ProcessInfo.processInfo.arguments
+            if arguments.contains("--speed-restore-legs") { return plan }
+            // Keep the original reset fixture at 25 mph until the first stop.
+            // The street restoration case changes limits within that same leg.
+            let split = arguments.contains("--speed-restore-street") ? boundary / 2 : boundary
+            var zones: [RoadSpeedProfile.Zone] = [
+                .init(start: 0, end: split, metresPerSecond: SpeedConversion.metresPerSecond(mph: 25))
+            ]
+            if split < boundary {
+                zones.append(.init(start: split, end: boundary, metresPerSecond: SpeedConversion.metresPerSecond(mph: 29)))
+            }
+            let limits = RoadSpeedProfile(date: 20260810, zones: zones)
             let gap = RoadSpeedProfile.Span(start: boundary, end: length, metresPerSecond: nil)
             guard let edited = limits.settingStretchMPH(19, for: gap, length: length),
                   edited.isValid(length: length) else { preconditionFailure("Invalid drive reset fixture") }
@@ -640,14 +649,19 @@ private struct ValidationHost: View {
             let legs: [RouteTravelSection]
             let mapID: UUID?
             let mapped: Double?
+            let laterMapped: Double?
             let gap: Double?
             let manual: Double?
+            let effectiveSpeeds: [Double]
+            let appliedMapID: UUID?
         }
         let value = Snapshot(id: route.id, path: route.source.title, points: route.track.points,
                              stops: route.stops, legs: route.travelSections, mapID: route.roadLimits?.id,
                              mapped: route.roadLimits?.limit(at: 0),
+                             laterMapped: route.stops.first.flatMap { route.roadLimits?.limit(at: $0.metres * 0.75) },
                              gap: route.roadLimits?.stretchMPH(at: route.track.length - 1),
-                             manual: route.manualDriveMPH)
+                             manual: route.manualDriveMPH, effectiveSpeeds: route.movementSections.map(\.speedMPH),
+                             appliedMapID: route.appliedRoadLimits?.id)
         guard let data = try? JSONEncoder().encode(value) else { return "Could not read active route" }
         return String(decoding: data, as: UTF8.self)
     }

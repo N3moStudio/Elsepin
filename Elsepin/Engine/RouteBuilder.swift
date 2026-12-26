@@ -15,7 +15,7 @@ extension TripCheckpoint {
     var recoveredRoute: PlannedRoute? {
         guard var route = trip.plannedRoute else { return nil }
         route.roadLimits = roadLimits
-        route.manualDriveMPH = manualDriveMPH
+        route.setActiveDriveMPH(activeDriveMPH, mode: trip.mode)
         route.traffic = traffic
         return route
     }
@@ -80,6 +80,15 @@ struct PlannedRoute: Identifiable {
             manualDrive = roadLimits?.zones.isEmpty == false
                 ? ManualDriveSpeed(mph: newValue, sections: travelSections) : nil
         }
+    }
+    // The planner's mapped switch still requires recorded zones. During an
+    // active trip the user can also temporarily replace unmapped leg speeds.
+    mutating func setActiveDriveMPH(_ target: Double?, mode: TravelMode) {
+        guard RouteTravelSection.hasDrivingLeg(travelSections, fallback: mode) else {
+            manualDrive = nil
+            return
+        }
+        manualDrive = ManualDriveSpeed(mph: target, sections: travelSections)
     }
     var appliedRoadLimits: RoadSpeedProfile? { manualDrive == nil ? roadLimits : nil }
     var movementSections: [RouteTravelSection] { manualDrive?.sections ?? travelSections }

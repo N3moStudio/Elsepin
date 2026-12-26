@@ -1,5 +1,9 @@
 # Current work
 
+## Build 148 · interaction review
+
+The owner requested interactive onboarding Back, smaller **Mode & speed** sheets and one driving target until the plan is restored. Explicit speed edits during a drive now override the driving legs. Restore returns to the original plan. **Use usual speed** remains separate. The new artwork is under review. Native results are pending.
+
 ## Private test build 147 · 26 December 2026 UTC
 
 Elsepin 2.7.9 (147) was delivered privately from the [review branch](https://github.com/N3moStudio/Elsepin/tree/review/drive-traffic-and-route-ui). The public release is unchanged. Device signing, signed widgets and sustained movement on an iPhone still need verification. This package omits the private Stop film.

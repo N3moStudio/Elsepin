@@ -294,6 +294,40 @@ struct RoadSpeedProfile: Codable, Equatable, Sendable {
         return min(edge, parts[j].start > position ? parts[j].start : parts[j].end)
     }
 
+    /// Describe what restoring the plan will do, not whether map files exist.
+    /// A limit at a stop starts the next leg. Equal effective speeds, including
+    /// two limits above the planned target, do not split the current one.
+    func variesWithinDrivingLeg(sections: [RouteTravelSection], stops: [Double],
+                                length: Double, fallbackMPH: Double) -> Bool {
+        func varies(_ start: Double, _ end: Double, _ cruise: Double) -> Bool {
+            guard end > start else { return false }
+            func speed(_ x: Double) -> Double {
+                min(self.cruise(at: x, fallback: cruise), limit(at: x) ?? .infinity)
+            }
+            let initial = speed(start)
+            var position = start
+            while position < end {
+                let next = nextChange(after: position)
+                guard next > position, next < end else { break }
+                if abs(speed(next) - initial) > 0.0001 { return true }
+                position = next
+            }
+            return false
+        }
+        if !sections.isEmpty {
+            return sections.contains { section in
+                section.mode == .drive && varies(section.startMetres, section.endMetres, section.metresPerSecond)
+            }
+        }
+        let cruise = SpeedConversion.metresPerSecond(mph: fallbackMPH)
+        var start = 0.0
+        for stop in stops where stop > start && stop < length {
+            if varies(start, stop, cruise) { return true }
+            start = stop
+        }
+        return varies(start, length, cruise)
+    }
+
     func target(from position: Double, through end: Double, cruise: Double,
                 allowance: (Double, Double) -> Double) -> Double {
         var target = self.cruise(at: position, fallback: cruise)

@@ -10,6 +10,70 @@ final class CheckpointValidationTests: XCTestCase {
                        confirmedAt: date, savedAt: date, arrival: .stay)
     }
 
+    func testFixedDriveWithoutMapPreservesThePlanAndLegacyValidation() throws {
+        var value = checkpoint()
+        value.trip.mode = .drive
+        value.trip.speedMPH = 31
+        let original = value.trip
+        var cache = TripCheckpoint.ValidationCache()
+        XCTAssertTrue(cache.accepts(value))
+        value.manualDriveMPH = 47
+        XCTAssertFalse(cache.accepts(value), "The original field requires mapped limits")
+        value.activeDriveMPH = 47
+        XCTAssertTrue(cache.accepts(value))
+        XCTAssertNil(value.manualDriveMPH)
+        XCTAssertEqual(value.unmappedDriveMPH, 47)
+        var restored = try JSONDecoder().decode(TripCheckpoint.self, from: JSONEncoder().encode(value))
+        XCTAssertTrue(restored.isValid)
+        XCTAssertEqual(restored.activeDriveMPH, 47)
+        restored.activeDriveMPH = nil
+        XCTAssertTrue(restored.isValid)
+        XCTAssertEqual(restored.trip, original)
+        XCTAssertNil(restored.activeDriveMPH)
+        for invalid in [0.0, 91, .nan, .infinity] {
+            value.unmappedDriveMPH = invalid
+            XCTAssertFalse(cache.accepts(value))
+        }
+        value.unmappedDriveMPH = 47
+        value.roadLimits = RoadSpeedProfile(date: 20261212, zones: [
+            .init(start: 0, end: 35, metresPerSecond: 10)
+        ])
+        XCTAssertFalse(cache.accepts(value), "A map-backed drive must use the original field")
+        value.manualDriveMPH = 47
+        XCTAssertFalse(cache.accepts(value), "Conflicting fields cannot be recovered")
+        value.activeDriveMPH = 47
+        XCTAssertTrue(cache.accepts(value))
+        XCTAssertEqual(value.manualDriveMPH, 47)
+        XCTAssertNil(value.unmappedDriveMPH)
+    }
+
+    func testFixedDriveSurvivesWalkingLegWithoutReplacingCustomGapOrSectionSpeeds() throws {
+        var value = checkpoint()
+        value.activeDriveMPH = 43
+        XCTAssertFalse(value.isValid, "No driving leg")
+        let length = try XCTUnwrap(value.trip.validatedTrack?.length)
+        let sections: [RouteTravelSection] = [
+            .init(id: UUID(), startMetres: 0, endMetres: 100, mode: .walk, speedMPH: 3),
+            .init(id: UUID(), startMetres: 100, endMetres: 200, mode: .drive, speedMPH: 31),
+            .init(id: UUID(), startMetres: 200, endMetres: length, mode: .drive, speedMPH: 51)
+        ]
+        value.trip.mode = .walk
+        value.trip.speedMPH = 3
+        value.trip.travelSections = sections
+        value.roadLimits = try XCTUnwrap(RoadSpeedProfile.unmapped.settingPartMPH(
+            19, for: .init(start: 120, end: 150, metresPerSecond: nil), length: length))
+        let data = try JSONEncoder().encode(value)
+        var restored = try JSONDecoder().decode(TripCheckpoint.self, from: data)
+        XCTAssertTrue(restored.isValid)
+        let planned = try XCTUnwrap(restored.trip.travelSections)
+        let fixed = try XCTUnwrap(ManualDriveSpeed(mph: restored.activeDriveMPH, sections: planned))
+        XCTAssertEqual(fixed.sections.map(\.speedMPH), [3, 43, 43])
+        restored.activeDriveMPH = nil
+        XCTAssertEqual(restored.trip.travelSections, sections)
+        XCTAssertEqual(restored.roadLimits?.stretchMPH(at: 130), 19)
+        XCTAssertTrue(restored.isValid)
+    }
+
     func testCheckpointStillRequiresTheCompleteSavedTripValidation() {
         let invalidTrips: [(String, (inout SavedTrip) -> Void)] = [
             ("version", { $0.version = 2 }),

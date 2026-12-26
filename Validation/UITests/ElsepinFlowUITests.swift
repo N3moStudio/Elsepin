@@ -127,7 +127,7 @@ final class ElsepinFlowUITests: XCTestCase {
     }
     private func launch(_ scenario: String, large: Bool = false, dark: Bool = false, fallback: Bool = false,
                         narrow: Bool = true, cellular: Bool? = nil, failClear: Bool = false,
-                        traceSpeed: Bool = false, speedResetScope: Bool = false,
+                        traceSpeed: Bool = false, speedResetScope: Bool = false, restorePlan: DriveRestorePlan? = nil,
                         freshCellular: Bool = false, joystickViewport: Bool = false,
                         guidedCapture: Bool = false, welcomePairing: Bool = false, retainedLibraryItem: Bool = false,
                         resetWelcomeInstallationLock: Bool = false, seedLegacyWelcomeLock: Bool = false, routeBrowserFixture: Bool = false,
@@ -153,6 +153,7 @@ final class ElsepinFlowUITests: XCTestCase {
         if failClear { app.launchArguments.append("--fail-clear") }
         if traceSpeed { app.launchArguments.append("--speed-slider-trace") }
         if speedResetScope { app.launchArguments.append("--speed-reset-scope") }
+        if let restorePlan { app.launchArguments.append("--speed-restore-\(restorePlan.rawValue)") }
         if freshCellular { app.launchArguments.append("--fresh-cellular") }
         if joystickViewport { app.launchArguments.append("--joystick-viewport") }
         if retainedLibraryItem { app.launchArguments.append("--retained-library-item") }
@@ -1309,6 +1310,12 @@ final class ElsepinFlowUITests: XCTestCase {
         let slider = app.sliders["movement.speedSlider"]
         XCTAssertTrue(slider.waitForExistence(timeout: 5))
         XCTAssertEqual(slider.value as? String, "90.0 mph")
+        let movementBar = app.navigationBars["Mode & speed"]
+        XCTAssertTrue(slider.isHittable && movementBar.buttons["Done"].isHittable)
+        let sheetHeight = app.frame.maxY - movementBar.frame.minY
+        XCTAssertLessThanOrEqual(sheetHeight, 300)
+        print("MOVEMENT_SHEET joystickHeightFromBar=\(sheetHeight)")
+        capture("joystick-speed-sheet")
         app.navigationBars["Mode & speed"].buttons["Done"].tap()
 
         struct CameraReading {
@@ -4324,6 +4331,158 @@ final class ElsepinFlowUITests: XCTestCase {
         capture("03-cleared-test-session")
     }
 
+    private struct SpeedSnapshot: Decodable, Equatable {
+        struct Stop: Decodable, Equatable {
+            let id: UUID
+            let name: String
+            let metres, waitSeconds: Double
+        }
+        struct Leg: Decodable, Equatable {
+            let id: UUID
+            let startMetres, endMetres: Double
+            let mode: String
+            var speedMPH: Double
+        }
+        let id: UUID
+        let path: String
+        let points: [[String: Double]]
+        let stops: [Stop]
+        var legs: [Leg]
+        let mapID: UUID?
+        let mapped: Double?
+        let gap: Double?
+        let laterMapped: Double?
+        var manual: Double?
+        var effectiveSpeeds: [Double]
+        var appliedMapID: UUID?
+    }
+
+    private func speedSnapshot() throws -> SpeedSnapshot {
+        let json = try XCTUnwrap(app.staticTexts["validation.banner"].value as? String)
+        return try JSONDecoder().decode(SpeedSnapshot.self, from: Data(json.utf8))
+    }
+
+    private enum DriveRestorePlan: String { case street, legs }
+
+    func testLiveDriveRestoresStreetSpeedsAfterManualChanges() throws {
+        try checkDriveRestoration(.street)
+    }
+
+    func testLiveDriveRestoresLegSpeedsAfterManualChanges() throws {
+        try checkDriveRestoration(.legs)
+    }
+
+    private func checkDriveRestoration(_ plan: DriveRestorePlan) throws {
+        launch("paused", cellular: false, speedResetScope: true, restorePlan: plan)
+        let paused = app.buttons["session.pause"]
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@ AND enabled == true", "Resume"),
+                                              object: paused)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 10), .completed)
+        let original = try speedSnapshot()
+        XCTAssertEqual(original.legs.map(\.mode), ["drive", "drive"])
+        XCTAssertEqual(original.legs.map(\.speedMPH), [42, 51])
+        XCTAssertEqual(original.effectiveSpeeds, [42, 51])
+        XCTAssertEqual(original.stops.map(\.name), ["Intermediate stop"])
+        XCTAssertNil(original.manual)
+        XCTAssertEqual(original.appliedMapID, original.mapID)
+        if plan == .street {
+            XCTAssertNotNil(original.mapID)
+            XCTAssertEqual(try XCTUnwrap(original.mapped), 25 * 0.44704, accuracy: 0.0001)
+            XCTAssertEqual(try XCTUnwrap(original.laterMapped), 29 * 0.44704, accuracy: 0.0001)
+            XCTAssertEqual(original.gap, 19)
+        } else {
+            XCTAssertNil(original.mapID)
+            XCTAssertNil(original.mapped)
+            XCTAssertNil(original.laterMapped)
+            XCTAssertNil(original.gap)
+        }
+
+        let prefix = "restore-" + plan.rawValue
+        let sheet = app.navigationBars["Mode & speed"]
+        let target = app.staticTexts["movement.targetSpeed"]
+        let slider = app.sliders["movement.speedSlider"]
+        let follow = app.switches["movement.driveSpeedMode"].firstMatch
+        let legRestore = app.buttons["Restore leg speeds"]
+        func open() {
+            app.buttons["Route controls and shortcuts"].tap()
+            let movement = app.buttons["Mode & speed"]
+            XCTAssertTrue(movement.waitForExistence(timeout: 8))
+            movement.tap()
+            XCTAssertTrue(slider.waitForExistence(timeout: 5))
+            XCTAssertTrue(slider.isHittable)
+        }
+        func close() {
+            sheet.buttons["Done"].tap()
+            XCTAssertTrue(sheet.waitForNonExistence(timeout: 5))
+            XCTAssertEqual(paused.label, "Resume")
+            XCTAssertTrue(app.buttons["session.stop"].isHittable)
+        }
+        func verify(_ mph: Int, manual: Bool) {
+            let expected = "\(mph).0 mph"
+            XCTAssertEqual(routeControlReadback(timeout: 5, read: { target.label }, until: { $0 == expected }), expected)
+            XCTAssertEqual(slider.value as? String, expected)
+            if plan == .street {
+                let value = manual ? "0" : "1"
+                XCTAssertTrue(follow.isHittable && follow.isEnabled)
+                XCTAssertEqual(routeControlReadback(timeout: 6, read: { follow.value as? String ?? "" },
+                                                    until: { $0 == value }), value)
+                if manual { XCTAssertEqual(follow.label, "Restore street speeds") }
+                else { XCTAssertEqual(app.staticTexts["movement.driveSpeedStatus"].label, "Limited to 25.0 mph here.") }
+                XCTAssertFalse(legRestore.exists)
+            } else {
+                XCTAssertFalse(follow.exists)
+                if manual {
+                    XCTAssertTrue(legRestore.isHittable && legRestore.isEnabled)
+                    XCTAssertGreaterThanOrEqual(legRestore.frame.height, 44)
+                } else {
+                    XCTAssertFalse(legRestore.exists)
+                }
+            }
+        }
+        func restore() {
+            if plan == .street {
+                follow.coordinate(withNormalizedOffset: CGVector(dx: 0.91, dy: 0.5)).tap()
+            } else {
+                legRestore.tap()
+            }
+            verify(42, manual: false)
+        }
+
+        capture(prefix + "-01-parent")
+        open()
+        verify(42, manual: false)
+        capture(prefix + "-02-planned")
+        app.buttons["Increase speed"].tap()
+        verify(43, manual: true)
+        // Matching the planned target must not silently restore the other leg.
+        app.buttons["Decrease speed"].tap()
+        verify(42, manual: true)
+        capture(prefix + "-03-manual")
+        restore()
+        capture(prefix + "-04-planned-again")
+
+        // Drag the 42 mph thumb on a 1…90 mph track to the upper limit.
+        let start = slider.coordinate(withNormalizedOffset: CGVector(dx: 0.47, dy: 0.5))
+        let end = slider.coordinate(withNormalizedOffset: CGVector(dx: 0.99, dy: 0.5))
+        start.press(forDuration: 0.1, thenDragTo: end)
+        verify(90, manual: true)
+        capture(prefix + "-05-drag")
+        close()
+        var fixed = original
+        fixed.manual = 90
+        fixed.effectiveSpeeds = [90, 90]
+        fixed.appliedMapID = nil
+        XCTAssertEqual(try speedSnapshot(), fixed, "Both driving legs must use the override and retain their plan")
+        open()
+        verify(90, manual: true)
+        capture(prefix + "-06-reopened")
+        restore()
+        capture(prefix + "-07-restored")
+        close()
+        XCTAssertEqual(try speedSnapshot(), original, "Restoring must retain the exact route, stops, limits and gap")
+        capture(prefix + "-08-return")
+    }
+
     func testMovementSpeedResetRestoresModeDefault() throws {
         try checkSpeedReset(scopedDrive: false)
         app.terminate()
@@ -4331,44 +4490,21 @@ final class ElsepinFlowUITests: XCTestCase {
     }
 
     private func checkSpeedReset(scopedDrive: Bool) throws {
-        struct Snapshot: Decodable, Equatable {
-            struct Stop: Decodable, Equatable {
-                let id: UUID
-                let name: String
-                let metres, waitSeconds: Double
-            }
-            struct Leg: Decodable, Equatable {
-                let id: UUID
-                let startMetres, endMetres: Double
-                let mode: String
-                var speedMPH: Double
-            }
-            let id: UUID
-            let path: String
-            let points: [[String: Double]]
-            let stops: [Stop]
-            var legs: [Leg]
-            let mapID: UUID?
-            let mapped: Double?
-            let gap: Double?
-            let manual: Double?
-        }
-        func snapshot() throws -> Snapshot {
-            let json = try XCTUnwrap(app.staticTexts["validation.banner"].value as? String)
-            return try JSONDecoder().decode(Snapshot.self, from: Data(json.utf8))
-        }
         let prefix = scopedDrive ? "speed-reset-drive" : "speed-reset"
         launch("paused", cellular: false, speedResetScope: scopedDrive)
         let paused = app.buttons["session.pause"]
         let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@ AND enabled == true", "Resume"), object: paused)
         XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 10), .completed)
-        let before = scopedDrive ? try snapshot() : nil
+        let before = scopedDrive ? try speedSnapshot() : nil
         if let before {
             XCTAssertEqual(before.legs.map(\.speedMPH), [42, 51])
+            XCTAssertEqual(before.effectiveSpeeds, [42, 51])
+            XCTAssertEqual(before.appliedMapID, before.mapID)
             XCTAssertEqual(before.legs.map(\.mode), ["drive", "drive"])
             XCTAssertEqual(before.stops.map(\.name), ["Intermediate stop"])
             XCTAssertEqual(before.stops.first?.id, before.legs.first?.id)
             XCTAssertEqual(try XCTUnwrap(before.mapped), 25 * 0.44704, accuracy: 0.0001)
+            XCTAssertEqual(before.laterMapped, before.mapped)
             XCTAssertEqual(before.gap, 19)
             XCTAssertNotNil(before.mapID)
             XCTAssertNil(before.manual)
@@ -4390,6 +4526,26 @@ final class ElsepinFlowUITests: XCTestCase {
         } else if !app.buttons["movement.resetSpeed"].exists {
             app.buttons["Increase speed"].tap()
             if !app.buttons["movement.resetSpeed"].exists { app.buttons["Decrease speed"].tap() }
+        }
+        if !scopedDrive {
+            // Measure before any reveal helper can scroll or enlarge the sheet.
+            let bar = app.navigationBars["Mode & speed"]
+            let smooth = app.switches["Smooth route movement"].firstMatch
+            let recent = app.descendants(matching: .any)["movement.recentSpeed"].firstMatch
+            let buttons = ["Decrease speed", "Increase speed", "movement.resetSpeed"].map { app.buttons[$0] }
+            XCTAssertTrue(bar.buttons["Done"].isHittable && slider.isHittable && smooth.isHittable)
+            XCTAssertTrue(recent.exists && !recent.frame.isEmpty)
+            for button in buttons {
+                XCTAssertTrue(button.isHittable)
+                XCTAssertGreaterThanOrEqual(button.frame.height, 44)
+                XCTAssertGreaterThanOrEqual(button.frame.width, 44)
+            }
+            let window = app.frame
+            let covered = window.maxY - bar.frame.minY
+            XCTAssertLessThanOrEqual(covered, 350, "Walk controls should leave more map visible than the half sheet")
+            XCTAssertGreaterThanOrEqual(recent.frame.minY, smooth.frame.maxY)
+            XCTAssertLessThanOrEqual(recent.frame.maxY, window.maxY - 16)
+            print("MOVEMENT_SHEET walkHeightFromBar=\(covered) buttons=\(buttons.map(\.frame)) recent=\(recent.frame)")
         }
         let reset = revealLayoutElement(app.buttons["movement.resetSpeed"])
         XCTAssertTrue(reset.isEnabled)
@@ -4418,7 +4574,8 @@ final class ElsepinFlowUITests: XCTestCase {
         capture(prefix + "-paused")
         if var expected = before {
             expected.legs[0].speedMPH = 31
-            XCTAssertEqual(try snapshot(), expected, "Reset may only change the current leg target")
+            expected.effectiveSpeeds[0] = 31
+            XCTAssertEqual(try speedSnapshot(), expected, "Reset may only change the current leg target")
         }
         controls.tap()
         XCTAssertTrue(movement.waitForExistence(timeout: 8))

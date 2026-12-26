@@ -3,6 +3,33 @@ import XCTest
 @testable import SessionPresentation
 
 final class RoadSpeedLimitsTests: XCTestCase {
+    func testRestoreNamesStreetChangesOnlyInsideDrivingLegs() throws {
+        let profile = RoadSpeedProfile(date: 20260810, zones: [
+            .init(start: 0, end: 40, metresPerSecond: SpeedConversion.metresPerSecond(mph: 25)),
+            .init(start: 40, end: 100, metresPerSecond: SpeedConversion.metresPerSecond(mph: 35))
+        ])
+        let legs = [RouteTravelSection(id: UUID(), startMetres: 0, endMetres: 40, mode: .drive, speedMPH: 42),
+                    RouteTravelSection(id: UUID(), startMetres: 40, endMetres: 100, mode: .drive, speedMPH: 51)]
+        XCTAssertFalse(profile.variesWithinDrivingLeg(sections: legs, stops: [40], length: 100, fallbackMPH: 42))
+        XCTAssertFalse(profile.variesWithinDrivingLeg(sections: [], stops: [40], length: 100, fallbackMPH: 42))
+        XCTAssertTrue(profile.variesWithinDrivingLeg(sections: [], stops: [60], length: 100, fallbackMPH: 42))
+        XCTAssertFalse(profile.variesWithinDrivingLeg(sections: [], stops: [], length: 100, fallbackMPH: 20))
+        var mixed = legs
+        mixed[0].endMetres = 60
+        mixed[1].startMetres = 60
+        XCTAssertTrue(profile.variesWithinDrivingLeg(sections: mixed, stops: [60], length: 100, fallbackMPH: 42))
+        mixed[0].mode = .walk
+        XCTAssertFalse(profile.variesWithinDrivingLeg(sections: mixed, stops: [60], length: 100, fallbackMPH: 42))
+    }
+
+    func testRestoreRecognizesCustomGapInsideLegWithoutInventingStreetChanges() throws {
+        let empty = RoadSpeedProfile.unmapped
+        let plan = try XCTUnwrap(empty.settingPartMPH(19, for: .init(start: 20, end: 50, metresPerSecond: nil), length: 100))
+        XCTAssertTrue(plan.variesWithinDrivingLeg(sections: [], stops: [], length: 100, fallbackMPH: 42))
+        XCTAssertFalse(plan.variesWithinDrivingLeg(sections: [], stops: [20, 50], length: 100, fallbackMPH: 42))
+        XCTAssertFalse(plan.variesWithinDrivingLeg(sections: [], stops: [], length: 100, fallbackMPH: 19))
+    }
+
     private func binary(_ records: [[Int]]) -> Data {
         var data = Data("ELSPRD01".utf8)
         for value: UInt32 in [20261212, 1, 1_296_036_000, 0] {
