@@ -456,6 +456,7 @@ struct MapHomeView: View {
                                                      distance: correction, heading: 0, pitch: 0))
                     }
                 }
+                if ValidationFixture.routePaceSteady { samplePreparedEndpoints(proxy) }
                 if ValidationFixture.scenario == "paused", let route = session.activeRoute, let journey = session.journey {
                     // Sample the line ahead of the paused fixture. UI tests use the actual visible map area.
                     validationRouteHoldPoints = [80.0, 60.0, 100.0].compactMap { offset in
@@ -514,6 +515,10 @@ struct MapHomeView: View {
                 routeSelectionChanged(value, proxy: proxy)
             }
 #if ELSEPIN_UI_TESTING
+            .onChange(of: visualUpdatesEnabled && session.journey == nil && displayedRoute != nil) { _, _ in
+                // The camera can settle while the planner still covers the map.
+                if ValidationFixture.routePaceSteady { samplePreparedEndpoints(proxy) }
+            }
             .overlay(alignment: .topLeading) {
                 if ValidationFixture.scenario == "pin-adjustment" {
                     ValidationGestureTraceView()
@@ -544,6 +549,16 @@ struct MapHomeView: View {
     }
 
 #if ELSEPIN_UI_TESTING
+    private func samplePreparedEndpoints(_ proxy: MapProxy) {
+        guard visualUpdatesEnabled, session.journey == nil, let route = displayedRoute else {
+            if !validationRouteHoldPoints.isEmpty { validationRouteHoldPoints = [] }
+            return
+        }
+        validationRouteHoldPoints = [route.origin.coordinate, route.destination.coordinate].compactMap {
+            proxy.convert($0, to: .global)
+        }
+    }
+
     private func setValidationPinCamera(_ action: String) {
         followMovement = false
         pinVisibilityProbe.request(action)
@@ -640,18 +655,22 @@ struct MapHomeView: View {
             ?? proxy.convert(coordinate, to: .named("routeMap"))
     }
 
+    private var visibleMapRect: CGRect {
+        let available = mapFrame.intersection(safeMapFrame)
+        guard !available.isEmpty else { return .zero }
+        let top = hasMapOverlay ? max(available.minY, toolsFrame.maxY) : available.minY
+        let bottom = trayFrame.isEmpty ? available.maxY : min(available.maxY, trayFrame.minY)
+        return CGRect(x: available.minX - mapFrame.minX, y: top - mapFrame.minY,
+                      width: available.width, height: max(0, bottom - top))
+    }
+
     private func followJoystick(_ coordinate: CLLocationCoordinate2D, marker: CGPoint,
                                 previous: CGPoint?, proxy: MapProxy) {
         guard visualUpdatesEnabled, followMovement, !pinAdjusting else { return }
-        let available = mapFrame.intersection(safeMapFrame)
-        let top = hasMapOverlay ? max(available.minY, toolsFrame.maxY) : available.minY
-        let bottom = trayFrame.isEmpty ? available.maxY : min(available.maxY, trayFrame.minY)
-        let visible = CGRect(x: available.minX - mapFrame.minX, y: top - mapFrame.minY,
-                             width: available.width, height: max(0, bottom - top))
         let labelWidth = ("Simulated location" as NSString).size(withAttributes: [
             .font: UIFont.preferredFont(forTextStyle: .caption1)]).width
         guard let target = MapViewportSafety.joystickFollowCenter(marker: marker, previous: previous,
-                  size: mapSize, visibleRect: visible, labelWidth: labelWidth) else { return }
+                  size: mapSize, visibleRect: visibleMapRect, labelWidth: labelWidth) else { return }
         let now = ProcessInfo.processInfo.systemUptime
         let interval = session.mapLowPower || thermallyLimited || reducedResources ? 0.75 : 0.30
         guard now - lastJoystickRecenter >= interval, let camera = sketchViewport.camera else { return }
@@ -971,6 +990,13 @@ struct MapHomeView: View {
         .onChange(of: session.commandGeneration) { _, _ in dismissStaleRouteSearch() }
         .onChange(of: canSelectRouteMarker) { _, allowed in
             if !allowed { selection = nil; markerDragging = false; routeTouchMap.map = nil }
+        }
+        .onChange(of: session.journey == nil && routeOverview != nil ? visibleMapRect : .zero) { _, visible in
+            // The prepared card may finish layout after the polyline. Observe
+            // overlay geometry only, and leave detail views and manual pans alone.
+            guard !visible.isEmpty, session.journey == nil, routeOverview != nil, !position.positionedByUser,
+                  let next = overviewPosition, next != position else { return }
+            position = next
         }
         .onChange(of: displayedRoute?.id, initial: true) { _, id in
             if displayedPolyline?.routeID != id { displayedPolyline = nil }
@@ -1771,11 +1797,22 @@ struct MapHomeView: View {
         showRouteOverview(returningTo: detail)
     }
 
+    private var overviewPosition: MapCameraPosition? {
+        guard let rect = activePolyline?.boundingMapRect, !rect.isNull else { return nil }
+        let overview = rect.insetBy(dx: -max(rect.size.width * 0.2, 200), dy: -max(rect.size.height * 0.3, 200))
+        guard session.journey == nil,
+              let fit = MapViewportSafety.preparedRouteRect(
+                bounds: CGRect(x: rect.origin.x, y: rect.origin.y, width: rect.width, height: rect.height),
+                overviewSize: CGSize(width: overview.width, height: overview.height),
+                size: mapFrame.size, visibleRect: visibleMapRect) else { return .rect(overview) }
+        return .rect(MKMapRect(x: fit.minX, y: fit.minY, width: fit.width, height: fit.height))
+    }
+
     private func showRouteOverview(returningTo detail: MapCameraPosition) {
-        guard let rect = activePolyline?.boundingMapRect, !rect.isNull else { return }
+        guard let overviewPosition else { return }
         routeOverview = (detail, followMovement && session.journey != nil)
         followMovement = false
-        position = .rect(rect.insetBy(dx: -max(rect.size.width * 0.2, 200), dy: -max(rect.size.height * 0.3, 200)))
+        position = overviewPosition
     }
 
     private func routeDetailPosition(_ coordinate: CLLocationCoordinate2D) -> MapCameraPosition {

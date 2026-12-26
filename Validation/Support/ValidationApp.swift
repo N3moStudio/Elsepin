@@ -394,6 +394,16 @@ enum ValidationFixture {
                 CLLocationCoordinate2D(latitude: $0, longitude: -73.981)
             }
             let simple = ProcessInfo.processInfo.arguments.contains("--tour-simple")
+            if routePaceSteady && simple {
+                switch ProcessInfo.processInfo.environment["ELSEPIN_PREVIEW_DIRECTION"] {
+                case "south": pacePoints.reverse()
+                case "east":
+                    pacePoints = [-74.03, -73.98, -73.93].map {
+                        CLLocationCoordinate2D(latitude: 40.77, longitude: $0)
+                    }
+                default: break
+                }
+            }
             if routeLoop { pacePoints.append(pacePoints[0]) }
             var paceRoute = makeRoute(pacePoints, start: "Museum Mile", end: routeLoop ? "Museum Mile" : "Riverside Park")
             if ProcessInfo.processInfo.arguments.contains("--download-drive-preview") {

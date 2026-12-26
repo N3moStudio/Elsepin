@@ -10,6 +10,33 @@ enum MapViewportSafety {
             && pitch.isFinite && (0...90).contains(pitch) && heading.isFinite
     }
 
+    /// MapKit fits the requested map rect to the whole screen. For a prepared trip,
+    /// reserve space for the pins and their captions between the tools and tray.
+    /// Return nil when the existing overview already fits or layout is incomplete.
+    static func preparedRouteRect(bounds: CGRect, overviewSize: CGSize,
+                                  size: CGSize, visibleRect: CGRect) -> CGRect? {
+        guard size.width.isFinite, size.height.isFinite, size.width > 0, size.height > 0,
+              bounds.midX.isFinite, bounds.midY.isFinite, overviewSize.width.isFinite,
+              overviewSize.height.isFinite, overviewSize.width > 0, overviewSize.height > 0,
+              !visibleRect.isNull else { return nil }
+        let screen = CGRect(origin: .zero, size: size)
+        let visible = screen.intersection(visibleRect)
+        guard visible.width > 48, visible.height > 64 else { return nil }
+        let target = visible.insetBy(dx: min(52, visible.width / 6), dy: min(48, visible.height / 4))
+        let originalScale = max(overviewSize.width / size.width, overviewSize.height / size.height)
+        let halfWidth = bounds.width / (2 * originalScale)
+        let halfHeight = bounds.height / (2 * originalScale)
+        if screen.midX - halfWidth >= target.minX, screen.midX + halfWidth <= target.maxX,
+           screen.midY - halfHeight >= target.minY, screen.midY + halfHeight <= target.maxY {
+            return nil
+        }
+        // Preserve at least the original padding. Offset in map points so the
+        // midpoint lands in the usable space even when the tray is taller.
+        let scale = max(originalScale, bounds.width / target.width, bounds.height / target.height)
+        return CGRect(x: bounds.midX - target.midX * scale, y: bounds.midY - target.midY * scale,
+                      width: size.width * scale, height: size.height * scale)
+    }
+
     /// Map-local points account for the current heading and zoom. Look one
     /// delivered movement ahead so the camera recenters before a fast marker
     /// reaches the reserved space, including at close zoom.

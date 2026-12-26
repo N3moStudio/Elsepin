@@ -132,7 +132,8 @@ final class ElsepinFlowUITests: XCTestCase {
                         guidedCapture: Bool = false, welcomePairing: Bool = false, retainedLibraryItem: Bool = false,
                         resetWelcomeInstallationLock: Bool = false, seedLegacyWelcomeLock: Bool = false, routeBrowserFixture: Bool = false,
                         simpleDrive: Bool = false, missingPairing: Bool = false, extendedUndo: Bool = false, pairingUIFixture: Bool = false,
-                        prepareHold: Bool = false, starredSavedRoute: Bool = false) {
+                        prepareHold: Bool = false, starredSavedRoute: Bool = false,
+                        previewDirection: String? = nil) {
         app = XCUIApplication()
         app.launchArguments = ["--elsepin-ui-test"]
         if starredSavedRoute { app.launchArguments.append("--starred-saved-route") }
@@ -141,6 +142,7 @@ final class ElsepinFlowUITests: XCTestCase {
         if extendedUndo { app.launchArguments += ["-locus.teleportUndoSeconds", "30"] }
         if missingPairing { app.launchArguments.append("--missing-pairing-fixture") }
         if simpleDrive { app.launchArguments.append("--tour-simple") }
+        if let previewDirection { app.launchEnvironment["ELSEPIN_PREVIEW_DIRECTION"] = previewDirection }
         if routeBrowserFixture { app.launchArguments.append("--route-browser-fixture") }
         if guidedCapture { app.launchArguments.append("--guided-capture") }
         if welcomePairing { app.launchArguments += ["--welcome-pairing-fixture", "--spotlight-tour"] }
@@ -4970,8 +4972,9 @@ final class ElsepinFlowUITests: XCTestCase {
         return control
     }
 
-    func testSimpleUnmappedDriveLetsYouSetSpeedFromTheMap() throws {
-        launch("route-pace-steady", narrow: false, cellular: false, simpleDrive: true)
+    private func openSimpleDrivePreview(direction: String) -> XCUIElement {
+        launch("route-pace-steady", narrow: false, cellular: false, simpleDrive: true,
+               previewDirection: direction)
         openLibrary()
         let trip = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Test straight drive")).firstMatch
         XCTAssertTrue(trip.waitForExistence(timeout: 10))
@@ -4984,6 +4987,52 @@ final class ElsepinFlowUITests: XCTestCase {
         XCTAssertTrue(name.isHittable)
         XCTAssertGreaterThanOrEqual(name.frame.height, 44)
         XCTAssertFalse(name.frame.intersects(start.frame))
+        let upper = app.buttons["map.whereTo"]
+        let tray = app.descendants(matching: .any)["simple.routePreview"].firstMatch
+        XCTAssertTrue(upper.isHittable && tray.exists)
+        let bounds = app.frame
+        // The marker extends above its coordinate and its title below it.
+        let top = upper.frame.maxY + 44
+        let bottom = tray.frame.minY - 24
+        let safe = CGRect(x: bounds.minX + 22, y: top, width: bounds.width - 44, height: bottom - top)
+        XCTAssertGreaterThan(bottom, top)
+        let projection = app.staticTexts["validation.routeHoldPoints"]
+        XCTAssertTrue(projection.waitForExistence(timeout: 10))
+        let settled = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            let points = projection.label.split(separator: ";").compactMap { item -> CGPoint? in
+                let xy = item.split(separator: ",").compactMap { Double($0) }
+                guard xy.count == 2 else { return nil }
+                return CGPoint(x: xy[0], y: xy[1])
+            }
+            guard points.count == 2, points.allSatisfy({ safe.contains($0) }) else { return false }
+            switch direction {
+            case "north": return points[0].y - points[1].y > safe.height * 0.5
+            case "south": return points[1].y - points[0].y > safe.height * 0.5
+            case "east": return points[1].x - points[0].x > safe.width * 0.5
+            default: return false
+            }
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [settled], timeout: 10), .completed)
+        print("PREVIEW_FIT direction=\(direction) safe=\(safe) projected=\(projection.label)")
+        XCTAssertFalse(app.buttons["session.stop"].exists)
+        XCTAssertTrue(start.isHittable && start.isEnabled)
+        return start
+    }
+
+    func testPreparedRoutesFitAboveTrayAfterReversingAndTurningEast() {
+        for direction in ["south", "east"] {
+            let start = openSimpleDrivePreview(direction: direction)
+            capture("prepared-route-" + direction)
+            app.buttons["Discard route preview"].tap()
+            XCTAssertTrue(start.waitForNonExistence(timeout: 5))
+            XCTAssertFalse(app.buttons["session.stop"].exists)
+            capture("discarded-preview-" + direction)
+            if direction == "south" { app.terminate() }
+        }
+    }
+
+    func testSimpleUnmappedDriveLetsYouSetSpeedFromTheMap() throws {
+        let start = openSimpleDrivePreview(direction: "north")
         captureLayout("road-speed-simple-ready", app.screenshot())
         start.tap()
         let gap = app.staticTexts["route.activeStatus"]

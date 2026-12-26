@@ -1,6 +1,6 @@
 # Elsepin · Design and decisions
 
-**N3mo Studio · 26 December 2026 · iPhone review 2.7.9 (152) and follow-up**
+**N3mo Studio · 26 December 2026 · iPhone review 2.7.9 (153)**
 
 > Start here in a new chat. Preserve Elsepin’s existing SwiftUI components, native type and compact spacing. Make the next useful action obvious. Carry out the current request only. Keep suggestions marked Held separate from requested work.
 
@@ -23,7 +23,7 @@ This guide follows the **review build**. For a question about the installed vers
 - **Simple map** keeps the unstarted preview visible above a held point. Protect its title from the marker underneath. Keep Stop available until the point is cleared and preserve Start route as an explicit action.
 - **Save pin** stays 230 points high at regular text. Keep Save, Cancel and Add to Favorites at least 44 points on screen after sheet scaling. Use muted text for expanded addresses and solid-panel shortcuts. Use the stronger text color for shortcuts over glass. Back Close joystick when it floats directly over map markers.
 - **Saved movement** uses the legs of a trip in Favorites, Recent routes, reminders and history. Show Mixed for different travel modes. A change of speed alone does not make the route mixed. Preserve the original path and base mode.
-- **Route preview** uses Show start, Show stop and Show finish for the map-only action. Keep Preview beside the map focus action in the header, clear of the pins. Wrap the controls if necessary. Start route remains an explicit departure. In Appearance, Show on map groups Saved pins and Named areas. Hide a redundant pin under the last-known marker without hiding a selected preview.
+- **Route preview** uses Show start, Show stop and Show finish for the map-only action. Keep Preview beside the map focus action in the header, clear of the pins. Wrap the controls if necessary. After Show route, fit both endpoints between the map tools and the prepared card. Respect manual pans and the user’s return to detail. Start route remains an explicit departure. In Appearance, Show on map groups Saved pins and Named areas. Hide a redundant pin under the last-known marker without hiding a selected preview.
 - **Save route** suggests the first free numbered name when the generated title already exists. Preserve explicit names and existing trips, including legacy names. Keep the 40-character limit for new names.
 - **Find a stop → Saved places** includes nearby saved pins even if unstarred. Keep the current corridor and library order. A second planned route retains its own arrival preference. Repeat and return remain explicit previews. Changing the arrival choice invalidates the previous preview request and its message. If a loop ends at its start, Repeat stays there until Start route and needs no connector.
 - **Settings → Software updates** uses a single title and one message for a failed check. Keep automatic checks at most once per rolling 24 hours. Manual checks respect server limits and preserve a valid cached release if offline.

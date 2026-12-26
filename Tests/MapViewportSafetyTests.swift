@@ -2,6 +2,62 @@ import XCTest
 @testable import SessionPresentation
 
 final class MapViewportSafetyTests: XCTestCase {
+    func testPreparedNorthAndSouthRoutesKeepBothPinsBetweenToolsAndTray() throws {
+        // Pro Max, standard text. The straight drive used to put the lower
+        // endpoint at y = 777, underneath the prepared card at y = 715.
+        let size = CGSize(width: 440, height: 956)
+        let visible = CGRect(x: 0, y: 162, width: 440, height: 553)
+        let bounds = CGRect(x: 50_000, y: 80_000, width: 0, height: 88_000)
+        let original = CGSize(width: 400, height: bounds.height * 1.6)
+        let originalBottom = size.height / 2 + bounds.height / original.height * size.height / 2
+        XCTAssertGreaterThan(originalBottom, visible.maxY)
+        let fit = try XCTUnwrap(MapViewportSafety.preparedRouteRect(
+            bounds: bounds, overviewSize: original, size: size, visibleRect: visible))
+        XCTAssertEqual(fit.width / fit.height, size.width / size.height, accuracy: 1e-9)
+        XCTAssertEqual(fit.midX, bounds.midX, accuracy: 1e-6)
+        // Either end can be the flag or the start marker. Both need room
+        // for the glyph above its coordinate and its title below.
+        let north = (bounds.minY - fit.minY) / fit.height * size.height
+        let south = (bounds.maxY - fit.minY) / fit.height * size.height
+        XCTAssertGreaterThan(north - 40, visible.minY)
+        XCTAssertLessThan(south + 40, visible.maxY)
+        XCTAssertGreaterThan(south - north, visible.height * 0.8)
+        let tallerTray = CGRect(x: 0, y: 162, width: 440, height: 485)
+        let revised = try XCTUnwrap(MapViewportSafety.preparedRouteRect(
+            bounds: bounds, overviewSize: original, size: size, visibleRect: tallerTray))
+        XCTAssertLessThan((bounds.maxY - revised.minY) / revised.height * size.height + 40, tallerTray.maxY)
+    }
+
+    func testPreparedHorizontalRoutePreservesClearFitAndHandlesOffsetViewport() throws {
+        let size = CGSize(width: 440, height: 956)
+        let bounds = CGRect(x: 10_000, y: 30_000, width: 88_000, height: 0)
+        let original = CGSize(width: bounds.width * 1.4, height: 400)
+        let visible = CGRect(x: 0, y: 162, width: 440, height: 553)
+        XCTAssertNil(MapViewportSafety.preparedRouteRect(
+            bounds: bounds, overviewSize: original, size: size, visibleRect: visible))
+        let offset = CGRect(x: 80, y: 120, width: 320, height: 300)
+        let fit = try XCTUnwrap(MapViewportSafety.preparedRouteRect(
+            bounds: bounds, overviewSize: original, size: size, visibleRect: offset))
+        let west = (bounds.minX - fit.minX) / fit.width * size.width
+        let east = (bounds.maxX - fit.minX) / fit.width * size.width
+        XCTAssertGreaterThan(west - 40, offset.minX)
+        XCTAssertLessThan(east + 40, offset.maxX)
+        XCTAssertEqual((bounds.midY - fit.minY) / fit.height * size.height, offset.midY, accuracy: 1e-6)
+    }
+
+    func testPreparedFitIgnoresMissingLayoutAndKeepsShortRoutePadding() {
+        let size = CGSize(width: 440, height: 956)
+        let visible = CGRect(x: 0, y: 162, width: 440, height: 553)
+        let bounds = CGRect(x: 99, y: 321, width: 10, height: 20)
+        let original = CGSize(width: 410, height: 420)
+        for viewport in [visible, .zero, .null] {
+            XCTAssertNil(MapViewportSafety.preparedRouteRect(
+                bounds: bounds, overviewSize: original, size: size, visibleRect: viewport))
+        }
+        XCTAssertNil(MapViewportSafety.preparedRouteRect(
+            bounds: bounds, overviewSize: original, size: .zero, visibleRect: visible))
+    }
+
     func testLocalProjectionUsesMeasuredScaleRotationAndDateLineWrap() throws {
         let size = CGSize(width: 200, height: 400)
         let north = try XCTUnwrap(FlatMapViewportProjection(left: CGPoint(x: 990, y: 400),
