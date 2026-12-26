@@ -532,6 +532,27 @@ private final class ValidationRouteDriver: ObservableObject {
         check(planner.error == nil && planner.selectedID == longID && planner.selectedRoute?.track.points == originalPoints
                 && planner.sectionChoices[leg] == drive && requests.count == requestCount,
               "Keep path did not apply movement on an over-limit route", failures: &failures)
+        // Retry the same map edit after following the eight-stop guidance.
+        planner.applyMapEdit(origin: changedStart, destination: longEnd, stops: longStops, mode: .walk)
+        check(planner.error == "New directions support up to eight stops. Remove stops first, or keep this path."
+                && requests.count == requestCount && planner.editableWaypoints == longStops,
+              "The rejected map edit did not explain how to recover", failures: &failures)
+        let remaining = Array(longStops.dropLast())
+        planner.removePathStop(longRoute.stops[8].id)
+        check(!planner.exceedsDirectionsStopLimit && planner.editableWaypoints == remaining
+                && planner.selectedRoute?.track.points == originalPoints && requests.count == requestCount,
+              "Removing the ninth pause changed the stored path or remaining stops", failures: &failures)
+        planner.applyMapEdit(origin: changedStart, destination: longEnd, stops: planner.editableWaypoints, mode: .walk)
+        await waitForDirections()
+        check(planner.error == nil && !planner.isLoading && planner.editingTripID == longTrip.id
+                && requests.count == requestCount + 1 && requests.last?.stops == remaining
+                && planner.selectedRoute?.track.points.first == changedStart
+                && planner.selectedRoute?.track.points.last == longEnd,
+              "Retry after removing one pause failed to apply the map edit once", failures: &failures)
+        check(planner.selectedRoute?.stops.map(\.id) == remaining.map(\.id)
+                && planner.selectedRoute?.stops.map(\.waitSeconds) == remaining.map(\.waitSeconds)
+                && planner.sectionChoices[leg] == drive && planner.selectedRoute?.travelSections.first?.speedMPH == 25,
+              "Retry after removing one pause lost stops, waits or movement settings", failures: &failures)
         await checkMapsImport(failures: &failures)
         planner.useSaved(trip)
         if ValidationFixture.scenario == "route-editing-limits" {
