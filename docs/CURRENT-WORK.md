@@ -1,5 +1,9 @@
 # Current work
 
+## Build 146 · iPhone test candidate
+
+The owner accepts clearly labeled walking directions when cycling is unavailable. The live cycling test still requires actual bike steps. In **Mode & speed**, dragging now uses the original grab point. **Plan a route** puts a directions failure above the stops and checks other returned paths of the same kind for a connected route. Follow and widget tests check fresh state. Local speed and route rules passed. Build and simulator results are pending.
+
 ## Native QA on the route review branch · 26 December 2026 UTC
 
 The [review branch](https://github.com/N3moStudio/Elsepin/tree/review/drive-traffic-and-route-ui) is unshipped. [14 of 18 original cases](../qa/NATIVE-RESULTS.md) passed cleanly on their latest check across revisions. Two passed on retry. **Fast slider movement** reached both exact limits but reversed briefly on one attempt. The camera check timed out verifying the Follow switch. **Use usual speed** passed separately twice, including a custom Drive speed with a mapped cap. Live cycling and My widget failed. An extra unsaved-trip check stopped before Save and exposed an overlapping directions warning.

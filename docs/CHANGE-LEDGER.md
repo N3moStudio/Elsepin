@@ -1,5 +1,13 @@
 # Elsepin Change Ledger
 
+## Build 146 · follow-up to the native QA review
+
+- The owner accepts a walking fallback with a clear label. Keep the separate live cycling diagnostic unchanged.
+- The slider now tracks the horizontal distance from the initial grab. The sweep test checks the direction of each finger, thumb and accepted target sample. Reset, precise endpoints and minimum intermediate counts remain required.
+- If directions do not join, check only alternatives already returned for the same path type. Keep the 25 m limit. The warning has its own row in Stops. Exercise a disconnected stop and Restore previous route separately from the live save test.
+- The failed Follow capture showed the switch on. Read it directly within the existing six seconds and check after reopening Camera. Read each widget count twice from fresh configurations and verify the unconfigured widget actually renders. Both are validation changes.
+- Local checks passed 28 speed and routing policy tests and 179 script tests. Native evidence is pending.
+
 ## Simulator review after build 145 · 26 December 2026 UTC
 
 [Review branch](https://github.com/N3moStudio/Elsepin/tree/review/drive-traffic-and-route-ui) · [all cases, attempts, frames, scores and run links](../qa/NATIVE-RESULTS.md). This is simulator evidence only. No package, release or website deployment.

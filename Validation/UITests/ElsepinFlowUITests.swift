@@ -1483,7 +1483,16 @@ final class ElsepinFlowUITests: XCTestCase {
         revealLayoutElement(camera).tap()
         let toggle = revealLayoutElement(app.switches["mapInterface.option.follow"].firstMatch)
         XCTAssertFalse(app.switches["mapInterface.option.scale"].exists)
+        XCTAssertEqual(nativeSwitch(in: toggle).value as? String, "0")
         setMinimizeEnabled(true, using: toggle)
+        // Enabling Follow creates a custom preset and inserts rows above Camera.
+        // Rebuild the disclosure and check the new switch without pressing it again.
+        revealLayoutElement(camera).tap()
+        XCTAssertTrue(toggle.waitForNonExistence(timeout: 5))
+        revealLayoutElement(camera).tap()
+        let reopened = revealLayoutElement(app.switches["mapInterface.option.follow"].firstMatch)
+        XCTAssertEqual(nativeSwitch(in: reopened).value as? String, "1")
+        captureLayout("minimal-camera-follow-reopened", app.screenshot())
         app.tabBars.buttons["Map"].tap()
         reachable("map.follow")
         XCTAssertFalse(app.descendants(matching: .any)["map.distanceLegend"].firstMatch.exists)
@@ -2548,15 +2557,22 @@ final class ElsepinFlowUITests: XCTestCase {
         let kind = custom ? "ElsepinSavedWidget" : "LocusLibrary"
         let installed = app.staticTexts.matching(NSPredicate(format: "label == %@", "Installed · " + kind))
         let before = installed.count
+        func registrationDetails() -> String {
+            guard registration.exists else { return "missing" }
+            return registration.value as? String ?? "unavailable"
+        }
+        print("WIDGET_BASELINE \(kind) before=\(before) configurations=\(registrationDetails())")
         func verifyRegistration(_ stage: String) {
             let registered = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-                installed.count == before + 1
+                registration.exists && registration.label == "Shared widget data ready" && installed.count == before + 1
             }, object: nil)
-            XCTAssertEqual(XCTWaiter.wait(for: [registered], timeout: 20), .completed,
+            let result = XCTWaiter.wait(for: [registered], timeout: 20)
+            // Log before asserting, since this suite stops on its first failure.
+            print("WIDGET_REGISTRATION \(kind) \(stage) before=\(before) after=\(installed.count) configurations=\(registrationDetails())")
+            XCTAssertEqual(result, .completed,
                            "WidgetCenter must confirm one new \(kind) widget after \(stage)")
             XCTAssertEqual(installed.count, before + 1)
             XCTAssertFalse(app.buttons["session.stop"].exists)
-            print("WIDGET_REGISTRATION \(kind) \(stage) before=\(before) after=\(installed.count)")
         }
         capture("home-widget-00-library")
         let spring = XCUIApplication(bundleIdentifier: "com.apple.springboard")
@@ -2644,7 +2660,18 @@ final class ElsepinFlowUITests: XCTestCase {
                                                      object: widget)
         XCTAssertEqual(XCTWaiter.wait(for: [onHomeScreen], timeout: 8), .completed)
         XCTAssertEqual(widgets.count, homeCount + 1)
+        if custom {
+            // An empty placeholder already counts as an icon. Require the
+            // extension to render the unconfigured layout before leaving Home.
+            let instruction = widget.staticTexts["Hold this widget and choose Edit Widget to select a saved layout."]
+            let loaded = instruction.waitForExistence(timeout: 22)
+            if !loaded { snapshot("my-system-install-incomplete") }
+            XCTAssertTrue(loaded, "The installed widget did not load its saved layout instructions")
+        }
         snapshot("home-widget-07-installed")
+        // A suspended validation host may have been reclaimed while editing Home.
+        // Never replace the saved layout or its IDs during either registration check.
+        app.launchArguments.append("--preserve-widget-test-data")
         app.activate()
         verifyRegistration("Add")
         capture("home-widget-08-registered")
@@ -2652,7 +2679,6 @@ final class ElsepinFlowUITests: XCTestCase {
             // Check Add independently of Edit. After choosing a preset, read
             // the persisted configurations from a fresh host, without reseeding.
             app.terminate()
-            app.launchArguments.append("--preserve-widget-test-data")
             XCTAssertTrue(widget.waitForExistence(timeout: 8) && widget.isHittable)
             XCTAssertEqual(widgets.count, homeCount + 1)
             widget.press(forDuration: 1.0)
@@ -4351,6 +4377,7 @@ final class ElsepinFlowUITests: XCTestCase {
             let phase: String
             let thumb: Double
             let thumbX: Double
+            let fingerX: Double?
             let requested: Double
             let binding: Double
         }
@@ -4393,6 +4420,16 @@ final class ElsepinFlowUITests: XCTestCase {
             let changes = trace[..<lift].filter { $0.phase == "change" }
             XCTAssertGreaterThanOrEqual(Set(changes.map(\.requested)).count, 2,
                                         "The session must receive distinct speed values before touch-up")
+            let sign = increasing ? 1.0 : -1.0
+            var prior = begin
+            for sample in changes {
+                let finger = try XCTUnwrap(sample.fingerX)
+                let previousX = try XCTUnwrap(prior.fingerX)
+                XCTAssertGreaterThanOrEqual((finger - previousX) * sign, 0, "Unexpected change in test drag direction")
+                XCTAssertGreaterThanOrEqual((sample.thumb - prior.thumb) * sign, 0, "Thumb reversed during the sweep")
+                XCTAssertGreaterThanOrEqual((sample.binding - prior.binding) * sign, 0, "Accepted speed reversed during the sweep")
+                prior = sample
+            }
             let first = try XCTUnwrap(changes.first)
             let last = try XCTUnwrap(changes.last)
             XCTAssertGreaterThan((last.thumb - first.thumb) * (increasing ? 1 : -1), 0)
@@ -5027,6 +5064,45 @@ final class ElsepinFlowUITests: XCTestCase {
 
     func testRouteSearchSavesUnsavedRouteAsOneNewTrip() throws {
         try exerciseRouteSearchSave(scenario: "route-identity-unsaved", expectedCount: 1, saved: false)
+    }
+
+    func testDisconnectedStopKeepsWarningClearAndRestoresRoute() throws {
+        launch("route-identity-disconnected", narrow: false, routeBrowserFixture: true)
+        XCTAssertTrue(app.buttons["session.pause"].waitForExistence(timeout: 15))
+        let before = try routeLibrarySnapshot()
+        capture("disconnected-01-active")
+        let confirm = openAddStopConfirmation()
+        capture("disconnected-02-add")
+        confirm.tap()
+        let planner = app.navigationBars["Plan a route"]
+        XCTAssertTrue(planner.waitForExistence(timeout: 20))
+        let warning = app.descendants(matching: .any)["planner.directionsError"].firstMatch
+        let stop = app.buttons["Stop 1, Dropped pin"]
+        let wait = app.buttons["Wait at Dropped pin, 1 min"]
+        let restore = app.buttons["Restore previous route"]
+        let retry = app.buttons["Retry directions"]
+        XCTAssertTrue(restore.waitForExistence(timeout: 20))
+        XCTAssertTrue(warning.waitForExistence(timeout: 5))
+        XCTAssertTrue(warning.label.contains("Directions do not join at Dropped pin"))
+        XCTAssertTrue(stop.isHittable && wait.isHittable && restore.isHittable && retry.isHittable)
+        XCTAssertFalse(warning.frame.isEmpty)
+        XCTAssertGreaterThanOrEqual(warning.frame.minY, planner.frame.maxY)
+        XCTAssertLessThanOrEqual(warning.frame.maxY, stop.frame.minY)
+        XCTAssertLessThanOrEqual(stop.frame.maxY, wait.frame.minY)
+        XCTAssertLessThanOrEqual(wait.frame.maxY, restore.frame.minY)
+        XCTAssertFalse(app.buttons["Show route"].exists)
+        capture("disconnected-03-warning")
+        restore.tap()
+        XCTAssertTrue(app.buttons["Show route"].waitForExistence(timeout: 5))
+        XCTAssertFalse(warning.exists || retry.exists || restore.exists)
+        XCTAssertFalse(stop.exists || wait.exists)
+        capture("disconnected-04-restored")
+        planner.buttons["Cancel"].tap()
+        XCTAssertTrue(app.buttons["validation.readRouteLibrary"].waitForExistence(timeout: 10))
+        let after = try routeLibrarySnapshot()
+        XCTAssertTrue(NSArray(array: before).isEqual(to: after))
+        XCTAssertFalse(app.buttons["session.pause"].exists)
+        capture("disconnected-05-return")
     }
 
     private func routeLibrarySnapshot() throws -> [[String: Any]] {
@@ -6254,8 +6330,20 @@ extension ElsepinFlowUITests {
                 let thumb = CGVector(dx: enabled ? 0.25 : 0.75, dy: 0.5)
                 control.coordinate(withNormalizedOffset: thumb).press(forDuration: 0.15)
             }
-            let changed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", value), object: control)
-            XCTAssertEqual(XCTWaiter.wait(for: [changed], timeout: 6), .completed)
+            // Read immediately. Waiting for XCTest's first poll before querying a
+            // rebuilding list can spend the entire budget on a single snapshot.
+            let deadline = ProcessInfo.processInfo.systemUptime + 6
+            let observed = control.value as? String
+            let remaining = deadline - ProcessInfo.processInfo.systemUptime
+            print("MINIMIZE_SWITCH target=\(value) first=\(observed ?? "nil") readSeconds=\(6 - remaining)")
+            guard remaining > 0 else {
+                XCTFail("Switch read exceeded six seconds. Expected \(value), observed \(observed ?? "nil")")
+                return
+            }
+            if observed != value {
+                let changed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", value), object: control)
+                XCTAssertEqual(XCTWaiter.wait(for: [changed], timeout: remaining), .completed)
+            }
         }
         XCTAssertEqual(control.value as? String, value)
     }

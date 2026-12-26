@@ -2,6 +2,33 @@ import XCTest
 @testable import SessionPresentation
 
 final class SpeedUnitTests: XCTestCase {
+    func testSliderTracksFingerThroughReversalsAndRepeatedSamples() throws {
+        for rtl in [false, true] {
+            let drag = SpeedSliderDrag(startX: rtl ? 25 : 200, startFraction: 1,
+                                       minimumX: rtl ? 207 : 18, maximumX: rtl ? 18 : 207)
+            // Grab seven points off center, pause twice, then change direction.
+            let xs: [CGFloat] = [200, 172, 109, 109, 67, 42, 42, 108, 165, 220, 0]
+            let f = try xs.map { try XCTUnwrap(drag.fraction(at: rtl ? 225 - $0 : $0)) }
+            XCTAssertEqual(f[0], 1)
+            XCTAssertEqual(f[2], 1 - 91.0 / 189.0, accuracy: 0.0001)
+            XCTAssertEqual(f[2], f[3])
+            XCTAssertEqual(f[5], f[6])
+            XCTAssertEqual(f[9], 1)
+            XCTAssertEqual(f[10], 0)
+            for mode in TravelMode.allCases {
+                for unit in SpeedUnit.allCases {
+                    let range = unit.range(for: mode)
+                    let speeds = f.map { unit.selectedMPH(range.lowerBound + $0 * (range.upperBound - range.lowerBound), mode: mode) }
+                    XCTAssertEqual(Array(speeds[0...6]), speeds[0...6].sorted(by: >))
+                    XCTAssertEqual(Array(speeds[6...9]), speeds[6...9].sorted())
+                    XCTAssertGreaterThan(speeds[7], speeds[6])
+                }
+            }
+            XCTAssertNil(drag.fraction(at: .nan))
+        }
+        XCTAssertNil(SpeedSliderDrag(startX: 0, startFraction: 0, minimumX: 0, maximumX: 0).fraction(at: 1))
+    }
+
     func testFastReleasesUseActualThumbTravelInBothDirections() {
         func release(_ start: CGFloat, _ end: CGFloat, rtl: Bool = false, dy: CGFloat = 0) -> SpeedSliderEndpoint? {
             SpeedSliderEndpoint.reached(from: CGPoint(x: start, y: 0), to: CGPoint(x: end, y: dy),

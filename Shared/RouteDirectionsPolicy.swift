@@ -43,6 +43,37 @@ enum RouteDirectionsPolicy {
         return bike + mixed
     }
 
+    static let maximumJoinMetres = 25.0
+
+    /// Empty rows mark coincident stops. Keep their indices, but test continuity
+    /// between the moving legs on either side. Preserve the provider's order.
+    static func connectedLegs<Leg>(_ options: [[Leg]], gap: (Leg, Leg) -> Double) -> [Leg?]? {
+        // A locally valid join can lead to a dead end several stops later.
+        // Work backwards to retain only alternatives that reach the finish.
+        var viable = options
+        var next: [Leg] = []
+        for i in options.indices.reversed() where !options[i].isEmpty {
+            if !next.isEmpty {
+                viable[i] = options[i].filter { leg in next.contains { gap(leg, $0) <= maximumJoinMetres } }
+                guard !viable[i].isEmpty else { return nil }
+            }
+            next = viable[i]
+        }
+        var previous: Leg?
+        var result: [Leg?] = []
+        for choices in viable {
+            guard !choices.isEmpty else { result.append(nil); continue }
+            let leg = choices.first { candidate in
+                guard let previous else { return true }
+                return gap(previous, candidate) <= maximumJoinMetres
+            }
+            guard let leg else { return nil }
+            result.append(leg)
+            previous = leg
+        }
+        return result
+    }
+
     /// Summarize the paths actually returned, independent of the selected speeds.
     /// A walk followed by a bicycle on a walking fallback contains no bike path.
     static func itinerarySource(_ paths: [RoutePathSource]) -> RoutePathSource {

@@ -103,6 +103,9 @@ struct RoutePlannerSheet: View {
         .resolve(hasOrigin: planner.origin != nil, hasDestination: planner.destination != nil,
                  hasRoute: route != nil, isLoading: planner.isLoading, hasError: planner.error != nil)
     }
+    private var directionsError: String? {
+        !hasJourney && readiness == .failed ? planner.error : nil
+    }
 
     var body: some View {
         NavigationStack {
@@ -157,6 +160,9 @@ struct RoutePlannerSheet: View {
                 .onChange(of: savedNoticeID) { _, notice in
                     // Only scroll far enough to clear the fixed route actions.
                     if let notice { reader.scrollTo(notice) }
+                }
+                .onChange(of: directionsError, initial: true) { _, message in
+                    if message != nil { reader.scrollTo("planner.directionsError", anchor: .top) }
                 }
             }
             .elsepinSettingsScreen().textCase(nil)
@@ -430,6 +436,15 @@ struct RoutePlannerSheet: View {
         // Lazy rows can outlive a later stop edit; never index a newly read list.
         let places = timelinePlaces
         return Section {
+            if let directionsError {
+                Label(directionsError, systemImage: "exclamationmark.triangle")
+                    .font(.subheadline).foregroundStyle(ElsepinTheme.statusWarn)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(Text(directionsError))
+                    .accessibilityIdentifier("planner.directionsError")
+                    .id("planner.directionsError")
+            }
             ForEach(Array(places.enumerated()), id: \.element.id) { index, place in
                 VStack(alignment: .leading, spacing: 4) {
                     if index > 0 { timelineLeg(to: place, previousMetres: places[index - 1].metres) }
@@ -952,9 +967,11 @@ struct RoutePlannerSheet: View {
                 RoutePlaybackControls(onStop: { dismiss() })
             } else {
                 if let error = planner.error {
-                    Label(error, systemImage: "exclamationmark.triangle").font(.subheadline).foregroundStyle(ElsepinTheme.statusWarn)
-                        .frame(maxWidth: .infinity)
-                        .lineLimit(4)
+                    if directionsError == nil {
+                        Label(error, systemImage: "exclamationmark.triangle").font(.subheadline).foregroundStyle(ElsepinTheme.statusWarn)
+                            .frame(maxWidth: .infinity)
+                            .lineLimit(4)
+                    }
                     if planner.canRestorePreviousRoute {
                         Button("Restore previous route") { planner.restorePreviousRoute() }
                             .font(.subheadline.weight(.semibold)).frame(minHeight: 44)
@@ -1011,6 +1028,7 @@ struct RoutePlannerSheet: View {
         .padding(12).frame(maxWidth: .infinity)
         .elsepinGlass(.regular, in: RoundedRectangle(cornerRadius: 22))
         .padding(.horizontal, 16).padding(.vertical, 8)
+        .background { if directionsError != nil { ElsepinSettingsCanvas() } }
     }
 
     private var canShowRoute: Bool {

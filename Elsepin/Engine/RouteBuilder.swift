@@ -298,28 +298,40 @@ enum RouteBuilder {
         return MKMapItem(placemark: MKPlacemark(coordinate: point))
     }
 
+    static func disconnectedStop(_ name: String) -> NSError {
+        NSError(domain: "Elsepin", code: 5, userInfo: [
+            NSLocalizedDescriptionKey: "Directions do not join at \(name). Move that stop closer to the path and try again."
+        ])
+    }
+
     /// Request each leg in order. Never replace a failed leg with a straight line.
     static func itinerary(from start: RoutePlace, to end: RoutePlace, via stops: [TripWaypoint],
                           mode: TravelMode, preferWalkingPaths: Bool, legChoices: [UUID: RouteLegChoice] = [:],
                           defaultSpeedMPH: Double? = nil) async throws -> [PlannedRoute] {
         if stops.isEmpty && legChoices.isEmpty { return try await mapRoutes(from: start, to: end, mode: mode, preferWalkingPaths: preferWalkingPaths) }
-        var legs: [PlannedRoute?] = []
+        var options: [[PlannedRoute]] = []
         var origin = start
         let destinations = stops.map({ RoutePlace(name: $0.name, coordinate: $0.point.coordinate) }) + [end]
         let ids = stops.map(\.id) + [RouteLegChoice.destinationID]
         for (index, destination) in destinations.enumerated() {
             try Task.checkCancellation()
             if RoutePoint(origin.coordinate).distance(to: RoutePoint(destination.coordinate)) < 1 {
-                legs.append(nil)
+                options.append([])
                 origin = destination
                 continue
             }
             let choice = legChoices[ids[index]]
             let choices = try await mapRoutes(from: origin, to: destination, mode: choice?.mode ?? mode, preferWalkingPaths: preferWalkingPaths)
             guard let leg = choices.first else { throw MissingRoute() }
-            legs.append(leg)
+            options.append(choices.filter { $0.source == leg.source })
             origin = destination
         }
+        // Use only alternatives already returned for the same path type. If
+        // none join, keep the original failure and its exact stop name below.
+        let legs = RouteDirectionsPolicy.connectedLegs(options) { previous, next in
+            guard let end = previous.coordinates.last, let start = next.coordinates.first else { return .infinity }
+            return RoutePoint(end).distance(to: RoutePoint(start))
+        } ?? options.map { $0.first }
         var points: [CLLocationCoordinate2D] = [], pauses: [RouteStop] = [], instructions: [RouteInstruction] = []
         var distance = 0.0
         var sections: [RouteTravelSection] = []
@@ -335,8 +347,8 @@ enum RouteBuilder {
             let sectionStart = distance
             if let last = points.last, let first = leg.coordinates.first {
                 let gap = RoutePoint(last).distance(to: RoutePoint(first))
-                guard gap <= 25 else {
-                    throw NSError(domain: "Elsepin", code: 5, userInfo: [NSLocalizedDescriptionKey: "Directions do not join at \(stops[index - 1].name). Move that stop closer to the path and try again."])
+                guard gap <= RouteDirectionsPolicy.maximumJoinMetres else {
+                    throw disconnectedStop(stops[index - 1].name)
                 }
                 distance += gap >= 0.001 ? gap : 0
                 if gap > 1 { hasConnector = true }

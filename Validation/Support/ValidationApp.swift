@@ -14,6 +14,7 @@ enum ValidationSpeedSliderTrace {
         let phase: String
         let thumb: Double
         let thumbX: Double
+        let fingerX: Double?
         let requested: Double
         let binding: Double
     }
@@ -21,13 +22,14 @@ enum ValidationSpeedSliderTrace {
     static let enabled = ProcessInfo.processInfo.arguments.contains("--speed-slider-trace")
     private static var samples: [Sample] = []
 
-    static func record(phase: String, slider: UISlider, requested: Double, binding: Double) {
+    static func record(phase: String, slider: UISlider, fingerX: CGFloat?, requested: Double, binding: Double) {
         guard enabled, samples.count < 512 else { return }
         let bounds = slider.bounds
         let track = slider.trackRect(forBounds: bounds)
         let thumb = slider.thumbRect(forBounds: bounds, trackRect: track, value: slider.value)
         let x = bounds.width > 0 ? (thumb.midX - bounds.minX) / bounds.width : -1
         samples.append(Sample(phase: phase, thumb: Double(slider.value), thumbX: Double(x),
+                              fingerX: fingerX.map { Double($0) },
                               requested: requested, binding: binding))
     }
 
@@ -719,6 +721,15 @@ private struct ValidationHost: View {
             else if ValidationFixture.scenario == "home-simple-preview" {
                 RootView(incomingShortcut: $shortcut, incomingSessionDetails: $details, planner: directions.planner)
             }
+            else if ValidationFixture.scenario == "route-identity-disconnected" {
+                // Exercise the real stop picker, planner and recovery even on a
+                // day when the live unsaved-trip test gets connected directions.
+                RootView(incomingShortcut: $shortcut, incomingSessionDetails: $details,
+                         planner: RoutePlanner { _, _, stops, _, _, _, _ in
+                    guard stops.count == 1, let stop = stops.first else { throw URLError(.badServerResponse) }
+                    throw RouteBuilder.disconnectedStop(stop.name)
+                })
+            }
             else { RootView(incomingShortcut: $shortcut, incomingSessionDetails: $details, opensMapAfterWelcome: $opensMapAfterWelcome) }
         }
             .modifier(AppearancePresentation())
@@ -981,7 +992,8 @@ private struct ValidationHost: View {
                         _ = session.teleport(to: CLLocationCoordinate2D(latitude: 37.779, longitude: -122.419), pairing: pairing)
                         return
                     }
-                    if ValidationFixture.routeIdentityScenario, ValidationFixture.scenario != "route-identity-unsaved" {
+                    if ValidationFixture.routeIdentityScenario,
+                       !["route-identity-unsaved", "route-identity-disconnected"].contains(ValidationFixture.scenario) {
                         guard let id = ValidationFixture.seededRouteID,
                               let trip = library.trips.first(where: { $0.id == id }),
                               let route = trip.plannedRoute else {

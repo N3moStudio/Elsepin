@@ -68,30 +68,51 @@ struct ValidationWidgetGallery: View {
 }
 struct ValidationWidgetRegistration: View {
     @Environment(\.scenePhase) private var phase
-    @State private var installed: [String]?
+    @State private var installed: [WidgetInfo]?
+
+    // Report every entry, including duplicates. Equivalence within one read
+    // helps distinguish two configurations from two copies of the same ID.
+    // Never publish the intent payload or compare IDs across host launches.
+    private var details: String {
+        guard let installed else { return "pending" }
+        if installed.isEmpty { return "none" }
+        return installed.map { info in
+            let first = installed.firstIndex { $0.id == info.id } ?? -1
+            return "\(info.kind)/\(info.family)/#\(first)"
+        }.joined(separator: ", ")
+    }
+
     var body: some View {
         VStack {
             Text(installed == nil ? "Checking widget registration" : "Shared widget data ready")
                 .accessibilityIdentifier("validation.widgetInstall")
+                .accessibilityValue(Text(details))
             if let installed {
                 ForEach(installed.indices, id: \.self) { index in
-                    Text("Installed · " + installed[index])
+                    Text("Installed · " + installed[index].kind)
                 }
             }
         }
             .font(.caption.bold()).padding(8)
             .background(Color.yellow, in: Capsule()).foregroundStyle(.black)
             .task(id: phase) {
+                installed = nil
                 guard phase == .active else { return }
-                for _ in 0..<12 {
+                // A single transient count cannot establish either a baseline
+                // or a successful Add/Edit. Poll for the entire XCTest wait.
+                var previous: [String]?
+                for _ in 0..<21 {
                     guard !Task.isCancelled else { return }
-                    let kinds: [String]? = await withCheckedContinuation { continuation in
+                    let entries: [WidgetInfo]? = await withCheckedContinuation { continuation in
                         WidgetCenter.shared.getCurrentConfigurations { response in
-                            continuation.resume(returning: (try? response.get())?.map(\.kind).sorted())
+                            continuation.resume(returning: try? response.get())
                         }
                     }
                     guard !Task.isCancelled else { return }
-                    installed = WidgetLibrary.read()?.items.count == 4 ? kinds : nil
+                    let ready = WidgetLibrary.read()?.items.count == 4
+                    let current = ready ? entries?.map { "\($0.kind)/\($0.family)" }.sorted() : nil
+                    installed = current != nil && current == previous ? entries : nil
+                    previous = current
                     try? await Task.sleep(for: .seconds(1))
                 }
             }

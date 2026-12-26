@@ -4,6 +4,20 @@ import XCTest
 final class RouteDirectionsPolicyTests: XCTestCase {
     enum Failure: Error, Equatable { case missing, offline }
 
+    func testConnectedLegsRespectProviderOrderAndTheExistingGapLimit() throws {
+        let choices = [[0, 1], [], [2, 3], [4, 5]]
+        XCTAssertEqual(RouteDirectionsPolicy.connectedLegs(choices) { _, _ in 25 }, [0, nil, 2, 4])
+        XCTAssertNil(RouteDirectionsPolicy.connectedLegs(choices) { _, _ in 25.01 })
+        // 0 → 2 joins locally but neither final leg departs from 2.
+        let result = RouteDirectionsPolicy.connectedLegs(choices) { from, to in
+            switch (from, to) {
+            case (0, 2), (1, 3), (3, 5): return 10
+            default: return 40
+            }
+        }
+        XCTAssertEqual(try XCTUnwrap(result), [1, nil, 3, 5])
+    }
+
     func testPlannerFooterChecksEveryLegOnTheKeptPath() {
         let walk = RoutePathSource.apple(.walking)
         let note = "Walking paths · Mode set by leg"

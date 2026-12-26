@@ -35,6 +35,23 @@ enum SpeedUnit: String, Codable, CaseIterable, Identifiable {
     }
 }
 
+/// Keep the original grab offset. Every sample refers to the same start,
+/// so delayed slider callbacks cannot reverse a drag or accumulate rounding.
+struct SpeedSliderDrag {
+    let startX: CGFloat
+    let startFraction: Double
+    let minimumX: CGFloat
+    let maximumX: CGFloat
+
+    func fraction(at x: CGFloat) -> Double? {
+        let width = maximumX - minimumX
+        guard width.isFinite, width != 0, startX.isFinite, x.isFinite,
+              (0...1).contains(startFraction) else { return nil }
+        let movement = Double((x - startX) / width)
+        return min(1, max(0, startFraction + movement))
+    }
+}
+
 /// Resolve only a drag that passes the actual end of the thumb's travel.
 /// The two centers may be reversed in right-to-left interfaces.
 enum SpeedSliderEndpoint {
