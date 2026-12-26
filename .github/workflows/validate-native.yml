@@ -603,6 +603,13 @@ jobs:
           if [[ "$VALIDATE_WIREGUARD_PROFILE" == true || "$VALIDATE_HOME_WIDGET" == true ]]; then
             signing=(CODE_SIGNING_ALLOWED=YES 'CODE_SIGN_IDENTITY=-')
           fi
+          # Optional diagnostics in drive restoration checks only. Keep the
+          # same assertions, deadlines, retry policy and simulator process.
+          if [[ "$UI_TEST" == *testLiveDriveRestores* && -z "$video" && -z "${observer_pid:-}" ]]; then
+            python3 scripts/sample_route_open.py &
+            route_observer=$!
+            trap 'kill "$route_observer" 2>/dev/null || true' EXIT
+          fi
           run_simulator_journeys() {
             xcodebuild -project ElsepinValidation.xcodeproj -scheme Elsepin -configuration "$SIMULATOR_CONFIGURATION" \
               -destination "platform=iOS Simulator,id=$VALIDATION_SIMULATOR" \

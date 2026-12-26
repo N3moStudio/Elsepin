@@ -88,9 +88,10 @@ private struct ProblemReportPreview: View {
             .safeAreaInset(edge: .bottom) {
                 ShareLink(item: text) {
                     Label("Share this report", systemImage: "square.and.arrow.up")
+                        .foregroundStyle(ElsepinTheme.onAccent)
                         .frame(maxWidth: .infinity, minHeight: 48).contentShape(Rectangle())
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.borderedProminent).tint(ElsepinTheme.accent)
                 .padding().background(ElsepinPalette.surface)
             }
         }

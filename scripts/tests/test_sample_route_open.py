@@ -1,0 +1,35 @@
+import unittest
+from scripts.sample_route_open import main_thread, opening, validation_pid
+
+
+class RouteOpenTests(unittest.TestCase):
+    def test_only_active_drive_after_tapping_details(self):
+        log = """Test Case '-[Suite testLiveDriveRestoresLegSpeedsAfterManualChanges]' started (Iteration 1 of 2).
+        Find the "Route details" Button
+        Synthesize event
+        Wait for the app to idle
+        """
+        self.assertTrue(opening(log))
+        self.assertFalse(opening(log.split("Synthesize")[0]))
+        self.assertFalse(opening(log + 'Added attachment named details'))
+        self.assertFalse(opening(log + "Test Case '-[Suite testOther]' started."))
+
+    def test_selected_simulator_only(self):
+        prefix = "/User/Library/Developer/CoreSimulator/Devices/ABC/data/Containers/Bundle/Application/UUID"
+        row = f"  621 {prefix}/Elsepin.app/ElsepinValidation"
+        self.assertEqual(validation_pid("ABC", row), "621")
+        self.assertIsNone(validation_pid("ABC", row + "UITests"))
+        self.assertIsNone(validation_pid("XYZ", row))
+        self.assertIsNone(validation_pid("ABC", "12 /Applications/Test.app/ElsepinValidation"))
+
+    def test_keep_only_main_thread_symbols(self):
+        sample = """Path: /private/test
+        32 Thread_100 DispatchQueue_1: com.apple.main-thread (serial)
+          32 start
+            31 RoutePlannerSheet.body
+            1 /private/source.swift
+        32 Thread_101 helper
+          32 PrivateCaller
+        """
+        self.assertEqual(main_thread(sample).split(), ["Main", "thread", "32", "start", "31", "RoutePlannerSheet.body"])
+        self.assertEqual(main_thread("Path: /private/test"), "Main thread sample unavailable.")

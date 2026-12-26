@@ -475,10 +475,15 @@ final class ElsepinFlowUITests: XCTestCase {
         app.buttons["Open saved route"].tap()
         let cycle = app.buttons["planner.cycleStops"]
         XCTAssertTrue(cycle.waitForExistence(timeout: 6))
+        let preview = app.buttons["Preview without changing location"]
+        XCTAssertTrue(preview.waitForExistence(timeout: 6))
         XCTAssertFalse(app.buttons["planner.searchPlaces"].exists)
         for (step, label) in ["Start", "Stop 1", "Stop 2", "Finish", "Overview", "Start"].enumerated() {
             let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "Show " + label), object: cycle)
             XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 4), .completed)
+            XCTAssertGreaterThanOrEqual(cycle.frame.height, 44)
+            XCTAssertTrue(app.frame.contains(cycle.frame))
+            XCTAssertFalse(cycle.frame.intersects(preview.frame))
             if step == 0 || step == 2 || step == 4 { captureLayout("preview-focus-\(step)", app.screenshot()) }
             if step < 5 { cycle.tap() }
         }
@@ -6072,6 +6077,35 @@ final class ElsepinFlowUITests: XCTestCase {
         XCTAssertLessThanOrEqual(wait.frame.maxY, restore.frame.minY)
         XCTAssertFalse(app.buttons["Show route"].exists)
         capture("disconnected-03-warning")
+        stop.tap()
+        let change = app.navigationBars["Change stop"]
+        XCTAssertTrue(change.waitForExistence(timeout: 8))
+        let drop = app.buttons["placeSearch.dropPin"]
+        XCTAssertTrue(drop.isHittable)
+        capture("disconnected-change-location")
+        change.buttons.firstMatch.tap()
+        XCTAssertTrue(warning.waitForExistence(timeout: 8))
+        XCTAssertTrue(stop.isHittable && wait.isHittable && restore.isHittable)
+        stop.tap()
+        XCTAssertTrue(change.waitForExistence(timeout: 8))
+        drop.tap()
+        let use = app.buttons["origin.usePin"]
+        XCTAssertTrue(use.waitForExistence(timeout: 8))
+        XCTAssertFalse(use.isEnabled)
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.64, dy: 0.45)).tap()
+        let picked = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true AND label == 'Use this pin'"), object: use)
+        XCTAssertEqual(XCTWaiter.wait(for: [picked], timeout: 6), .completed)
+        capture("disconnected-new-pin")
+        use.tap()
+        // The fixture rejects even the new point. The original path must
+        // still be recoverable after editing, with no extra stop inserted.
+        XCTAssertTrue(planner.waitForExistence(timeout: 8))
+        XCTAssertTrue(warning.waitForExistence(timeout: 10))
+        XCTAssertTrue(warning.label.contains("Directions do not join at Dropped pin"))
+        XCTAssertTrue(stop.isHittable && wait.isHittable && restore.isHittable && retry.isHittable)
+        XCTAssertFalse(app.buttons["Stop 2, Dropped pin"].exists)
+        XCTAssertFalse(app.buttons["Show route"].exists)
+        capture("disconnected-edited-warning")
         restore.tap()
         XCTAssertTrue(app.buttons["Show route"].waitForExistence(timeout: 5))
         XCTAssertFalse(warning.exists || retry.exists || restore.exists)
@@ -6094,7 +6128,14 @@ final class ElsepinFlowUITests: XCTestCase {
         let snapshot = app.staticTexts["validation.routeLibrarySnapshot"]
         XCTAssertTrue(snapshot.waitForExistence(timeout: 10))
         let text = snapshot.label
-        return try XCTUnwrap(JSONSerialization.jsonObject(with: Data(text.utf8)) as? [[String: Any]])
+        let data: Data
+        if text.hasPrefix("lzfse:") {
+            let bytes = try XCTUnwrap(Data(base64Encoded: String(text.dropFirst("lzfse:".count))))
+            data = try (bytes as NSData).decompressed(using: .lzfse) as Data
+        } else {
+            data = Data(text.utf8)
+        }
+        return try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [[String: Any]])
     }
 
     private func openAddStopConfirmation() -> XCUIElement {

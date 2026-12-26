@@ -109,7 +109,7 @@ final class DoctorUITests: XCTestCase {
         func preview(_ name: String, includesNote: Bool) {
             openSettingsRow("Preview report")
             XCTAssertTrue(review.waitForExistence(timeout: 8))
-            ready(app.buttons["Share this report"], checkSize: false)
+            ready(app.buttons["Share this report"])
             let heading = "ELSEPIN PROBLEM REPORT"
             let body = app.descendants(matching: .any).matching(NSPredicate(
                 format: "label BEGINSWITH %@ OR value BEGINSWITH %@", heading, heading

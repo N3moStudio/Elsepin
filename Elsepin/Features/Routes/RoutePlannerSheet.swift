@@ -221,9 +221,15 @@ struct RoutePlannerSheet: View {
                     }
                     .dynamicTypeSize(typeSize)
                 } else {
-                    RoutePlaceSearchSheet(title: endpoint == .origin ? "Starting point" : endpoint == .stop ? "Add stop" : "Destination",
+                    let replacement = endpoint == .stop ? timelineStops.first { $0.id == replacingStopID } : nil
+                    let title = switch endpoint {
+                    case .origin: "Starting point"
+                    case .destination: "Destination"
+                    case .stop: replacement == nil ? "Add stop" : "Change stop"
+                    }
+                    RoutePlaceSearchSheet(title: title,
                                           allowsDeviceOrigin: endpoint == .origin,
-                                          originPinCenter: planner.origin?.coordinate,
+                                          originPinCenter: replacement?.point.coordinate ?? planner.origin?.coordinate,
                                           hasPreparedRoute: planner.preparedRoute != nil) { place in
                         pendingSearchChoice = (endpoint, place, nil, planner.selectedID)
                     }
@@ -577,8 +583,13 @@ struct RoutePlannerSheet: View {
         if hasJourney { pendingLivePlace = place; confirmLiveEdit = true }
         else if place.id == RoutePlacesEditor.startID { searchEndpoint = .origin }
         else if place.id == RouteLegChoice.destinationID { searchEndpoint = .destination }
-        else if route != nil { stopSearchRoute = route; replacingStopID = place.id; searchEndpoint = .stop }
-        else if let seconds = place.wait { editingStop = StopEdit(id: place.id, name: place.name, seconds: seconds) }
+        else if place.wait != nil {
+            // A failed directions request has no route to search along. Let the
+            // user move this same stop using the ordinary place picker instead.
+            stopSearchRoute = route
+            replacingStopID = place.id
+            searchEndpoint = .stop
+        }
     }
 
     private func timelinePlaceMenu(_ place: TimelinePlace) -> some View {
@@ -952,6 +963,8 @@ struct RoutePlannerSheet: View {
                 }
             } label: {
                 Label(overview ? title : "Show " + title.lowercased(), systemImage: overview ? "map" : "scope")
+                    .font(.caption.weight(.semibold))
+                    .fixedSize(horizontal: !typeSize.isAccessibilitySize, vertical: true)
             }.buttonStyle(PlannerMapControlStyle())
                 .accessibilityLabel("Show \(title)")
                 .accessibilityHint("Moves the preview map only")

@@ -65,7 +65,16 @@ enum ValidationFixture {
     @MainActor static func storedRoutes() -> String {
         let library = TripLibrary()
         if let error = library.error { return "Library reload failed: \(error)" }
-        do { return String(decoding: try JSONEncoder().encode(library.trips), as: UTF8.self) }
+        do {
+            let data = try JSONEncoder().encode(library.trips)
+            // Never lay out 50 complete routes on top of the map or send
+            // all that text uncompressed on every accessibility query.
+            if scenario == "route-identity-full" {
+                let compact = try (data as NSData).compressed(using: .lzfse) as Data
+                return "lzfse:" + compact.base64EncodedString()
+            }
+            return String(decoding: data, as: UTF8.self)
+        }
         catch { return "Library snapshot failed: \(error)" }
     }
     static var nativeGPXRoundTrip: Bool { scenario == "home-solid-gpx-round-trip" }
@@ -619,7 +628,7 @@ enum ValidationFixture {
     var body: some Scene {
         WindowGroup {
             if ValidationFixture.readRoutesAfterRelaunch {
-                Text(verbatim: ValidationFixture.storedRoutes()).lineLimit(1)
+                Text("Saved routes").accessibilityLabel(Text(verbatim: ValidationFixture.storedRoutes()))
                     .accessibilityIdentifier("validation.routeLibrarySnapshot")
             } else if ValidationFixture.readPinsAfterRelaunch {
                 // Read the real archive in a fresh process before resetting any fixture data.
@@ -885,7 +894,7 @@ private struct ValidationHost: View {
                     Button("Read route library") {
                         routeLibrarySnapshot = ValidationFixture.storedRoutes()
                     }.accessibilityIdentifier("validation.readRouteLibrary")
-                    Text(routeLibrarySnapshot).lineLimit(1)
+                    Text("Saved routes").accessibilityLabel(Text(verbatim: routeLibrarySnapshot))
                         .accessibilityIdentifier("validation.routeLibrarySnapshot")
                 }
                 if ValidationSpeedSliderTrace.enabled {
