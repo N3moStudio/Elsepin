@@ -4,12 +4,20 @@ import SwiftUI
 struct MapOptionsMenu: View {
     @Binding var mapStyle: Int
 
+    private func title(for index: Int) -> LocalizedStringKey {
+        switch index {
+        case 1: return "Satellite + names"
+        case 2: return "Satellite"
+        default: return "Standard"
+        }
+    }
+
     var body: some View {
         Menu {
             Picker("Map style", selection: $mapStyle) {
-                Text("Standard").tag(0)
-                Text("Satellite").tag(2)
-                Text("Satellite + names").tag(1)
+                Text(title(for: 0)).tag(0)
+                Text(title(for: 2)).tag(2)
+                Text(title(for: 1)).tag(1)
             }.pickerStyle(.inline)
         } label: {
             Image(systemName: "square.3.layers.3d")
@@ -17,6 +25,7 @@ struct MapOptionsMenu: View {
                 .frame(width: 44, height: 44).contentShape(Rectangle())
         }
         .accessibilityLabel("Map options")
+        .accessibilityValue(Text(title(for: mapStyle)))
     }
 }
 

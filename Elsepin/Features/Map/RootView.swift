@@ -980,12 +980,12 @@ struct BottomControlsView: View {
                     .accessibilityIdentifier("route.arrivalHint")
             }
             if !summaryOnly, session.currentStop == nil, let next = route.stops.first(where: { $0.metres > trip.travelledMetres + 0.001 }) {
-                Text("Next: \(next.name)").font(.caption).foregroundStyle(.secondary)
+                Text("Next: \(next.name)").font(.caption).foregroundStyle(.primary)
                     .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
             }
             let path = route.pathSpans.first { $0.endMetres > trip.travelledMetres }?.source ?? route.source
             if let note = path.trayNote(mode: session.travelMode) {
-                Text(note).font(.caption).foregroundStyle(.secondary)
+                Text(note).font(.caption).foregroundStyle(.primary)
                     .accessibilityHint(path.cyclingWarning ?? "")
             }
             if !interrupted {

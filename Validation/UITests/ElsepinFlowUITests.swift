@@ -1382,6 +1382,7 @@ final class ElsepinFlowUITests: XCTestCase {
         }, object: nil)
         XCTAssertEqual(XCTWaiter.wait(for: [moved], timeout: 5), .completed,
                        "A touch on the compact pad must move the last confirmed synthetic position")
+        captureLayout("joystick-after-first-movement", app.screenshot())
         confirmStop()
         XCTAssertTrue(stop.waitForNonExistence(timeout: 10))
     }
@@ -1560,7 +1561,7 @@ final class ElsepinFlowUITests: XCTestCase {
 
     // Keep the selector used by the responsiveness workflow.
     func testMinimizedScaleLeadsFollowInNarrowMap() {
-        launch("home-solid-pin-layout")
+        launch("home-solid-pin-layout", guidedCapture: true)
         enableMinimalFollow()
     }
 
@@ -4426,25 +4427,35 @@ final class ElsepinFlowUITests: XCTestCase {
         launch("home-professional-demo", large: large)
         openMarkerSettings()
         XCTAssertTrue(app.segmentedControls["Location icon"].waitForExistence(timeout: 5))
+        captureLayout("marker-before-changing-usage", app.screenshot())
         app.buttons["While moving"].tap()
         revealLayoutElement(app.buttons["map.icon.car"]).tap()
         XCTAssertTrue(app.navigationBars["Location marker"].exists)
         let preview = app.descendants(matching: .any)["map.iconPreview"].firstMatch
         XCTAssertTrue(revealLayoutElement(preview, towardTop: true).label.contains("Car"))
+        captureLayout("marker-while-moving-car", app.screenshot())
         closeMarkerUsagePicker()
 
-        app.buttons["Map options"].tap()
+        let options = app.buttons["Map options"]
+        options.tap()
         let satellite = app.buttons["Satellite + names"]
         XCTAssertTrue(satellite.waitForExistence(timeout: 5))
         satellite.tap()
         XCTAssertTrue(app.buttons["Map options"].isHittable)
+        XCTAssertEqual(options.value as? String, "Satellite + names")
+        captureLayout("map-style-satellite", app.screenshot())
         app.terminate()
         app.launchArguments.append("--preserve-performance-fixture")
         app.launch()
         XCTAssertTrue(app.staticTexts["validation.banner"].waitForExistence(timeout: 20))
-        app.buttons["Map options"].tap()
+        XCTAssertTrue(options.waitForExistence(timeout: 5))
+        XCTAssertEqual(options.value as? String, "Satellite + names")
+        options.tap()
         XCTAssertTrue(app.buttons["Satellite + names"].waitForExistence(timeout: 5))
+        captureLayout("map-style-restored-checkmark", app.screenshot())
         app.buttons["Standard"].tap()
+        XCTAssertTrue(options.isHittable)
+        XCTAssertEqual(options.value as? String, "Standard")
     }
 
     private func closeMarkerUsagePicker() {

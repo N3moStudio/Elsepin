@@ -11,10 +11,12 @@ enum SimulatedLocationMarker: Equatable {
         }
     }
 
-    // A disconnected hold retains its pin as well as the last known point.
-    // Keep one marker there while preserving deliberate pin previews.
-    func replacesRetainedPin(_ pin: RoutePoint, simulated: RoutePoint?, isPreview: Bool) -> Bool {
-        guard self == .lastKnown, !isPreview, let simulated else { return false }
+    // A disconnected hold or newly started joystick can still have the old
+    // teleport pin. Keep deliberate previews and show the origin once clear.
+    func replacesRetainedPin(_ pin: RoutePoint, simulated: RoutePoint?, isPreview: Bool,
+                             joystickActive: Bool = false) -> Bool {
+        guard self == .lastKnown || (self == .moving && joystickActive),
+              !isPreview, let simulated else { return false }
         return pin.distance(to: simulated) < 1
     }
 
