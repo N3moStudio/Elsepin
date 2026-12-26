@@ -385,9 +385,9 @@ private struct RouteStopResultLabel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(result.place.name).font(.body.weight(.medium)).foregroundStyle(.primary)
-            if !result.address.isEmpty { Text(result.address).font(.caption).foregroundStyle(.secondary) }
-            Text(model.proximity(of: result.match)).font(.caption).foregroundStyle(.secondary)
-            if let detour = result.detour { Text(detour).font(.caption).foregroundStyle(.secondary) }
+            if !result.address.isEmpty { Text(result.address).elsepinSupportingText(.caption) }
+            Text(model.proximity(of: result.match)).elsepinSupportingText(.caption)
+            if let detour = result.detour { Text(detour).elsepinSupportingText(.caption) }
         }.padding(.vertical, 4)
     }
 }

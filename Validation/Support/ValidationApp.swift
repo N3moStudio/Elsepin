@@ -393,6 +393,11 @@ enum ValidationFixture {
             ] : steadyLatitudes.map {
                 CLLocationCoordinate2D(latitude: $0, longitude: -73.981)
             }
+            if routePausedStop && ProcessInfo.processInfo.arguments.contains("--long-museum-approach") {
+                // 278 m at 1 mph keeps the off-route cancellation on the moving
+                // leg for the entire 420 s test. Keep the stop and turn fixed.
+                pacePoints[0].latitude = 40.7680
+            }
             let simple = ProcessInfo.processInfo.arguments.contains("--tour-simple")
             if routePaceSteady && simple {
                 switch ProcessInfo.processInfo.environment["ELSEPIN_PREVIEW_DIRECTION"] {

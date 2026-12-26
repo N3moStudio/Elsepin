@@ -12,7 +12,11 @@ final class RouteSearchReviewUITests: XCTestCase {
     override func setUpWithError() throws {
         continueAfterFailure = false
         executionTimeAllowance = 420
+    }
+
+    private func launch(longApproach: Bool = false) {
         app.launchArguments = ["--elsepin-ui-test", "--stop-wifi"]
+        if longApproach { app.launchArguments.append("--long-museum-approach") }
         app.launchEnvironment["ELSEPIN_TEST_SCENARIO"] = "route-paused-stop"
         app.launch()
         let prompts = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons
@@ -102,6 +106,7 @@ final class RouteSearchReviewUITests: XCTestCase {
 
     #if !ELSEPIN_LIVE_SEARCH
     func testRetryMissedSectionsReturnsOneStopAndBackKeepsRoute() throws {
+        launch()
         let original = try savedCopy()
         openSavedRoute()
         tap(reveal("Add stop"))
@@ -183,10 +188,14 @@ final class RouteSearchReviewUITests: XCTestCase {
         details.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         XCTAssertTrue(live.waitForExistence(timeout: 10))
         tap(reveal("Stop and route options"))
-        let offRoute = app.buttons["Add stop off route…"]
+        let offRoute = app.collectionViews.buttons["Add stop off route…"].firstMatch
         XCTAssertTrue(offRoute.waitForExistence(timeout: 5))
         capture("off-route-\(step)-menu")
-        tap(offRoute)
+        // XCTest resolved an invalid default activation point while this
+        // menu was open. Require the visible row and tap its actual center.
+        XCTAssertTrue(offRoute.isEnabled && offRoute.isHittable)
+        XCTAssertTrue(!offRoute.frame.isEmpty && app.frame.contains(offRoute.frame))
+        offRoute.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         let alert = app.alerts["Edit this route?"]
         XCTAssertTrue(alert.waitForExistence(timeout: 5))
         XCTAssertTrue(alert.buttons["Hold location and edit"].isHittable)
@@ -196,10 +205,12 @@ final class RouteSearchReviewUITests: XCTestCase {
     }
 
     func testOffRouteStopCancelKeepsMovementThenHoldAndKeepPath() throws {
+        // At 1 mph the original 56 m approach ended during XCTest's animation
+        // waits. This case needs to cancel while moving, before the 45 s stop.
+        launch(longApproach: true)
         let saved = try savedCopy()
         openSavedRoute()
-        // Give the short synthetic first leg time to move while reviewing the
-        // confirmation. This edits only the preview, never the 90 mph original.
+        // Edit only the current preview, never the 90 mph saved trip.
         tap(reveal("Movement to Museum stop"))
         let leg = app.navigationBars["Leg movement"]
         XCTAssertTrue(leg.waitForExistence(timeout: 8))
@@ -232,7 +243,14 @@ final class RouteSearchReviewUITests: XCTestCase {
         capture("off-route-03-cancelled")
         let resumed = try confirmations("moving-after-cancel").filter { $0.startedAt >= cancelledAt }
         let first = try XCTUnwrap(resumed.first)
-        XCTAssertGreaterThan(try XCTUnwrap(resumed.last).latitude, first.latitude)
+        let last = try XCTUnwrap(resumed.last)
+        XCTAssertGreaterThan(last.latitude, first.latitude)
+        XCTAssertGreaterThan(last.startedAt, first.startedAt)
+        XCTAssertLessThan(last.latitude, 40.7705, "Cancel must be tested before reaching Museum stop")
+        for write in resumed {
+            XCTAssertEqual(write.longitude, -73.981, accuracy: 0.00000001)
+        }
+        print("OFF_ROUTE confirmations=\(resumed.count) seconds=\(last.startedAt - first.startedAt) north=\(last.latitude - first.latitude)")
 
         playback("Pause").tap()
         _ = playback("Resume")
