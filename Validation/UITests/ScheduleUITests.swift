@@ -121,12 +121,16 @@ final class ScheduleUITests: XCTestCase {
         XCTAssertTrue(preparation.waitForExistence(timeout: 10))
         XCTAssertTrue(leave.exists)
         XCTAssertTrue(trigger.exists)
+        XCTAssertTrue(app.staticTexts["Trip time"].exists)
         preparation.coordinate(withNormalizedOffset: CGVector(dx: 0.94, dy: 0.5)).tap()
         XCTAssertEqual(preparation.value as? String, "6 min")
         let departureLabel = leave.label
         let reminderLabel = trigger.label
         capture("schedule-arrival")
         save()
+        let toggle = app.switches["routeReminder.toggle"].firstMatch
+        XCTAssertTrue(toggle.label.contains("Arrive by"))
+        XCTAssertTrue(toggle.label.contains("Next alert"))
         tap(app.buttons["routeReminder.done"])
         manage()
         tap(app.buttons["routeReminder.edit"])

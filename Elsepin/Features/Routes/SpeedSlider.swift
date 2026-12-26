@@ -39,6 +39,14 @@ private struct TrackingSpeedSlider: UIViewRepresentable {
     }
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    // A SwiftUI frame alone can center a 34 pt UISlider in a 44 pt row.
+    // Give the native control the row's touch height, keeping its track width.
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: UISlider, context: Context) -> CGSize? {
+        guard let width = proposal.width, width.isFinite else { return nil }
+        return CGSize(width: width, height: max(44, uiView.intrinsicContentSize.height))
+    }
+
     func makeUIView(context: Context) -> UISlider {
         let slider = SpeedInputSlider()
         slider.onAdjustment = { [weak coordinator = context.coordinator] in

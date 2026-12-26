@@ -1,6 +1,6 @@
 # Elsepin · Design and decisions
 
-**N3mo Studio · 26 December 2026 · iPhone review 2.7.9 (154)**
+**N3mo Studio · 26 December 2026 · iPhone review 2.7.9 (155 candidate)**
 
 > Start here in a new chat. Preserve Elsepin’s existing SwiftUI components, native type and compact spacing. Make the next useful action obvious. Carry out the current request only. Keep suggestions marked Held separate from requested work.
 
@@ -198,9 +198,11 @@ Keep the actual wrapper’s accessibility identifiers, activity state, guides an
 
 On the review branch after build 145, **Settings → Map & movement → Route defaults** separates **Default path type** (Last used, Walking, Cycling, Driving) from **Default movement speed** (Match path or one of the five modes). Leave Last used and Match path as the defaults. Keep the usual speed ranges. Show the resulting path and pace together. A saved trip keeps its own settings. In Leg movement, always show the current Route path, including actual walking fallbacks. When a choice applies, place Keep path first and select it by default. Only an explicit New directions request replaces that path. With no existing path, request directions. Omit an extra restore-previous-path action.
 
+**Arrival reminders.** Use Trip time on a route with no stops. Distinguish the arrival target from the next alert when reading the switch aloud.
+
 #### Usual speeds
 
-**Settings → Route defaults.** Where space permits, put the mode and value beside its 44 pt slider. Size the value for the largest speed so dragging never shifts the track. Keep the stacked arrangement at narrow widths or larger text. The Restore starting presets confirmation resets path and movement presets. Cancel keeps all five speeds.
+**Settings → Route defaults.** Where space permits, put the mode and value beside its 44 pt slider. Give the native slider the full touch height inside the existing row. Size the value for the largest speed so dragging never shifts the track. Keep the stacked arrangement at narrow widths or larger text. The Restore starting presets confirmation resets path and movement presets. Cancel keeps all five speeds.
 
 **During the trip.** In Add stop ahead, keep the distance, slider and current progress together. Keep map attribution readable. Show a generated name such as Stop 1 only once. Preserve 44 pt targets after sheet scaling. A stop that is still counting down offers Continue now. While paused, Skip wait ends only the countdown. Resume starts movement. When the destination is held, Drive edits should remain available for a subsequent preview or jump without departing or changing the stored trip.
 

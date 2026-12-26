@@ -161,6 +161,10 @@ struct RouteReminderList: View {
         let item = row.item
         let timing = item.arrival == nil ? "Remind at" : "Arrive by"
         let when = item.targetDate().formatted(date: item.weekdays.isEmpty ? .abbreviated : .omitted, time: .shortened)
+        let toggleLabel = "Reminder for \(row.trip.name). \(timing) \(when)"
+        let alertTime = item.arrival != nil && item.isEnabled
+            ? row.next.map { ". Next alert \($0.formatted(date: .abbreviated, time: .shortened))" } ?? ""
+            : ""
         return HStack(spacing: 12) {
             Button {
                 editing = Selection(trip: row.trip, item: item)
@@ -179,7 +183,7 @@ struct RouteReminderList: View {
                 .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading).contentShape(Rectangle())
             }
             .buttonStyle(.borderless).accessibilityHint("Edit reminder").accessibilityIdentifier("routeReminder.edit")
-            Toggle("Reminder for \(row.trip.name), \(when)", isOn: Binding(get: { item.isEnabled }, set: { enabled in
+            Toggle(toggleLabel + alertTime, isOn: Binding(get: { item.isEnabled }, set: { enabled in
                 var changed = item
                 changed.isEnabled = enabled
                 if enabled && changed.nextDate(after: Date()) == nil {
@@ -331,7 +335,7 @@ private struct RouteReminderEditor: View {
                 .accessibilityLabel("Preparation time")
                 .accessibilityValue("\(preparation) min")
                 .accessibilityIdentifier("routeReminder.preparation")
-            LabeledContent("Trip with stops", value: JourneyText.duration(duration))
+            LabeledContent(trip.stops.isEmpty ? "Trip time" : "Trip with stops", value: JourneyText.duration(duration))
             let now = Date()
             let next = proposal(now: now)?.nextDate(after: now)
             let leave = next?.addingTimeInterval(Double(preparation) * 60) ?? departure
