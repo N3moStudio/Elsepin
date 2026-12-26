@@ -298,7 +298,11 @@ struct MapHomeView: View {
             ForEach(route.stops) { stop in
                 Marker(stop.name, systemImage: "pause.circle.fill", coordinate: route.track.point(at: stop.metres).coordinate).tint(.orange)
             }
-            Marker(route.destination.name, systemImage: "flag.checkered", coordinate: route.destination.coordinate).tint(ElsepinTheme.accent)
+            // The tray retains the full accessible name. Avoid a multi-line label
+            // covering the route or clipping past the edge of its fitted bounds.
+            Marker(route.destination.name, systemImage: "flag.checkered", coordinate: route.destination.coordinate)
+                .tint(ElsepinTheme.accent)
+                .annotationTitles(route.destination.name.count > NameLimit.pin.maximumCharacters ? .hidden : .automatic)
             if session.journey == nil {
                 Marker("Route start", systemImage: "circle", coordinate: route.origin.coordinate).tint(.secondary)
             }

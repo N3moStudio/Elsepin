@@ -4920,6 +4920,11 @@ final class ElsepinFlowUITests: XCTestCase {
         app.buttons["Show route"].tap()
         let start = app.buttons["Start route"]
         XCTAssertTrue(start.waitForExistence(timeout: 10))
+        let name = app.buttons["route.preparedName"]
+        XCTAssertTrue(name.isHittable)
+        XCTAssertGreaterThanOrEqual(name.frame.height, 44)
+        XCTAssertFalse(name.frame.intersects(start.frame))
+        captureLayout("road-speed-simple-ready", app.screenshot())
         start.tap()
         let gap = app.staticTexts["route.activeStatus"]
         XCTAssertTrue(gap.waitForExistence(timeout: 10))
@@ -5602,7 +5607,23 @@ final class ElsepinFlowUITests: XCTestCase {
         XCTAssertTrue(start.waitForExistence(timeout: 10))
         XCTAssertTrue(start.isHittable && start.isEnabled)
         XCTAssertFalse(app.buttons["session.stop"].exists)
+        let name = app.buttons["route.preparedName"]
+        XCTAssertTrue(name.isHittable)
+        XCTAssertGreaterThanOrEqual(name.frame.height, 44)
+        XCTAssertFalse(name.frame.intersects(start.frame))
+        let fullName = name.label
+        XCTAssertTrue(fullName.hasSuffix("community orchard"))
         capture("saved-route-preview-before-start")
+        name.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.8)).tap()
+        XCTAssertTrue(planner.waitForExistence(timeout: 8))
+        let destinationRow = app.buttons.matching(NSPredicate(format: "label == %@", "Destination, " + fullName)).firstMatch
+        XCTAssertTrue(routeControl(destinationRow).isHittable)
+        captureLayout("saved-route-full-name", app.screenshot())
+        planner.buttons["Cancel"].tap()
+        XCTAssertTrue(planner.waitForNonExistence(timeout: 8))
+        XCTAssertTrue(start.isHittable && start.isEnabled)
+        XCTAssertEqual(name.label, fullName)
+        XCTAssertFalse(app.buttons["session.stop"].exists)
         start.tap()
 
         let status = app.buttons["map.connectionStatus"]

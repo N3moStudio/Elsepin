@@ -8,6 +8,8 @@ The [review branch](https://github.com/N3moStudio/Elsepin/tree/review/drive-traf
 
 **After 150** the connection checklist and external provider title follow the same conventions as adjacent rows. The pairing error names Manage pairing. Native comparison of Map and Settings is pending. Problem reports identify Elsepin and routes above eight stops no longer suggest an unavailable way to change the path. The review also covers saved route history, drawing points, editing pins, canceling recovery, named areas and excluding optional report notes.
 
+**Pro Max movement**. All seven journeys passed on iOS 26.5. The 90 mph drive measured 89.90 mph and the four-second wait took 4.015 seconds. Pause held position. The stop editor now fits all six presets. The follow-up addresses the small preview title target, clipped finish caption, and underlying text behind playback controls.
+
 **Saved routes**. All four stop-edit and save checks passed on the Pro Max, including a full Library. An unsaved route was offered a name already in use. The new suggestion adds a number to distinguish it, without changing saved names or restricting edits. The test-only route browser now shows Cancel directly. It also checks for a closed sheet during cache verification after a connection interruption on the first attempt. The retry passed. The cause of the interruption remains open.
 
 **Arrival follow-up**. Changing Next at arrival now cancels an outstanding repeat or return request. A closed loop no longer claims to need an extra path back. A new simulator test checks the already-at-start warning and that dismissing Repeat leaves the point held.

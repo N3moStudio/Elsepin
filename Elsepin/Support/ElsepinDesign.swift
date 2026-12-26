@@ -75,6 +75,7 @@ struct ElsepinActionStyle: ButtonStyle {
     var cornerRadius: CGFloat? = nil
     var horizontalPadding: CGFloat = 13
     var fullWidth = false
+    var overMap = false
     @Environment(\.isEnabled) private var enabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var foreground: Color { kind == .primary ? ElsepinTheme.onAccent : kind == .destructive ? ElsepinTheme.danger : .primary }
@@ -88,6 +89,12 @@ struct ElsepinActionStyle: ButtonStyle {
             .padding(.horizontal, horizontalPadding).frame(minHeight: compact ? 44 : 48)
             .foregroundStyle(foreground)
             .background(background, in: shape)
+            .background {
+                if overMap {
+                    shape.fill(ElsepinPalette.color(.surface, style: style).opacity(0.76))
+                        .allowsHitTesting(false)
+                }
+            }
             .contentShape(shape)
         if kind == .row {
             configuration.label

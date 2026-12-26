@@ -745,22 +745,7 @@ struct BottomControlsView: View {
         Group {
             if let prepared = planner.preparedRoute {
                 VStack(alignment: .leading, spacing: 8) {
-                    // The compact name opens the full details on tap, like the
-                    // Advanced preview header.
-                    Button { planner.editPreparedRoute() } label: {
-                        Text(prepared.route.destination.name)
-                            .font(.headline.weight(.semibold))
-                            .lineLimit(1)
-                            .truncationMode(.tail)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(prepared.route.destination.name)
-                    .accessibilityHint("Opens the full route details")
-                    .accessibilityIdentifier("route.preparedName")
-                    Text("Preview · \(JourneyText.distance(prepared.route.track.length))")
-                        .font(.caption).foregroundStyle(.secondary)
+                    preparedTitle(prepared, simple: true)
                     PreparedRouteControls(prepared: prepared)
                     if session.hasSession { stopSpoofing }
                 }
@@ -1225,24 +1210,31 @@ struct BottomControlsView: View {
         }
     }
 
+    private func preparedTitle(_ prepared: PreparedRoute, simple: Bool) -> some View {
+        let distance = JourneyText.distance(prepared.route.track.length)
+        return Button { planner.editPreparedRoute() } label: {
+            VStack(alignment: .leading, spacing: simple ? 8 : 2) {
+                Text(prepared.route.destination.name)
+                    .font(simple ? .headline.weight(.semibold) : .subheadline.weight(.semibold))
+                    .lineLimit(1).truncationMode(.tail)
+                Text(simple ? "Preview · \(distance)" : distance)
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(session.isBusy || session.routeActive)
+        .accessibilityLabel(prepared.route.destination.name)
+        .accessibilityValue(distance)
+        .accessibilityHint("Opens the full destination name and route details")
+        .accessibilityIdentifier("route.preparedName")
+    }
+
     @ViewBuilder private var preparedHeader: some View {
         if let prepared = planner.preparedRoute {
             HStack(spacing: 6) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Button { planner.editPreparedRoute() } label: {
-                        Text(prepared.route.destination.name).font(.subheadline.weight(.semibold))
-                            .lineLimit(1).truncationMode(.tail)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(session.isBusy || session.routeActive)
-                    .accessibilityLabel(prepared.route.destination.name)
-                    .accessibilityHint("Opens the full destination name and route details")
-                    .accessibilityIdentifier("route.preparedName")
-                    Text(JourneyText.distance(prepared.route.track.length)).font(.caption).foregroundStyle(.secondary)
-                }
-                Spacer(minLength: 0)
+                preparedTitle(prepared, simple: false)
                 preparedOptions
             }
         }
@@ -1267,7 +1259,7 @@ struct BottomControlsView: View {
         VStack(alignment: .leading, spacing: 3) {
             Text("Where to next?").elsepinTitle(.title3, fallbackWeight: .semibold)
                 .accessibilityAddTraits(.isHeader)
-            Text("Tap the map to drop a pin.").elsepinSupportingText(.caption)
+            Text("Tap the map to drop a pin.").font(.caption).foregroundStyle(.primary)
         }
         .padding(.leading, 4)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -1473,7 +1465,7 @@ struct BottomControlsView: View {
             .frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
         }
         .buttonStyle(ElsepinActionStyle(kind: .destructive, immediatePress: true,
-            compact: true, cornerRadius: cornerRadius, horizontalPadding: 8))
+            compact: true, cornerRadius: cornerRadius, horizontalPadding: 8, overMap: true))
         .disabled(session.isStopping)
         .accessibilityLabel(session.stopButtonTitle)
         .accessibilityIdentifier("session.stop")
