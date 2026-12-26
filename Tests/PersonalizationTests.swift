@@ -80,10 +80,12 @@ final class PersonalizationTests: XCTestCase {
 
     func testSettingsSearchFindsEverydayAliasesAndMultipleWords() {
         XCTAssertEqual(SettingsDestination.results(for: "LOCK SCREEN"), [.activity])
+        XCTAssertEqual(SettingsDestination.results(for: "Hide location name"), [.activity])
         XCTAssertEqual(SettingsDestination.results(for: "dynamic island"), [.activity])
         XCTAssertEqual(SettingsDestination.results(for: "developer logs"), [.diagnostics])
         XCTAssertEqual(SettingsDestination.results(for: "liquid glass"), [.appearance])
         XCTAssertEqual(SettingsDestination.results(for: "face id"), [.privacy])
+        XCTAssertEqual(SettingsDestination.results(for: "App Lock"), [.privacy])
         XCTAssertEqual(SettingsDestination.results(for: "life360"), [.remoteFindMy])
         XCTAssertEqual(SettingsDestination.results(for: "demo data"), [.demo])
         XCTAssertTrue(SettingsDestination.results(for: "experimental").isEmpty)

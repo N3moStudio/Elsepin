@@ -46,7 +46,7 @@ struct PrivacySettingsView: View {
             }
             Button("Cancel", role: .cancel) { deletion = nil }
         } message: {
-            if deletion == .favorites { Text("Permanently deletes saved pins, including favorites in Recently Deleted. Recent history, saved routes, and an active route are kept. This cannot be undone.") }
+            if deletion == .favorites { Text("Permanently deletes all saved pins, including those in Recently Deleted. Recent history, saved routes, and an active route are kept. This cannot be undone.") }
             else if deletion == .trips { Text("Permanently deletes saved routes, including routes in Recently Deleted. Saved pins, recent history, and an active route are kept. This cannot be undone.") }
             else { Text("This clears recent pins, recent routes and completed trip summaries. Your saved pins, saved routes and active route are kept.") }
         }
