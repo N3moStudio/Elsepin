@@ -39,6 +39,7 @@ struct MapLocationSearch: View {
                     Button { choose(results[index].coordinate) } label: {
                         Label(results[index].name, systemImage: "mappin").frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                     }
+                    .accessibilityIdentifier("mapLocationSearch.result")
                 }
                 if let error { Text(error).elsepinSupportingText() }
             }

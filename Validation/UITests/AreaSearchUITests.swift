@@ -94,10 +94,15 @@ final class AreaSearchUITests: XCTestCase {
         XCTAssertTrue(location.waitForExistence(timeout: 5))
         location.tap()
         location.typeText(city + "\n")
-        let match = app.buttons.matching(NSPredicate(format: "label BEGINSWITH[c] %@", result)).firstMatch
+        // The underlying Where to? sheet can still expose suggestions with the same city name.
+        let cityRows = app.buttons.matching(identifier: "mapLocationSearch.result")
+        let match = cityRows.matching(NSPredicate(format: "label BEGINSWITH[c] %@", result)).firstMatch
         XCTAssertTrue(match.waitForExistence(timeout: 16), "No city result for \(city)")
+        XCTAssertTrue(match.isHittable)
+        capture("area-\(city)-result")
         match.tap()
         XCTAssertTrue(match.waitForNonExistence(timeout: 5))
+        XCTAssertEqual(cityRows.count, 0, "Choosing a city must clear every area search result")
         let action = apply ? app.buttons["Use this area"] : picker.buttons["Cancel"]
         XCTAssertTrue(action.isHittable && action.isEnabled)
         capture("area-\(city)-\(apply ? "apply" : "cancel")")
@@ -130,12 +135,13 @@ final class AreaSearchUITests: XCTestCase {
     private func openPinDraft(named name: String) -> String {
         let save = app.buttons["placeSearch.savePin"]
         XCTAssertTrue(save.waitForExistence(timeout: 8))
+        XCTAssertTrue(save.isHittable)
         XCTAssertTrue(app.staticTexts[name].exists)
         save.tap()
         let editor = app.descendants(matching: .any)["pin.quickEditor"].firstMatch
         XCTAssertTrue(editor.waitForExistence(timeout: 10))
-        XCTAssertEqual(app.textFields["Pin name"].value as? String, name)
-        return app.staticTexts["pin.coordinates"].label
+        XCTAssertEqual(editor.textFields["Pin name"].value as? String, name)
+        return editor.staticTexts["pin.coordinates"].label
     }
 
     private func cancelPinDraft() {
