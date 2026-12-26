@@ -45,6 +45,26 @@ struct PlaceSearchResponse { let mapItems: [MKMapItem] }
                 else { pendingSlowResponse = continuation }
             }
         } else { try await Task.sleep(for: .milliseconds(150)) }
+        if ValidationFixture.scenario == "home-professional-demo",
+           ProcessInfo.processInfo.arguments.contains("--area-search-fixture") {
+            func place(_ name: String, _ latitude: Double, _ longitude: Double) -> MKMapItem {
+                let coordinate = CLLocationCoordinate2D(latitude: latitude, longitude: longitude)
+                let item = MKMapItem(placemark: MKPlacemark(coordinate: coordinate))
+                item.name = name
+                return item
+            }
+            switch query.lowercased() {
+            case "new york": return .init(mapItems: [place("New York, NY", 40.772, -73.973)])
+            case "boston": return .init(mapItems: [place("Boston, MA", 42.360, -71.058)])
+            case "chicago": return .init(mapItems: [place("Chicago, IL", 41.878, -87.630)])
+            case "bakery":
+                // Deliberately ignore the viewport. The production search must
+                // reject out-of-area results. Neither bakery is in Chicago.
+                return .init(mapItems: [place("Park Bakery", 40.773, -73.974),
+                                        place("Harbor Bakery", 42.359, -71.057)])
+            default: break
+            }
+        }
         if ValidationFixture.scenario == "route-search-coverage" {
             if query == "Coffee" { return .init(mapItems: corridorResults()) }
             if query == "Many places" { return .init(mapItems: marketsAlongRoute()) }

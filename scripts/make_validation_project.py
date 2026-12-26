@@ -12,15 +12,19 @@ spec["name"] = "ElsepinValidation"
 app = spec["targets"]["Elsepin"]
 probe_enabled = marker_probe_enabled(os.environ)
 probe_excludes, probe_files = marker_probe_sources(ROOT, enabled=probe_enabled)
+live_search = os.environ.get("ELSEPIN_LIVE_SEARCH") == "1"
 # The public simulator uses a synthetic film, even in a private working copy.
 excluded = ["Resources/StopDaisies.mp4", "App/ElsepinApp.swift", "Engine/LocationEngine.swift", "Engine/PairingStore.swift",
-            "Engine/PairOnDeviceService.swift", "Support/PlaceSearchRequest.swift",
-            "Support/PlaceSearchCompleter.swift"]
+            "Engine/PairOnDeviceService.swift"]
+if not live_search:
+    excluded += ["Support/PlaceSearchRequest.swift", "Support/PlaceSearchCompleter.swift"]
 app["sources"][0]["excludes"] += excluded + probe_excludes
 app["sources"] = [s for s in app["sources"] if not s["path"].startswith("Vendor/")]
 support = {"path": "Validation/Support"}
 if not probe_enabled:
     support["excludes"] = ["ValidationMarkerPickerProbe.swift"]
+if live_search:
+    support.setdefault("excludes", []).append("SimulatorSearchAdapter.swift")
 app["sources"] += [support, {"path": ".build/validation/EngineTypes.swift"}]
 app["sources"] += probe_files
 # Exercise the actual extension card with an NSItemProvider on the simulator.
@@ -62,6 +66,13 @@ if tunnel_controls:
     spec["targets"]["ElsepinValidationUITests"]["settings"]["base"]["SWIFT_ACTIVE_COMPILATION_CONDITIONS"] = (
         "$(inherited) ELSEPIN_TUNNEL_SIGNING_CHECK"
     )
+if live_search:
+    # Only the dedicated live search job can compile its test and the real
+    # provider together. The device connection remains simulated throughout.
+    flags = "SWIFT_ACTIVE_COMPILATION_CONDITIONS"
+    base[flags] += " ELSEPIN_LIVE_SEARCH"
+    tests = spec["targets"]["ElsepinValidationUITests"]["settings"]["base"]
+    tests[flags] = tests.get(flags, "$(inherited)") + " ELSEPIN_LIVE_SEARCH"
 # Use Release without a debugger for performance measurements. This changes only
 # the disposable validation project, not project.yml or the production scheme.
 # Request automatic screenshots instead of continuous video. Explicit captures,

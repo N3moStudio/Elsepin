@@ -204,6 +204,7 @@ jobs:
         run: swift test
       - name: Prepare isolated simulator project
         env:
+          ELSEPIN_LIVE_SEARCH: ${{ inputs.ui_focus == 'single' && inputs.ui_test == 'AreaSearchUITests/testLiveMapKitSearchInNewYorkAndBoston' && '1' || '0' }}
           VALIDATION_DEVICE_MODEL: ${{ inputs.simulator_model != 'Automatic' && inputs.simulator_model || '' }}
           VALIDATION_RUNTIME_VERSION: ${{ inputs.simulator_runtime }}
         run: |
