@@ -62,13 +62,15 @@ final class ElsepinRouteSeekUITests: XCTestCase {
                                _ condition: @escaping (CameraReading) -> Bool) throws -> CameraReading {
         let camera = app.staticTexts["validation.seekViewport"]
         let latest = app.staticTexts["validation.seekViewportLatest"]
+        var matched: CameraReading?
         let predicate = NSPredicate { _, _ in
-            guard camera.exists, let reading = CameraReading(camera.label) else { return false }
-            return condition(reading)
+            guard camera.exists, let reading = CameraReading(camera.label), condition(reading) else { return false }
+            matched = reading
+            return true
         }
         let reading = XCTNSPredicateExpectation(predicate: predicate, object: camera)
         let result = XCTWaiter.wait(for: [reading], timeout: 10)
-        let settled = camera.exists ? CameraReading(camera.label) : nil
+        let settled = matched ?? (camera.exists ? CameraReading(camera.label) : nil)
         let current = latest.exists ? CameraReading(latest.label) : nil
         let passed = result == .completed
         let message = "ELSEPIN_UI_SEEK_CAMERA checkpoint=\(checkpoint.rawValue) outcome=\(passed ? "pass" : "fail")"
@@ -106,11 +108,15 @@ final class ElsepinRouteSeekUITests: XCTestCase {
         XCTAssertTrue((origin.value as? String ?? "").contains("Start of route"))
         app.buttons["directions.step.2"].tap()
         let confirm = app.buttons["directions.confirmJump"]
-        let enabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: confirm)
+        let ready = NSPredicate(format: "exists == true AND enabled == true AND hittable == true")
+        let enabled = XCTNSPredicateExpectation(predicate: ready, object: confirm)
         XCTAssertEqual(XCTWaiter.wait(for: [enabled], timeout: 10), .completed)
+        XCTAssertEqual(confirm.label, "Jump before arrival")
         confirm.tap()
         let release = app.buttons["validation.releaseRouteSeekWrite"]
-        XCTAssertTrue(release.waitForExistence(timeout: 10))
+        let pending = XCTNSPredicateExpectation(predicate: ready, object: release)
+        XCTAssertEqual(XCTWaiter.wait(for: [pending], timeout: 10), .completed,
+                       "The jump must remain pending with a reachable release button after review closes")
         return release
     }
 
@@ -205,16 +211,27 @@ final class ElsepinRouteSeekUITests: XCTestCase {
     }
 
     func testNewMapPanWinsOverAcknowledgedJump() throws {
+        func capture(_ name: String) {
+            let frame = XCTAttachment(screenshot: app.screenshot())
+            frame.name = name
+            frame.lifetime = .keepAlways
+            add(frame)
+        }
         openPausedRoute(outcome: "accept")
         let start = try baselineCamera()
+        capture("seek-01-paused")
         let release = submitDistantJump()
         let area = app.coordinate(withNormalizedOffset: CGVector(dx: 0.74, dy: 0.43))
         area.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.27, dy: 0.43)))
-        let browsed = try waitForCamera(.panned) { $0.revision > start.revision && abs($0.startOffset - start.startOffset) > 50 }
+        let browsed = try waitForCamera(.panned) { $0.revision > start.revision && abs($0.startOffset - start.startOffset) > 50
+            && abs($0.acceptedStartOffset - start.acceptedStartOffset) < 25 }
+        XCTAssertTrue(release.isHittable, "The jump must still be pending after the manual pan")
+        capture("seek-02-panned-while-pending")
         release.tap()
         XCTAssertTrue(app.buttons["Undo last route jump"].waitForExistence(timeout: 10))
         _ = try waitForCamera(.panPreserved) { $0.acceptedStartOffset > 700 && $0.acceptedOffset > 400
             && abs($0.startOffset - browsed.startOffset) < 25 && abs($0.zoom - browsed.zoom) < 50 }
+        capture("seek-03-pan-after-acknowledgement")
     }
 
     func testTightTurnFixtureRecordsLowerSpeedReference() throws {

@@ -179,6 +179,8 @@ On the review branch after build 145, **Settings → Map & movement → Route de
 
 #### Usual speeds
 
+While dragging, the thumb follows the finger. Apply each change and the release, then show the final accepted speed when the sheet reopens. **Use usual speed** restores the chosen mode’s usual target. On a planned driving leg, keep the path, other legs and saved gap choices intact.
+
 | Travel mode | Starting mph | Allowed mph | Slider step in selected units |
 | --- | ---: | ---: | ---: |
 | Walk | 3.0 | 1–6 | 0.1 |

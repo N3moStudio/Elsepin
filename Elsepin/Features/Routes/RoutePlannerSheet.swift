@@ -335,11 +335,12 @@ struct RoutePlannerSheet: View {
                 TextField("Trip name", text: $tripName)
                 Button("Cancel", role: .cancel) { }
                 Button("Save") {
+                    let replacingID = hasJourney ? session.activeSavedTripID : planner.editingTripID
                     if let route, library.save(route: route, name: tripName,
                         mode: hasJourney ? route.travelSections.first?.mode ?? displayMode : displayMode,
                         speed: hasJourney ? route.travelSections.first?.speedMPH ?? displaySpeed : displaySpeed,
                         smooth: displaySmooth, arrival: hasJourney ? session.arrivalChoice : planner.draftArrival,
-                        favorite: true, replacingID: hasJourney ? session.activeSavedTripID : planner.editingTripID) {
+                        favorite: replacingID == nil ? true : nil, replacingID: replacingID) {
                         if let id = library.lastSavedID {
                             if hasJourney { session.rememberSavedTrip(id, routeID: route.id) }
                             else { planner.editingTripID = id; planner.renameRoute(tripName) }

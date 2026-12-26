@@ -1,3 +1,4 @@
+import CoreFoundation
 import XCTest
 
 @MainActor
@@ -112,13 +113,28 @@ final class SessionSafetyUITests: XCTestCase {
     func testAdvancedTour() { tour(simple: false) }
 
     private func startHold(_ args: String...) {
-        launch(args, scenario: "held-location")
+        // Resolve the system prompt before the first write starts the safety clock.
+        launch(args + ["--prepare-held-session"], scenario: "held-location")
         let teleport = app.buttons["Teleport"].firstMatch
+        let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons["Allow"]
+        if !teleport.exists, allow.waitForExistence(timeout: 3) { allow.tap() }
+        dismissPermission()
         ready(teleport)
         teleport.tap()
-        let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons["Allow"]
-        if allow.waitForExistence(timeout: args.contains("--wait-clear") ? 1 : 3) { allow.tap() }
-        dismissPermission()
+    }
+
+    private func durationOption(_ title: String) -> XCUIElement {
+        // A native menu can expose an action as a button or a menu item.
+        app.descendants(matching: .any).matching(NSPredicate(
+            format: "label == %@ AND (elementType == %d OR elementType == %d)", title,
+            XCUIElement.ElementType.button.rawValue, XCUIElement.ElementType.menuItem.rawValue
+        )).firstMatch
+    }
+
+    private func expectDuration(_ title: String, on picker: XCUIElement) {
+        let selected = NSPredicate(format: "exists == true AND (value == %@ OR label CONTAINS %@)", title, title)
+        let changed = XCTNSPredicateExpectation(predicate: selected, object: picker)
+        XCTAssertEqual(XCTWaiter.wait(for: [changed], timeout: 5), .completed, picker.description)
     }
 
     func testCheckInAndSafetySettings() {
@@ -130,26 +146,46 @@ final class SessionSafetyUITests: XCTestCase {
         ready(app.buttons["session.stop"])
         app.tabBars.buttons["Settings"].tap()
         let entry = app.buttons["settings.sessionSafety"]
-        ready(entry)
+        revealSettingsRow(entry)
+        capture("T01-session-safety-entry")
         entry.tap()
         XCTAssertTrue(app.navigationBars["Session safety"].waitForExistence(timeout: 7))
         capture("T02-active-without-limit")
         let limit = app.buttons["safety.limit"].firstMatch
-        ready(limit)
+        revealSettingsRow(limit)
+        expectDuration("Off", on: limit)
         limit.tap()
-        let two = app.buttons["2 hours"].firstMatch
+        let two = durationOption("2 hours")
         ready(two)
         capture("T03-auto-stop-options")
         two.tap()
+        expectDuration("2 hours", on: limit)
+        let deadline = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Auto-stop at ")).firstMatch
+        XCTAssertTrue(deadline.waitForExistence(timeout: 5))
+        let originalDeadline = deadline.label
         capture("T04-active-deadline")
         let check = app.buttons["safety.interval"].firstMatch
-        ready(check)
+        revealSettingsRow(check)
+        expectDuration("1 hour", on: check)
         check.tap()
-        let half = app.buttons["30 minutes"].firstMatch
+        let half = durationOption("30 minutes")
         ready(half)
         XCTAssertFalse(app.buttons["Off"].isHittable)
+        XCTAssertFalse(durationOption("Off").isHittable)
         capture("T05-check-in-options")
         half.tap()
+        expectDuration("30 minutes", on: check)
+        expectDuration("2 hours", on: limit)
+        XCTAssertEqual(deadline.label, originalDeadline)
+        capture("T05-active-check-in")
+        app.navigationBars["Session safety"].buttons.firstMatch.tap()
+        revealSettingsRow(entry)
+        entry.tap()
+        XCTAssertTrue(app.navigationBars["Session safety"].waitForExistence(timeout: 7))
+        expectDuration("30 minutes", on: check)
+        expectDuration("2 hours", on: limit)
+        XCTAssertEqual(deadline.label, originalDeadline)
+        capture("T05-safety-reopened")
     }
 
     func testReviewSafetyNotice() {
@@ -198,12 +234,20 @@ final class SessionSafetyUITests: XCTestCase {
     }
 
     func testUnconfirmedClear() {
-        startHold("--auto-stop-due", "--wait-clear", "--fail-clear")
-        XCTAssertTrue(app.staticTexts["safety.pending"].waitForExistence(timeout: 5))
-        checkSheetActions(app.buttons["Hide"].firstMatch)
+        startHold("--auto-stop-due", "--inspect-pending-clear", "--fail-clear")
+        let pending = app.staticTexts["safety.pending"]
+        XCTAssertTrue(pending.waitForExistence(timeout: 5))
+        let hide = app.buttons["Hide"].firstMatch
+        checkSheetActions(hide)
         capture("T08-checking")
         let retry = app.buttons["safety.retry"]
+        XCTAssertFalse(retry.exists)
+        XCTAssertTrue(pending.exists && hide.isHittable)
+        let release = CFNotificationName(rawValue: "com.n3mostudio.elsepin.validation.release-clear" as CFString)
+        CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), release, nil, nil, true)
         XCTAssertTrue(retry.waitForExistence(timeout: 14))
+        XCTAssertFalse(pending.exists)
+        XCTAssertFalse(hide.exists)
         XCTAssertEqual(retry.label, "Retry clear")
         let done = app.buttons["Done"].firstMatch
         checkSheetActions(retry, done)
@@ -212,6 +256,9 @@ final class SessionSafetyUITests: XCTestCase {
         capture("T09-unconfirmed")
         done.tap()
         XCTAssertTrue(retry.waitForNonExistence(timeout: 6))
+        ready(app.buttons["map.retryClear"])
+        XCTAssertFalse(app.buttons["session.stop"].exists)
+        capture("T09-map-retry-available")
     }
 
     func testClearAcceptedAwaitingFreshLocation() {

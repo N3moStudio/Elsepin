@@ -73,6 +73,13 @@ struct JoystickPad: View {
                 directionButton("Move down on map", vector: CGVector(dx: 0, dy: 1))
             }.disabled(!available)
         }
+#if ELSEPIN_UI_TESTING
+        .background {
+            if ValidationFixture.joystickViewport {
+                ValidationPinchSurface(identifier: "validation.joystickPad", label: "Joystick touch area")
+            }
+        }
+#endif
         .onChange(of: touchActive) { _, active in
             // Unlike onEnded, GestureState also resets when iOS cancels the touch.
             // An ordinary release already finished; it must not stop a newer nudge.

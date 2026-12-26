@@ -193,9 +193,16 @@ struct RoutePlaceSearchSheet: View {
             .scrollDismissesKeyboard(.interactively)
             .safeAreaInset(edge: .top, spacing: 0) {
                 VStack(spacing: 0) {
-                    RouteSearchField(query: $query, focused: $searchFocused,
-                                     prompt: "Saved name, address, or place", submit: searchAll)
-                    if isResolving || (allowsSearchArea && (searchArea != nil || !PlaceSearchCacheKey.trimmedQuery(query).isEmpty)) {
+                    HStack(spacing: 0) {
+                        RouteSearchField(query: $query, focused: $searchFocused,
+                                         prompt: "Saved name, address, or place", submit: searchAll)
+                        // Keep the suggestions under the user's finger during a lookup.
+                        // Only route searches already have a second row for this action.
+                        if isResolving && !allowsSearchArea {
+                            cancelSearchButton.padding(.trailing, 16)
+                        }
+                    }
+                    if allowsSearchArea && (searchArea != nil || !PlaceSearchCacheKey.trimmedQuery(query).isEmpty) {
                         areaControls
                     }
                 }.background(ElsepinCanvas())
@@ -271,6 +278,22 @@ struct RoutePlaceSearchSheet: View {
         .dynamicTypeSize(typeSize)
     }
 
+    private var cancelSearchButton: some View {
+        Button { cancelSearch() } label: {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 5) {
+                    Text("Searching…").font(.footnote)
+                    Image(systemName: "xmark.circle")
+                }.fixedSize(horizontal: true, vertical: false)
+                Image(systemName: "xmark.circle")
+            }
+            .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+        }
+        .font(.subheadline).buttonStyle(.borderless)
+        .accessibilityLabel("Cancel search")
+        .accessibilityHint("A place search is in progress")
+    }
+
     private var areaControls: some View {
         HStack {
             if allowsSearchArea {
@@ -288,18 +311,7 @@ struct RoutePlaceSearchSheet: View {
             }
             Spacer()
             if isResolving {
-                Button { cancelSearch() } label: {
-                    ViewThatFits(in: .horizontal) {
-                        HStack(spacing: 5) {
-                            Text("Searching…").font(.footnote)
-                            Image(systemName: "xmark.circle")
-                        }.fixedSize(horizontal: true, vertical: false)
-                        Image(systemName: "xmark.circle")
-                    }
-                    .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
-                }
-                .accessibilityLabel("Cancel search")
-                .accessibilityHint("A place search is in progress")
+                cancelSearchButton
             } else if searchArea != nil {
                 Button { changeSearchArea(nil) } label: {
                     Text("Reset").frame(minWidth: 44)

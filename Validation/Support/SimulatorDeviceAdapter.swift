@@ -1,6 +1,7 @@
 #if !ELSEPIN_UI_TESTING || !targetEnvironment(simulator)
 #error("Validation adapters must never compile into a device app")
 #endif
+import Combine
 import Foundation
 import UniformTypeIdentifiers
 
@@ -13,6 +14,22 @@ extension ValidationFixture {
     static var welcomePairing: Bool {
         enabled && firstLaunch && ProcessInfo.processInfo.arguments.contains("--welcome-pairing-fixture")
     }
+}
+
+/// Expose the release control only while the adapter is holding the write.
+@MainActor
+final class ValidationRouteSeekWrite: ObservableObject {
+    @Published private(set) var pending = false
+    private let signal = RouteWakeSignal()
+
+    func waitForRelease() async {
+        guard signal.revision == 0 else { return }
+        pending = true
+        defer { pending = false }
+        await signal.wait(after: 0)
+    }
+
+    func release() { signal.signal() }
 }
 
 /// No sockets, pairing records, location injection, or remote account access.
@@ -36,8 +53,11 @@ enum LocationEngine {
     @MainActor private static let welcomeCheck = RouteWakeSignal()
     @MainActor static func finishWelcomeCheck() { welcomeCheck.signal() }
 
+    @MainActor private static let pendingClear = RouteWakeSignal()
+    @MainActor static func releasePendingClear() { pendingClear.signal() }
+
     @MainActor private static let routeCameraWrite = RouteWakeSignal()
-    @MainActor private static let routeSeekWrite = RouteWakeSignal()
+    @MainActor static let routeSeekWrite = ValidationRouteSeekWrite()
     struct PlaybackWrite: Encodable {
         let latitude: Double
         let longitude: Double
@@ -112,7 +132,6 @@ enum LocationEngine {
         return fail
     }
     @MainActor static func releaseRouteCameraWrite() { routeCameraWrite.signal() }
-    @MainActor static func releaseRouteSeekWrite() { routeSeekWrite.signal() }
 
     static var setupCheckIsRunning: Bool { false }
     static func checkConnection(pairingPath: String, configuration: SetupConfiguration,
@@ -161,7 +180,7 @@ enum LocationEngine {
            let outcome = ValidationFixture.routeSeekResult {
             // The test pauses close to the origin and selects the last step.
             // Withhold that one distant write while it inspects the real map.
-            await routeSeekWrite.wait(after: 0)
+            await routeSeekWrite.waitForRelease()
             guard !Task.isCancelled else { return .failure(.notActive) }
             if outcome == "fail" { return .failure(.tunnelUnreachable) }
         }
@@ -187,7 +206,12 @@ enum LocationEngine {
         if ValidationFixture.directWiFiTest && (TunnelConfig.provider != .directWiFi || deviceIP != "192.0.2.40") {
             return .failure(.tunnelUnreachable)
         }
-        if ProcessInfo.processInfo.arguments.contains("--wait-clear") {
+        if ProcessInfo.processInfo.arguments.contains("--inspect-pending-clear") {
+            await pendingClear.wait(after: 0, timeout: SessionTiming.operationDeadline)
+            let released = await pendingClear.revision > 0
+            precondition(released && SessionLifetime.shared.acceptsClear(token),
+                         "Pending clear probe missed the real clear deadline")
+        } else if ProcessInfo.processInfo.arguments.contains("--wait-clear") {
             try? await Task.sleep(for: .seconds(9))
         }
         if ProcessInfo.processInfo.arguments.contains("--fail-clear") {

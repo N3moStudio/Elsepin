@@ -4,7 +4,6 @@ from html import escape
 import json
 from pathlib import Path
 import re
-from urllib.parse import quote
 
 
 def screens(directory, *, show_missing=False):
@@ -13,7 +12,7 @@ def screens(directory, *, show_missing=False):
     result = {}
     if not manifest.is_file():
         return result
-    for test in json.loads(manifest.read_text()):
+    for test in json.loads(manifest.read_text(encoding='utf-8')):
         name = test["testIdentifier"].removesuffix("()")
         for item in test["attachments"]:
             file = root / item["exportedFileName"]
@@ -31,10 +30,10 @@ def screens(directory, *, show_missing=False):
 
 def evidence(directory, *, show_missing=False):
     path = directory / "outcomes.json"
-    outcomes = json.loads(path.read_text()) if path.is_file() else {}
+    outcomes = json.loads(path.read_text(encoding='utf-8')) if path.is_file() else {}
     selected = directory / "selected-tests.txt"
     if selected.is_file():
-        for test in selected.read_text().splitlines():
+        for test in selected.read_text(encoding='utf-8').splitlines():
             outcomes.setdefault(test, [])
     return outcomes, screens(directory, show_missing=show_missing)
 
@@ -80,8 +79,8 @@ Check the labels, row edges, overlays and final state. Open a frame to inspect i
                     yield (f"<figure><strong>Missing screen evidence</strong>"
                            f"<figcaption>{badge}{n}. {caption}</figcaption></figure>")
                     continue
-                src = quote(str(file.resolve()), safe="/")
-                yield (f'<figure><a href="file://{src}"><img src="file://{src}" alt="{caption}"></a>'
+                src = file.resolve().as_uri()
+                yield (f'<figure><a href="{src}"><img src="{src}" alt="{caption}"></a>'
                        f'<figcaption>{badge}{n}. {caption}</figcaption></figure>')
             yield "</div>"
     yield "</html>"

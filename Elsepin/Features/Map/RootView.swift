@@ -718,11 +718,13 @@ struct BottomControlsView: View {
 
     private func placeCard(_ pin: CLLocationCoordinate2D) -> some View {
         let name = session.suggestedFavoriteName(for: pin)
+        let saved = session.savedPin(at: pin)
         let coordinate = String(format: "%.5f, %.5f", pin.latitude, pin.longitude)
         return VStack(alignment: .leading, spacing: 10) {
             PlaceCardContent(name: name, address: session.selectedPinAddress,
                              coordinate: preferences.mapInterface.showCoordinates ? coordinate : nil,
-                             saved: session.savedPin(at: pin) != nil, simple: preferences.mapInterface.isSimple,
+                             saved: saved != nil, isFavorite: saved?.isFavorite == true,
+                             simple: preferences.mapInterface.isSimple,
                              busy: session.isBusy, save: { saveSelectedPin(pin) }, dismiss: {
                 planner.cancelPendingPreview()
                 session.clearPinPreview()
@@ -1518,6 +1520,7 @@ struct PlaceCardContent: View {
     @State private var showingAddress = false
     let coordinate: String?
     let saved: Bool
+    var isFavorite = false
     let simple: Bool
     let busy: Bool
     let save: () -> Void
@@ -1563,6 +1566,7 @@ struct PlaceCardContent: View {
                 .buttonStyle(.plain)
                 .foregroundStyle(ElsepinTheme.accent)
                 .accessibilityLabel(!saved ? "Save pin" : "Edit pin")
+                .accessibilityValue(isFavorite ? "Favorited" : "Not favorited")
                 .accessibilityIdentifier("simple.save")
                 Button(action: dismiss) {
                     Image(systemName: "xmark").font(.system(size: 15, weight: .semibold))

@@ -1,5 +1,9 @@
 # Current work
 
+## Native QA on the route review branch
+
+The [historical cases](../qa/failures.csv) cover 18 scenarios across previous revisions. Fast slider movement is one of them. **Use usual speed** is a separate guardrail. This pass preserves the saved route ID and favorite state, keeps the search header on one row during ordinary lookups and checks the speed accepted after finger lift. Isolated Swift checks passed for saved routes, slider event sequences and reset scope. Native tests and screenshot review are pending. See the [change ledger](CHANGE-LEDGER.md) and [review procedure](SCREEN-REVIEW.md).
+
 ## Route review after build 145 · 25 December 2026 UTC
 
 Use the [review branch](https://github.com/N3moStudio/Elsepin/tree/review/drive-traffic-and-route-ui) for this work. The changes below are unshipped. Build 145 remains the latest private package. The opening artwork is a candidate and the decision is deferred.

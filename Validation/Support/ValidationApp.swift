@@ -13,6 +13,7 @@ enum ValidationSpeedSliderTrace {
     struct Sample: Encodable {
         let phase: String
         let thumb: Double
+        let thumbX: Double
         let requested: Double
         let binding: Double
     }
@@ -20,9 +21,14 @@ enum ValidationSpeedSliderTrace {
     static let enabled = ProcessInfo.processInfo.arguments.contains("--speed-slider-trace")
     private static var samples: [Sample] = []
 
-    static func record(phase: String, thumb: Double, requested: Double, binding: Double) {
+    static func record(phase: String, slider: UISlider, requested: Double, binding: Double) {
         guard enabled, samples.count < 512 else { return }
-        samples.append(Sample(phase: phase, thumb: thumb, requested: requested, binding: binding))
+        let bounds = slider.bounds
+        let track = slider.trackRect(forBounds: bounds)
+        let thumb = slider.thumbRect(forBounds: bounds, trackRect: track, value: slider.value)
+        let x = bounds.width > 0 ? (thumb.midX - bounds.minX) / bounds.width : -1
+        samples.append(Sample(phase: phase, thumb: Double(slider.value), thumbX: Double(x),
+                              requested: requested, binding: binding))
     }
 
     static func drain() -> String {
@@ -39,6 +45,17 @@ enum ValidationFixture {
     static var dark: Bool { ProcessInfo.processInfo.arguments.contains("--dark") }
     static var fallback: Bool { ProcessInfo.processInfo.arguments.contains("--accessibility-fallback") }
     static var routeIdentityScenario: Bool { scenario.hasPrefix("route-identity-") }
+    @MainActor private(set) static var seededRouteID: UUID?
+    static var readRoutesAfterRelaunch: Bool {
+        routeIdentityScenario && ProcessInfo.processInfo.arguments.contains("--read-saved-routes")
+    }
+
+    @MainActor static func storedRoutes() -> String {
+        let library = TripLibrary()
+        if let error = library.error { return "Library reload failed: \(error)" }
+        do { return String(decoding: try JSONEncoder().encode(library.trips), as: UTF8.self) }
+        catch { return "Library snapshot failed: \(error)" }
+    }
     static var nativeGPXRoundTrip: Bool { scenario == "home-solid-gpx-round-trip" }
     static var directWiFiTest: Bool {
         ["direct-wifi-accepted", "direct-wifi-unavailable",
@@ -122,7 +139,31 @@ enum ValidationFixture {
     static let searchCorridorPoints = [-73.981, -73.791, -73.601].map {
         CLLocationCoordinate2D(latitude: 40.770, longitude: $0)
     }
+    static var speedResetScope: Bool {
+        scenario == "paused" && ProcessInfo.processInfo.arguments.contains("--speed-reset-scope")
+    }
+
     static var route: PlannedRoute {
+        if speedResetScope {
+            var plan = makeRoute(points, start: "Test garden entrance", end: longName)
+            let boundary = plan.track.cumulative[1]
+            let length = plan.track.length
+            let stop = RouteStop(name: "Intermediate stop", metres: boundary, waitSeconds: 0)
+            plan.stops = [stop]
+            plan.travelSections = [
+                RouteTravelSection(id: stop.id, startMetres: 0, endMetres: boundary, mode: .drive, speedMPH: 42),
+                RouteTravelSection(id: RouteLegChoice.destinationID, startMetres: boundary, endMetres: length,
+                                   mode: .drive, speedMPH: 51)
+            ]
+            let limits = RoadSpeedProfile(date: 20260810, zones: [
+                .init(start: 0, end: boundary, metresPerSecond: SpeedConversion.metresPerSecond(mph: 25))
+            ])
+            let gap = RoadSpeedProfile.Span(start: boundary, end: length, metresPerSecond: nil)
+            guard let edited = limits.settingStretchMPH(19, for: gap, length: length),
+                  edited.isValid(length: length) else { preconditionFailure("Invalid drive reset fixture") }
+            plan.roadLimits = edited
+            return plan
+        }
         if tightTurns {
             let locations = [
                 CLLocationCoordinate2D(latitude: 40.77, longitude: -73.981),
@@ -184,7 +225,7 @@ enum ValidationFixture {
                 try inbox.save(link)
             } catch { preconditionFailure("Could not prepare the temporary Maps inbox") }
         }
-        if readPinsAfterRelaunch { return }
+        if readPinsAfterRelaunch || readRoutesAfterRelaunch { return }
         if ProcessInfo.processInfo.arguments.contains("--reset-welcome-installation-lock") {
             do { try WelcomeUseRestriction.resetForValidation() }
             catch { preconditionFailure("Could not reset the disposable welcome lock: \(error)") }
@@ -194,6 +235,12 @@ enum ValidationFixture {
         // This avoids counting synthetic data creation as app launch work.
         if scenario == "home-professional-demo",
            ProcessInfo.processInfo.arguments.contains("--preserve-performance-fixture") { return }
+        if scenario == "held-location", ProcessInfo.processInfo.arguments.contains("--inspect-pending-clear") {
+            // The safety sheet covers the host. Release the adapter from the runner.
+            CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), nil, { _, _, _, _, _ in
+                Task { @MainActor in LocationEngine.releasePendingClear() }
+            }, "com.n3mostudio.elsepin.validation.release-clear" as CFString, nil, .deliverImmediately)
+        }
         if scenario == "route-search-replacement" {
             // The test runner requests the transition while the native dialog is on screen.
             CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), nil, { _, _, _, _, _ in
@@ -202,6 +249,7 @@ enum ValidationFixture {
                 }
             }, routeReplacementRequest.rawValue as CFString, nil, .deliverImmediately)
         }
+        if scenario == "home-solid", ProcessInfo.processInfo.arguments.contains("--preserve-panel-shortcuts") { return }
         if scenario == "backup-settings", ProcessInfo.processInfo.arguments.contains("--preserve-backup-test-data") { return }
         if let files = nativeGPXFiles {
             if ProcessInfo.processInfo.arguments.contains("--preserve-gpx-test-data") { return }
@@ -251,6 +299,7 @@ enum ValidationFixture {
         }
         if scenario.hasPrefix("home-solid") { defaults.set(false, forKey: "locus.glassPanel") }
         if joystickViewport { defaults.set([TravelMode.drive.rawValue: 90.0], forKey: UsualSpeedRules.preferenceKey) }
+        if speedResetScope { defaults.set([TravelMode.drive.rawValue: 31.0], forKey: UsualSpeedRules.preferenceKey) }
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         try? FileManager.default.removeItem(at: support.appendingPathComponent("Locus"))
         try? FileManager.default.removeItem(at: support.appendingPathComponent("SessionState/location-may-remain"))
@@ -398,8 +447,11 @@ enum ValidationFixture {
         } else if scenario != "empty" && !firstLaunch && !drawnRoute {
             SavedPlace.save([SavedPlace(name: longName, latitude: points[1].latitude,
                 longitude: points[1].longitude, favorite: true)], key: "locus.favorites")
-            _ = TripLibrary().save(route: route, name: longName, mode: .walk,
-                speed: 1.4, smooth: false, favorite: true)
+            let library = TripLibrary()
+            library.save(route: route, name: longName, mode: .walk, speed: 1.4, smooth: false,
+                         favorite: scenario != "route-identity-unstarred")
+            // Generated titles can be shortened. Keep the identity returned by the actual save.
+            if routeIdentityScenario { seededRouteID = library.lastSavedID }
         }
         if scenario == "pin-address-refresh" {
             SavedPlace.save([
@@ -448,8 +500,13 @@ enum ValidationFixture {
         }
         if routeIdentityScenario {
             let library = TripLibrary()
-            guard let saved = library.trips.first else { preconditionFailure("Missing disposable route") }
+            guard let id = seededRouteID, let saved = library.trips.first(where: { $0.id == id }) else {
+                preconditionFailure("Missing disposable route after saving")
+            }
             library.move(saved, folder: "Route QA")
+            guard library.trips.contains(where: { $0.id == id && $0.folder == "Route QA" }) else {
+                preconditionFailure("Could not move the disposable route")
+            }
             if scenario == "route-identity-full" {
                 let fillers = (1...49).map { index in
                     var trip = saved
@@ -476,7 +533,10 @@ enum ValidationFixture {
     }
     var body: some Scene {
         WindowGroup {
-            if ValidationFixture.readPinsAfterRelaunch {
+            if ValidationFixture.readRoutesAfterRelaunch {
+                Text(verbatim: ValidationFixture.storedRoutes()).lineLimit(1)
+                    .accessibilityIdentifier("validation.routeLibrarySnapshot")
+            } else if ValidationFixture.readPinsAfterRelaunch {
                 // Read the real archive in a fresh process before resetting any fixture data.
                 let pins = SavedPlace.load(key: "locus.favorites")
                 Text(pins.filter { $0.name != ValidationFixture.longName }.map { "\($0.name) " + String(format: "%.5f, %.5f", $0.latitude, $0.longitude) }
@@ -511,6 +571,18 @@ enum ValidationFixture {
     }
 }
 
+private struct ValidationRouteSeekRelease: View {
+    @ObservedObject private var write = LocationEngine.routeSeekWrite
+
+    var body: some View {
+        if write.pending {
+            Button { write.release() } label: {
+                Text("Finish route jump write").frame(minHeight: 44).contentShape(Rectangle())
+            }.accessibilityIdentifier("validation.releaseRouteSeekWrite")
+        }
+    }
+}
+
 private struct ValidationHost: View {
     @Environment(\.scenePhase) private var scenePhase
     @StateObject private var directions = PreviewDirections()
@@ -542,6 +614,28 @@ private struct ValidationHost: View {
     @State private var nativeGPXDiskReport = ""
     @State private var pinAddressReport = ""
     @State private var stalePinDraft: PinDraft?
+
+    private var speedResetSnapshot: String {
+        guard let route = session.activeRoute else { return "Missing active route" }
+        struct Snapshot: Encodable {
+            let id: UUID
+            let path: String
+            let points: [RoutePoint]
+            let stops: [RouteStop]
+            let legs: [RouteTravelSection]
+            let mapID: UUID?
+            let mapped: Double?
+            let gap: Double?
+            let manual: Double?
+        }
+        let value = Snapshot(id: route.id, path: route.source.title, points: route.track.points,
+                             stops: route.stops, legs: route.travelSections, mapID: route.roadLimits?.id,
+                             mapped: route.roadLimits?.limit(at: 0),
+                             gap: route.roadLimits?.stretchMPH(at: route.track.length - 1),
+                             manual: route.manualDriveMPH)
+        guard let data = try? JSONEncoder().encode(value) else { return "Could not read active route" }
+        return String(decoding: data, as: UTF8.self)
+    }
 
     private func checkSavedAddressRefresh() {
         let coordinate = ValidationFixture.points[0]
@@ -630,14 +724,10 @@ private struct ValidationHost: View {
                 let overlay = VStack(spacing: 0) {
                 Text("SIMULATOR TEST DATA")
                     .accessibilityIdentifier("validation.banner")
-                    .accessibilityValue(routeIndexBackend)
+                    .accessibilityValue(ValidationFixture.speedResetScope ? speedResetSnapshot : routeIndexBackend)
                 if ValidationFixture.routeIdentityScenario {
                     Button("Read route library") {
-                        let reloaded = TripLibrary()
-                        if let error = reloaded.error { routeLibrarySnapshot = "Library reload failed: \(error)" }
-                        else if let data = try? JSONEncoder().encode(reloaded.trips) {
-                            routeLibrarySnapshot = String(decoding: data, as: UTF8.self)
-                        }
+                        routeLibrarySnapshot = ValidationFixture.storedRoutes()
                     }.accessibilityIdentifier("validation.readRouteLibrary")
                     Text(routeLibrarySnapshot).lineLimit(1)
                         .accessibilityIdentifier("validation.routeLibrarySnapshot")
@@ -764,9 +854,7 @@ private struct ValidationHost: View {
                 }
                 if ValidationFixture.scenario == "route-directions-step",
                    ValidationFixture.routeSeekResult != nil, session.routeJumping {
-                    Button("Finish route jump write") {
-                        LocationEngine.releaseRouteSeekWrite()
-                    }.accessibilityIdentifier("validation.releaseRouteSeekWrite").frame(minHeight: 44)
+                    ValidationRouteSeekRelease()
                 }
                 if MovingSeekBaseline.enabled {
                     Text(movingSeekReport == "pending" ? "pending" : "complete")
@@ -829,7 +917,7 @@ private struct ValidationHost: View {
                 // A cold SpringBoard prompt can consume the entire first-write
                 // deadline. For held-session checks, prepare the pin only after
                 // the system prompt finishes. Keep the real session timer intact.
-                let preparingHold = ValidationFixture.scenario == "hold-relaunch" &&
+                let preparingHold = ["hold-relaunch", "held-location"].contains(ValidationFixture.scenario) &&
                     ProcessInfo.processInfo.arguments.contains("--prepare-held-session")
                 if sessionScenario || ValidationFixture.routeReconnect || ValidationFixture.routePace || preparingHold {
                     _ = await SessionNotifications.shared.requestPermission()
@@ -890,13 +978,17 @@ private struct ValidationHost: View {
                         _ = session.teleport(to: CLLocationCoordinate2D(latitude: 37.779, longitude: -122.419), pairing: pairing)
                         return
                     }
-                    if ValidationFixture.routeIdentityScenario,
-                       ValidationFixture.scenario != "route-identity-unsaved",
-                       let trip = library.trips.first(where: { $0.name == ValidationFixture.longName }),
-                       let route = trip.plannedRoute {
-                        if session.followRoute(route, pairing: pairing, smoothing: trip.smoothMovement) {
-                            session.rememberSavedTrip(trip.id, routeID: route.id)
+                    if ValidationFixture.routeIdentityScenario, ValidationFixture.scenario != "route-identity-unsaved" {
+                        guard let id = ValidationFixture.seededRouteID,
+                              let trip = library.trips.first(where: { $0.id == id }),
+                              let route = trip.plannedRoute else {
+                            preconditionFailure("Missing or unreadable saved-route fixture")
                         }
+                        guard session.followRoute(route, pairing: pairing, smoothing: trip.smoothMovement) else {
+                            preconditionFailure("Could not start the saved-route fixture")
+                        }
+                        session.rememberSavedTrip(id, routeID: route.id)
+                        precondition(session.activeSavedTripID == id, "Lost the saved route before editing")
                     } else {
                         _ = session.followRoute(ValidationFixture.route, pairing: pairing, smoothing: false)
                     }

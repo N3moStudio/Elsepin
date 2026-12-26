@@ -223,17 +223,19 @@ struct ValidationMapZoomControls: View {
     }
 }
 
-/// Gives XCTest a small, unobstructed rectangle for its two-finger gesture.
-/// Touches pass through to the real MapKit map; no gesture is simulated in code.
+/// Expose physical bounds without intercepting touches on the map or joystick.
 struct ValidationPinchSurface: UIViewRepresentable {
+    var identifier = "validation.pinchSurface"
+    var label = "Map pinch test area"
+
     final class Surface: UIView {
         override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? { nil }
     }
     func makeUIView(context: Context) -> Surface {
         let view = Surface()
         view.isAccessibilityElement = true
-        view.accessibilityIdentifier = "validation.pinchSurface"
-        view.accessibilityLabel = "Map pinch test area"
+        view.accessibilityIdentifier = identifier
+        view.accessibilityLabel = label
         view.backgroundColor = .clear
         return view
     }

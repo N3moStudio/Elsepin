@@ -68,22 +68,30 @@ struct ValidationWidgetGallery: View {
 }
 struct ValidationWidgetRegistration: View {
     @Environment(\.scenePhase) private var phase
-    @State private var result = "Checking widget registration"
+    @State private var installed: [String]?
     var body: some View {
-        Text(result).font(.caption.bold()).padding(8)
+        VStack {
+            Text(installed == nil ? "Checking widget registration" : "Shared widget data ready")
+                .accessibilityIdentifier("validation.widgetInstall")
+            if let installed {
+                ForEach(installed.indices, id: \.self) { index in
+                    Text("Installed · " + installed[index])
+                }
+            }
+        }
+            .font(.caption.bold()).padding(8)
             .background(Color.yellow, in: Capsule()).foregroundStyle(.black)
-            .accessibilityIdentifier("validation.widgetInstall")
             .task(id: phase) {
                 guard phase == .active else { return }
                 for _ in 0..<12 {
                     guard !Task.isCancelled else { return }
-                    WidgetCenter.shared.getCurrentConfigurations { response in
-                        let kind = (try? response.get())?.first?.kind
-                        DispatchQueue.main.async {
-                            if let kind { result = "Installed · " + kind }
-                            else { result = WidgetLibrary.read()?.items.count == 4 ? "Shared widget data ready" : "Waiting for shared data" }
+                    let kinds: [String]? = await withCheckedContinuation { continuation in
+                        WidgetCenter.shared.getCurrentConfigurations { response in
+                            continuation.resume(returning: (try? response.get())?.map(\.kind).sorted())
                         }
                     }
+                    guard !Task.isCancelled else { return }
+                    installed = WidgetLibrary.read()?.items.count == 4 ? kinds : nil
                     try? await Task.sleep(for: .seconds(1))
                 }
             }
