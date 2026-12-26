@@ -1,6 +1,6 @@
 # Elsepin · Design and decisions
 
-**N3mo Studio · 26 December 2026 · iPhone review 2.7.9 (157)**
+**N3mo Studio · 26 December 2026 · iPhone review 2.7.9 (158 candidate)**
 
 > Start here in a new chat. Preserve Elsepin’s existing SwiftUI components, native type and compact spacing. Make the next useful action obvious. Carry out the current request only. Keep suggestions marked Held separate from requested work.
 
@@ -257,7 +257,7 @@ Start in mph, offer km/h. The quick minus and plus buttons change by one display
 
 - **Map → Where to? → result.** Focus the selected pin and show the available actions. Teleport here, Route here and saving have different effects. Changing a location requires a deliberate action. Keep Simple’s one search field and short place card. Keep Advanced’s map tools. Map camera and navigation state survive theme changes.
 - **Route here** or **Library → Routes → +** opens planning. Keep the map preview, Stops, **Import from Maps** above Summary, available route choices, Summary, arrival controls and a single Options disclosure as applicable. A second destination search over the map was removed. Tap an endpoint to change it. A planning action must not create a recent pin. Unsaved recent routes use endpoints, saved names remain intact.
-- **Above the preview map.** Start with the overview. The button names the next view, cycling through Start → each stop → Finish → Overview. This is camera focus. **Show route** prepares the route. **Start route** starts it. Keep these meanings distinct.
+- **Above the preview map.** Start with the overview. The button names the next view, cycling through Start → each stop → Finish → Overview. This is camera focus. Keep the standard canvas behind disabled **Show route** so scrolling labels cannot show through it. **Show route** prepares the route. **Start route** starts it. Keep these meanings distinct.
 - **Between two places.** Show leg mode and speed together with a clear edit action. After directions fail, preserve the endpoints and allow changing mode or retrying. An unavailable walk should never trap the user in Walk. Keep a stored or drawn path when the user chooses to retain it. Confirm before replacing geometry.
 - **Stops → Reorder.** Place the control beside the Stops heading for eligible plans with two to eight intermediate stops. Drag from the right, review and Apply. Preserve the incoming leg and wait for the associated destination. Keep related lines together. The compact-versus-timeline redesign was dropped.
 - **Preview → Speed details.** Show the map and optional playback first. Keep the speed graph secondary. Preview estimates timing, braking and waits locally, and sends no location. Never require a rehearsal to start. Keep real reports distinct from modeled speeds.

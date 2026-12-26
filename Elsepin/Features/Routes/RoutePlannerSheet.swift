@@ -1082,7 +1082,13 @@ struct RoutePlannerSheet: View {
         .padding(12).frame(maxWidth: .infinity)
         .elsepinGlass(.regular, in: RoundedRectangle(cornerRadius: 22))
         .padding(.horizontal, 16).padding(.vertical, 8)
-        .background { if hasJourney || directionsError != nil || routeNote != nil || guidance != nil { ElsepinSettingsCanvas() } }
+        .background {
+            // The disabled fill is translucent. Keep scrolling labels such as
+            // Import from Maps from showing through while picking endpoints.
+            if hasJourney || !canShowRoute || directionsError != nil || routeNote != nil || guidance != nil {
+                ElsepinSettingsCanvas()
+            }
+        }
     }
 
     private var canShowRoute: Bool {
