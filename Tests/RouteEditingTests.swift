@@ -2,6 +2,24 @@ import XCTest
 @testable import SessionPresentation
 
 final class RouteEditingTests: XCTestCase {
+    func testShortDrawingsKeepTheirEndpointsDistinctAndAllowCloseFocus() {
+        for (width, height) in [(110.0, 0.0), (0.0, 110.0), (80.0, 90.0)] {
+            let margin = PlannerPreviewScale.padding(width: width, height: height)
+            let scale = min(360 / (width + 2 * margin.x), 220 / (height + 2 * margin.y))
+            XCTAssertGreaterThan(hypot(width, height) * scale, 100)
+            XCTAssertGreaterThanOrEqual((220 - height * scale) / 2, 48)
+        }
+        let start = RoutePoint(latitude: 40, longitude: -74)
+        let finish = RoutePoint(latitude: 40.00012, longitude: -74)
+        let far = RoutePoint(latitude: 41, longitude: -74)
+        let focus = PlannerPreviewScale.focusMetres(around: start, places: [start, start, finish, far])
+        XCTAssertEqual(focus, 26.7, accuracy: 0.2)
+        XCTAssertEqual(PlannerPreviewScale.focusMetres(around: start, places: [start, far]), 850)
+        XCTAssertEqual(PlannerPreviewScale.focusMetres(around: start, places: [start, start]), 850)
+        XCTAssertEqual(PlannerPreviewScale.padding(width: 0, height: 0).x, 1000)
+        XCTAssertEqual(PlannerPreviewScale.padding(width: 20_000, height: 0).y, 1000)
+    }
+
     private func sections() -> [RouteTravelSection] {
         [RouteTravelSection(id: UUID(), startMetres: 0, endMetres: 100, mode: .walk, speedMPH: 3),
          RouteTravelSection(id: UUID(), startMetres: 100, endMetres: 300, mode: .eBike, speedMPH: 20)]

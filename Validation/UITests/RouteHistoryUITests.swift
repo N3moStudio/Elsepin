@@ -182,6 +182,9 @@ final class RouteHistoryUITests: XCTestCase {
         XCTAssertTrue(editor.waitForExistence(timeout: 8))
         selectPoint(2, count: 3)
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Stops, waits, and speed sections")).firstMatch.exists)
+        XCTAssertTrue(app.buttons["Delete"].isEnabled)
+        XCTAssertFalse(app.buttons["Undo edit"].isEnabled)
+        XCTAssertFalse(app.buttons["Redo edit"].isEnabled)
         capture("path-01-bend")
         tap(app.buttons["Delete"])
         tap(app.buttons["Undo edit"])
@@ -190,6 +193,8 @@ final class RouteHistoryUITests: XCTestCase {
         tap(app.buttons["Redo edit"])
         selectPoint(1, count: 2)
         XCTAssertFalse(app.buttons["Delete"].isEnabled)
+        XCTAssertTrue(app.buttons["Undo edit"].isEnabled)
+        XCTAssertFalse(app.buttons["Redo edit"].isEnabled)
         capture("path-02-shortened")
         tap(editor.buttons["Save"])
         XCTAssertTrue(editor.waitForNonExistence(timeout: 8))
@@ -270,7 +275,17 @@ final class RouteHistoryUITests: XCTestCase {
         tap(review)
         let planner = app.navigationBars["Plan a route"]
         XCTAssertTrue(planner.waitForExistence(timeout: 10))
+        let focus = app.buttons["planner.cycleStops"]
+        XCTAssertTrue(focus.waitForExistence(timeout: 5))
+        XCTAssertEqual(focus.label, "Show Start")
         capture("drawing-04-review")
+        for (step, next) in ["Show Finish", "Show Overview", "Show Start"].enumerated() {
+            tap(focus)
+            let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", next), object: focus)
+            XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 4), .completed)
+            XCTAssertTrue(app.buttons["Show route"].isHittable)
+            capture("drawing-05-focus-\(step)")
+        }
         tap(planner.buttons["Cancel"])
         XCTAssertTrue(planner.waitForNonExistence(timeout: 10))
         verifyIdleMap()
@@ -442,6 +457,7 @@ extension RouteHistoryUITests {
         XCTAssertTrue(planner.waitForExistence(timeout: 8))
         XCTAssertTrue(app.buttons["Show route"].waitForExistence(timeout: 8))
         _ = routeButton("Wait at Map stop 3, Pass through", towardTop: true)
+        _ = routeButton("Stop 3, Map stop 3", towardTop: true)
         capture("map-stop-02-recalculated")
         _ = routeButton("Wait at Test pond, 30 sec", towardTop: true)
         _ = routeButton("Wait at Test cafe, 1 min 30 sec", towardTop: true)
@@ -556,7 +572,7 @@ extension RouteHistoryUITests {
         name.typeText("Oak gate\n")
         XCTAssertEqual(name.value as? String, "Oak gate")
         tap(editor.buttons["Add"])
-        let warning = app.staticTexts["You have reached that spot while editing. Choose a point farther ahead."]
+        let warning = app.staticTexts["Choose a point farther ahead on the route."]
         let upper = app.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.4))
         let lower = app.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.8))
         for _ in 0..<3 where !warning.exists || !warning.isHittable {

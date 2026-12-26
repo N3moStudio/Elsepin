@@ -115,7 +115,7 @@ struct SavedPlaceRecoveryView: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(place.displayName)
                 Text(verbatim: String(format: "%.5f, %.5f", place.latitude, place.longitude))
-                    .font(.caption).foregroundStyle(.secondary)
+                    .elsepinSupportingText(.caption)
             }.frame(minHeight: 44)
         }
     }

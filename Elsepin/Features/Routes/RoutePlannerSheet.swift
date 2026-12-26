@@ -449,7 +449,8 @@ struct RoutePlannerSheet: View {
                 VStack(alignment: .leading, spacing: 4) {
                     if index > 0 { timelineLeg(to: place, previousMetres: places[index - 1].metres) }
                     HStack(alignment: .top, spacing: 12) {
-                        Text("\(index + 1)").font(.subheadline.weight(.semibold)).monospacedDigit()
+                        Text(index == 0 ? "S" : place.wait == nil ? "F" : String(index))
+                            .font(.subheadline.weight(.semibold)).monospacedDigit()
                             .foregroundStyle(ElsepinTheme.onAccent)
                             .frame(width: 28, height: 28).background(ElsepinTheme.accent, in: Circle())
                             .padding(.top, 8).accessibilityHidden(true)
@@ -879,7 +880,7 @@ struct RoutePlannerSheet: View {
                 if let route {
                 ForEach(Array(route.stops.enumerated()), id: \.element.id) { index, stop in
                     Annotation(stop.name, coordinate: route.track.point(at: stop.metres).coordinate) {
-                        Text("\(index + 2)").font(.system(size: 12, weight: .bold)).foregroundStyle(ElsepinTheme.onAccent)
+                        Text("\(index + 1)").font(.system(size: 12, weight: .bold)).foregroundStyle(ElsepinTheme.onAccent)
                             .frame(width: 28, height: 28).background(ElsepinTheme.accent, in: Circle())
                             .overlay(Circle().stroke(.background, lineWidth: 2))
                             .accessibilityLabel("Stop \(index + 1), \(stop.name)")
@@ -943,8 +944,10 @@ struct RoutePlannerSheet: View {
                         fitPreview(route)
                     } else {
                         previewFocus = next
-                        previewPosition = .region(MKCoordinateRegion(center: places[next].point.coordinate,
-                            latitudinalMeters: 850, longitudinalMeters: 850))
+                        let point = places[next].point
+                        let span = PlannerPreviewScale.focusMetres(around: point, places: places.map(\.point))
+                        previewPosition = .region(MKCoordinateRegion(center: point.coordinate,
+                            latitudinalMeters: span, longitudinalMeters: span))
                     }
                 }
             } label: {
@@ -991,7 +994,8 @@ struct RoutePlannerSheet: View {
         guard !rect.isNull, rect.size.width.isFinite, rect.size.height.isFinite else { return }
         // A marker extends above its coordinate. Leave about 48 points
         // at the top of the 220-point preview when height limits the fit.
-        let fitted = rect.insetBy(dx: -max(rect.size.width * 0.18, 1000), dy: -max(rect.size.height * 0.39, 1000))
+        let padding = PlannerPreviewScale.padding(width: rect.size.width, height: rect.size.height)
+        let fitted = rect.insetBy(dx: -padding.x, dy: -padding.y)
         previewPosition = .rect(fitted)
     }
 

@@ -1,5 +1,21 @@
 import Foundation
 
+enum PlannerPreviewScale {
+    /// The former 1,000 map point minimum on each edge hid short drawings under a single flag.
+    /// Keep that margin on long routes and when every point is the same.
+    static func padding(width: Double, height: Double) -> (x: Double, y: Double) {
+        let span = max(width, height)
+        let margin = span > 0 ? min(1000, max(20, span * 0.22)) : 1000
+        return (max(width * 0.18, margin), max(height * 0.39, margin))
+    }
+
+    static func focusMetres(around point: RoutePoint, places: [RoutePoint]) -> Double {
+        let distances = places.map { point.distance(to: $0) }
+        guard let nearest = distances.filter({ $0 > 0 }).min() else { return 850 }
+        return max(25, min(850, nearest * 2))
+    }
+}
+
 /// Use a verified instruction or a named stop for context. The distance
 /// into the trip and the length of this stretch are different measurements.
 struct RoadStretchLabel {

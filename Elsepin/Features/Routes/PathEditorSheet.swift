@@ -30,7 +30,7 @@ struct PathEditorSheet: View {
             ScrollView {
             VStack(spacing: 12) {
                 Text(inserting ? "Tap where the new point should go." : "Drag a point to move it. Use two fingers to move or zoom the map.")
-                    .font(.subheadline).foregroundStyle(.secondary).padding(.horizontal)
+                    .elsepinSupportingText(.subheadline).padding(.horizontal)
                 SketchMapView(points: history.points, tool: .edit, outline: area ? .area : .route,
                               referenceAreas: referenceAreas,
                               selectedIndex: selected, onPoint: { coordinate in
@@ -54,7 +54,7 @@ struct PathEditorSheet: View {
                         if let selected { var next = history.points; next.remove(at: selected); history.replace(next) }
                         selected = nil; inserting = false
                     }.frame(minHeight: 44).disabled(selected == nil || history.points.count <= (area ? 3 : 2))
-                }.buttonStyle(.borderless).padding(.horizontal)
+                }.buttonStyle(PathEditActionStyle()).padding(.horizontal)
                 Stepper(value: Binding(get: { selected ?? -1 }, set: { index in
                     selected = index < 0 ? nil : index; inserting = false
                 }), in: -1...max(-1, history.points.count - 1)) {
@@ -67,10 +67,10 @@ struct PathEditorSheet: View {
                     latitude = String(history.points[selected].latitude)
                     longitude = String(history.points[selected].longitude)
                     editCoordinates = true
-                }.frame(minHeight: 44).disabled(selected == nil)
+                }.buttonStyle(PathEditActionStyle()).disabled(selected == nil)
                 if hasStops {
                     Text("Stops, waits, and speed sections stay at the same percentage along the new path. Review their positions before starting.")
-                        .font(.footnote).foregroundStyle(.secondary).padding(.horizontal)
+                        .elsepinSupportingText(.footnote).padding(.horizontal)
                 }
                 if !valid { Text(area ? "The outline must have at least 3 corners and cannot cross itself." : "Use at least two different points.").font(.footnote).foregroundStyle(ElsepinTheme.statusWarn) }
                 if let error { Text(error).font(.footnote).foregroundStyle(ElsepinTheme.statusWarn).padding(.horizontal) }
@@ -95,5 +95,17 @@ struct PathEditorSheet: View {
                 }
             }
         }
+    }
+}
+
+private struct PathEditActionStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var enabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .foregroundStyle(configuration.role == .destructive && enabled ? ElsepinTheme.danger : Color.primary)
+            .frame(minWidth: 44, minHeight: 44)
+            .contentShape(Rectangle())
+            .opacity(enabled ? (configuration.isPressed ? 0.62 : 1) : 0.4)
     }
 }

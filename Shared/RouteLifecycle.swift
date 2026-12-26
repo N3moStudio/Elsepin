@@ -70,7 +70,7 @@ enum LiveRouteStopInsertion {
             switch self {
             case .invalid: return "Choose a valid point and wait time on this route."
             case .limit: return "This route already has 20 stops."
-            case .alreadyPassed: return "You have reached that spot while editing. Choose a point farther ahead."
+            case .alreadyPassed: return "Choose a point farther ahead on the route."
             }
         }
     }
