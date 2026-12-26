@@ -270,6 +270,47 @@ final class SessionSafetyUITests: XCTestCase {
         capture("T11-accepted")
     }
 
+    func testRetryThenHidePendingClearKeepsMapWarning() {
+        // Both requests stay in flight before the simulator adapter rejects them.
+        startHold("--auto-stop-due", "--wait-clear", "--fail-clear")
+        let pending = app.staticTexts["safety.pending"]
+        let retry = app.buttons["safety.retry"]
+        let hide = app.buttons["Hide"].firstMatch
+        let warning = app.staticTexts["safety.unconfirmed"]
+        XCTAssertTrue(pending.waitForExistence(timeout: 5))
+        checkSheetActions(hide)
+        XCTAssertFalse(retry.exists)
+        capture("T13-initial-clear-pending")
+
+        ready(retry, timeout: 15)
+        XCTAssertTrue(warning.exists)
+        XCTAssertEqual(retry.label, "Retry clear")
+        checkSheetActions(retry, app.buttons["Done"].firstMatch)
+        capture("T13-retry-on-sheet")
+        retry.tap()
+        XCTAssertTrue(pending.waitForExistence(timeout: 5))
+        XCTAssertFalse(warning.exists || retry.exists)
+        checkSheetActions(hide)
+        capture("T13-retry-pending")
+        hide.tap()
+
+        let mapPending = app.staticTexts["map.clearPending"]
+        let mapRetry = app.buttons["map.retryClear"]
+        XCTAssertTrue(pending.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(mapPending.waitForExistence(timeout: 5))
+        XCTAssertFalse(mapRetry.exists || app.buttons["session.stop"].exists)
+        ready(app.buttons["map.clearDetails"])
+        capture("T13-pending-after-hide")
+
+        ready(mapRetry, timeout: 15)
+        XCTAssertTrue(mapRetry.isEnabled)
+        XCTAssertEqual(mapRetry.label, "Retry clear")
+        XCTAssertEqual(app.buttons["map.connectionStatus"].label, "Location may still be simulated")
+        XCTAssertFalse(mapPending.exists || app.buttons["session.stop"].exists)
+        XCTAssertFalse(warning.exists || app.staticTexts["safety.cleared"].exists)
+        capture("T13-retry-on-map")
+    }
+
     func testContradictoryReadingRequiresRetry() {
         startHold("--auto-stop-due", "--post-clear-simulated")
         let retry = app.buttons["safety.retry"]
