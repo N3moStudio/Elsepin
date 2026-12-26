@@ -187,13 +187,17 @@ On the review branch after build 145, **Settings → Map & movement → Route de
 
 #### Usual speeds
 
+**Settings → Route defaults.** Where space permits, put the mode and value beside its 44 pt slider. Size the value for the largest speed so dragging never shifts the track. Keep the stacked arrangement at narrow widths or larger text. The Restore starting presets confirmation resets path and movement presets. Cancel keeps all five speeds.
+
+**During the trip.** A stop that is still counting down offers Continue now. While paused, Skip wait ends only the countdown. Resume starts movement. When the destination is held, Drive edits should remain available for a subsequent preview or jump without departing or changing the stored trip.
+
 While dragging, the thumb follows the finger. Apply each change and the release, then show the final accepted speed when the sheet reopens. A horizontal swipe past the end of the thumb’s travel selects the exact limit. Track the distance from the original grab point so the user can reverse direction without lifting. After release, ignore any delayed animation values until the user starts another adjustment. Keep the native appearance, track taps and accessibility controls. **Use usual speed** restores the chosen mode’s usual target. On a planned driving leg, keep the path, other legs and saved gap choices intact.
 
 **Live Drive edits.** Changing the slider or tapping + or − during a drive sets one target for all driving legs of that trip. This temporarily overrides street limits, custom stretches and leg targets. Crossing a stop, reopening the sheet or selecting the same number as a planned target leaves the override in place. Preserve other travel modes. A deliberate switch away from Drive ends the override. Smoothing and simulated traffic can still change the recent reading.
 
 **Restore in place.** Use **Restore street speeds** if the planned speed changes between two stops on any driving leg, including a custom stretch. If the planned speed stays constant within each driving leg, use **Restore leg speeds**. A change exactly at a stop belongs to the next leg. With mapped data, reuse the **Follow mapped limits** row. Without maps, show the restore button only while the override is active. One tap brings back the original targets, limits and custom stretches. Keep **Use usual speed** separate. It chooses the mode default within the current scope. Add no permanent control to Settings.
 
-**[Native checks](../qa/NATIVE-RESULTS.md).** Six focused speed and steering tests passed first try in build 148. Check the new labels, Route details and interactive Back separately. Verify sustained movement and physical gestures on a signed phone.
+**[Native checks](../qa/NATIVE-RESULTS.md).** Six focused speed and steering tests passed first try in build 148. Three onboarding checks passed on the iPhone 17 simulator, including partial and committed drags. Check the new Drive labels and Route details separately. Verify sustained movement and physical gestures on a signed phone.
 
 | Travel mode | Starting mph | Allowed mph | Slider step in selected units |
 | --- | ---: | ---: | ---: |
@@ -221,6 +225,8 @@ Start in mph, offer km/h. The quick minus and plus buttons change by one display
 | 6 | **Help, updates & about** contains Replay tutorial, Report a problem, Diagnostics, Software updates and About Elsepin. |
 
 **Settings → Session safety.** Open a normal pushed screen. Use Session limits with Auto-stop and Check in. Under Recovery & guidance put Teleport undo with its current value and picker, Trip recovery with disclosure, then Safety notice once. Away from the app follows. Keep current session controls and Stop now when active, notification actions when needed and Retry clear when uncertain. The sketch shows an idle, permission-granted example. Update Settings search, tutorial highlights, deep links and accessibility identifiers in the same change.
+
+**Wording after build 149.** Save recent pins & routes is on when the app keeps history. Keep recents shows the retention period. Require confirmation before turning off saving and clearing history. Keep saved places and trips. **Import & export → Settings & library** is the combined backup. **Include My widgets** stays optional. Under **Diagnostics → Log tools**, **Mark this moment** adds a local timestamp when recording is enabled. Do not present a marker as a failure. Keep interactive Help headings distinct from disabled actions.
 
 **Other entry points.** Find My and Life360 are inside Connection. Privacy & history contains Trip history and reset. Open Dev Mode from Diagnostics. Keep the separate experimental menu retired. The active Dev Mode exit stays reachable. Road maps belong to a specific driving preview.
 

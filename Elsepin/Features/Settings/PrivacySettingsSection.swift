@@ -1,5 +1,18 @@
 import SwiftUI
 
+private extension RecentHistoryRetention {
+    // The backup review describes when deletion happens. This picker asks
+    // how long to keep the entries instead.
+    var durationLabel: String {
+        switch self {
+        case .forever: return "Until I delete them"
+        case .oneDay: return "24 hours"
+        case .oneWeek: return "7 days"
+        case .oneMonth: return "30 days"
+        }
+    }
+}
+
 struct PrivacySettingsView: View {
     @EnvironmentObject private var preferences: SessionPreferences
     @EnvironmentObject private var protection: AppPrivacyController
@@ -81,16 +94,16 @@ struct PrivacySettingsView: View {
 
     private var recentHistory: some View {
         Section {
-            Toggle("Don't save recent pins & routes", isOn: Binding(
-                get: { !preferences.saveRecentLocations },
-                set: { stopSaving in
-                    if stopSaving { deletion = .stopSaving }
-                    else { preferences.saveRecentLocations = true }
+            Toggle("Save recent pins & routes", isOn: Binding(
+                get: { preferences.saveRecentLocations },
+                set: { save in
+                    if save { preferences.saveRecentLocations = true }
+                    else { deletion = .stopSaving }
                 }
             ))
             if preferences.saveRecentLocations {
-                Picker("Delete recents", selection: $preferences.recentHistoryRetention) {
-                    ForEach(RecentHistoryRetention.allCases) { option in Text(option.title).tag(option) }
+                Picker("Keep recents", selection: $preferences.recentHistoryRetention) {
+                    ForEach(RecentHistoryRetention.allCases) { option in Text(option.durationLabel).tag(option) }
                 }
                 NavigationLink("Trip history") { CompletedTripHistoryView() }
                     .accessibilityIdentifier("privacy.tripHistory")

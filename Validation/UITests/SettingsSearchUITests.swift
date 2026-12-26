@@ -66,6 +66,163 @@ final class SettingsSearchUITests: XCTestCase {
         capture("settings-07-deleted-pin-kept")
     }
 
+    func testRecentHistoryCancelStopAndResumeAcrossRelaunch() {
+        continueAfterFailure = false
+        defer { app.terminate() }
+        launchHistoryFixture()
+        previewSavedPin("Riverside Park")
+        openPrivacy()
+        assertHistory(retention: "Until I delete them", hasRecents: true)
+        capture("recents-01-saving")
+        tap(retentionPicker)
+        for option in ["Until I delete them", "24 hours", "7 days", "30 days"] {
+            XCTAssertTrue(app.buttons[option].firstMatch.waitForExistence(timeout: 5), option)
+        }
+        capture("recents-02-durations")
+        tap(app.buttons["7 days"])
+        assertHistory(retention: "7 days", hasRecents: true)
+        stopSaving(confirm: false)
+        assertHistory(retention: "7 days", hasRecents: true)
+        capture("recents-04-cancelled")
+
+        launchHistoryFixture(relaunch: true)
+        checkRecentPin("Riverside Park", captureAs: "recents-05-kept-after-cancel")
+        openPrivacy()
+        assertHistory(retention: "7 days", hasRecents: true)
+        stopSaving(confirm: true)
+        assertHistory(retention: nil, hasRecents: false)
+        capture("recents-07-off")
+
+        launchHistoryFixture(relaunch: true)
+        checkRecentPin(nil, captureAs: "recents-08-cleared")
+        previewSavedPin("Hudson Greenway")
+        checkRecentPin(nil, captureAs: "recents-09-no-record-while-off")
+        openPrivacy()
+        assertHistory(retention: nil, hasRecents: false)
+        pressSavingSwitch(currentlyOn: false)
+        XCTAssertFalse(app.buttons["Stop saving & clear"].exists)
+        assertHistory(retention: "7 days", hasRecents: false)
+        capture("recents-10-resumed")
+
+        launchHistoryFixture(relaunch: true)
+        checkRecentPin(nil, captureAs: "recents-11-no-restored-history")
+        previewSavedPin("Hudson Greenway")
+        checkRecentPin("Hudson Greenway", captureAs: "recents-12-new-history")
+        openPrivacy()
+        assertHistory(retention: "7 days", hasRecents: true)
+        capture("recents-13-retention-kept")
+
+        tap(app.tabBars.buttons["Library"])
+        ready(app.buttons["Riverside Park"])
+        ready(app.buttons["Hudson Greenway"])
+        ready(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Riverside walk")).firstMatch)
+        capture("recents-14-saved-library-kept")
+    }
+
+    private var retentionPicker: XCUIElement {
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Keep recents")).firstMatch
+    }
+
+    private var savingSwitch: XCUIElement {
+        let row = app.switches["Save recent pins & routes"].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        let thumb = row.descendants(matching: .switch).firstMatch
+        return thumb.exists ? thumb : row
+    }
+
+    private func launchHistoryFixture(relaunch: Bool = false) {
+        if relaunch { app.terminate() }
+        app.launchArguments = ["--elsepin-ui-test", "--guided-capture"]
+        if relaunch { app.launchArguments.append("--preserve-favorites") }
+        app.launchEnvironment["ELSEPIN_TEST_SCENARIO"] = "home-professional-demo"
+        app.launch()
+        let prompts = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons
+        for label in ["Allow Once", "Allow"] where prompts[label].exists { prompts[label].tap() }
+        XCTAssertTrue(app.buttons["map.whereTo"].waitForExistence(timeout: 18))
+    }
+
+    // Choose a local saved match without submitting a provider search or starting travel.
+    private func previewSavedPin(_ name: String) {
+        tap(app.buttons["map.whereTo"])
+        let query = app.textFields["route.searchField"]
+        tap(query)
+        query.typeText(name)
+        let pin = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch
+        tap(pin)
+        XCTAssertTrue(app.navigationBars["Where to?"].waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Teleport"].waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["session.stop"].exists)
+    }
+
+    private func checkRecentPin(_ name: String?, captureAs frame: String) {
+        tap(app.buttons["map.whereTo"])
+        ready(app.buttons["placeSearch.dropPin"])
+        let pins = app.buttons.matching(identifier: "placeSearch.recentPin")
+        if let name {
+            XCTAssertTrue(pins.firstMatch.waitForExistence(timeout: 5))
+            XCTAssertEqual(pins.count, 1)
+            XCTAssertTrue(pins.firstMatch.label.hasPrefix(name))
+        } else {
+            XCTAssertEqual(pins.count, 0)
+            XCTAssertFalse(app.staticTexts["Recent pins"].exists)
+        }
+        capture(frame)
+        let page = app.navigationBars["Where to?"]
+        tap(page.buttons["Cancel"])
+        XCTAssertTrue(page.waitForNonExistence(timeout: 5))
+    }
+
+    private func openPrivacy() {
+        tap(app.tabBars.buttons["Settings"])
+        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
+        let privacy = app.buttons["Privacy & history"]
+        reveal(privacy)
+        privacy.tap()
+        XCTAssertTrue(app.navigationBars["Privacy & history"].waitForExistence(timeout: 5))
+    }
+
+    private func assertHistory(retention: String?, hasRecents: Bool) {
+        let control = savingSwitch
+        let state = retention == nil ? "0" : "1"
+        let expected = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", state), object: control)
+        XCTAssertEqual(XCTWaiter.wait(for: [expected], timeout: 5), .completed)
+        let trips = app.buttons["privacy.tripHistory"]
+        if let retention {
+            let picker = retentionPicker
+            ready(picker)
+            XCTAssertTrue(picker.label.contains(retention) || picker.value as? String == retention)
+            ready(trips)
+        } else {
+            XCTAssertTrue(trips.waitForNonExistence(timeout: 5))
+            XCTAssertFalse(retentionPicker.exists)
+        }
+        let clear = app.buttons["Clear recent pins & routes"]
+        XCTAssertTrue(clear.exists)
+        XCTAssertEqual(clear.isEnabled, hasRecents)
+    }
+
+    private func pressSavingSwitch(currentlyOn: Bool) {
+        let control = savingSwitch
+        XCTAssertTrue(control.isHittable && control.isEnabled)
+        XCTAssertEqual(control.value as? String, currentlyOn ? "1" : "0")
+        let x: CGFloat = control.frame.width > 100 ? 0.9 : (currentlyOn ? 0.75 : 0.25)
+        control.coordinate(withNormalizedOffset: CGVector(dx: x, dy: 0.5)).press(forDuration: 0.15)
+    }
+
+    private func stopSaving(confirm: Bool) {
+        pressSavingSwitch(currentlyOn: true)
+        let stop = app.buttons["Stop saving & clear"]
+        ready(stop)
+        let warning = app.staticTexts.matching(NSPredicate(
+            format: "label CONTAINS %@", "This clears recent pins, recent routes and completed trip summaries."
+        )).firstMatch
+        XCTAssertTrue(warning.waitForExistence(timeout: 5))
+        XCTAssertTrue(warning.label.contains("Your saved pins, saved routes and active route are kept."))
+        capture(confirm ? "recents-06-confirm" : "recents-03-before-cancel")
+        tap(confirm ? stop : app.buttons["Cancel"])
+        XCTAssertTrue(stop.waitForNonExistence(timeout: 5))
+    }
+
     private func ready(_ element: XCUIElement) {
         let predicate = NSPredicate(format: "exists == true AND hittable == true AND enabled == true")
         let wait = XCTNSPredicateExpectation(predicate: predicate, object: element)

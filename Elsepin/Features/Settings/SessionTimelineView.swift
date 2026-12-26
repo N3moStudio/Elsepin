@@ -10,7 +10,7 @@ struct ProblemMomentButton: View {
     @State private var moment: ProblemMoment?
     var body: some View {
         Button { moment = ProblemMoment() } label: {
-            Label("Something went wrong", systemImage: "flag")
+            Label("Mark this moment", systemImage: "flag")
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
         }
         .sheet(item: $moment) { ProblemMomentSheet(moment: $0) }
@@ -60,7 +60,7 @@ struct ProblemMomentSheet: View {
                     } footer: { Text("Developer exports include any note you add.") }.elsepinSettingsRows()
                 }
             }
-            .elsepinSettingsScreen().loggedNavigationTitle("Something went wrong").navigationBarTitleDisplayMode(.inline)
+            .elsepinSettingsScreen().loggedNavigationTitle("Mark this moment").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() }.disabled(saving) } }
             .interactiveDismissDisabled(saving)
             .task {
@@ -102,7 +102,8 @@ struct SessionTimelineView: View {
                     if snapshot.entries.isEmpty { Text("No recorded highlights yet.").foregroundStyle(.secondary) }
                     ForEach(snapshot.entries.reversed()) { entry in
                         VStack(alignment: .leading, spacing: 5) {
-                            Text(entry.title).font(.subheadline.weight(.semibold))
+                            Text(entry.kind == "problem_moment" ? "Moment you marked" : entry.title)
+                                .font(.subheadline.weight(.semibold))
                             Text(entry.firstAt, format: .dateTime.month().day().hour().minute().second())
                                 .font(.caption).foregroundStyle(.secondary)
                             if entry.count > 1 {

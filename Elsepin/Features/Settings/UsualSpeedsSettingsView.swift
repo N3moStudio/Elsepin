@@ -58,7 +58,41 @@ struct UsualSpeedsSettingsView: View {
         }
     }
 
-    private func speedRow(_ mode: TravelMode) -> some View {
+    private func speedSlider(_ mode: TravelMode) -> some View {
+        SpeedSlider(mph: Binding(get: { session.usualSpeedMPH(for: mode) },
+                                 set: { session.setUsualSpeedMPH($0, for: mode) }), mode: mode)
+    }
+
+    @ViewBuilder private func speedRow(_ mode: TravelMode) -> some View {
+        if typeSize.isAccessibilitySize {
+            stackedSpeedRow(mode)
+        } else {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 10) {
+                    Image(systemName: mode.icon).frame(width: 24)
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(mode.title)
+                        // Keep the track still as the number of digits changes.
+                        Text(preferences.speedUnit.formatted(mph: TravelMode.drive.speedRangeMPH.upperBound))
+                            .hidden()
+                            .overlay(alignment: .leading) {
+                                Text(preferences.speedUnit.formatted(mph: session.usualSpeedMPH(for: mode)))
+                            }
+                            .font(.subheadline.weight(.semibold)).monospacedDigit()
+                    }
+                    .frame(minWidth: 80, alignment: .leading)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .accessibilityHidden(true)
+                    speedSlider(mode).frame(minWidth: 180)
+                }
+                stackedSpeedRow(mode)
+            }
+            .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
+        }
+    }
+
+    private func stackedSpeedRow(_ mode: TravelMode) -> some View {
         let layout = typeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
             : AnyLayout(HStackLayout(spacing: 12))
@@ -73,8 +107,7 @@ struct UsualSpeedsSettingsView: View {
                     .font(.subheadline.weight(.semibold)).monospacedDigit()
                     .fixedSize(horizontal: !typeSize.isAccessibilitySize, vertical: true)
                     .accessibilityHidden(true)
-                SpeedSlider(mph: Binding(get: { session.usualSpeedMPH(for: mode) },
-                                         set: { session.setUsualSpeedMPH($0, for: mode) }), mode: mode)
+                speedSlider(mode)
             }
         }
         .padding(.vertical, 4)

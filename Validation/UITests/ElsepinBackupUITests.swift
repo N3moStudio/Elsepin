@@ -666,7 +666,7 @@ final class ElsepinBackupUITests: XCTestCase {
         XCTAssertTrue(choose.isEnabled)
 
         visible(app.buttons["Export backup"]).tap()
-        let everything = app.buttons["Export everything"]
+        let everything = app.buttons["Export settings & library"]
         XCTAssertTrue(everything.waitForExistence(timeout: 10))
         capture("files-export-everything")
         everything.tap()
@@ -699,9 +699,9 @@ final class ElsepinBackupUITests: XCTestCase {
         // Rapid taps must present one confirmation, not stacked dialogs or exporters.
         export.tap()
         if export.isHittable { export.tap() }
-        let confirm = app.buttons["Export everything"]
+        let confirm = app.buttons["Export settings & library"]
         XCTAssertTrue(confirm.waitForExistence(timeout: 10))
-        let matches = app.buttons.matching(NSPredicate(format: "label == %@", "Export everything"))
+        let matches = app.buttons.matching(NSPredicate(format: "label == %@", "Export settings & library"))
         XCTAssertEqual(matches.count, 1, "Repeated taps must not stack confirmations")
         capture("backup-export-anchored-confirmation")
         app.buttons["Cancel"].firstMatch.tap()
@@ -835,7 +835,7 @@ final class ElsepinBackupUITests: XCTestCase {
             XCTAssertTrue(error.waitForExistence(timeout: 10))
             XCTAssertFalse(nativePicker.waitForExistence(timeout: 2))
         }
-        assertExportBlocked("Export everything")
+        assertExportBlocked("Export settings & library")
         visible(contents).tap()
         app.buttons["Saved pins, routes & areas"].tap()
         assertExportBlocked("Export saved pins, routes & areas")
@@ -868,7 +868,7 @@ final class ElsepinBackupUITests: XCTestCase {
 
         app.buttons["Import and export"].tap()
         visible(app.buttons["Export backup"]).tap()
-        app.buttons["Export everything"].tap()
+        app.buttons["Export settings & library"].tap()
         let error = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Export stopped. Saved trips couldn’t be read.")).firstMatch
         XCTAssertTrue(error.waitForExistence(timeout: 10))
         XCTAssertFalse(app.navigationBars["FullDocumentManagerViewControllerNavigationBar"].exists)

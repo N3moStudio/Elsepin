@@ -248,7 +248,11 @@ private enum BackupExportScope: String, CaseIterable, Identifiable {
     case everything, settings, library
     var id: String { rawValue }
     var title: String {
-        switch self { case .settings: return "Settings"; case .library: return "Saved pins, routes & areas"; case .everything: return "Everything" }
+        switch self {
+        case .settings: return "Settings"
+        case .library: return "Saved pins, routes & areas"
+        case .everything: return "Settings & library"
+        }
     }
     var categories: Set<BackupCategory> {
         switch self { case .settings: return [.settings]; case .library: return [.places, .trips]; case .everything: return Set(BackupCategory.allCases) }

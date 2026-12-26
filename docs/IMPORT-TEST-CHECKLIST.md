@@ -1,5 +1,7 @@
 # Shift 2.5.7 (56) — selective import checklist
 
+**Current review branch, after build 149.** Choose **Settings & library** for the combined backup. **Include My widgets** is still optional. In **Privacy & history**, **Save recent pins & routes** is on when history is saved. The backup fields, defaults and files are unchanged. Earlier instructions below use the labels from their own builds.
+
 Before testing, export your current settings using **Settings → Import & export →
 Export a backup → Settings**. You can restore those choices afterward.
 Choose either test JSON with **Choose backup file**, or copy its entire text and

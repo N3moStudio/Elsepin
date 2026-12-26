@@ -1,20 +1,30 @@
 # Current work
 
-## Build 149 · app-wide review in progress
+## App review · 26 December 2026 UTC
 
-The latest delivered package at the start of this review was 148. Check the [design decisions](ELSEPIN-STYLE.md) for iPhone 17 Pro Max. Review the full app at standard system text. Track actual native results and missing evidence separately. The review branch changes how the host reads widget configurations, keeps second-route arrival choices, includes unstarred pins in Add stop and clarifies driving speeds, Settings search and permanent deletion. These changes await native verification. The ten Welcome art candidates remain private and undecided.
+The [review branch](https://github.com/N3moStudio/Elsepin/tree/review/drive-traffic-and-route-ui) has changes beyond the privately delivered [build 149](https://github.com/N3moStudio/Elsepin/actions/runs/51912625871). Main and the public release remain on earlier builds. Check the [design decisions](ELSEPIN-STYLE.md), [record of changes](CHANGE-LEDGER.md) and [test results](../qa/NATIVE-RESULTS.md). Use iPhone 17 Pro Max at standard system text and preserve Ultra compact. Keep the map clear, controls reachable and setup interactive. The ten Welcome art candidates remain private and undecided.
 
-## Build 148 · interaction review
+**149** changed widget configuration discovery, the arrival choice on a second route, nearby unstarred pins in Add stop, live driving targets in Route details, Settings search and permanent pin deletion copy. The packaging job passed 1,013 Swift tests. Device signing and on-phone tests are still required. The private Stop film is absent.
 
-The owner requested interactive onboarding Back, smaller **Mode & speed** sheets and one driving target until the plan is restored. Explicit speed edits during a drive now override the driving legs. Restore returns to the original plan. **Use usual speed** remains separate. The new artwork is under review. Three Drive checks, reset, fast slider sweeps and joystick follow all passed first try. The separate onboarding check is pending.
+**Since 149** the review branch addresses the held Drive slider and distinguishes Skip wait from Resume. Settings changes are under simulator review. Record failures and retries individually. In particular, check Restore starting presets in light and dark, manual and delayed departures, saved-pin search, Privacy & history and the Home Screen widget. Tests from build 148 do not certify these later edits.
 
-## Private test build 147 · 26 December 2026 UTC
+## Private test build 148 · 26 December 2026 UTC
+
+Elsepin 2.7.9 (148) was delivered privately from the [review branch](https://github.com/N3moStudio/Elsepin/tree/review/drive-traffic-and-route-ui). The public release is unchanged. The app, Share extension and widget extension require device signing. Real touch feel, VoiceOver, pairing, signed widgets and sustained movement on an iPhone remain unverified. The private Stop film is absent.
+
+**Map → ⋯ → Mode & speed.** A live speed edit sets one target across driving legs. Use **Restore street speeds** if the plan varies within a leg or **Restore leg speeds** otherwise. The app chooses the label. **Use usual speed** still selects the mode default. Keep the compact sheet and the existing planner.
+
+**Welcome.** Drag from the leading edge to return or slide back to cancel. Ten artwork alternatives await review. No replacement has been selected.
+
+**[Native results](../qa/NATIVE-RESULTS.md)** · 16 of the 18 original cases passed across revisions. On the latest completed check for each, 15 passed first try and 1 passed on retry. My widget and live cycling failed. The slider, reset, joystick and all three Drive checks passed first try. Both edge gestures and the multiple-selection check passed first try. Keep the labeled walking fallback and the live cycling diagnostic. See the [design guide](ELSEPIN-STYLE.md) and [change ledger](CHANGE-LEDGER.md).
+
+## Previous review · build 147 · 26 December 2026 UTC
 
 Elsepin 2.7.9 (147) was delivered privately from the [review branch](https://github.com/N3moStudio/Elsepin/tree/review/drive-traffic-and-route-ui). The public release is unchanged. Device signing, signed widgets and sustained movement on an iPhone still need verification. This package omits the private Stop film.
 
 **[Native results](../qa/NATIVE-RESULTS.md)** · 13 of 18 original tests passed on the first attempt of their latest completed check. Three passed on retry. My widget and live cycling failed. The first speed attempt timed out waiting for Resume before the slider opened. On retry the target held 3.6 mph through five late updates. Both drags moved in order. The upper target held through 19 late updates. Reopening showed 6.0 and 1.0 mph. Reset passed first try in both builds, including the 31 mph custom default with a 25 mph mapped cap. The labeled walking fallback is approved. Keep the live cycling diagnostic intact.
 
-The route error now has its own row above the stops. Saving a new trip, restoring after a disconnected stop and changing an unavailable leg to Drive passed. Follow stayed on after reopening Camera. The first joystick attempt showed a lost simulated connection after closing Mode & speed. On retry, diagonal steering restored follow after a 35.2 m pan in both layouts. My widget registered once on the first Add. Editing it remains unverified. See the [design guide](ELSEPIN-STYLE.md) and [change ledger](CHANGE-LEDGER.md).
+The route error now has its own row above the stops. Saving a new trip, restoring after a disconnected stop and changing an unavailable leg to Drive passed. Follow stayed on after reopening Camera. The first joystick attempt showed a lost simulated connection after closing Mode & speed. On retry, diagonal steering restored follow after a 35.2 m pan in both layouts. My widget registered once per Add. The editor showed Weekend twice, but the Home Screen still showed setup instructions both times. See the [design guide](ELSEPIN-STYLE.md) and [change ledger](CHANGE-LEDGER.md).
 
 ## Earlier QA after build 145 · 26 December 2026 UTC
 

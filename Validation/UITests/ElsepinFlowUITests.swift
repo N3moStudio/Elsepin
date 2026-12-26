@@ -2434,13 +2434,36 @@ final class ElsepinFlowUITests: XCTestCase {
         speeds.tap()
         let usual = app.navigationBars["Route defaults"]
         XCTAssertTrue(usual.waitForExistence(timeout: 8))
+        captureLayout(prefix + "03-defaults-at-entry", app.screenshot())
+        let modes = ["Walk", "Run", "Cycle", "E-bike", "Drive"]
+        func readPresets() -> [String] {
+            modes.map { name in
+                let slider = app.sliders["\(name) speed in miles per hour"]
+                XCTAssertTrue(slider.exists && slider.isEnabled)
+                XCTAssertGreaterThanOrEqual(slider.frame.height, 44)
+                return slider.value as? String ?? ""
+            }
+        }
+        let presets = readPresets()
+        XCTAssertEqual(presets, ["3.0 mph", "6.0 mph", "12.0 mph", "15.0 mph", "25.0 mph"])
         let restore = revealLayoutElement(app.buttons["speeds.restore"])
         XCTAssertTrue(restore.isEnabled)
         if restore.frame.maxY > app.tabBars.firstMatch.frame.minY {
             app.collectionViews.firstMatch.swipeUp()
         }
         XCTAssertTrue(restore.isHittable)
+        XCTAssertLessThan(restore.frame.maxY, app.tabBars.firstMatch.frame.minY)
+        XCTAssertEqual(readPresets(), presets)
         captureLayout(prefix + "03-presets", app.screenshot())
+        restore.tap()
+        let confirm = app.buttons["Restore presets"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5) && confirm.isHittable)
+        captureLayout(prefix + "03-restore", app.screenshot())
+        app.buttons["Cancel"].firstMatch.tap()
+        XCTAssertTrue(confirm.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(restore.isHittable)
+        XCTAssertEqual(readPresets(), presets)
+        captureLayout(prefix + "03-cancel", app.screenshot())
         usual.buttons.firstMatch.tap()
 
         let activities = revealLayoutElement(app.buttons["Live Activities"])

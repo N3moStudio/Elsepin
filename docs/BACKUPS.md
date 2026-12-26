@@ -1,5 +1,7 @@
 # Import and export — official 2.5.7
 
+**Current review branch, after build 149.** Choose **Settings & library** for the combined backup. **Include My widgets** is still optional. In **Privacy & history**, **Save recent pins & routes** is on when history is saved. The backup fields, defaults and files are unchanged. Earlier instructions below use the labels from their own builds.
+
 ## Build 130 · Private test of My widgets
 
 **Include My widgets** is optional for Everything and Saved pins, routes &

@@ -522,7 +522,7 @@ struct SettingsHelp: View {
             }
         } label: {
             Label(title, systemImage: "questionmark.circle")
-                .font(.subheadline).foregroundStyle(.secondary)
+                .font(.subheadline).foregroundStyle(.primary)
                 .padding(.vertical, 3)
         }
     }
