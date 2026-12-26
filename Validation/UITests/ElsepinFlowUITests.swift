@@ -6432,7 +6432,22 @@ final class ElsepinFlowUITests: XCTestCase {
                 revealLayoutElement(app.buttons["connection.doctor"], towardTop: true).tap()
                 XCTAssertTrue(app.navigationBars["Connection Doctor"].waitForExistence(timeout: 8))
             }
-            revealLayoutElement(app.buttons["connection.pairOnDevice"]).tap()
+            let pair = revealLayoutElement(app.buttons["connection.pairOnDevice"])
+            let tabs = app.tabBars.firstMatch
+            XCTAssertTrue(tabs.exists)
+            // A sliver of the row behind a floating tab bar can pass isHittable.
+            // Bring the entire pairing button into view before a single tap.
+            if pair.frame.maxY >= tabs.frame.minY {
+                let list = app.collectionViews.firstMatch
+                let start = list.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.66))
+                let end = list.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.40))
+                start.press(forDuration: 0.1, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.3)
+            }
+            XCTAssertTrue(pair.isEnabled && pair.isHittable)
+            XCTAssertLessThan(pair.frame.maxY, tabs.frame.minY)
+            XCTAssertGreaterThanOrEqual(pair.frame.minY, app.navigationBars.firstMatch.frame.maxY)
+            captureLayout(fromDoctor ? "doctor-pairing-entry" : "connection-pairing-entry", app.screenshot())
+            pair.tap()
             let bar = app.navigationBars["Pair on this iPhone"]
             XCTAssertTrue(bar.waitForExistence(timeout: 6))
             let start = app.buttons["Start pairing"].firstMatch

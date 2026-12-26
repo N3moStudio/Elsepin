@@ -59,6 +59,10 @@ struct ConnectionDoctorView: View {
                      : "A new service check is skipped while a session may still need attention.")
             }.elsepinSettingsRows()
 
+            if !pairing.hasPairingFile || connection.issue == .pairingRejected {
+                ConnectionPairingSection(showPairOnDevice: $showPairOnDevice)
+            }
+
             Section {
                 DisclosureGroup("Extensions & signing", isExpanded: $showSigning) {
                     LabeledContent("Widget extension", value: widgetInstalled ? "Installed" : "Missing")
@@ -76,9 +80,6 @@ struct ConnectionDoctorView: View {
                 }
             }.elsepinSettingsRows()
 
-            if !pairing.hasPairingFile || connection.issue == .pairingRejected {
-                ConnectionPairingSection(showPairOnDevice: $showPairOnDevice)
-            }
             Section {
                 NavigationLink { DevelopmentTunnelSettingsView() } label: {
                     SettingsRowLabel("Development tunnel", systemImage: "network")
