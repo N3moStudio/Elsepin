@@ -750,7 +750,8 @@ struct BottomControlsView: View {
                     if session.hasSession { stopSpoofing }
                 }
                 .padding(activeTrayInset)
-                .modifier(ControlPanelStyle(cornerRadius: activeTrayRadius, active: true))
+                .modifier(ControlPanelStyle(cornerRadius: activeTrayRadius, active: true,
+                                            textBacking: session.hasSession ? 0.68 : 0))
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("simple.routePreview")
             }
@@ -885,7 +886,7 @@ struct BottomControlsView: View {
             .frame(maxHeight: availableHeight, alignment: .bottom)
             .fixedSize(horizontal: false, vertical: true)
             .modifier(ControlPanelStyle(cornerRadius: preferences.visualStyle == .bloom ? activeTrayRadius : nil,
-                                        active: true, arrived: trip.state == .arrived))
+                                        active: true, textBacking: trip.state == .arrived ? 0.36 : 0))
             .shadow(color: .black.opacity(0.10), radius: 16, y: 6)
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("route.controlTray")
@@ -1559,15 +1560,15 @@ private struct ControlPanelStyle: ViewModifier {
     @Environment(\.elsepinVisualStyle) private var style
     var cornerRadius: CGFloat? = nil
     var active = false
-    var arrived = false
+    var textBacking: Double = 0
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius ?? style.cornerRadius + 6, style: .continuous)
         content
             .background {
-                // Arrival instructions and recovery text can cover map labels.
-                // Preserve the existing glass, geometry and hit targets.
-                if arrived {
-                    shape.fill(ElsepinPalette.color(.surface, style: style).opacity(0.36))
+                // A held marker can show through the preview title. Arrival
+                // instructions need less backing against ordinary map labels.
+                if textBacking > 0 {
+                    shape.fill(ElsepinPalette.color(.surface, style: style).opacity(textBacking))
                         .allowsHitTesting(false)
                 }
             }

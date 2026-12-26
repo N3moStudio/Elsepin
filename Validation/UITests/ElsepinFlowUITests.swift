@@ -2413,24 +2413,41 @@ final class ElsepinFlowUITests: XCTestCase {
         XCTAssertTrue(teleport.waitForExistence(timeout: 8))
         teleport.tap()
         XCTAssertTrue(app.staticTexts["Holding location"].waitForExistence(timeout: 10))
+        let held = app.staticTexts["validation.banner"]
+        XCTAssertEqual(held.value as? String, "Holding first pin")
         let undo = app.buttons["map.undoTeleport"]
         XCTAssertFalse(undo.exists)
         app.buttons["Select long address"].tap()
         XCTAssertTrue(teleport.waitForExistence(timeout: 8))
         teleport.tap()
         XCTAssertTrue(undo.waitForExistence(timeout: 8))
+        XCTAssertEqual(held.value as? String, "Holding second pin")
         capture("two-teleports-undo")
         undo.tap()
         let review = app.alerts["Teleport back?"]
         XCTAssertTrue(review.waitForExistence(timeout: 3))
         review.buttons["Cancel"].tap()
         XCTAssertTrue(undo.waitForExistence(timeout: 3))
+        XCTAssertEqual(held.value as? String, "Holding second pin")
+        capture("two-teleports-cancel")
         undo.tap()
         XCTAssertTrue(review.waitForExistence(timeout: 3))
         review.buttons["Teleport back"].tap()
         XCTAssertTrue(undo.waitForNonExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Holding location"].waitForExistence(timeout: 8))
         XCTAssertFalse(undo.exists)
+        let restored = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "Holding first pin"),
+                                                  object: held)
+        XCTAssertEqual(XCTWaiter.wait(for: [restored], timeout: 5), .completed)
+        capture("two-teleports-restored")
+        app.buttons["map.follow"].tap()
+        let marker = app.descendants(matching: .any)["map.heldLocationMarker"].firstMatch
+        XCTAssertTrue(marker.waitForExistence(timeout: 5))
+        XCTAssertTrue(marker.isHittable)
+        XCTAssertGreaterThan(marker.frame.minY, app.buttons["map.follow"].frame.maxY)
+        XCTAssertLessThan(marker.frame.maxY, app.buttons["session.stop"].frame.minY)
+        XCTAssertEqual(held.value as? String, "Holding first pin")
+        capture("two-teleports-follow")
         confirmStop()
     }
 
@@ -7338,6 +7355,8 @@ extension ElsepinFlowUITests {
         XCTAssertTrue(card.waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["Show pin"].exists)
         XCTAssertFalse(app.buttons["session.stop"].exists)
+        XCTAssertTrue(query.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["simple.save"].isHittable)
         captureLayout("simple-map-search-card", app.screenshot())
 
         // Save pin opens the compact naming card without losing the preview.
@@ -7346,6 +7365,7 @@ extension ElsepinFlowUITests {
         XCTAssertTrue(quickEditor.waitForExistence(timeout: 5))
         XCTAssertTrue((app.textFields["Pin name"].value as? String)?.isEmpty == false)
         XCTAssertTrue(app.buttons["pin.save"].isEnabled)
+        captureLayout("simple-map-pin-editor", app.screenshot())
         app.buttons["pin.cancel"].tap()
         XCTAssertTrue(quickEditor.waitForNonExistence(timeout: 5))
         XCTAssertTrue(card.waitForExistence(timeout: 5), "Cancel keeps the selected place")

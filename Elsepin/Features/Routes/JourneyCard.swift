@@ -223,7 +223,6 @@ private struct StopConfirmation: View {
                     .accessibilityFocused($titleFocused)
                 Text(message)
                     .font(.callout)
-                    .foregroundStyle(contrast == .increased ? Color.primary : Color.secondary)
             }
             .padding(.horizontal, 14)
 

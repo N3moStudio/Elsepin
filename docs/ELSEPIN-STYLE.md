@@ -1,6 +1,6 @@
 # Elsepin · Design and decisions
 
-**N3mo Studio · 26 December 2026 · iPhone review 2.7.9 (151) and follow-up**
+**N3mo Studio · 26 December 2026 · iPhone review 2.7.9 (152)**
 
 > Start here in a new chat. Preserve Elsepin’s existing SwiftUI components, native type and compact spacing. Make the next useful action obvious. Carry out the current request only. Keep suggestions marked Held separate from requested work.
 
@@ -20,6 +20,7 @@ This guide follows the **review build**. For a question about the installed vers
 
 - Keep Ultra Compact on the larger screen. Use the extra space to keep more of the map visible. Preserve full tap targets and native page gestures. Avoid an extra control for a choice that follows from the route.
 - Use short, familiar labels that describe what the next tap will do. In the live speed sheet, use **Driving speed**. A temporary edit covers all driving legs. In Route details show the active targets. Keep the planned leg values for editing and saving.
+- **Simple map** keeps the unstarted preview visible above a held point. Protect its title from the marker underneath. Keep Stop available until the point is cleared and preserve Start route as an explicit action.
 - **Save pin** stays 230 points high at regular text. Keep Save, Cancel and Add to Favorites at least 44 points on screen after sheet scaling. Use the same muted text color for expanded addresses and unselected shortcuts. Back Close joystick when it floats directly over map markers.
 - **Saved movement** uses the legs of a trip in Favorites, Recent routes, reminders and history. Show Mixed for different travel modes. A change of speed alone does not make the route mixed. Preserve the original path and base mode.
 - **Save route** suggests the first free numbered name when the generated title already exists. Preserve explicit names and existing trips, including legacy names. Keep the 40-character limit for new names.
@@ -119,7 +120,7 @@ Ask what a tap does. Use the existing style in `Elsepin/Support/ElsepinDesign.sw
 | Show status | Plain text or labeled status, no false disclosure. Put one useful recovery action nearby. | Last accepted update, Notifications allowed |
 | Restore a preset | Follow `UsualSpeedsSettingsView`, 44 pt minimum outlined capsule, arrow icon, accent stroke at 45%, native confirmation | Restore starting presets |
 
-**Stop spoofing confirmation.** See the iOS 26.5 simulator captures on [Wi-Fi](https://github.com/N3moStudio/Elsepin/blob/review/drive-traffic-and-route-ui/docs/design/Stop-WiFi.png) and [cellular](https://github.com/N3moStudio/Elsepin/blob/review/drive-traffic-and-route-ui/docs/design/Stop-cellular.png). Keep the red Stop control on the map and in Connection Doctor. Tapping it opens one centered frosted panel with a left-aligned **Stop spoofing?** heading and a short explanation. Use two equal 48 pt capsules, neutral **Stop spoofing** on the left and white **Cancel** on system blue on the right. Stack the actions for larger text and use a solid surface for Reduce Transparency or increased contrast. Cancel leaves the session running. Dismiss the prompt if its session changes. Ask the phone to clear the location only on explicit confirmation.
+**Stop spoofing confirmation.** See the iOS 26.5 simulator captures on [Wi-Fi](https://github.com/N3moStudio/Elsepin/blob/review/drive-traffic-and-route-ui/docs/design/Stop-WiFi.png) and [cellular](https://github.com/N3moStudio/Elsepin/blob/review/drive-traffic-and-route-ui/docs/design/Stop-cellular.png). Keep the red Stop control on the map and in Connection Doctor. Tapping it opens one centered frosted panel with a left-aligned **Stop spoofing?** heading and a short explanation. Keep the restart explanation in primary text over the map. Use two equal 48 pt capsules, neutral **Stop spoofing** on the left and white **Cancel** on system blue on the right. Stack the actions for larger text and use a solid surface for Reduce Transparency or increased contrast. Cancel leaves the session running. Dismiss the prompt if its session changes. Ask the phone to clear the location only on explicit confirmation.
 
 **After Stop spoofing.** In private build 145, the map and Connection Doctor send Stop immediately. After the phone accepts a clear, play the original daisy film with its own scrolling code and music. Preserve the original rendering and timing. A recreation, including the simulator fixture, is excluded from the app. Only include a clean master cleared for distribution in a public build. Play locally and respect Silent Mode. Keep the first complete viewing free of controls. Show **Skip** on subsequent plays in that workspace. Pause while inactive. Failed clears, retries, automatic stops, arrival and Cancel never start the film. If iOS reports that simulation persists, return to the clear warning immediately. The animation is not proof of a fresh GPS fix.
 

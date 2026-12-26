@@ -710,6 +710,21 @@ private struct ValidationHost: View {
     @State private var pinAddressReport = ""
     @State private var stalePinDraft: PinDraft?
 
+    private var bannerValue: String {
+        if ValidationFixture.speedResetScope || ValidationFixture.routePausedStop { return speedResetSnapshot }
+        if ValidationFixture.scenario == "home-solid-pin-layout", let held = session.simulated {
+            // The two places have the same name. Compare only synthetic fixture
+            // points and expose a match, never raw location data.
+            for index in [0, 2] {
+                let point = ValidationFixture.points[index]
+                if held.latitude == point.latitude && held.longitude == point.longitude {
+                    return index == 0 ? "Holding first pin" : "Holding second pin"
+                }
+            }
+        }
+        return routeIndexBackend
+    }
+
     private var speedResetSnapshot: String {
         guard let route = session.activeRoute else { return "Missing active route" }
         struct Snapshot: Encodable {
@@ -833,8 +848,7 @@ private struct ValidationHost: View {
                 let overlay = VStack(spacing: 0) {
                 Text("SIMULATOR TEST DATA")
                     .accessibilityIdentifier("validation.banner")
-                    .accessibilityValue(ValidationFixture.speedResetScope || ValidationFixture.routePausedStop
-                        ? speedResetSnapshot : routeIndexBackend)
+                    .accessibilityValue(bannerValue)
                 if ValidationFixture.routeIdentityScenario || ValidationFixture.routePausedStop {
                     Button("Read route library") {
                         routeLibrarySnapshot = ValidationFixture.storedRoutes()

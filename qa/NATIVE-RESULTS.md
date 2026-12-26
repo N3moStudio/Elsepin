@@ -4,13 +4,13 @@ See the [current work](../docs/CURRENT-WORK.md) and [change ledger](../docs/CHAN
 
 | Scope | Cases | Latest result for each |
 | --- | ---: | --- |
-| Original issues across revisions | 18 | 15 first try · 1 on retry · 2 failed |
-| Broader review across revisions | 100 | 89 first try · 3 on retry · 8 failed |
-| iPhone 17 Pro Max subset | 98 | 87 first try · 3 on retry · 8 failed |
+| Original issues across revisions | 18 | 14 first try · 2 on retry · 2 failed |
+| Broader review across revisions | 115 | 104 first try · 5 on retry · 6 failed |
+| iPhone 17 Pro Max subset | 113 | 102 first try · 5 on retry · 6 failed |
 
 The groups overlap. Counts use the most recent run requested for each test and keep automatic retries separate. A later change can affect a test that passed on earlier code. Native results here are from simulators with disposable data.
 
-Reviewed **1,689 of 1,689 available screenshots**. The run manifests list 18 more without image files. Directly mounted examples account for 30 frames and prove appearance only. Navigation logging observed 49 of 65 tracked locations in source. This measure excludes some sheets, menus and system screens.
+Reviewed **1,879 of 1,879 available screenshots**. The run manifests list 20 more without image files. Directly mounted examples account for 30 frames and prove appearance only. Navigation logging observed 50 of 65 tracked locations in source. This measure excludes some sheets, menus and system screens.
 
 ## What changed during review
 
@@ -42,6 +42,11 @@ Reviewed **1,689 of 1,689 available screenshots**. The run manifests list 18 mor
 - **Joystick camera recheck**. Both panel sizes passed on the first attempt. Steering advanced 32.16 metres in each view after a pan, at the tested 335 m zoom and 30° heading. The expanded panel measured 104 points tall. A blue marker showed through Close joystick when minimized. Use the existing map button background there.
 - **Pins and search recheck**. Eight of nine passed first try. Save, Cancel and Add to Favorites reached at least 44 pt above the keyboard. The 320 pt wide map kept four lines of expanded address above both actions. The address was faint. It now uses Elsepin’s existing muted color. Retry, cached responses, stable result positions and refocusing a completed search worked.
 - **Save pin on a route**. On iOS 27.2 the app displayed a responsive map but did not enable the test session on either attempt. No permission prompt was visible. Neither attempt reached Save pin. Wait until the simulator app is active to request authorization, record its phase and check for late prompts during the same readiness interval. Keep the permission callback and all checks required.
+- **Check-in interval**. The menu still showed 1 hour after a tap on 30 minutes. The first test spent about 67 seconds trying to get a hit point for a missing Off item. A late session check reported a 46-second gap in confirmations. The retry applied 30 minutes and kept the original two-hour deadline after reopening. The new test requires Off to be absent, verifies all six options, checks menu closure and retains the single tap and five-second value check. No safety deadline changed.
+- **Second route recheck**. All five passed first try. The initial four-second waits lasted 4.64 and 4.56 seconds. The first moving confirmation came 1.04 seconds after arrival or 16.10 seconds after arrival with the 15-second delay. Each return had 64 confirmations at 5.999 or 6.001 mph and ended exactly at the origin. Manual departure, cancel and previewing a loop also passed. The word Summary showed through the second planner footer behind Use this route. Extend the existing backing beneath instructions.
+- **Software updates**. Automatic checks bypassed the daily limit. The new controller observes the rolling 24 hours and keeps the manual check available. A local simulated feed checked 100 additional foreground calls and manual refresh. The screen no longer repeats its title or the same failure twice. Verify the normal, update and offline states in the simulator.
+- **Stop, Undo and Simple map**. Nine checks passed first try. Cancel on Wi-Fi or cellular kept the session active. A stale confirmation could not stop a replacement route. The simulator played a test fixture, not the private film. In dark mode a held marker showed through the Simple preview title. The cellular restart warning also looked faint. Increase contrast without changing the layout. Undo needs an exact point check because both synthetic pins were named Oak entrance.
+- **Simple map bookmark**. After a café search, a centered tap showed the pressed bookmark but no Save pin sheet. Checking the preview had already taken about 18 seconds. The retry passed. Capture the editor before Cancel, require the search to close and the button to be hittable before a single tap. The reason the sheet failed to open is unconfirmed.
 
 ## Checks to follow up
 
@@ -49,14 +54,14 @@ Keep first attempts and retries separate. See the corresponding run for the exac
 - **[Settings · failed → failed](https://github.com/N3moStudio/Elsepin/actions/runs/51910958960)** `testSettingsEnabledRowsAndDividers`
 - **[Settings · failed → failed](https://github.com/N3moStudio/Elsepin/actions/runs/51910958960)** `testSettingsEnabledRowsInDarkMode`
 - **[Live search · failed → failed](https://github.com/N3moStudio/Elsepin/actions/runs/51911532660)** `testLiveMapKitSearchInNewYorkAndBoston`
-- **[Next route · failed → failed](https://github.com/N3moStudio/Elsepin/actions/runs/51911673991)** `testNextRouteStartsOnArrivalAndMovesBackToOrigin`
-- **[Next route · failed → failed](https://github.com/N3moStudio/Elsepin/actions/runs/51911673991)** `testNextRouteWaitsFifteenSecondsBeforeMovingBack`
 - **[Saved places & privacy · failed → failed](https://github.com/N3moStudio/Elsepin/actions/runs/51914275136)** `testAppLockSearchAndCancelDeleteAllSavedPins`
 - **[Adding stops · failed → passed](https://github.com/N3moStudio/Elsepin/actions/runs/51916511229)** `testRouteSearchCoversStartMiddleAndDestination`
 - **[Pins & search · failed → failed](https://github.com/N3moStudio/Elsepin/actions/runs/51932694856)** `testAlongRouteSavePinPreservesRouteAndLocation`
 - **[Driving · failed → failed](https://github.com/N3moStudio/Elsepin/actions/runs/51920249412)** `testRoadLimitsAppearAfterSwitchingABikeLegToDrive`
 - **[Driving · failed → passed](https://github.com/N3moStudio/Elsepin/actions/runs/51920249412)** `testLiveStateMapDownloadAndReopen`
 - **[Welcome & scale · failed → passed](https://github.com/N3moStudio/Elsepin/actions/runs/51920259461)** `testFirstLaunchCanDeferSetupAndSaveASearchedPin`
+- **[Check-ins & alerts · failed → passed](https://github.com/N3moStudio/Elsepin/actions/runs/51932704994)** `testCheckInAndSafetySettings`
+- **[Stop & undo · failed → passed](https://github.com/N3moStudio/Elsepin/actions/runs/51933295168)** `testSimpleMapPreviewDismissAndAdvancedToolsStayOutOfTheWay`
 
 ## Original 18
 
@@ -80,7 +85,7 @@ The speed sweep is case 4. Reset and the two ways to restore a drive are separat
 | 14 | Search text size | [passed](https://github.com/N3moStudio/Elsepin/actions/runs/51932694856) | iPhone 17 Pro Max 27.2 |
 | 15 | Saved shortcuts widget | [failed → passed](https://github.com/N3moStudio/Elsepin/actions/runs/51899711139) | Previous review  |
 | 16 | Pan during a route jump | [passed](https://github.com/N3moStudio/Elsepin/actions/runs/51870120942) | Previous review  |
-| 17 | Check-in and auto-stop | [passed](https://github.com/N3moStudio/Elsepin/actions/runs/51870078183) | Previous review  |
+| 17 | Check-in and auto-stop | [failed → passed](https://github.com/N3moStudio/Elsepin/actions/runs/51932704994) | iPhone 17 Pro Max 26.5 |
 | 18 | Unconfirmed clear | [passed](https://github.com/N3moStudio/Elsepin/actions/runs/51870078183) | Previous review  |
 
 ## Native runs by screen
@@ -114,6 +119,9 @@ A repeat after a change has its own row. The image total includes available pict
 | [Closed loop](https://github.com/N3moStudio/Elsepin/actions/runs/51923636712) | e307bd2 | 17 Pro Max · 26.5 | 1 | 0 | 0 | 0 | 7 / 7 | 0 |
 | [Joystick camera](https://github.com/N3moStudio/Elsepin/actions/runs/51930898989) | 94104ba | 17 Pro Max · 26.5 | 1 | 0 | 0 | 0 | 10 / 10 | 0 |
 | [Pins & search](https://github.com/N3moStudio/Elsepin/actions/runs/51932694856) | f15f310 | 17 Pro Max · 27.2 | 8 | 0 | 1 | 0 | 63 / 63 | 0 |
+| [Check-ins & alerts](https://github.com/N3moStudio/Elsepin/actions/runs/51932704994) | f15f310 | 17 Pro Max · 26.5 | 4 | 1 | 0 | 0 | 70 / 70 | 1 |
+| [Second trip](https://github.com/N3moStudio/Elsepin/actions/runs/51933009305) | 7685b38 | 17 Pro Max · 26.5 | 5 | 0 | 0 | 0 | 48 / 48 | 0 |
+| [Stop & undo](https://github.com/N3moStudio/Elsepin/actions/runs/51933295168) | fc0be48 | 17 Pro Max · 26.2 | 9 | 1 | 0 | 0 | 72 / 72 | 1 |
 
 ## Runner availability
 
@@ -142,7 +150,6 @@ Tracked screen locations with no navigation record in this pass are listed below
 - "Draw area" · `Elsepin/Features/Settings/NamedAreasView.swift:193`
 - draft.existing == nil ? "Save pin" : "Edit pin" · `Elsepin/Features/Settings/PinEditor.swift:226`
 - "Review your report" · `Elsepin/Features/Settings/ProblemReportView.swift:83`
-- "Connect cloud helper" · `Elsepin/Features/Settings/RemoteFindMyView.swift:148`
 - "Edit place" · `Elsepin/Features/Settings/SavedPlaceEditorSheet.swift:90`
 - "Saved place recovery" · `Elsepin/Features/Settings/SavedPlaceRecoveryView.swift:22`
 - "Mark this moment" · `Elsepin/Features/Settings/SessionTimelineView.swift:63`
