@@ -4,13 +4,13 @@ See the [current work](../docs/CURRENT-WORK.md) and [change ledger](../docs/CHAN
 
 | Scope | Cases | Latest result for each |
 | --- | ---: | --- |
-| Original issues across revisions | 18 | 14 first try · 2 on retry · 2 failed |
-| Broader review across revisions | 161 | 145 first try · 9 on retry · 7 failed |
-| iPhone 17 Pro Max subset | 159 | 143 first try · 9 on retry · 7 failed |
+| Original issues across revisions | 18 | 12 first try · 3 on retry · 3 failed |
+| Broader review across revisions | 161 | 141 first try · 11 on retry · 9 failed |
+| iPhone 17 Pro Max subset | 159 | 139 first try · 11 on retry · 9 failed |
 
 The groups overlap. Counts use the most recent run requested for each test and keep automatic retries separate. A later change can affect a test that passed on earlier code. Native results here are from simulators with disposable data.
 
-Reviewed **2,333 of 2,333 available screenshots**. The run manifests list 22 more without image files. Directly mounted examples account for 30 frames and prove appearance only. Navigation logging observed 57 of 65 tracked locations in source. This measure excludes some sheets, menus and system screens.
+Reviewed **2,562 of 2,562 available screenshots**. The run manifests list 31 more without image files. Directly mounted examples account for 30 frames and prove appearance only. Navigation logging observed 57 of 65 tracked locations in source. This measure excludes some sheets, menus and system screens.
 
 ## What changed during review
 
@@ -61,20 +61,29 @@ Reviewed **2,333 of 2,333 available screenshots**. The run manifests list 22 mor
 - **Route labels and limits**. Seven of eight passed first try. The saved driving route now says Drive. The Bike-to-Drive editor showed 86 mph after Back and the next Walk leg retained 1.4 mph. Restoring an earlier version preserved the replaced version. The Simple preview hid Route start under the card on a long northbound trip.
 - **Provider status**. The settings tests distinguished an inactive built-in VPN from a simulated verified LocalDevVPN. Failed Wi-Fi checks retained the latter, including after an unavailable developer service. The two checklists point to Manage pairing and opening LocalDevVPN from Home.
 - **Notifications on iOS 27.2**. The system refused to schedule an active alert twice. The app kept the requested time and offered settings and Save with alerts off. Both recovery buttons measured only 20–21 points in the accessibility tree. Put the existing 44-point frames inside their labels. Keep active scheduling separate from saving a disabled entry.
+- **Compact address and joystick**. The four-line address in a 320 pt layout now reads clearly. Close joystick is legible above a marker. On the first try the simulator stalled and the last confirmation was 20.31 seconds old when the app correctly closed the joystick. The retry verified both sizes. No safety threshold changed.
+- **Along-route pin follow-up**. Both tries reached Middle cafe and opened Save pin. Both had already lost the session before confirming Save. The overdue checks found gaps of 18.07 and 17.04 seconds and replaced Resume with Reconnect. Neither reached the storage check. This particular search browser is only accessible through a simulator fixture. Check the editor directly, preserve the time limits and require Resume and Stop after saving.
+- **Library recheck**. Import visibly dims, the reason appears before the routes and names remain readable. Options stays usable. The first attempt timed out on a permission query. Categories, restoration across categories and deferred load passed first try. Delete permanently still looked black before opening the red confirmation. The page title clipped when Deselect All appeared.
+- **Tour and safety**. The repaired guidance stayed with the card. Simple tour completed. Advanced tour needed a retry to reach Settings. The safety paragraphs improved from 3.13 to 5.60 contrast ratio and the check-in deadline from 3.20 to 6.10 in the sampled images. The check-in Stop action removed the session controls.
+- **Pending clear**. The simulator adapter forced a crash after its test missed the 12-second callback limit. A separate check took longer to measure Hide than the nine-second reply delay. The new check reads the status and actions together, hit-tests Hide and requires a timely acknowledgment. The real session deadline and the nine-second delayed reply stay unchanged.
 
 ## Checks to follow up
 
 Keep first attempts and retries separate. See the corresponding run for the exact failure. Earlier red runs are retained below.
+- **[Map contrast & startup · failed → passed](https://github.com/N3moStudio/Elsepin/actions/runs/51943421572)** `testCloseJoystickCameraFollowsDiagonalSteeringAfterPanInBothTrayStates`
 - **[Settings · failed → failed](https://github.com/N3moStudio/Elsepin/actions/runs/51910958960)** `testSettingsEnabledRowsAndDividers`
 - **[Settings · failed → failed](https://github.com/N3moStudio/Elsepin/actions/runs/51910958960)** `testSettingsEnabledRowsInDarkMode`
 - **[Saved places & privacy · failed → failed](https://github.com/N3moStudio/Elsepin/actions/runs/51914275136)** `testAppLockSearchAndCancelDeleteAllSavedPins`
 - **[Arrival hint · failed → passed](https://github.com/N3moStudio/Elsepin/actions/runs/51939808763)** `testPausedStopSkipsWaitOnlyAndArrivedDriveKeepsItsPlan`
 - **[Adding stops · failed → passed](https://github.com/N3moStudio/Elsepin/actions/runs/51916511229)** `testRouteSearchCoversStartMiddleAndDestination`
-- **[Session safety · failed → passed](https://github.com/N3moStudio/Elsepin/actions/runs/51918005336)** `testAdvancedTour`
+- **[Quick tour & warnings · failed → passed](https://github.com/N3moStudio/Elsepin/actions/runs/51955368442)** `testAdvancedTour`
 - **[Check-ins & alerts · failed → passed](https://github.com/N3moStudio/Elsepin/actions/runs/51932704994)** `testCheckInAndSafetySettings`
-- **[Pins & search · failed → failed](https://github.com/N3moStudio/Elsepin/actions/runs/51932694856)** `testAlongRouteSavePinPreservesRouteAndLocation`
+- **[Quick tour & warnings · failed → failed](https://github.com/N3moStudio/Elsepin/actions/runs/51955368442)** `testUnconfirmedClear`
+- **[Quick tour & warnings · failed → failed](https://github.com/N3moStudio/Elsepin/actions/runs/51955368442)** `testRetryThenHidePendingClearKeepsMapWarning`
+- **[Map contrast & startup · failed → failed](https://github.com/N3moStudio/Elsepin/actions/runs/51943421572)** `testAlongRouteSavePinPreservesRouteAndLocation`
 - **[Driving · failed → passed](https://github.com/N3moStudio/Elsepin/actions/runs/51920249412)** `testLiveStateMapDownloadAndReopen`
 - **[Welcome & scale · failed → passed](https://github.com/N3moStudio/Elsepin/actions/runs/51920259461)** `testFirstLaunchCanDeferSetupAndSaveASearchedPin`
+- **[Active trip & deletion · failed → passed](https://github.com/N3moStudio/Elsepin/actions/runs/51959214820)** `testLibraryCategoriesScrollWithSavedRoutes`
 - **[Stop & undo · failed → passed](https://github.com/N3moStudio/Elsepin/actions/runs/51933295168)** `testSimpleMapPreviewDismissAndAdvancedToolsStayOutOfTheWay`
 - **[Appearance · failed → failed](https://github.com/N3moStudio/Elsepin/actions/runs/51933310933)** `testDemoActiveTurnInDarkAppearance`
 - **[Appearance · failed → passed](https://github.com/N3moStudio/Elsepin/actions/runs/51933310933)** `testSimpleLocation`
@@ -88,9 +97,9 @@ The speed sweep is case 4. Reset and the two ways to restore a drive are separat
 
 | # | Action | Attempts | Simulator |
 |---:|---|---|---|
-| 1 | Joystick follow | [passed](https://github.com/N3moStudio/Elsepin/actions/runs/51930898989) | iPhone 17 Pro Max 26.5 |
+| 1 | Joystick follow | [failed → passed](https://github.com/N3moStudio/Elsepin/actions/runs/51943421572) | iPhone 17 Pro Max 26.5 |
 | 2 | Save a pin with keyboard open | [passed](https://github.com/N3moStudio/Elsepin/actions/runs/51932694856) | iPhone 17 Pro Max 27.2 |
-| 3 | Library still loading | [passed](https://github.com/N3moStudio/Elsepin/actions/runs/51922175209) | iPhone 17 Pro Max 27.2 |
+| 3 | Library still loading | [passed](https://github.com/N3moStudio/Elsepin/actions/runs/51959214820) | iPhone 17 Pro Max 26.5 |
 | 4 | Fast speed sweeps | [passed](https://github.com/N3moStudio/Elsepin/actions/runs/51916524771) | iPhone 17 Pro Max 26.5 |
 | 5 | Live cycling directions | [failed → failed](https://github.com/N3moStudio/Elsepin/actions/runs/51870063125) | Previous review  |
 | 6 | Minimize UI during travel | [passed](https://github.com/N3moStudio/Elsepin/actions/runs/51899698877) | Previous review  |
@@ -105,7 +114,7 @@ The speed sweep is case 4. Reset and the two ways to restore a drive are separat
 | 15 | Saved shortcuts widget | [failed → passed](https://github.com/N3moStudio/Elsepin/actions/runs/51933383587) | iPhone 17 Pro Max 26.5 |
 | 16 | Pan during a route jump | [passed](https://github.com/N3moStudio/Elsepin/actions/runs/51870120942) | Previous review  |
 | 17 | Check-in and auto-stop | [failed → passed](https://github.com/N3moStudio/Elsepin/actions/runs/51932704994) | iPhone 17 Pro Max 26.5 |
-| 18 | Unconfirmed clear | [passed](https://github.com/N3moStudio/Elsepin/actions/runs/51918005336) | iPhone 17 Pro Max 27.2 |
+| 18 | Unconfirmed clear | [failed → failed](https://github.com/N3moStudio/Elsepin/actions/runs/51955368442) | iPhone 17 Pro Max 26.5 |
 
 ## Native runs by screen
 
@@ -149,6 +158,9 @@ A repeat after a change has its own row. The image total includes available pict
 | [Home Screen](https://github.com/N3moStudio/Elsepin/actions/runs/51933383587) | fc0be48 | 17 Pro Max · 26.5 | 0 | 1 | 0 | 0 | 34 / 34 | 1 |
 | [Saved modes & connections](https://github.com/N3moStudio/Elsepin/actions/runs/51937374824) | 96200de | 17 Pro Max · 27.2 | 7 | 0 | 1 | 0 | 113 / 113 | 0 |
 | [Arrival hint](https://github.com/N3moStudio/Elsepin/actions/runs/51939808763) | 72a413c | 17 Pro Max · 26.5 | 1 | 1 | 0 | 0 | 42 / 42 | 1 |
+| [Map contrast & startup](https://github.com/N3moStudio/Elsepin/actions/runs/51943421572) | f3a2467 | 17 Pro Max · 26.5 | 1 | 1 | 1 | 0 | 91 / 91 | 3 |
+| [Quick tour & warnings](https://github.com/N3moStudio/Elsepin/actions/runs/51955368442) | ec3258a | 17 Pro Max · 26.5 | 3 | 1 | 2 | 0 | 120 / 120 | 5 |
+| [Active trip & deletion](https://github.com/N3moStudio/Elsepin/actions/runs/51959214820) | 84004dd | 17 Pro Max · 26.5 | 3 | 1 | 0 | 0 | 18 / 18 | 1 |
 
 ## Runner availability
 
