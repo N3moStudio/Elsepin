@@ -153,6 +153,13 @@ final class SpoofSession: ObservableObject {
         guard !routePaused, pendingSeek == nil, effectivePhase == .active,
               stopProgress.currentID == pending.id else { return }
         let elapsed = ProcessInfo.processInfo.systemUptime - pending.start
+        #if ELSEPIN_UI_TESTING && targetEnvironment(simulator)
+        if elapsed > pending.scheduled + 0.25 {
+            let foreground = pending.foreground && appActive
+            Logger(subsystem: "ElsepinValidation", category: "Session").error(
+                "LATE_STOP_TICK elapsed_s=\(elapsed, privacy: .public) requested_s=\(pending.scheduled, privacy: .public) foreground=\(foreground, privacy: .public)")
+        }
+        #endif
         stopProgress.settleWait(elapsed: elapsed, scheduled: pending.scheduled,
                                 stayedForeground: pending.foreground && appActive)
     }

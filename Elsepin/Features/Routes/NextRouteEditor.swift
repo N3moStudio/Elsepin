@@ -71,7 +71,11 @@ struct NextRouteEditor: View {
             .elsepinSettingsScreen().navigationTitle("Next route").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) { Button("Save", action: save).disabled(chosen == nil) }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save", action: save)
+                        .disabled(chosen == nil)
+                        .opacity(chosen == nil ? 0.45 : 1)
+                }
             }
             .onAppear {
                 guard chosen == nil else { return }

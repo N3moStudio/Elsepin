@@ -166,7 +166,7 @@ struct RoutePlannerSheet: View {
                 }
             }
             .elsepinSettingsScreen().textCase(nil)
-            .loggedNavigationTitle(hasJourney ? "Your route" : "Plan a route")
+            .loggedNavigationTitle(hasJourney ? "Your route" : nextRouteMode ? "Plan next route" : "Plan a route")
             .navigationBarTitleDisplayMode(.inline)
             .sheet(isPresented: $showNextRoute) {
                 if let route {
@@ -719,14 +719,28 @@ struct RoutePlannerSheet: View {
     }
 
     private var arrivalPicker: some View {
-        Picker("At destination", selection: Binding(get: { hasJourney ? session.arrivalChoice : planner.draftArrival },
-            set: { if hasJourney { planner.setArrivalChoice($0, session: session) } else { planner.draftArrival = $0 } })) {
-            ForEach(ArrivalChoice.allCases) { choice in Text(choice.title).tag(choice) }
+        let choice = hasJourney ? session.arrivalChoice : planner.draftArrival
+        // A compact system picker inside a List can overlap the destination
+        // above it. Give the menu its own full-row label and touch area.
+        return Menu {
+            Picker("At destination", selection: Binding(get: { hasJourney ? session.arrivalChoice : planner.draftArrival },
+                set: { if hasJourney { planner.setArrivalChoice($0, session: session) } else { planner.draftArrival = $0 } })) {
+                ForEach(ArrivalChoice.allCases) { choice in Text(choice.title).tag(choice) }
+            }
+            .pickerStyle(.inline)
+        } label: {
+            HStack(spacing: 6) {
+                Text("At destination")
+                Spacer(minLength: 0)
+                Text(choice.title).multilineTextAlignment(.trailing)
+                Image(systemName: "chevron.up.chevron.down").font(.caption)
+            }
+            .frame(maxWidth: .infinity, minHeight: 48)
+            .contentShape(Rectangle())
         }
-        // Automatic picker style inside the compound destination List row can
-        // compete with its edit-place button. Arrival is a menu, never navigation.
-        .pickerStyle(.menu)
         .buttonStyle(.plain)
+        .accessibilityLabel("At destination, \(choice.title)")
+        .accessibilityIdentifier(nextRouteMode ? "nextRoute.arrival" : "route.arrival")
         .disabled(hasJourney && (session.isBusy || session.routeStopping))
     }
     private var routeOptions: some View {

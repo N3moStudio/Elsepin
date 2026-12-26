@@ -5127,16 +5127,29 @@ final class ElsepinFlowUITests: XCTestCase {
         let use = app.buttons["Use this route"]
         XCTAssertTrue(use.waitForExistence(timeout: 10))
         XCTAssertTrue(use.isEnabled)
+        let returnPlanner = app.navigationBars["Plan next route"]
+        XCTAssertTrue(returnPlanner.waitForExistence(timeout: 5))
+        let pace = routeControl(app.buttons["Movement to Museum Mile"])
+        XCTAssertTrue(pace.isHittable)
+        XCTAssertEqual(pace.value as? String, "Run · 6.0 mph")
+        let arrivalMenu = app.buttons["nextRoute.arrival"]
         if repeatAtDestination {
-            routeControl(app.buttons["At destination, Stay here"]).tap()
+            let arrival = routeControl(arrivalMenu)
+            XCTAssertEqual(arrival.label, "At destination, Stay here")
+            XCTAssertGreaterThanOrEqual(arrival.frame.height, 44)
+            XCTAssertGreaterThanOrEqual(arrival.frame.minY, app.buttons["Destination, Museum Mile"].frame.maxY)
+            arrival.tap()
             let repeatTrip = app.buttons["Repeat this route"]
             XCTAssertTrue(repeatTrip.waitForExistence(timeout: 5))
             captureLayout("\(name)-01a-arrival-choices", app.screenshot())
             repeatTrip.tap()
-            XCTAssertTrue(app.buttons["At destination, Repeat this route"].waitForExistence(timeout: 5))
+            let changed = XCTNSPredicateExpectation(predicate: NSPredicate(
+                format: "label == %@", "At destination, Repeat this route"), object: arrivalMenu)
+            XCTAssertEqual(XCTWaiter.wait(for: [changed], timeout: 5), .completed)
         }
         captureLayout("\(name)-01-return-plan", app.screenshot())
         use.tap()
+        XCTAssertTrue(use.waitForNonExistence(timeout: 5))
         XCTAssertTrue(editor.waitForExistence(timeout: 5))
         XCTAssertTrue(save.isEnabled)
         app.buttons["nextRoute.start"].tap()
@@ -5165,9 +5178,11 @@ final class ElsepinFlowUITests: XCTestCase {
             XCTAssertTrue(edit.waitForExistence(timeout: 5))
             edit.tap()
             XCTAssertTrue(use.waitForExistence(timeout: 5))
-            XCTAssertTrue(routeControl(app.buttons["At destination, Repeat this route"]).isHittable)
+            XCTAssertTrue(routeControl(arrivalMenu).isHittable)
+            XCTAssertEqual(arrivalMenu.label, "At destination, Repeat this route")
             captureLayout("\(name)-03a-reopened-arrival", app.screenshot())
-            planner.buttons["Cancel"].tap()
+            returnPlanner.buttons["Cancel"].tap()
+            XCTAssertTrue(use.waitForNonExistence(timeout: 5))
             XCTAssertTrue(editor.waitForExistence(timeout: 5))
             editor.buttons["Cancel"].tap()
             XCTAssertTrue(planner.waitForExistence(timeout: 5))
@@ -5177,6 +5192,10 @@ final class ElsepinFlowUITests: XCTestCase {
         let start = app.buttons["Start route"]
         XCTAssertTrue(start.waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["session.stop"].exists)
+        let nextPreview = app.staticTexts["route.nextPreview"]
+        XCTAssertTrue(nextPreview.isHittable && start.isHittable && start.isEnabled)
+        XCTAssertEqual(nextPreview.label, "Next: Museum Mile · \(departure)")
+        captureLayout("\(name)-03b-before-start", app.screenshot())
         let beforeStart = ProcessInfo.processInfo.systemUptime
         start.tap()
 
@@ -5236,13 +5255,23 @@ final class ElsepinFlowUITests: XCTestCase {
         let returned = try XCTUnwrap(writes.last)
         XCTAssertLessThan(origin.distance(to: returned), 0.1)
         let returnPace = writes[moving].distance(to: returned) / (returned.startedAt - writes[moving].startedAt)
-        XCTAssertEqual(returnPace, 3.3, accuracy: 0.6, "The return should use Run, independently of the outbound drive")
+        // The independent planner shows the usual Run target verified above.
+        // TravelMode.baseSpeed is a routing estimate, not this trip's speed.
+        let plannedMetresPerSecond = 6.0 * 0.44704
+        XCTAssertEqual(returnPace, plannedMetresPerSecond, accuracy: 0.2,
+                       "The return must match the Run speed shown before departure")
+        print("ROUTE_CHAIN \(name) stopWait=\(exit.startedAt - writes[stop].confirmedAt) measuredMPS=\(returnPace)")
+        for (previous, current) in zip(writes, writes.dropFirst()) {
+            XCTAssertGreaterThanOrEqual(previous.confirmedAt, previous.startedAt)
+            XCTAssertGreaterThanOrEqual(current.startedAt, previous.confirmedAt)
+        }
+        XCTAssertGreaterThanOrEqual(returned.confirmedAt, returned.startedAt)
         for (from, to) in zip(writes[(moving - 1)...], writes[moving...]) {
             XCTAssertLessThanOrEqual(origin.distance(to: to), origin.distance(to: from) + 0.01)
             // Playback caps elapsed time at 1.5 s. Neither wait can turn
             // into a jump, even on the very first step of the return.
             let interval = min(1.5, to.startedAt - from.startedAt)
-            XCTAssertLessThanOrEqual(from.distance(to: to), 3.4 * interval + 1)
+            XCTAssertLessThanOrEqual(from.distance(to: to), plannedMetresPerSecond * interval + 1)
         }
         // Inspect the final arrival only after saving and checking both trips.
         // Do not touch a movement control or change the held location.

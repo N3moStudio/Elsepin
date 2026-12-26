@@ -26,8 +26,10 @@ struct ArrivalControls: View {
                     Button("Start next route", systemImage: "play.fill") { _ = session.startNextRoute(pairing: pairing) }
                         .disabled(session.isBusy || session.effectivePhase != .active).frame(minHeight: 44)
                 } else {
-                    Text(next.automatically ? "Continues automatically · \(next.summary)" : "Waits for your Start after arrival")
-                        .font(.caption).foregroundStyle(.secondary)
+                    let timing = next.waitSeconds == 0 ? "Starts on arrival" :
+                        "Starts \(StopDuration.label(next.waitSeconds)) after arrival"
+                    Text(next.automatically ? timing : "Start manually on arrival")
+                        .elsepinSupportingText(.caption)
                 }
             }
         } else if session.journey?.state == .arrived {

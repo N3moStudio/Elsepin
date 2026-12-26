@@ -1512,6 +1512,12 @@ private struct PreparedRouteControls: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
+            if let next = prepared.nextRoute {
+                Text("Next: \(next.summary)")
+                    .font(.caption.weight(.medium))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("route.nextPreview")
+            }
             if let warning = prepared.route.cyclingWarning {
                 Text(warning).font(.caption).foregroundStyle(ElsepinTheme.statusWarn)
                     .fixedSize(horizontal: false, vertical: true)
