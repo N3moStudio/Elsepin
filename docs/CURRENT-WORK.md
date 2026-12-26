@@ -1,8 +1,12 @@
 # Current work
 
+## Build 147 · speed release check
+
+A completed drag now ignores delayed slider animation values. The simulator check includes an interior release, both sweep directions and reset. Evidence is pending.
+
 ## Build 146 · iPhone test candidate
 
-The owner accepts clearly labeled walking directions when cycling is unavailable. The live cycling test still requires actual bike steps. In **Mode & speed**, dragging now uses the original grab point. **Plan a route** puts a directions failure above the stops and checks other returned paths of the same kind for a connected route. Follow and widget tests check fresh state. Local speed and route rules passed. Build and simulator results are pending.
+The owner accepts clearly labeled walking directions when cycling is unavailable. The live cycling test still requires actual bike steps. In **Mode & speed**, dragging now uses the original grab point. **Plan a route** puts a directions failure above the stops and checks other returned paths of the same kind for a connected route. Follow and widget tests check fresh state. Local speed and route rules passed. The four route tests and the reset check passed. The speed sweep passed on retry. See the release issue above.
 
 ## Native QA on the route review branch · 26 December 2026 UTC
 

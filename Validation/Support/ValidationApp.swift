@@ -10,7 +10,12 @@ import UIKit
 
 @MainActor
 enum ValidationSpeedSliderTrace {
+    struct LateCallback: Encodable {
+        let raw, restored, binding: Double
+    }
+
     struct Sample: Encodable {
+        var late: [LateCallback] = []
         let phase: String
         let thumb: Double
         let thumbX: Double
@@ -31,6 +36,11 @@ enum ValidationSpeedSliderTrace {
         samples.append(Sample(phase: phase, thumb: Double(slider.value), thumbX: Double(x),
                               fingerX: fingerX.map { Double($0) },
                               requested: requested, binding: binding))
+    }
+
+    static func lateCallback(raw: Float, restored: Float, binding: Double) {
+        guard enabled, let index = samples.indices.last, samples[index].late.count < 512 else { return }
+        samples[index].late.append(LateCallback(raw: Double(raw), restored: Double(restored), binding: binding))
     }
 
     static func drain() -> String {

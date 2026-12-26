@@ -1,5 +1,9 @@
 # Elsepin Change Ledger
 
+## Build 147 · speed release
+
+[Build 146](https://github.com/N3moStudio/Elsepin/actions/runs/51899663847) passed reset on the first try. A forward gesture was cancelled before any movement. The retry reached both endpoints without reversing. Both setup traces showed the same problem after releasing inside the track. The target rose from 3.6 to 3.8 mph while the finger position stayed at 117 pt. Close the completed drag until the next touch, keyboard or assistive adjustment. Log any late native values with the restored thumb and target. Check the interior release as well as both sweeps and calculate the gesture coordinates from one frame. The same velocity and assertions apply. Local replay of the stale values, an intervening reset and a new adjustment passed.
+
 ## Build 146 · follow-up to the native QA review
 
 - The owner accepts a walking fallback with a clear label. Keep the separate live cycling diagnostic unchanged.

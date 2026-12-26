@@ -4373,7 +4373,11 @@ final class ElsepinFlowUITests: XCTestCase {
         }
         openSlider()
 
+        struct LateCallback: Decodable {
+            let raw, restored, binding: Double
+        }
         struct Sample: Decodable {
+            let late: [LateCallback]
             let phase: String
             let thumb: Double
             let thumbX: Double
@@ -4392,15 +4396,32 @@ final class ElsepinFlowUITests: XCTestCase {
             attachment.name = name
             attachment.lifetime = .keepAlways
             add(attachment)
-            return try JSONDecoder().decode([Sample].self, from: data)
+            let samples = try JSONDecoder().decode([Sample].self, from: data)
+            for sample in samples {
+                for callback in sample.late {
+                    XCTAssertTrue(callback.raw.isFinite)
+                    XCTAssertEqual(callback.binding, sample.binding, accuracy: 0.0001)
+                    XCTAssertEqual(callback.restored, sample.binding, accuracy: 0.0001)
+                }
+            }
+            return samples
         }
         func sweep(from previous: Sample, to end: Double, name: String, increasing: Bool) throws -> Sample {
             XCTAssertTrue(slider.isHittable)
             let start = previous.thumbX
             XCTAssertTrue((0...1).contains(start))
             capture(name + "-start")
-            let origin = slider.coordinate(withNormalizedOffset: CGVector(dx: start, dy: 0.5))
-            let destination = slider.coordinate(withNormalizedOffset: CGVector(dx: end, dy: 0.5))
+            // Resolve the two endpoints from one frame. Repeatedly querying
+            // a live slider during event synthesis interrupted a fast drag.
+            let frame = slider.frame
+            let window = app.frame
+            let anchor = app.coordinate(withNormalizedOffset: .zero)
+            func point(_ x: Double) -> XCUICoordinate {
+                anchor.withOffset(CGVector(dx: frame.minX - window.minX + frame.width * x,
+                                           dy: frame.midY - window.minY))
+            }
+            let origin = point(start)
+            let destination = point(end)
             origin.press(forDuration: 0.03, thenDragTo: destination, withVelocity: .fast, thenHoldForDuration: 0)
             let displayed = try XCTUnwrap(Double((slider.value as? String ?? "").components(separatedBy: " ")[0]))
             let visible = app.staticTexts["movement.targetSpeed"].label
@@ -4449,7 +4470,12 @@ final class ElsepinFlowUITests: XCTestCase {
             return release
         }
         slider.adjust(toNormalizedSliderPosition: 0.5)
-        let initial = try XCTUnwrap(readTrace("speed-slider-initial-position").last)
+        let setup = try readTrace("speed-slider-initial-position")
+        let initial = try XCTUnwrap(setup.last)
+        let lifted = try XCTUnwrap(setup.first { $0.phase == "lift" })
+        XCTAssertEqual(initial.phase, "end")
+        XCTAssertEqual(initial.binding, lifted.binding, accuracy: 0.0001)
+        XCTAssertFalse(setup.contains { $0.phase == "cancel" })
         openSlider()
         let forward = try sweep(from: initial, to: 0.99, name: "speed-slider-fast-forward", increasing: true)
         let upper = slider.value as? String

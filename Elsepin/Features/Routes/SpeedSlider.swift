@@ -40,7 +40,10 @@ private struct TrackingSpeedSlider: UIViewRepresentable {
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
     func makeUIView(context: Context) -> UISlider {
-        let slider = UISlider()
+        let slider = SpeedInputSlider()
+        slider.onAdjustment = { [weak coordinator = context.coordinator] in
+            coordinator?.beginAdjustment()
+        }
         slider.isContinuous = true
         let touch = context.coordinator.touch
         touch.cancelsTouchesInView = false
@@ -82,8 +85,13 @@ private struct TrackingSpeedSlider: UIViewRepresentable {
         private(set) var tracking = false
         var finishing: Bool { pendingRelease != nil }
 
+        func beginAdjustment() {
+            resolvedRelease = false
+        }
+
         @objc func began(_ slider: UISlider) {
             finish(slider)
+            beginAdjustment()
             tracking = true
             #if ELSEPIN_UI_TESTING
             trace(slider, phase: "begin", selected: owner.mph)
@@ -100,9 +108,20 @@ private struct TrackingSpeedSlider: UIViewRepresentable {
 
         @objc func changed(_ slider: UISlider) {
             if resolvedRelease {
+                // On iOS 26, animation callbacks can arrive several frames
+                // after touch-up. They have no new input. Re-read the binding
+                // so they cannot undo a reset or an intervening mode change.
+                #if ELSEPIN_UI_TESTING
+                let raw = slider.value
+                #endif
                 slider.setValue(Float(owner.unit.value(fromMPH: owner.mph)), animated: false)
                 #if ELSEPIN_UI_TESTING
-                trace(slider, phase: "change", selected: owner.mph)
+                if finishing {
+                    trace(slider, phase: "change", selected: owner.mph)
+                } else {
+                    ValidationSpeedSliderTrace.lateCallback(raw: raw, restored: slider.value,
+                        binding: owner.unit.value(fromMPH: owner.mph))
+                }
                 #endif
                 return
             }
@@ -144,7 +163,7 @@ private struct TrackingSpeedSlider: UIViewRepresentable {
         func finish(_ slider: UISlider) {
             guard finishing else { return }
             pendingRelease = nil
-            resolvedRelease = false
+            // Keep the completed gesture closed until the next real input.
             #if ELSEPIN_UI_TESTING
             let selected = selectedMPH(slider)
             #endif
@@ -180,6 +199,27 @@ private struct TrackingSpeedSlider: UIViewRepresentable {
                 requested: owner.unit.value(fromMPH: selected), binding: owner.unit.value(fromMPH: owner.mph))
         }
         #endif
+    }
+}
+
+/// Keyboard and assistive adjustments can arrive without a touch-down.
+/// Allow them to start an edit independently of a previous drag.
+private final class SpeedInputSlider: UISlider {
+    var onAdjustment: (() -> Void)?
+
+    override func accessibilityIncrement() {
+        onAdjustment?()
+        super.accessibilityIncrement()
+    }
+
+    override func accessibilityDecrement() {
+        onAdjustment?()
+        super.accessibilityDecrement()
+    }
+
+    override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        onAdjustment?()
+        super.pressesBegan(presses, with: event)
     }
 }
 
