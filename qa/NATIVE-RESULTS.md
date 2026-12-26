@@ -4,13 +4,13 @@ See the [current work](../docs/CURRENT-WORK.md) and [change ledger](../docs/CHAN
 
 | Scope | Cases | Latest result for each |
 | --- | ---: | --- |
-| Original issues across revisions | 18 | 11 first try · 3 on retry · 4 failed |
-| Broader review across revisions | 196 | 166 first try · 14 on retry · 16 failed |
-| iPhone 17 Pro Max subset | 195 | 165 first try · 14 on retry · 16 failed |
+| Original issues across revisions | 18 | 10 first try · 3 on retry · 5 failed |
+| Broader review across revisions | 206 | 172 first try · 14 on retry · 20 failed |
+| iPhone 17 Pro Max subset | 205 | 171 first try · 14 on retry · 20 failed |
 
 The groups overlap. Counts use the most recent run requested for each test and keep automatic retries separate. A later change can affect a test that passed on earlier code. Native results here are from simulators with disposable data.
 
-Reviewed **3,476 of 3,476 available screenshots**. The run manifests list 39 more without image files. Directly mounted examples account for 30 frames and prove appearance only. Navigation logging observed 58 of 65 tracked locations in source. This measure excludes some sheets, menus and system screens.
+Reviewed **3,806 of 3,806 available screenshots**. The run manifests list 44 more without image files. Directly mounted examples account for 30 frames and prove appearance only. Navigation logging observed 58 of 65 tracked locations in source. This measure excludes some sheets, menus and system screens.
 
 ## What changed during review
 
@@ -77,15 +77,17 @@ Reviewed **3,476 of 3,476 available screenshots**. The run manifests list 39 mor
 - **Arrival reminder on iOS 26.5**. The first run reached a saved 6:06 PM arrival with a 5:16 PM alert, but the query for Save timed out. The simulator also reported a busy main run loop for 30 seconds. Save responsiveness remains unresolved. The second restored the 6:10 arrival, 5:26 departure, six-minute preparation and 5:20 alert before the test budget expired. Keep this failed. The interrupted simulator also affected the next launch. Editing and canceling a reminder and opening it for review without movement passed.
 - **Launch and map performance**. The warm launch test reached Map and found its banner, but XCTest received two measurements for one iteration and just one for another on both attempts. There is no launch baseline. The zoom scale test finished its checks before the simulator failed to terminate. A separate request with 180 pins missed the five-second acknowledgment window. Both passed on retry. Keep that latency visible.
 - **Map sessions on iOS 27.2**. Both dark and light launch tests expressly reported that notification authorization was pending, twice each. No Allow sheet was visible. The Simple held-location setup also waited for authorization before adding its starting pin. These failures occurred before movement. Six other dark and light checks passed first try, including reopening a held point as unverified, reaching Stop and showing all five speed presets and Restore above the tabs.
-- **Items for review**. The saved-pin glyph can blend into a dark route. Reminders uses “Trip with stops” when there is no stop. The accessibility label for an arrival reminder needs to distinguish the arrival time from the actual alert. Avoid changing the saved times.
+- **Reminder labels**. Build 155 now says Trip time on a trip without stops. The switch names both arrival and the next alert. The schedule stays the same. Check the revised labels on the simulator. A separate issue remains where a dark route can blend into a saved-pin glyph.
+- **Settings control height**. The five compact presets and Restore fit above the tabs, yet the native Walk slider measured 34 pt, below the 44 pt requirement in both themes. Size the actual UIKit control within its existing SwiftUI row. The tracking and reset logic stays unchanged. Separately, the history and recording checks timed out on five-second queries, including with the expected switch and seven-day value visible.
+- **Map jumps and turns**. The simulator handled bends at 25, 45 and 90 mph, backward jumps and a rejected jump. Overview kept its fit and zoomed back to the confirmed point on retry. Two checks ran past the pending write. Both showed Reconnect and Stop before the test could release the simulated response. In the manual pan, the camera moved 167 m while the accepted position stayed unchanged. No proof here of what the camera did after a successful response.
 
 ## Checks to follow up
 
 Keep first attempts and retries separate. See the corresponding run for the exact failure. Earlier red runs are retained below.
 - **[Map contrast & startup · failed → passed](https://github.com/N3moStudio/Elsepin/actions/runs/51943421572)** `testCloseJoystickCameraFollowsDiagonalSteeringAfterPanInBothTrayStates`
 - **[Map controls · failed → failed](https://github.com/N3moStudio/Elsepin/actions/runs/51933246927)** `testCompactRouteDestinationIsPassiveAndMenuOpensDetails`
-- **[Settings · failed → failed](https://github.com/N3moStudio/Elsepin/actions/runs/51910958960)** `testSettingsEnabledRowsAndDividers`
-- **[Settings · failed → failed](https://github.com/N3moStudio/Elsepin/actions/runs/51910958960)** `testSettingsEnabledRowsInDarkMode`
+- **[Settings follow-up · failed → failed](https://github.com/N3moStudio/Elsepin/actions/runs/51959044947)** `testSettingsEnabledRowsAndDividers`
+- **[Settings follow-up · failed → failed](https://github.com/N3moStudio/Elsepin/actions/runs/51959044947)** `testSettingsEnabledRowsInDarkMode`
 - **[Arrival hint · failed → passed](https://github.com/N3moStudio/Elsepin/actions/runs/51939808763)** `testPausedStopSkipsWaitOnlyAndArrivedDriveKeepsItsPlan`
 - **[Adding stops · failed → passed](https://github.com/N3moStudio/Elsepin/actions/runs/51916511229)** `testRouteSearchCoversStartMiddleAndDestination`
 - **[Quick tour & warnings · failed → passed](https://github.com/N3moStudio/Elsepin/actions/runs/51955368442)** `testAdvancedTour`
@@ -96,7 +98,7 @@ Keep first attempts and retries separate. See the corresponding run for the exac
 - **[Driving · failed → passed](https://github.com/N3moStudio/Elsepin/actions/runs/51920249412)** `testLiveStateMapDownloadAndReopen`
 - **[Welcome recheck · failed → passed](https://github.com/N3moStudio/Elsepin/actions/runs/51933197415)** `testFirstLaunchCanDeferSetupAndSaveASearchedPin`
 - **[Active trip & deletion · failed → passed](https://github.com/N3moStudio/Elsepin/actions/runs/51959214820)** `testLibraryCategoriesScrollWithSavedRoutes`
-- **[Confirm or cancel · failed → passed](https://github.com/N3moStudio/Elsepin/actions/runs/51923492781)** `testRecentHistoryCancelStopAndResumeAcrossRelaunch`
+- **[Settings follow-up · failed → failed](https://github.com/N3moStudio/Elsepin/actions/runs/51959044947)** `testRecentHistoryCancelStopAndResumeAcrossRelaunch`
 - **[Stop search · failed → failed](https://github.com/N3moStudio/Elsepin/actions/runs/51923753956)** `testOffRouteStopCancelKeepsMovementThenHoldAndKeepPath`
 - **[Map controls · failed → failed](https://github.com/N3moStudio/Elsepin/actions/runs/51933246927)** `testCollapsedRouteTrayReclaimsVisibleMapSpace`
 - **[Map controls · failed → failed](https://github.com/N3moStudio/Elsepin/actions/runs/51933246927)** `testDistanceFirstInBothMapViews`
@@ -110,8 +112,12 @@ Keep first attempts and retries separate. See the corresponding run for the exac
 - **[Map performance · failed → failed](https://github.com/N3moStudio/Elsepin/actions/runs/51933349013)** `testWarmValidationLaunchToResponsiveBaseline`
 - **[Map performance · failed → passed](https://github.com/N3moStudio/Elsepin/actions/runs/51933349013)** `testFirstAndRepeatProductionMapZoomPins`
 - **[Home Screen · failed → passed](https://github.com/N3moStudio/Elsepin/actions/runs/51933383587)** `testWidgetFromHomeScreenGallery`
+- **[Settings follow-up · failed → failed](https://github.com/N3moStudio/Elsepin/actions/runs/51959044947)** `testTimelineMarksOnlyWhileRecordingAndKeepsNoteAfterRelaunch`
 - **[Scheduling on iOS 26 · failed → incomplete → passed](https://github.com/N3moStudio/Elsepin/actions/runs/51963751661)** `testReminderIsActiveOrExplicitlySavedWithAlertsOff`
 - **[Scheduling on iOS 26 · failed → failed](https://github.com/N3moStudio/Elsepin/actions/runs/51963751661)** `testArriveByRestoresTimingAndKeepsManualStart`
+- **[Route jumps · failed → failed](https://github.com/N3moStudio/Elsepin/actions/runs/51972304976)** `testPausedJumpWaitsForAcknowledgementAndKeepsDetailZoom`
+- **[Route jumps · failed → passed](https://github.com/N3moStudio/Elsepin/actions/runs/51972304976)** `testJumpInOverviewKeepsFitAndReturnsToAcknowledgedPoint`
+- **[Route jumps · failed → failed](https://github.com/N3moStudio/Elsepin/actions/runs/51972304976)** `testNewMapPanWinsOverAcknowledgedJump`
 
 ## Original 18
 
@@ -134,7 +140,7 @@ The speed sweep is case 4. Reset and the two ways to restore a drive are separat
 | 13 | Keep search results still | [passed](https://github.com/N3moStudio/Elsepin/actions/runs/51932694856) | iPhone 17 Pro Max 27.2 |
 | 14 | Search text size | [passed](https://github.com/N3moStudio/Elsepin/actions/runs/51932694856) | iPhone 17 Pro Max 27.2 |
 | 15 | Saved shortcuts widget | [failed → passed](https://github.com/N3moStudio/Elsepin/actions/runs/51933383587) | iPhone 17 Pro Max 26.5 |
-| 16 | Pan during a route jump | [passed](https://github.com/N3moStudio/Elsepin/actions/runs/51870120942) | Previous review  |
+| 16 | Pan during a route jump | [failed → failed](https://github.com/N3moStudio/Elsepin/actions/runs/51972304976) | iPhone 17 Pro Max 26.5 |
 | 17 | Check-in and auto-stop | [failed → passed](https://github.com/N3moStudio/Elsepin/actions/runs/51932704994) | iPhone 17 Pro Max 26.5 |
 | 18 | Unconfirmed clear | [failed → failed](https://github.com/N3moStudio/Elsepin/actions/runs/51955368442) | iPhone 17 Pro Max 26.5 |
 
@@ -191,8 +197,10 @@ A repeat after a change has its own row. The image total includes available pict
 | [Quick tour & warnings](https://github.com/N3moStudio/Elsepin/actions/runs/51955368442) | ec3258a | 17 Pro Max · 26.5 | 3 | 1 | 2 | 0 | 120 / 120 | 5 |
 | [Map visibility & preview](https://github.com/N3moStudio/Elsepin/actions/runs/51956125549) | b858a87 | 17 Pro Max · 27.2 | 6 | 0 | 1 | 0 | 63 / 63 | 0 |
 | [Advanced route & Simple hold](https://github.com/N3moStudio/Elsepin/actions/runs/51956139793) | b858a87 | 17 Pro Max · 27.2 | 0 | 0 | 3 | 0 | 106 / 106 | 0 |
+| [Settings follow-up](https://github.com/N3moStudio/Elsepin/actions/runs/51959044947) | b858a87 | 17 Pro Max · 27.2 | 0 | 0 | 4 | 0 | 178 / 178 | 0 |
 | [Active trip & deletion](https://github.com/N3moStudio/Elsepin/actions/runs/51959214820) | 84004dd | 17 Pro Max · 26.5 | 3 | 1 | 0 | 0 | 18 / 18 | 1 |
 | [Scheduling on iOS 26](https://github.com/N3moStudio/Elsepin/actions/runs/51963751661) | a2984bb | 17 Pro Max · 26.5 | 2 | 1 | 1 | 0 | 56 / 56 | 1 |
+| [Route jumps](https://github.com/N3moStudio/Elsepin/actions/runs/51972304976) | 9c1cefc | 17 Pro Max · 26.5 | 6 | 1 | 2 | 0 | 152 / 152 | 5 |
 
 ## Runner availability
 
@@ -204,6 +212,7 @@ The following simulator jobs never acquired a Mac. No simulator step ran and no 
 - [settings · macos-26](https://github.com/N3moStudio/Elsepin/actions/runs/51915991412) at 325b7d5 requested 4 tests.
 - [motion · macos-15](https://github.com/N3moStudio/Elsepin/actions/runs/51933256521) at fc0be48 requested 9 tests.
 - [support · macos-15](https://github.com/N3moStudio/Elsepin/actions/runs/51933272788) at fc0be48 requested 15 tests.
+- [reports · macos-26](https://github.com/N3moStudio/Elsepin/actions/runs/51923088121) at c5d0bc0 requested 2 tests.
 
 ## What the evidence cannot establish
 
