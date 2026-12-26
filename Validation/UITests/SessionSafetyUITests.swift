@@ -170,11 +170,19 @@ final class SessionSafetyUITests: XCTestCase {
         check.tap()
         let half = durationOption("30 minutes")
         ready(half)
-        XCTAssertFalse(app.buttons["Off"].isHittable)
-        XCTAssertFalse(durationOption("Off").isHittable)
+        // Looking up hit points on nonexistent menu items can stall XCTest.
+        // Require Off to be absent, even as a disabled option, and verify the
+        // full range before making a single selection.
+        XCTAssertFalse(app.buttons["Off"].exists)
+        XCTAssertFalse(durationOption("Off").exists)
+        for option in ["1 hour", "2 hours", "3 hours", "4 hours", "5 hours"] {
+            XCTAssertTrue(durationOption(option).isHittable, option)
+        }
         capture("T05-check-in-options")
         half.tap()
         expectDuration("30 minutes", on: check)
+        XCTAssertTrue(durationOption("5 hours").waitForNonExistence(timeout: 2),
+                      "Check-in menu stayed open after selection")
         expectDuration("2 hours", on: limit)
         XCTAssertEqual(deadline.label, originalDeadline)
         capture("T05-active-check-in")
