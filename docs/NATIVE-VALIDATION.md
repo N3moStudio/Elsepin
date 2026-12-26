@@ -22,6 +22,8 @@ Both builds use the same source files. The iOS 26 device and simulator SDKs defi
 | `recovery-130` with a comma-separated `ui_test` | Runs selected `Class/testName` cases in one build. Use this for a failed group or for the support flows below. |
 | `single` | One named XCTest. The live California map and cycling tests require explicit selection and use fixed public routes. |
 
+For a large-screen review, add `-f "simulator_model=iPhone 17 Pro Max"`. An explicit choice must match an installed device type or setup fails. Omit the input to keep automatic selection. Check the model and runtime printed by the preparation step before comparing screenshots. Leave system text at standard size for routine runs.
+
 Use short groups on a busy runner. To rerun the first three support checks, list the selectors and submit just those three from the review checkout.
 
 ```sh

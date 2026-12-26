@@ -29,6 +29,17 @@ class ValidationSimulatorTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, 'No available iOS runtime'):
             choose_destination({'runtimes': [self.runtime('27.1', 'iPhone 17', False)]}, '27.1')
 
+    def test_pro_max_request_is_exact_even_when_a_regular_17_is_available(self):
+        phone = self.runtime('26.2', 'iPhone 17')
+        max_phone = self.runtime('26.2', 'iPhone 17 Pro Max')
+        with self.assertRaisesRegex(RuntimeError, 'iPhone 17 Pro Max'):
+            choose_destination({'runtimes': [phone]}, '26.2', required_model='iPhone 17 Pro Max')
+        phone['supportedDeviceTypes'].extend(max_phone['supportedDeviceTypes'])
+        _, model = choose_destination({'runtimes': [phone]}, '26.2', required_model='iPhone 17 Pro Max')
+        self.assertEqual(model['name'], 'iPhone 17 Pro Max')
+        _, standard = choose_destination({'runtimes': [phone]}, '26.2')
+        self.assertEqual(standard['name'], 'iPhone 17')
+
     def test_island_checks_use_the_requested_phone(self):
         se = self.runtime('27.2', 'iPhone SE (3rd generation)')
         island = self.runtime('27.1', 'iPhone 17')

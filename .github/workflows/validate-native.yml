@@ -26,6 +26,11 @@ on:
         type: choice
         options: [xcode-27, macos-26-intel]
         default: xcode-27
+      simulator_model:
+        description: Use the regular simulator selection or require an exact iPhone model
+        type: choice
+        options: [Automatic, iPhone 17 Pro Max, iPhone 17]
+        default: Automatic
       simulator_runtime:
         description: Optional installed iOS version for a focused runtime comparison (for example 27.1)
         type: string
@@ -199,6 +204,7 @@ jobs:
         run: swift test
       - name: Prepare isolated simulator project
         env:
+          VALIDATION_DEVICE_MODEL: ${{ inputs.simulator_model != 'Automatic' && inputs.simulator_model || '' }}
           VALIDATION_RUNTIME_VERSION: ${{ inputs.simulator_runtime }}
         run: |
           if ! xcrun --sdk iphonesimulator metal --version; then
@@ -325,7 +331,7 @@ jobs:
             fi
             printf '%s\n' "${selected_tests[@]}" > .build/simulator-evidence/selected-tests.txt
             for test_path in "${selected_tests[@]}"; do
-              if [[ ! "$test_path" =~ ^((Elsepin(Flow|Backup|Import)|Session(Safety|MapEvidence)|LockWidget|MyWidget|MapShare|DriveMode|Doctor|PlannerPolish|Schedule)UITests)/(test[A-Za-z0-9_]+)$ ]]; then
+              if [[ ! "$test_path" =~ ^((Elsepin(Flow|Backup|Import|RouteSeek|LiveActivity|Performance)|AreaSearch|Session(Safety|MapEvidence)|LockWidget|MyWidget|MapShare|DriveMode|Doctor|PlannerPolish|Schedule)UITests)/(test[A-Za-z0-9_]+)$ ]]; then
                 echo "Choose an Elsepin UI test as Class/testMethod"; exit 1
               fi
               # Split the validated class/method without depending on nested
