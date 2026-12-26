@@ -181,6 +181,8 @@ On the review branch after build 145, **Settings → Map & movement → Route de
 
 While dragging, the thumb follows the finger. Apply each change and the release, then show the final accepted speed when the sheet reopens. A horizontal swipe past the end of the thumb’s travel selects the exact limit. Interior releases keep native tracking. **Use usual speed** restores the chosen mode’s usual target. On a planned driving leg, keep the path, other legs and saved gap choices intact.
 
+**Verified scope after build 145.** The [simulator checks](../qa/NATIVE-RESULTS.md) confirmed both endpoints on release and after reopening. The reverse drag briefly increased speed on one attempt. Keep smooth tracking open. Reset restored Walk to 3 mph and Drive to the custom 31 mph, with the 25 mph mapped cap intact.
+
 | Travel mode | Starting mph | Allowed mph | Slider step in selected units |
 | --- | ---: | ---: | ---: |
 | Walk | 3.0 | 1–6 | 0.1 |

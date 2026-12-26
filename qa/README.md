@@ -1,5 +1,7 @@
 # Elsepin native review
 
+See the [simulator results and screenshot findings](NATIVE-RESULTS.md) for the work after build 145. Each case links to the run and lists every attempt.
+
 Use `python3 qa/cases.py --check` to verify the 18 historical selectors and six separate guardrails. The fixed historical set includes the fast slider sweep. The usual speed reset belongs to the guardrails. The original observations are cross-revision history. Record the current revision and every attempt before drawing conclusions.
 
 For an exact group, run `python3 qa/cases.py qa-pan --results PATH` with the corresponding group name and evidence folder. It reads the selection and raw test log and requires one clean pass per method. A retry-pass still needs review. A larger run that includes the group needs a separate check of each method.

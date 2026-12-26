@@ -1,8 +1,10 @@
 # Current work
 
-## Native QA on the route review branch
+## Native QA on the route review branch · 26 December 2026 UTC
 
-The [historical cases](../qa/failures.csv) cover 18 scenarios across previous revisions. Fast slider movement is one of them. **Use usual speed** is a separate guardrail. This pass preserves the saved route ID and favorite state, keeps the search header on one row during ordinary lookups and checks the speed accepted after finger lift. Isolated Swift checks passed for saved routes, slider event sequences and reset scope. The first native pass at `8b9e618` ran all 18 and reset. Reset passed. The fast reverse swipe missed the minimum twice. The focused recheck covers that release, map gestures, widget registration, saved speed, save confirmation visibility and rendered place-action sizes. See the [change ledger](CHANGE-LEDGER.md) and [review procedure](SCREEN-REVIEW.md).
+The [review branch](https://github.com/N3moStudio/Elsepin/tree/review/drive-traffic-and-route-ui) is unshipped. [14 of 18 original cases](../qa/NATIVE-RESULTS.md) passed cleanly on their latest check across revisions. Two passed on retry. **Fast slider movement** reached both exact limits but reversed briefly on one attempt. The camera check timed out verifying the Follow switch. **Use usual speed** passed separately twice, including a custom Drive speed with a mapped cap. Live cycling and My widget failed. An extra unsaved-trip check stopped before Save and exposed an overlapping directions warning.
+
+In **Map → Joystick** at Ultra compact with the default shortcut and standard text, the expanded tray shrank from 202 to 104 pt. The collapsed bar and pad together take 82 pt. Steering, reopening, Stop and Cancel passed. See the [design guide](ELSEPIN-STYLE.md) and [change ledger](CHANGE-LEDGER.md) for the tested scope and remaining checks.
 
 ## Route review after build 145 · 25 December 2026 UTC
 
@@ -10,7 +12,7 @@ Use the [review branch](https://github.com/N3moStudio/Elsepin/tree/review/drive-
 
 Map dragging, Undo, the compact tray and per-leg speeds passed simulator checks. The [latest route checks](https://github.com/N3moStudio/Elsepin/actions/runs/51756854655/attempts/2) verified one-tap restoration of mapped limits during travel, GPX export and import through Files, and settings backup. The speed test retried to open the sample route. [Use usual speed and camera direction and zoom](https://github.com/N3moStudio/Elsepin/actions/runs/51747275747) passed on the same app code. The last change at `92deb3f` affected only the tests.
 
-Across review revisions, 208 of 228 standard-size UI checks passed, 18 failed and two required iOS 27. Open issues include saved-route editing, pin and search behavior, quick slider drags, map and shortcut controls, Session Safety, Home Screen widgets and live cycling directions. See the test record below before treating this as a release candidate.
+Before the targeted QA pass above, 208 of 228 standard-size UI checks had passed across review revisions, 18 had failed and two required iOS 27. The targeted work did not rerun the entire 228-case suite.
 
 - In **Plan a route**, open **Options** for the single indented list. Use the main map pencil to draw a new route. **Next route** has a timer only for **After a delay**.
 - In **Leg movement**, read **Route path** independently of pace. Keep path is selected first when relevant. **Road speed limits** sits below Add stop when at least one leg uses Drive movement. Read **Speeds along route** for planned speeds. Name the legs affected by the speed slider. Gaps use the driving speed for that leg unless edited. Label each by landmark and length, with its start distance secondary. They split at verified maneuvers and stops. A short gap with matching limits on either side may offer an estimate. The single Follow mapped limits switch preserves those choices when off.

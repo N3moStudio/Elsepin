@@ -1,5 +1,15 @@
 # Elsepin Change Ledger
 
+## Simulator review after build 145 · 26 December 2026 UTC
+
+[Review branch](https://github.com/N3moStudio/Elsepin/tree/review/drive-traffic-and-route-ui) · [all cases, attempts, frames, scores and run links](../qa/NATIVE-RESULTS.md). This is simulator evidence only. No package, release or website deployment.
+
+- [Map](https://github.com/N3moStudio/Elsepin/actions/runs/51877238958) at `7bc48bc` passed both checks first try. A longer pan moved the camera 35.2 m, above the unchanged 20 m threshold. Steering restored follow. Minimize UI responded to a single press on the switch thumb. [Saved shortcuts](https://github.com/N3moStudio/Elsepin/actions/runs/51877275377) reported exactly one new widget.
+- [Routes and search](https://github.com/N3moStudio/Elsepin/actions/runs/51881740417) passed all four retested original cases. The 1.4 mph target and identity survived editing, including at 50 routes. Place actions measured 46.1 pt at both sizes. The extra unsaved trip stopped before saving on both attempts. A directions warning overlapped the stop details. [Turn checks](https://github.com/N3moStudio/Elsepin/actions/runs/51877285596) passed, including the previously interrupted backward jump.
+- [Mode & speed](https://github.com/N3moStudio/Elsepin/actions/runs/51877221770) restored both usual speeds and preserved the mapped cap and independent leg and gap speeds. The fast sweep reached both exact endpoints and retained them after reopening twice. Only the retry passed the full gesture. The target briefly rose from 3.4 to 4.3 mph during a reverse drag. Live cycling still lacks evidence of a genuine bike path.
+- [My widget](https://github.com/N3moStudio/Elsepin/actions/runs/51884416303) reached the correct gallery on iOS 26.5. Communication with SpringBoard broke after Add Widget on both attempts. The check did not reach the Add or Edit registration assertions. The original extra configuration remains unexplained.
+- [Expanded joystick](https://github.com/N3moStudio/Elsepin/actions/runs/51883432336) at `cb93be0` passed three checks. Review showed the 104 pt expanded tray was shorter than the 136 pt collapsed bar and pad together. [Final tray check](https://github.com/N3moStudio/Elsepin/actions/runs/51889220211) at `3764bbc` measured 82 pt collapsed and 104 pt expanded, down from the original 202 pt expanded. Collapsing, steering, reopening, cancelling and stopping worked. The camera case timed out on Follow and orientation and passed on retry. Camera frame 57 is missing.
+
 ## Native QA after build 145 · route review
 
 Based on `49dc853`. Editing a saved route now retains its favorite state. The fixture uses the saved ID because a generated title can be shorter than the destination. **Where to?** keeps Cancel search in the field row for ordinary lookups. The pin card exposes the favorite state. Speed input is accepted synchronously and reconciled after release. The reset implementation is unchanged. The new Drive check distinguishes a 42 mph target, a 25 mph mapped cap, a custom 31 mph usual speed, a second leg at 51 mph and a 19 mph gap.
