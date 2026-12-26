@@ -233,7 +233,7 @@ Start in mph, offer km/h. The quick minus and plus buttons change by one display
 
 ### Moving, speed and road limits
 
-- **Map → Joystick.** Keep the expanded tray compact too. At normal phone widths with the default shortcut, put mode and speed above Stop, Joystick and collapse. The full 92 pt steering pad sits beside both rows. Keep controls at least 44 pt high. Fall back to the stacked controls when text or extra actions need room. Keep Minimize UI separate.
+- **Map → Joystick.** Keep the expanded tray compact too. At normal phone widths with the default shortcut, put mode and speed above Stop, Joystick and collapse. The full 92 pt steering pad sits beside both rows. When collapsed, the 82 pt pad sits beside the single row so the whole control area shrinks. Keep controls at least 44 pt high. Fall back to the stacked controls when text or extra actions need room. Keep Minimize UI separate.
 - **Map → route preview.** In the minimized tray put Close on the left and a shorter Start route on the right. Return from an overview to the current simulated position.
 - **Your route.** During travel put End route on the left and a wider Pause route on the right. Ask before ending the trip to edit a leg. Cancel keeps travel going. Keep the active itinerary free of speed controls.
 - **Map → active route.** Preserve the transparent bottom tray above the tabs, short destination, honest state, distance and time, overflow menu, Pause/Resume and Stop. The active journey uses 16 pt horizontal and 14 pt vertical insets, 10 pt content spacing, theme radius + 6 (Porcelain 19, Bloom override 27) and a subtle shadow. Let optional detail scroll when necessary. Keep essential controls and recovery reachable.

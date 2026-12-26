@@ -563,26 +563,29 @@ struct BottomControlsView: View {
             } else if session.journey != nil {
                 compactJourneyPanel
             } else {
-                if session.joystickActive && collapsed {
-                    JoystickPad(radius: 27, inputEnabled: joystickInputEnabled) { session.updateJoystick(vector: $0) }
-#if ELSEPIN_UI_TESTING
-                        .modifier(ValidationJoystickTrayProbe(point: session.simulated.map { RoutePoint($0) }))
-#endif
-                        .frame(maxWidth: .infinity, alignment: .trailing)
+                if session.joystickActive && collapsed && !inlineJoystick {
+                    compactJoystickPad.frame(maxWidth: .infinity, alignment: .trailing)
                 }
-                VStack(spacing: 0) {
-                    if inlineJoystick {
-                        joystickControls
-                    } else {
-                        standardControls
+                HStack(alignment: .bottom, spacing: 0) {
+                    VStack(spacing: 0) {
+                        if inlineJoystick {
+                            joystickControls
+                        } else {
+                            standardControls
+                        }
+                    }
+                    .padding(.horizontal, activeTrayInset)
+                    .padding(.top, scale.compactMetric(regular: 12, compact: 6, textSize: typeSize))
+                    .modifier(ControlPanelStyle())
+                    .accessibilityElement(children: .contain)
+                    .accessibilityIdentifier("map.actionTray")
+                    .shadow(color: .black.opacity(0.12), radius: 20, y: 8)
+                    // Keep the compact pad beside the bar. Stacking it above
+                    // would reserve more camera height than the expanded tray.
+                    if inlineJoystick && collapsed {
+                        compactJoystickPad.frame(width: joystickPadColumn)
                     }
                 }
-                .padding(.horizontal, activeTrayInset)
-                .padding(.top, scale.compactMetric(regular: 12, compact: 6, textSize: typeSize))
-                .modifier(ControlPanelStyle())
-                .accessibilityElement(children: .contain)
-                .accessibilityIdentifier("map.actionTray")
-                .shadow(color: .black.opacity(0.12), radius: 20, y: 8)
             }
         }
         .sheet(isPresented: $showMovementSheet) { MovementControlsSheet() }
@@ -650,6 +653,13 @@ struct BottomControlsView: View {
             }
         }
         .padding(.bottom, 4)
+    }
+
+    private var compactJoystickPad: some View {
+        JoystickPad(radius: 27, inputEnabled: joystickInputEnabled) { session.updateJoystick(vector: $0) }
+#if ELSEPIN_UI_TESTING
+            .modifier(ValidationJoystickTrayProbe(point: session.simulated.map { RoutePoint($0) }))
+#endif
     }
 
     private var expandedJoystickPad: some View {

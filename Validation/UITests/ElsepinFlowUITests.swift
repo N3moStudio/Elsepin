@@ -1243,6 +1243,11 @@ final class ElsepinFlowUITests: XCTestCase {
         XCTAssertTrue(confirmation.waitForNonExistence(timeout: 5))
         XCTAssertTrue(stop.isHittable && joystick.isHittable)
         XCTAssertTrue(app.buttons["Adjust movement speed"].isHittable)
+        let actionTray = app.descendants(matching: .any)["map.actionTray"].firstMatch
+        let pad = app.descendants(matching: .any)["validation.joystickPad"].firstMatch
+        XCTAssertTrue(pad.waitForExistence(timeout: 5))
+        let expanded = actionTray.frame.union(pad.frame)
+        XCTAssertEqual(pad.frame.width, 92, accuracy: 1)
         let handle = app.buttons["map.trayHandle"]
         handle.tap()
         let directions = app.buttons.matching(identifier: "Move up on map")
@@ -1256,12 +1261,26 @@ final class ElsepinFlowUITests: XCTestCase {
         let before = Int(changes.label) ?? -1
         XCTAssertGreaterThanOrEqual(before, 0)
 
-        // The compact pad is 82 pt wide, aligned to the tray's trailing edge,
-        // and sits 10 pt above the Standard tray. Hold inside its upper ring
-        // to exercise the actual touch gesture, independently of accessibility.
-        let tray = app.descendants(matching: .any)["map.actionTray"].firstMatch.frame
+        // Include the steering pad when measuring space taken from the map.
+        // Touch the real upper ring, independently of its VoiceOver controls.
+        XCTAssertTrue(pad.waitForExistence(timeout: 5))
+        let bounds = pad.frame
+        let tray = actionTray.frame
+        let compact = tray.union(bounds)
         let window = app.frame
-        let point = CGPoint(x: tray.maxX - 41, y: tray.minY - 10 - 41 - 22)
+        print("JOYSTICK_COLLAPSE expanded=\(expanded) compact=\(compact) bar=\(tray) pad=\(bounds)")
+        XCTAssertEqual(bounds.width, 82, accuracy: 1)
+        XCTAssertEqual(bounds.height, 82, accuracy: 1)
+        XCTAssertFalse(bounds.intersects(tray))
+        XCTAssertTrue(window.contains(compact))
+        XCTAssertLessThan(compact.height, expanded.height - 20)
+        if window.width >= 375 {
+            XCTAssertGreaterThanOrEqual(bounds.minX - tray.maxX, 8)
+            XCTAssertEqual(bounds.maxY, tray.maxY, accuracy: 2)
+            XCTAssertEqual(compact.height, 82, accuracy: 1)
+        }
+        let point = CGPoint(x: bounds.midX, y: bounds.midY - 22)
+        XCTAssertTrue(bounds.contains(point))
         XCTAssertTrue(window.contains(point))
         let touch = app.coordinate(withNormalizedOffset: .zero)
             .withOffset(CGVector(dx: point.x - window.minX, dy: point.y - window.minY))

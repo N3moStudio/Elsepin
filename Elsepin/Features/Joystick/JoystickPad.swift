@@ -75,7 +75,7 @@ struct JoystickPad: View {
         }
 #if ELSEPIN_UI_TESTING
         .background {
-            if ValidationFixture.joystickViewport {
+            if ValidationFixture.joystickViewport || ValidationFixture.scenario == "held-location" {
                 ValidationPinchSurface(identifier: "validation.joystickPad", label: "Joystick touch area")
             }
         }
