@@ -192,8 +192,17 @@ final class ElsepinFlowUITests: XCTestCase {
             if !start.isEnabled, springboard.buttons["Allow"].waitForExistence(timeout: 5) {
                 springboard.buttons["Allow"].tap()
             }
-            let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: start)
-            XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 10), .completed)
+            // A cold simulator can present the notification alert after the first
+            // SpringBoard snapshot. Keep watching during the same readiness window.
+            let allow = springboard.alerts.buttons["Allow"]
+            let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                if start.isEnabled { return true }
+                if allow.exists && allow.isHittable { allow.tap() }
+                return start.isEnabled
+            }, object: start)
+            XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 10), .completed,
+                           "Session setup: \(start.value as? String ?? "unknown")")
+            XCTAssertTrue(start.isEnabled)
             start.tap()
         }
     }

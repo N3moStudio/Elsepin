@@ -4,13 +4,13 @@ See the [current work](../docs/CURRENT-WORK.md) and [change ledger](../docs/CHAN
 
 | Scope | Cases | Latest result for each |
 | --- | ---: | --- |
-| Original issues across revisions | 18 | 13 first try · 2 on retry · 3 failed |
-| Broader review across revisions | 81 | 69 first try · 4 on retry · 8 failed |
-| iPhone 17 Pro Max subset | 69 | 58 first try · 4 on retry · 7 failed |
+| Original issues across revisions | 18 | 15 first try · 1 on retry · 2 failed |
+| Broader review across revisions | 100 | 89 first try · 3 on retry · 8 failed |
+| iPhone 17 Pro Max subset | 98 | 87 first try · 3 on retry · 8 failed |
 
 The groups overlap. Counts use the most recent run requested for each test and keep automatic retries separate. A later change can affect a test that passed on earlier code. Native results here are from simulators with disposable data.
 
-Reviewed **1,326 of 1,326 available screenshots**. The run manifests list 18 more without image files. Directly mounted examples account for 30 frames and prove appearance only. Navigation logging observed 48 of 65 tracked locations in source. This measure excludes some sheets, menus and system screens.
+Reviewed **1,689 of 1,689 available screenshots**. The run manifests list 18 more without image files. Directly mounted examples account for 30 frames and prove appearance only. Navigation logging observed 49 of 65 tracked locations in source. This measure excludes some sheets, menus and system screens.
 
 ## What changed during review
 
@@ -31,12 +31,21 @@ Reviewed **1,326 of 1,326 available screenshots**. The run manifests list 18 mor
 - **After a delay**. The initial checks found two “Stay here” menus and never selected the 15-second delay. The second planner now has its own title and arrival menu, clear of the destination row. The preview shows the next destination and departure timing before Start route. During travel, the name appears only once.
 - **Welcome gestures**. On a 440-point display, the previous and current pages moved together by 73 points and then 273 points on two separate drags. The short drag canceled and the longer one went back, keeping the selected answers. One press of Continue on the comparison page failed to advance. The retry passed, including the saved pin after relaunch. The footer now sits outside the scrolling text. Check the last provider link and full pricing note. The cause of the missed tap remains open.
 - **Launch and reminders**. Cloud and session notification cleanup now runs off the main thread in order. Three new local tests exercise a slow cleanup, Stop during a pending addition and retaining the original delivery date. Real iOS delivery still needs a phone.
+- **Saved trips**. The eight planner checks passed first try. Drive at 90 mph survived a relaunch on the drawn route, but its Favorites row said Walk. Show the saved legs’ actual mode or Mixed when they differ. A local regression verifies that different speeds in the same mode still show a single mode. Keep path and backing out preserved saved stops and starred or unstarred state.
+- **Road limits**. The target and unmapped stretch both changed from 85 to 86 mph. The first two attempts then scrolled down to look for the first leg above the visible area. The revised check scrolls toward that leg, requires Drive at 86 mph and captures the row. The separate live state map check matched 0.20 of 0.40 mi on retry. Its first attempt stalled in notification cleanup before opening Library.
+- **Simulated traffic**. The target stayed at 30 mph. Recent speed read 15.1 mph in Heavy traffic and reached 30 mph after turning it off. The mapped switch restored the 30 mph target and 25 mph local limit.
+- **Connection**. All four checks passed on iOS 27.2. Built-in VPN and Manage pairing are easier to find. A later change names the status Elsepin VPN so it can be distinguished from another local tunnel. This is a simulated connection, without live pairing.
+- **Manual return trip**. The trip held at Riverside Park for 7.14 seconds until Start next route. It began to move 1.87 seconds after the tap. Nineteen confirmed updates showed 6.0 mph.
+- **Cancel next route**. Five new confirmations stayed at Riverside Park. The last update came 35.50 seconds after the latest possible end of the 15-second countdown.
+- **Skip wait**. Pausing with 43 seconds left and tapping Skip wait kept the location still through two new updates. Movement resumed only on Resume. After arrival, editing 90 to 1 mph survived reopening. One tap on Restore leg speeds brought back 90 mph and the held point stayed still for 30 seconds. The stored trip kept its original 45-second wait.
+- **Returning from a loop**. The simulator explained that the destination was also the starting point. Choosing Repeat cleared that warning and showed the new preview. Closing the preview kept the point held. Stop removed it. The next revision increases text contrast and names Stop as it appears on the map.
+- **Joystick camera recheck**. Both panel sizes passed on the first attempt. Steering advanced 32.16 metres in each view after a pan, at the tested 335 m zoom and 30° heading. The expanded panel measured 104 points tall. A blue marker showed through Close joystick when minimized. Use the existing map button background there.
+- **Pins and search recheck**. Eight of nine passed first try. Save, Cancel and Add to Favorites reached at least 44 pt above the keyboard. The 320 pt wide map kept four lines of expanded address above both actions. The address was faint. It now uses Elsepin’s existing muted color. Retry, cached responses, stable result positions and refocusing a completed search worked.
+- **Save pin on a route**. On iOS 27.2 the app displayed a responsive map but did not enable the test session on either attempt. No permission prompt was visible. Neither attempt reached Save pin. Wait until the simulator app is active to request authorization, record its phase and check for late prompts during the same readiness interval. Keep the permission callback and all checks required.
 
 ## Checks to follow up
 
 Keep first attempts and retries separate. See the corresponding run for the exact failure. Earlier red runs are retained below.
-- **[Speed & reset · failed → failed](https://github.com/N3moStudio/Elsepin/actions/runs/51916524771)** `testCloseJoystickCameraFollowsDiagonalSteeringAfterPanInBothTrayStates`
-- **[Planning · failed → failed](https://github.com/N3moStudio/Elsepin/actions/runs/51910772996)** `testReopenedLegKeepsRecalculatedPathAndSpeedWithoutRestoreToggle`
 - **[Settings · failed → failed](https://github.com/N3moStudio/Elsepin/actions/runs/51910958960)** `testSettingsEnabledRowsAndDividers`
 - **[Settings · failed → failed](https://github.com/N3moStudio/Elsepin/actions/runs/51910958960)** `testSettingsEnabledRowsInDarkMode`
 - **[Live search · failed → failed](https://github.com/N3moStudio/Elsepin/actions/runs/51911532660)** `testLiveMapKitSearchInNewYorkAndBoston`
@@ -44,8 +53,9 @@ Keep first attempts and retries separate. See the corresponding run for the exac
 - **[Next route · failed → failed](https://github.com/N3moStudio/Elsepin/actions/runs/51911673991)** `testNextRouteWaitsFifteenSecondsBeforeMovingBack`
 - **[Saved places & privacy · failed → failed](https://github.com/N3moStudio/Elsepin/actions/runs/51914275136)** `testAppLockSearchAndCancelDeleteAllSavedPins`
 - **[Adding stops · failed → passed](https://github.com/N3moStudio/Elsepin/actions/runs/51916511229)** `testRouteSearchCoversStartMiddleAndDestination`
-- **[Place search · failed → passed](https://github.com/N3moStudio/Elsepin/actions/runs/51920167720)** `testAlongRouteSavePinPreservesRouteAndLocation`
-- **[Place search · failed → passed](https://github.com/N3moStudio/Elsepin/actions/runs/51920167720)** `testCompactPhoneSavePinKeepsFieldsAndActionsAboveKeyboard`
+- **[Pins & search · failed → failed](https://github.com/N3moStudio/Elsepin/actions/runs/51932694856)** `testAlongRouteSavePinPreservesRouteAndLocation`
+- **[Driving · failed → failed](https://github.com/N3moStudio/Elsepin/actions/runs/51920249412)** `testRoadLimitsAppearAfterSwitchingABikeLegToDrive`
+- **[Driving · failed → passed](https://github.com/N3moStudio/Elsepin/actions/runs/51920249412)** `testLiveStateMapDownloadAndReopen`
 - **[Welcome & scale · failed → passed](https://github.com/N3moStudio/Elsepin/actions/runs/51920259461)** `testFirstLaunchCanDeferSetupAndSaveASearchedPin`
 
 ## Original 18
@@ -54,8 +64,8 @@ The speed sweep is case 4. Reset and the two ways to restore a drive are separat
 
 | # | Action | Attempts | Simulator |
 |---:|---|---|---|
-| 1 | Joystick follow | [failed → failed](https://github.com/N3moStudio/Elsepin/actions/runs/51916524771) | iPhone 17 Pro Max 26.5 |
-| 2 | Save a pin with keyboard open | [failed → passed](https://github.com/N3moStudio/Elsepin/actions/runs/51920167720) | iPhone 17 Pro Max 27.2 |
+| 1 | Joystick follow | [passed](https://github.com/N3moStudio/Elsepin/actions/runs/51930898989) | iPhone 17 Pro Max 26.5 |
+| 2 | Save a pin with keyboard open | [passed](https://github.com/N3moStudio/Elsepin/actions/runs/51932694856) | iPhone 17 Pro Max 27.2 |
 | 3 | Library still loading | [passed](https://github.com/N3moStudio/Elsepin/actions/runs/51870078183) | Previous review  |
 | 4 | Fast speed sweeps | [passed](https://github.com/N3moStudio/Elsepin/actions/runs/51916524771) | iPhone 17 Pro Max 26.5 |
 | 5 | Live cycling directions | [failed → failed](https://github.com/N3moStudio/Elsepin/actions/runs/51870063125) | Previous review  |
@@ -66,8 +76,8 @@ The speed sweep is case 4. Reset and the two ways to restore a drive are separat
 | 10 | Edit a saved route | [passed](https://github.com/N3moStudio/Elsepin/actions/runs/51916511229) | iPhone 17 Pro Max 26.5 |
 | 11 | Edit at the 50-route limit | [passed](https://github.com/N3moStudio/Elsepin/actions/runs/51916511229) | iPhone 17 Pro Max 26.5 |
 | 12 | Refresh a custom address | [passed](https://github.com/N3moStudio/Elsepin/actions/runs/51870063125) | Previous review  |
-| 13 | Keep search results still | [passed](https://github.com/N3moStudio/Elsepin/actions/runs/51920167720) | iPhone 17 Pro Max 27.2 |
-| 14 | Search text size | [passed](https://github.com/N3moStudio/Elsepin/actions/runs/51920167720) | iPhone 17 Pro Max 27.2 |
+| 13 | Keep search results still | [passed](https://github.com/N3moStudio/Elsepin/actions/runs/51932694856) | iPhone 17 Pro Max 27.2 |
+| 14 | Search text size | [passed](https://github.com/N3moStudio/Elsepin/actions/runs/51932694856) | iPhone 17 Pro Max 27.2 |
 | 15 | Saved shortcuts widget | [failed → passed](https://github.com/N3moStudio/Elsepin/actions/runs/51899711139) | Previous review  |
 | 16 | Pan during a route jump | [passed](https://github.com/N3moStudio/Elsepin/actions/runs/51870120942) | Previous review  |
 | 17 | Check-in and auto-stop | [passed](https://github.com/N3moStudio/Elsepin/actions/runs/51870078183) | Previous review  |
@@ -90,13 +100,28 @@ A repeat after a change has its own row. The image total includes available pict
 | [Next route](https://github.com/N3moStudio/Elsepin/actions/runs/51911673991) | 8018e38 | 17 Pro Max · 26.5 | 0 | 0 | 2 | 0 | 151 / 151 | 4 |
 | [Pairing](https://github.com/N3moStudio/Elsepin/actions/runs/51911772889) | 8018e38 | 17 Pro Max · 27.2 | 1 | 0 | 1 | 0 | 134 / 134 | 0 |
 | [Saved places & privacy](https://github.com/N3moStudio/Elsepin/actions/runs/51914275136) | f12c2a6 | 17 Pro Max · 26.2 | 1 | 0 | 1 | 0 | 69 / 69 | 2 |
+| [Legs & paths](https://github.com/N3moStudio/Elsepin/actions/runs/51914284123) | f12c2a6 | 17 Pro Max · 26.5 | 8 | 0 | 0 | 0 | 30 / 30 | 0 |
+| [Departure controls](https://github.com/N3moStudio/Elsepin/actions/runs/51915390896) | d159896 | 17 Pro Max · 26.5 | 3 | 0 | 0 | 0 | 27 / 27 | 0 |
 | [Pairing recheck](https://github.com/N3moStudio/Elsepin/actions/runs/51916303989) | 84b3043 | 17 Pro Max · 27.2 | 1 | 0 | 0 | 0 | 6 / 6 | 0 |
 | [Adding stops](https://github.com/N3moStudio/Elsepin/actions/runs/51916511229) | 8f2e78d | 17 Pro Max · 26.5 | 8 | 1 | 0 | 0 | 74 / 74 | 1 |
 | [Speed & reset](https://github.com/N3moStudio/Elsepin/actions/runs/51916524771) | 8f2e78d | 17 Pro Max · 26.5 | 6 | 0 | 1 | 0 | 118 / 118 | 2 |
 | [Helpers](https://github.com/N3moStudio/Elsepin/actions/runs/51917991386) | 8f2e78d | 17 Pro Max · 27.2 | 10 | 0 | 0 | 0 | 25 / 25 | 0 |
 | [Place search](https://github.com/N3moStudio/Elsepin/actions/runs/51920167720) | 8f2e78d | 17 Pro Max · 27.2 | 10 | 2 | 0 | 0 | 61 / 61 | 0 |
 | [Movement](https://github.com/N3moStudio/Elsepin/actions/runs/51920176293) | 8f2e78d | 17 Pro Max · 26.5 | 7 | 0 | 0 | 0 | 35 / 35 | 0 |
+| [Driving](https://github.com/N3moStudio/Elsepin/actions/runs/51920249412) | 8f2e78d | 17 Pro Max · 27.2 | 13 | 1 | 1 | 0 | 212 / 212 | 0 |
 | [Welcome & scale](https://github.com/N3moStudio/Elsepin/actions/runs/51920259461) | 8f2e78d | 17 Pro Max · 26.5 | 9 | 1 | 0 | 0 | 104 / 104 | 1 |
+| [Connection recheck](https://github.com/N3moStudio/Elsepin/actions/runs/51922374449) | 608f5b6 | 17 Pro Max · 27.2 | 4 | 0 | 0 | 0 | 14 / 14 | 0 |
+| [Closed loop](https://github.com/N3moStudio/Elsepin/actions/runs/51923636712) | e307bd2 | 17 Pro Max · 26.5 | 1 | 0 | 0 | 0 | 7 / 7 | 0 |
+| [Joystick camera](https://github.com/N3moStudio/Elsepin/actions/runs/51930898989) | 94104ba | 17 Pro Max · 26.5 | 1 | 0 | 0 | 0 | 10 / 10 | 0 |
+| [Pins & search](https://github.com/N3moStudio/Elsepin/actions/runs/51932694856) | f15f310 | 17 Pro Max · 27.2 | 8 | 0 | 1 | 0 | 63 / 63 | 0 |
+
+## Runner availability
+
+The following simulator jobs never acquired a Mac. No simulator step ran and no test attempt was counted. Each request was resubmitted separately.
+
+- [sheets · macos-26](https://github.com/N3moStudio/Elsepin/actions/runs/51910972999) at bcbd496 requested 5 tests.
+- [personal](https://github.com/N3moStudio/Elsepin/actions/runs/51911175638) had a cancelled simulator job without steps or logs. The original job was requested again.
+- [seconds · macos-15](https://github.com/N3moStudio/Elsepin/actions/runs/51915382110) at d159896 requested 2 tests.
 
 ## What the evidence cannot establish
 
@@ -107,7 +132,6 @@ On a signed iPhone check pairing and real location updates, Stop and clear, exte
 Tracked screen locations with no navigation record in this pass are listed below. A missing navigation record can also mean the validation build used a different path.
 
 - title · `Elsepin/Features/Routes/PathEditorSheet.swift:79`
-- "Edit route on map" · `Elsepin/Features/Routes/RouteEditorViews.swift:373`
 - title · `Elsepin/Features/Routes/RouteStopSearchSheet.swift:61`
 - "Edit history" · `Elsepin/Features/Routes/TripEditHistoryView.swift:39`
 - "Earlier version" · `Elsepin/Features/Routes/TripEditHistoryView.swift:91`

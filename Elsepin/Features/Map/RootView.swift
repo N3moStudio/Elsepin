@@ -1050,7 +1050,7 @@ struct BottomControlsView: View {
                 HStack {
                     Button { session.stopJoystick() } label: {
                         Label("Close joystick", systemImage: "gamecontroller")
-                    }.buttonStyle(ElsepinActionStyle(kind: .secondary, compact: true))
+                    }.buttonStyle(ElsepinActionStyle(kind: .secondary, compact: true, overMap: true))
                     Spacer()
                     JoystickPad(radius: 27, inputEnabled: joystickInputEnabled) { session.updateJoystick(vector: $0) }
                 }
@@ -1588,6 +1588,7 @@ extension SessionPhase {
 
 /// The tour renders this same card with inert actions and sample data.
 struct PlaceCardContent: View {
+    @Environment(\.elsepinVisualStyle) private var visualStyle
     let name: String
     var address: String? = nil
     @State private var showingAddress = false
@@ -1688,7 +1689,7 @@ struct PlaceCardContent: View {
     }
 
     private func fullAddress(_ address: String) -> some View {
-        Text(address).font(.subheadline).foregroundStyle(.secondary)
+        Text(address).font(.subheadline).foregroundStyle(ElsepinPalette.color(.muted, style: visualStyle))
             .frame(maxWidth: .infinity, alignment: .leading)
             .fixedSize(horizontal: false, vertical: true)
             .textSelection(.enabled)

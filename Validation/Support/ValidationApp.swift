@@ -671,6 +671,7 @@ private struct ValidationHost: View {
     @State private var movingSeekReport = "pending"
     @State private var runSession = false
     @State private var routeIndexBackend = "pending"
+    @State private var permissionStage = "Waiting for foreground"
     @State private var permissionsReady = false
     @State private var routeLibrarySnapshot = ""
     @State private var routePlaybackTrace = "[]"
@@ -945,6 +946,7 @@ private struct ValidationHost: View {
                 if sessionScenario && !runSession {
                     Button("Start validation session") { runSession = true }
                         .accessibilityIdentifier("validation.start")
+                        .accessibilityValue(permissionStage)
                         .disabled(!permissionsReady)
                         .frame(minHeight: 44)
                 }
@@ -1003,7 +1005,15 @@ private struct ValidationHost: View {
                 let preparingHold = ["hold-relaunch", "held-location"].contains(ValidationFixture.scenario) &&
                     ProcessInfo.processInfo.arguments.contains("--prepare-held-session")
                 if sessionScenario || ValidationFixture.routeReconnect || ValidationFixture.routePace || preparingHold {
-                    _ = await SessionNotifications.shared.requestPermission()
+                    // Request system UI only once the new simulator app is active.
+                    // The test still requires the real authorization callback.
+                    while UIApplication.shared.applicationState != .active {
+                        do { try await Task.sleep(for: .milliseconds(100)) } catch { return }
+                    }
+                    guard !Task.isCancelled else { return }
+                    permissionStage = "Waiting for notification authorization"
+                    let allowed = await SessionNotifications.shared.requestPermission()
+                    permissionStage = allowed ? "Authorized" : "Not authorized"
                     permissionsReady = true
                 }
                 if ValidationFixture.scenario == "pin-address-refresh" {
