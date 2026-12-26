@@ -515,7 +515,23 @@ enum ValidationFixture {
                            folder: "Trips", icon: SavedPlaceSymbol.star.rawValue, color: "mint", favorite: true, address: "Outdated address")
             ], key: "locus.favorites")
         }
-        if scenario == "import-review" { AppDataWorkspace.defaults.set(Data("corrupt disposable pins".utf8),forKey:"locus.favorites") }
+        if scenario == "import-review" {
+            let store = AppDataWorkspace.defaults
+            if ProcessInfo.processInfo.arguments.contains("--expired-recent-recovery") {
+                let now = Date()
+                let live = SavedPlace(name: "Current recent", latitude: 41, longitude: -72, visitedAt: now)
+                let old = SavedPlace(name: "Expired recent", latitude: 42, longitude: -72,
+                                     visitedAt: now.addingTimeInterval(-2 * 86_400))
+                store.set(true, forKey: "locus.saveRecentLocations")
+                store.set(RecentHistoryRetention.oneDay.rawValue, forKey: "locus.recentHistoryRetention")
+                do {
+                    store.set(try JSONEncoder().encode([live]), forKey: "locus.recents")
+                    store.set(try JSONEncoder().encode([old]), forKey: "locus.recents.recovery")
+                } catch { preconditionFailure("Could not seed the disposable recent locations") }
+            } else {
+                store.set(Data("corrupt disposable pins".utf8), forKey: "locus.favorites")
+            }
+        }
         if scenario == "import-review", ProcessInfo.processInfo.arguments.contains("--validated-recovery") {
             let current = SavedPlace(name: "Current saved place", latitude: 41, longitude: -72)
             let invalid = SavedPlace(name: "Duplicate saved place", latitude: 42, longitude: -72)

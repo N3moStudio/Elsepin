@@ -844,22 +844,34 @@ struct RoutePlannerSheet: View {
         }
     }
 
+    @ViewBuilder private func previewControls(_ route: PlannedRoute?) -> some View {
+        previewStopButton(route)
+        if route != nil { practicePreviewButton }
+    }
+
     private func routePreview(_ route: PlannedRoute?) -> some View {
-        Section {
-            VStack(alignment: .leading, spacing: 6) {
-                HStack {
-                    Text(route == nil ? "Map" : "Route preview")
-                        .font(.subheadline.weight(.semibold)).accessibilityAddTraits(.isHeader)
-                    Spacer(minLength: 8)
-                    if !typeSize.isAccessibilitySize {
-                        previewStopButton(route)
+        let heading = Text(route == nil ? "Map" : "Route preview")
+            .font(.subheadline.weight(.semibold)).accessibilityAddTraits(.isHeader)
+        return Section {
+            // Keep both controls outside the map. GPX tracks can finish in any corner.
+            ViewThatFits(in: .horizontal) {
+                if !typeSize.isAccessibilitySize {
+                    HStack(spacing: 8) {
+                        heading
+                        Spacer(minLength: 0)
+                        previewControls(route)
                     }
                 }
-                if typeSize.isAccessibilitySize {
-                    previewStopButton(route)
-                    if route != nil { practicePreviewButton }
+                VStack(alignment: .leading, spacing: 6) {
+                    heading
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 8) { previewControls(route) }
+                        VStack(alignment: .leading, spacing: 6) { previewControls(route) }
+                    }
                 }
-            }.padding(.horizontal, 10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .padding(.horizontal, 10)
             Map(position: $previewPosition, interactionModes: [.pan, .zoom]) {
                 if let route, let previewLine, previewLine.id == route.id {
                     MapPolyline(previewLine.line).stroke(ElsepinTheme.accent, lineWidth: 5)
@@ -888,9 +900,6 @@ struct RoutePlannerSheet: View {
             .mapControlVisibility(.hidden)
             .frame(height: 220)
             .accessibilityLabel("Simulated route preview")
-            .overlay(alignment: .topTrailing) {
-                if route != nil, !typeSize.isAccessibilitySize { practicePreviewButton.padding(10) }
-            }
             .clipShape(RoundedRectangle(cornerRadius: 22))
         }
         .listRowInsets(EdgeInsets())

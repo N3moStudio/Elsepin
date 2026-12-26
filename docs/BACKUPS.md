@@ -1,5 +1,7 @@
 # Import and export — official 2.5.7
 
+**On-device recovery after build 152.** Recent locations stay on this iPhone and outside exported app backups. Recovery applies your history limits. If the copy has no eligible locations, your current recents stay in place. You can still export the original recovery data. When multiple copies are present, Discard all removes the copies for that category after confirmation. Cancel keeps them. A successful restore of eligible recents also keeps the original recovery data available for export.
+
 **Current review branch, after build 149.** Choose **Settings & library** for the combined backup. **Include My widgets** is still optional. In **Privacy & history**, **Save recent pins & routes** is on when history is saved. The backup fields, defaults and files are unchanged. Earlier instructions below use the labels from their own builds.
 
 ## Build 130 · Private test of My widgets

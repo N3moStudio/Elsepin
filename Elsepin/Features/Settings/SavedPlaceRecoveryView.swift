@@ -43,6 +43,7 @@ struct SavedPlaceRecoveryView: View {
 
     @ViewBuilder private var savedPlaces: some View {
         if session.savedPinRecoveryCount > 0 {
+            let multiple = session.savedPinRecoveryCount > 1
             Section {
                 Button("Export saved-place recovery copies") {
                     if let data = session.savedPinRecoveryExport { document.data = data; exporting = true }
@@ -51,26 +52,27 @@ struct SavedPlaceRecoveryView: View {
                     placeRows(copy.places)
                     Button("Restore saved places") { confirmation = .restoreSaved(copy) }
                         .frame(minHeight: 44)
-                    Button("Discard saved-place recovery copy", role: .destructive) {
-                        confirmation = .discardSaved(AppDataWorkspace.shared.context.generation)
-                    }.frame(minHeight: 44)
                 } else {
-                    Text("No saved-place recovery copy can be restored within the library limits. You can export the original data.")
-                        .font(.footnote).foregroundStyle(.secondary)
-                    Button("Discard unreadable recovery copy", role: .destructive) {
-                        confirmation = .discardSaved(AppDataWorkspace.shared.context.generation)
-                    }.frame(minHeight: 44)
+                    Text("These saved places can’t be restored. You can still export the original data.")
+                        .elsepinSupportingText(.footnote)
                 }
+                Button(multiple ? "Discard all saved-place recovery copies" : "Discard saved-place recovery copy",
+                       role: .destructive) {
+                    confirmation = .discardSaved(AppDataWorkspace.shared.context.generation, multiple: multiple)
+                }
+                .tint(ElsepinTheme.danger)
+                .frame(minHeight: 44)
             } header: {
                 Text("Saved places")
             } footer: {
-                Text("Export keeps the original bytes for troubleshooting. Restore is available only if a copy can be read. Discard removes the copies and any unreadable original; readable saved places stay unchanged.")
+                Text("Discard removes all saved-place recovery copies and any unreadable original. Your readable saved places stay unchanged.")
             }.elsepinSettingsRows()
         }
     }
 
     @ViewBuilder private var recentPlaces: some View {
         if session.recentPinRecoveryCount > 0 {
+            let multiple = session.recentPinRecoveryCount > 1
             Section {
                 Button("Export recent-location recovery copies") {
                     if let data = session.recentPinRecoveryExport { document.data = data; exporting = true }
@@ -79,29 +81,30 @@ struct SavedPlaceRecoveryView: View {
                     placeRows(copy.places)
                     if session.preferences.saveRecentLocations {
                         if copy.places.isEmpty {
-                            Text("No entries in this copy meet your current history limits.")
-                                .font(.footnote).foregroundStyle(.secondary)
+                            Text("No locations in this copy meet your history limits. Your current history stays unchanged.")
+                                .elsepinSupportingText(.footnote)
+                        } else {
+                            Button("Restore recent locations") { confirmation = .restoreRecent(copy) }
+                                .frame(minHeight: 44)
                         }
-                        Button("Restore recent locations") { confirmation = .restoreRecent(copy) }
-                            .frame(minHeight: 44)
                     } else {
                         Text("Recent locations are turned off in Privacy, so restoring is unavailable. Turn that setting on first if you want to keep them.")
                             .font(.footnote).foregroundStyle(.secondary)
                     }
-                    Button("Discard recent-location recovery copy", role: .destructive) {
-                        confirmation = .discardRecent(AppDataWorkspace.shared.context.generation)
-                    }.frame(minHeight: 44)
                 } else {
                     Text("The preserved recent-location copy could not be read. Current recent locations are unchanged.")
-                        .font(.footnote).foregroundStyle(.secondary)
-                    Button("Discard unreadable recovery copy", role: .destructive) {
-                        confirmation = .discardRecent(AppDataWorkspace.shared.context.generation)
-                    }.frame(minHeight: 44)
+                        .elsepinSupportingText(.footnote)
                 }
+                Button(multiple ? "Discard all recent-location recovery copies" : "Discard recent-location recovery copy",
+                       role: .destructive) {
+                    confirmation = .discardRecent(AppDataWorkspace.shared.context.generation, multiple: multiple)
+                }
+                .tint(ElsepinTheme.danger)
+                .frame(minHeight: 44)
             } header: {
                 Text("Recent locations")
             } footer: {
-                Text("Recent locations are local history and are not included in backups. Discarding this copy does not change your saved places.")
+                Text("Recent locations stay on this device and are excluded from backups. Discard removes all recent-location recovery copies and any unreadable original.")
             }.elsepinSettingsRows()
         }
     }
@@ -127,26 +130,30 @@ struct SavedPlaceRecoveryView: View {
             message = session.restoreRecentPinRecovery(copy)
                 ? "Recent locations restored using your history limits. The full recovery copy is still available to export."
                 : "Couldn’t restore the selected copy. Review the available copies and your Privacy settings."
-        case .discardSaved(let workspace):
+        case .discardSaved(let workspace, let multiple):
             guard AppDataWorkspace.shared.context.generation == workspace else { return }
             session.discardSavedPinRecovery()
-            message = "Saved-place recovery copy discarded. Your current library is unchanged."
-        case .discardRecent(let workspace):
+            message = multiple ? "All saved-place recovery copies discarded. Your current library is unchanged."
+                               : "Saved-place recovery copy discarded. Your current library is unchanged."
+        case .discardRecent(let workspace, let multiple):
             guard AppDataWorkspace.shared.context.generation == workspace else { return }
             session.discardRecentPinRecovery()
-            message = "Recent-location recovery copy discarded. Current recent locations are unchanged."
+            message = multiple ? "All recent-location recovery copies discarded. Current recent locations are unchanged."
+                               : "Recent-location recovery copy discarded. Current recent locations are unchanged."
         }
     }
 }
 
 private enum RecoveryAction {
     case restoreSaved(SavedPlace.Recovery), restoreRecent(SavedPlace.Recovery)
-    case discardSaved(UUID), discardRecent(UUID)
+    case discardSaved(UUID, multiple: Bool), discardRecent(UUID, multiple: Bool)
 
     var title: String {
         switch self {
         case .restoreSaved, .restoreRecent: return "Restore from recovery copy?"
-        case .discardSaved, .discardRecent: return "Discard recovery copy?"
+        case .discardSaved(_, true): return "Discard all saved-place recovery copies?"
+        case .discardRecent(_, true): return "Discard all recent-location recovery copies?"
+        case .discardSaved(_, false), .discardRecent(_, false): return "Discard recovery copy?"
         }
     }
 

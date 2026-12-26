@@ -108,6 +108,32 @@ final class RecoverableJSONListTests: XCTestCase {
         XCTAssertEqual(list.recoveryCopies, [replacement])
     }
 
+    func testFilteredRestoreRejectsEmptyOrStalePreviewWithoutChangingEitherArchive() throws {
+        let store = InMemoryStore()
+        let list = RecoverableJSONList<Record>(key: "list", store: store)
+        let live = try JSONEncoder().encode([Record(id: 3, name: "Current")])
+        let entries = [Record(id: 1, name: "Earlier"), Record(id: 2, name: "Later")]
+        let original = try JSONEncoder().encode(entries)
+        store.set(live, forKey: "list")
+        store.set(original, forKey: "list.recovery")
+
+        let empty = try XCTUnwrap(list.recoveryCopy { $0.filter { $0.id > 2 } })
+        XCTAssertTrue(empty.values.isEmpty)
+        XCTAssertNil(list.restoreFilteredRecovery(empty) { $0 })
+        XCTAssertEqual(store.data(forKey: "list"), live)
+        XCTAssertEqual(list.recoveryCopies, [original])
+
+        let preview = try XCTUnwrap(list.recoveryCopy())
+        XCTAssertNil(list.restoreFilteredRecovery(preview) { $0.filter { $0.id > 1 } })
+        XCTAssertEqual(store.data(forKey: "list"), live)
+        XCTAssertEqual(list.recoveryCopies, [original])
+
+        let eligible = try XCTUnwrap(list.recoveryCopy { $0.filter { $0.id > 1 } })
+        XCTAssertEqual(list.restoreFilteredRecovery(eligible) { $0 }, [entries[1]])
+        XCTAssertEqual(loaded(list.load()), [entries[1]])
+        XCTAssertEqual(list.recoveryCopies, [original])
+    }
+
     func testCopyCannotRestoreInAnotherStoreOrKey() throws {
         let personal = InMemoryStore()
         let demo = InMemoryStore()

@@ -103,11 +103,11 @@ struct SavedPlace: Identifiable, Codable, Equatable {
 
     static func restoreRecentRecovery(_ recovery: Recovery, retention: RecentHistoryRetention, now: Date = Date()) -> [SavedPlace]? {
         let workspace = AppDataWorkspace.shared.context
-        guard workspace.generation == recovery.workspace,
-              keptRecoveryRecents(recovery.places, retention: retention, now: now) == recovery.places else { return nil }
-        // Keep the full copy available for export, including expired/overflow entries.
-        return RecoverableJSONList<SavedPlace>(key: "locus.recents", store: workspace.defaults)
-            .restoreRecovery(recovery.copy, keepingOriginal: true)
+        guard workspace.generation == recovery.workspace else { return nil }
+        let archive = RecoverableJSONList<SavedPlace>(key: "locus.recents", store: workspace.defaults)
+        return archive.restoreFilteredRecovery(recovery.copy) {
+            keptRecoveryRecents($0, retention: retention, now: now)
+        }
     }
 
     private static func keptRecoveryRecents(_ places: [SavedPlace], retention: RecentHistoryRetention, now: Date) -> [SavedPlace] {

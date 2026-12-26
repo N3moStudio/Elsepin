@@ -92,6 +92,14 @@ struct RecoverableJSONList<Element: Codable> {
         return restoreRecovery(copy, keepingOriginal: keepingOriginal)
     }
 
+    /// History limits can exclude every entry or change after preview.
+    /// Never replace live history with an empty or changed selection.
+    func restoreFilteredRecovery(_ copy: RecoveryCopy,
+                                 revalidate: ([Element]) -> [Element]) -> [Element]? where Element: Equatable {
+        guard !copy.values.isEmpty, revalidate(copy.values) == copy.values else { return nil }
+        return restoreRecovery(copy, keepingOriginal: true)
+    }
+
     /// Apply the exact preview while it still exists in its original archive.
     /// Consume only that copy. A filtered restore keeps its full source.
     func restoreRecovery(_ copy: RecoveryCopy, keepingOriginal: Bool = false) -> [Element]? {

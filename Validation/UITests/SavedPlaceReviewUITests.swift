@@ -72,7 +72,7 @@ final class SavedPlaceReviewUITests: XCTestCase {
         capture("recovery-02-readable-copy")
         cancelRecovery("Restore saved places", action: "Restore",
                        warning: "This replaces the current saved-place library with the readable copy.")
-        cancelRecovery("Discard saved-place recovery copy", action: "Discard",
+        cancelRecovery("Discard all saved-place recovery copies", action: "Discard",
                        warning: "This removes all saved-place recovery copies and any unreadable original.")
         tap(recovery.buttons.firstMatch)
         XCTAssertTrue(recovery.waitForNonExistence(timeout: 5))
@@ -147,13 +147,16 @@ final class SavedPlaceReviewUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["Duplicate saved place"].exists)
         XCTAssertTrue(app.buttons["recovery.export"].isHittable)
         XCTAssertTrue(app.buttons["Restore saved places"].isHittable)
-        XCTAssertTrue(app.buttons["Discard saved-place recovery copy"].isHittable)
+        XCTAssertTrue(app.buttons["Discard all saved-place recovery copies"].isHittable)
     }
 
     private func cancelRecovery(_ label: String, action: String, warning: String) {
         tap(app.buttons[label])
         let confirm = app.buttons[action]
         XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        if action == "Discard" {
+            XCTAssertTrue(app.alerts["Discard all saved-place recovery copies?"].exists)
+        }
         let message = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", warning)).firstMatch
         XCTAssertTrue(message.waitForExistence(timeout: 5))
         capture("recovery-cancel-" + action)
