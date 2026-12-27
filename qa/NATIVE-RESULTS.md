@@ -4,15 +4,37 @@ See the [current work](../docs/CURRENT-WORK.md) and [change ledger](../docs/CHAN
 
 | Scope | Cases | Latest result for each |
 | --- | ---: | --- |
-| Original issues across revisions | 18 | 9 first try · 4 on retry · 5 failed |
-| Broader review across revisions | 269 | 222 first try · 22 on retry · 21 failed · 4 unverified |
-| iPhone 17 Pro Max subset | 269 | 222 first try · 22 on retry · 21 failed · 4 unverified |
+| Original issues across revisions | 18 | 10 first try · 4 on retry · 4 failed |
+| Broader review across revisions | 269 | 237 first try · 18 on retry · 12 failed · 2 unverified |
+| iPhone 17 Pro Max subset | 269 | 237 first try · 18 on retry · 12 failed · 2 unverified |
 
 The groups overlap. Counts use the most recent run requested for each test and keep automatic retries separate. A later change can affect a test that passed on earlier code. Native results here are from simulators with disposable data.
 
-Reviewed **6,655 of 6,655 available screenshots**. The run manifests list 101 more without image files. The trip timing and Home Screen My widget runs also lost their entire image exports. For missing device summaries, the requested phone and preserved simulator inventory identify the expected runtime. Directly mounted examples account for 48 frames and prove appearance only. Navigation logging observed 63 of 65 tracked locations in source. This measure excludes some sheets, menus and system screens.
+Reviewed **6,992 of 6,992 available screenshots**. The run manifests list 112 more without image files. The trip timing and Home Screen My widget runs also lost their entire image exports. For missing device summaries, the requested phone and preserved simulator inventory identify the expected runtime. Directly mounted examples account for 48 frames and prove appearance only. Navigation logging observed 63 of 65 tracked locations in source. This measure excludes some sheets, menus and system screens.
 
-## What changed during review
+## Build 163 · iPhone 17 Pro Max
+
+[All four trip checks](https://github.com/N3moStudio/Elsepin/actions/runs/52050893935) passed first try. A drive held 15 mph across both legs through Pause. Restore leg speeds returned to 42 and 51 mph, then Resume and Stop worked. A paused trip accepted a stop ahead and changed its one-minute wait to Pass through. A second trip rejected a stop behind the current point, kept the draft and confirmed the same location six times over 60.81 seconds. Only Resume moved toward the new stop. A deliberate interruption required confirmation before reconnecting and returned paused.
+
+**Settings**. [Four checks](https://github.com/N3moStudio/Elsepin/actions/runs/52050324665) passed first try on the earlier 163 revision at 44b626a. Settings → Route defaults → Restore starting presets shows Restore presets and Cancel in light and dark mode. Cancel kept Walk at 5.2 mph and confirmation restored 3.0 mph. Minimize UI worked with one tap and left Pause and Stop accessible. Only the test for that switch changed.
+
+**Speed controls**. [Three checks](https://github.com/N3moStudio/Elsepin/actions/runs/52054276909) passed first try. A manual 90 mph target held across both driving legs and after reopening. Restore street speeds brought back the mapped 25 mph limit and the 42 and 51 mph leg targets. Without a mapped limit, Restore leg speeds restored both targets. Use usual speed returned Walk from 4 to 3 mph and Drive from 42 to 31 mph. Both held on reopening.
+
+**Fast drag remains open**. On the first attempt the paused trip lost contact with the speed editor open at 3.5 mph. Reconnect replaced the route menu. The simulator log starts after this event, so the cause is unknown. On retry the thumb and stored value agreed at 3.5, 4.3 and 6 mph, including release and reopening at 6. Screenshot capture timed out before the reverse drag. Both directions passed in build 162. The current result remains failed.
+
+**Timed stops and return trips**. [All four checks](https://github.com/N3moStudio/Elsepin/actions/runs/52050946519) passed first try. The movement clock restarted 4.07 seconds after a four-second stop without a catch-up jump. Skip wait kept the trip paused. The first recorded movement for the next trip was at 17.75 seconds for a 15-second delay. Cancel held the destination for 15.01 seconds past that deadline.
+
+**Map actions**. [Three jump checks and Auto-stop](https://github.com/N3moStudio/Elsepin/actions/runs/52050910177) passed. A user pan won over a pending jump. A rejected jump left the camera alone. A paused jump waited for confirmation and retained zoom.
+
+**Open during active travel**. In the same run, Settings → Location marker stalled during a query for While moving, before the SUV tap. The monitor ran 57.03 seconds late. The last confirmation was 57.96 seconds old with no write pending. The preview then showed SUV, but the map had already lost contact. The test could not verify Pause, Resume and Stop after choosing the marker. A main-thread sample and independent host timing would help distinguish an app stall from simulator scheduling. Keep the safety cutoff. The paused point must never substitute for active motion.
+
+**Route preview and map controls**. [Simple and Advanced](https://github.com/N3moStudio/Elsepin/actions/runs/52050935943) passed first try during travel and Pause. Four checks failed twice. In three, XCTest could not read the simulator’s projected route points. Both endpoints visibly clear the controls in the northbound and southbound screenshots. Exact margins, eastbound fit, changing speed from the Simple unmapped road preview and dismissing the hint by holding the route remain unverified. In dark mode the first launch timed out. The retry showed Mode & speed at the top of the menu but timed out checking its bounds before tapping.
+
+**Private build**. The [packaging run](https://github.com/N3moStudio/Elsepin/actions/runs/52050874712) passed 1,038 macOS tests. The generated project matched. App and extension identities, assets and the private transfer checksum were verified. Local checks passed 1,018 Swift and 186 script tests. The IPA requires signing and omits the private Stop video. Widgets, actual device pairing and on-device location restoration were outside this round.
+
+**Coverage**. Build 163 on the iPhone 17 Pro Max simulator covered 27 cases (21 first try · 0 on retry · 6 failed). All 337 available screenshots were reviewed. The manifests list 11 missing images. Four checks ran at 44b626a before the paused-session change and 23 ran at d642588. Across revisions the original 18 now have 10 first try · 4 on retry · 4 failed. See the native results for the broader walkthrough.
+
+## Earlier findings
 
 - **Driving speed**. Drag once to keep your target on all driving legs. One tap restores the plan. The action says Restore street speeds when mapped speeds vary within a leg, or Restore leg speeds otherwise. Saved route values stay intact. Use usual speed is a separate reset.
 - **Welcome**. A partial drag reveals the previous question. Sliding back cancels it. The simulator measured the position while the finger was down. The ten artwork options are separate and the opening illustration is undecided.
@@ -128,19 +150,10 @@ Reviewed **6,655 of 6,655 available screenshots**. The run manifests list 101 mo
 ## Checks to follow up
 
 Keep first attempts and retries separate. See the corresponding run for the exact failure. Earlier red runs are retained below.
-- **[Stop correction and map controls · failed → failed](https://github.com/N3moStudio/Elsepin/actions/runs/52005046487)** `testLiveDriveRestoresStreetSpeedsAfterManualChanges`
-- **[Stop correction and map controls · failed → passed](https://github.com/N3moStudio/Elsepin/actions/runs/52005046487)** `testLiveDriveRestoresLegSpeedsAfterManualChanges`
+- **[Speed controls · failed → failed](https://github.com/N3moStudio/Elsepin/actions/runs/52054276909)** `testFastMovementSpeedSweepPublishesIntermediateValuesInBothDirections`
 - **[Map contrast & startup · failed → passed](https://github.com/N3moStudio/Elsepin/actions/runs/51943421572)** `testCloseJoystickCameraFollowsDiagonalSteeringAfterPanInBothTrayStates`
-- **[Foreground countdown · not started](https://github.com/N3moStudio/Elsepin/actions/runs/52010386003)** `testRouteRestartsMovementClockAfterTimedStop`
-- **[Pause Stop and camera with build 155 · failed](https://github.com/N3moStudio/Elsepin/actions/runs/51993808599)** `testMovingPauseResumeAndStop`
-- **[Preview & playback · failed → failed](https://github.com/N3moStudio/Elsepin/actions/runs/51990378083)** `testPausedRouteCanAddAStopAheadAndChangeItsWait`
-- **[Preview & playback · failed → passed](https://github.com/N3moStudio/Elsepin/actions/runs/51990378083)** `testSavedRouteStartsFromPreviewAndReconnectsPaused`
+- **[Jumps, Pause and Auto-stop · failed](https://github.com/N3moStudio/Elsepin/actions/runs/52050910177)** `testMovingPauseResumeAndStop`
 - **[Active route controls after session setup · failed → passed](https://github.com/N3moStudio/Elsepin/actions/runs/52012502741)** `testCompactRouteDestinationIsPassiveAndMenuOpensDetails`
-- **[Driving and slider controls on 162 · failed → failed](https://github.com/N3moStudio/Elsepin/actions/runs/52038903030)** `testSettingsEnabledRowsAndDividers`
-- **[Driving and slider controls on 162 · failed → failed](https://github.com/N3moStudio/Elsepin/actions/runs/52038903030)** `testSettingsEnabledRowsInDarkMode`
-- **[Foreground countdown · failed → failed](https://github.com/N3moStudio/Elsepin/actions/runs/52010386003)** `testNextRouteWaitsFifteenSecondsBeforeMovingBack`
-- **[Foreground countdown · failed → failed](https://github.com/N3moStudio/Elsepin/actions/runs/52010386003)** `testCancelNextRouteDuringCountdownHoldsPastDeadline`
-- **[Foreground countdown · incomplete](https://github.com/N3moStudio/Elsepin/actions/runs/52010386003)** `testPausedStopSkipsWaitOnlyAndArrivedDriveKeepsItsPlan`
 - **[Stop correction and map controls · failed → passed](https://github.com/N3moStudio/Elsepin/actions/runs/52005046487)** `testRouteSearchUpdatesSavedIdentityAtLibraryLimit`
 - **[Stop correction and map controls · failed → passed](https://github.com/N3moStudio/Elsepin/actions/runs/52005046487)** `testRouteSearchSavesUnsavedRouteAsOneNewTrip`
 - **[Route save recheck · failed → passed](https://github.com/N3moStudio/Elsepin/actions/runs/51988752980)** `testRouteSearchCoversStartMiddleAndDestination`
@@ -148,32 +161,26 @@ Keep first attempts and retries separate. See the corresponding run for the exac
 - **[Pause Stop and camera with build 155 · failed → passed](https://github.com/N3moStudio/Elsepin/actions/runs/51993808599)** `testCheckInAndSafetySettings`
 - **[Clear timing & Save pin · failed → passed](https://github.com/N3moStudio/Elsepin/actions/runs/52010792609)** `testRetryThenHidePendingClearKeepsMapWarning`
 - **[Clear timing & Save pin · incomplete](https://github.com/N3moStudio/Elsepin/actions/runs/52010792609)** `testAlongRouteSavePinPreservesRouteAndLocation`
-- **[Preview map margins · failed → failed](https://github.com/N3moStudio/Elsepin/actions/runs/52009762579)** `testSimpleUnmappedDriveLetsYouSetSpeedFromTheMap`
+- **[Preview and session maps · failed → failed](https://github.com/N3moStudio/Elsepin/actions/runs/52050935943)** `testSimpleUnmappedDriveLetsYouSetSpeedFromTheMap`
 - **[Driving · failed → passed](https://github.com/N3moStudio/Elsepin/actions/runs/51920249412)** `testLiveStateMapDownloadAndReopen`
 - **[First launch and pairing instructions · failed → passed](https://github.com/N3moStudio/Elsepin/actions/runs/51970616692)** `testFirstLaunchCanDeferSetupAndSaveASearchedPin`
 - **[Active trip & deletion · failed → passed](https://github.com/N3moStudio/Elsepin/actions/runs/51959214820)** `testLibraryCategoriesScrollWithSavedRoutes`
 - **[Settings follow-up · failed → failed](https://github.com/N3moStudio/Elsepin/actions/runs/51959044947)** `testRecentHistoryCancelStopAndResumeAcrossRelaunch`
-- **[Drawing and stop numbers · failed → passed](https://github.com/N3moStudio/Elsepin/actions/runs/51970151968)** `testPassedStopKeepsPauseAndAllowsAnotherPoint`
 - **[Reminder save and recovery · incomplete](https://github.com/N3moStudio/Elsepin/actions/runs/52014183803)** `testArriveByRestoresTimingAndKeepsManualStart`
-- **[Active route controls after session setup · failed → failed](https://github.com/N3moStudio/Elsepin/actions/runs/52012502741)** `testMinimalMapRetainsActiveRouteStatusPauseAndStopAndRestoresTools`
-- **[Map visibility & preview · failed → failed](https://github.com/N3moStudio/Elsepin/actions/runs/51956125549)** `testDemoActiveTurnInDarkAppearance`
-- **[Advanced route & Simple hold · failed → failed](https://github.com/N3moStudio/Elsepin/actions/runs/51956139793)** `testSimpleRoute`
+- **[Preview and session maps · failed → failed](https://github.com/N3moStudio/Elsepin/actions/runs/52050935943)** `testRouteJumpHintDismissesAfterPlacingMarker`
+- **[Preview and session maps · failed → failed](https://github.com/N3moStudio/Elsepin/actions/runs/52050935943)** `testDemoActiveTurnInDarkAppearance`
 - **[Advanced route & Simple hold · failed → failed](https://github.com/N3moStudio/Elsepin/actions/runs/51956139793)** `testSimpleLocation`
-- **[Advanced route & Simple hold · failed → failed](https://github.com/N3moStudio/Elsepin/actions/runs/51956139793)** `testAdvancedRoute`
 - **[Map performance · failed → passed](https://github.com/N3moStudio/Elsepin/actions/runs/51933349013)** `testScaleAtReportedZoomLevels`
 - **[Map performance · failed → failed](https://github.com/N3moStudio/Elsepin/actions/runs/51933349013)** `testWarmValidationLaunchToResponsiveBaseline`
 - **[Map performance · failed → passed](https://github.com/N3moStudio/Elsepin/actions/runs/51933349013)** `testFirstAndRepeatProductionMapZoomPins`
 - **[Terms & setup · failed → passed](https://github.com/N3moStudio/Elsepin/actions/runs/51933359240)** `testLegalRowsOpenSafariAndReturnToWelcome`
 - **[Home Screen · failed → passed](https://github.com/N3moStudio/Elsepin/actions/runs/51933383587)** `testWidgetFromHomeScreenGallery`
 - **[GPX titles, backup and diagnostics · failed → failed](https://github.com/N3moStudio/Elsepin/actions/runs/52028213193)** `testTimelineMarksOnlyWhileRecordingAndKeepsNoteAfterRelaunch`
-- **[Pause Stop and camera with build 155 · failed → passed](https://github.com/N3moStudio/Elsepin/actions/runs/51993808599)** `testPausedJumpWaitsForAcknowledgementAndKeepsDetailZoom`
 - **[Route jumps · failed → passed](https://github.com/N3moStudio/Elsepin/actions/runs/51972304976)** `testJumpInOverviewKeepsFitAndReturnsToAcknowledgedPoint`
-- **[Pause Stop and camera with build 155 · failed → failed](https://github.com/N3moStudio/Elsepin/actions/runs/51993808599)** `testNewMapPanWinsOverAcknowledgedJump`
 - **[GPX titles, backup and diagnostics · failed → failed](https://github.com/N3moStudio/Elsepin/actions/runs/52028213193)** `testSettingsFilePickerAndEverythingExport`
 - **[Movement and handoff on iOS 26 · failed → passed](https://github.com/N3moStudio/Elsepin/actions/runs/52031774009)** `testReviewAndJumpBeforeUpcomingTurn`
 - **[Saved pin lower edge · failed → passed](https://github.com/N3moStudio/Elsepin/actions/runs/52008300648)** `testSavedPinLowerEdgeHoldOnlyMovesPreview`
-- **[Driving and slider controls on 162 · failed → failed](https://github.com/N3moStudio/Elsepin/actions/runs/52038903030)** `testDriveSpeedPauseRestoreAndStop`
-- **[Preview map margins · failed → failed](https://github.com/N3moStudio/Elsepin/actions/runs/52009762579)** `testPreparedRoutesFitAboveTrayAfterReversingAndTurningEast`
+- **[Preview and session maps · failed → failed](https://github.com/N3moStudio/Elsepin/actions/runs/52050935943)** `testPreparedRoutesFitAboveTrayAfterReversingAndTurningEast`
 - **[My widget · failed → failed](https://github.com/N3moStudio/Elsepin/actions/runs/52032673744)** `testMyWidgetFromHomeScreenGallery`
 
 ## Original 18
@@ -185,10 +192,10 @@ The speed sweep is case 4. Reset and the two ways to restore a drive are separat
 | 1 | Joystick follow | [failed → passed](https://github.com/N3moStudio/Elsepin/actions/runs/51943421572) | iPhone 17 Pro Max 26.5 |
 | 2 | Save a pin with keyboard open | [passed](https://github.com/N3moStudio/Elsepin/actions/runs/51932694856) | iPhone 17 Pro Max 27.2 |
 | 3 | Library still loading | [passed](https://github.com/N3moStudio/Elsepin/actions/runs/51959214820) | iPhone 17 Pro Max 26.5 |
-| 4 | Fast speed sweeps | [passed](https://github.com/N3moStudio/Elsepin/actions/runs/52038903030) | iPhone 17 Pro Max 26.5 |
+| 4 | Fast speed sweeps | [failed → failed](https://github.com/N3moStudio/Elsepin/actions/runs/52054276909) | iPhone 17 Pro Max 26.5 |
 | 5 | Live cycling directions | [failed → failed](https://github.com/N3moStudio/Elsepin/actions/runs/51870063125) | Previous review  |
-| 6 | Minimize UI during travel | [failed → failed](https://github.com/N3moStudio/Elsepin/actions/runs/52012502741) | iPhone 17 Pro Max 26.5 |
-| 7 | SUV, Pause and Stop | [failed](https://github.com/N3moStudio/Elsepin/actions/runs/51993808599) | iPhone 17 Pro Max 26.5 |
+| 6 | Minimize UI during travel | [passed](https://github.com/N3moStudio/Elsepin/actions/runs/52050324665) | iPhone 17 Pro Max 26.5 |
+| 7 | SUV, Pause and Stop | [failed](https://github.com/N3moStudio/Elsepin/actions/runs/52050910177) | iPhone 17 Pro Max 26.5 |
 | 8 | My widget | [failed → failed](https://github.com/N3moStudio/Elsepin/actions/runs/52032673744) | iPhone 17 Pro Max 26.5 (inferred) |
 | 9 | Reorder shortcuts | [passed](https://github.com/N3moStudio/Elsepin/actions/runs/51910958960) | iPhone 17 Pro Max 26.2 |
 | 10 | Edit a saved route | [passed](https://github.com/N3moStudio/Elsepin/actions/runs/51988752980) | iPhone 17 Pro Max 26.5 |
@@ -197,7 +204,7 @@ The speed sweep is case 4. Reset and the two ways to restore a drive are separat
 | 13 | Keep search results still | [passed](https://github.com/N3moStudio/Elsepin/actions/runs/51932694856) | iPhone 17 Pro Max 27.2 |
 | 14 | Search text size | [passed](https://github.com/N3moStudio/Elsepin/actions/runs/51932694856) | iPhone 17 Pro Max 27.2 |
 | 15 | Saved shortcuts widget | [failed → passed](https://github.com/N3moStudio/Elsepin/actions/runs/51933383587) | iPhone 17 Pro Max 26.5 |
-| 16 | Pan during a route jump | [failed → failed](https://github.com/N3moStudio/Elsepin/actions/runs/51993808599) | iPhone 17 Pro Max 26.5 |
+| 16 | Pan during a route jump | [passed](https://github.com/N3moStudio/Elsepin/actions/runs/52050910177) | iPhone 17 Pro Max 26.5 |
 | 17 | Check-in and auto-stop | [failed → passed](https://github.com/N3moStudio/Elsepin/actions/runs/51993808599) | iPhone 17 Pro Max 26.5 |
 | 18 | Unconfirmed clear | [passed](https://github.com/N3moStudio/Elsepin/actions/runs/52010792609) | iPhone 17 Pro Max 26.5 |
 
@@ -298,6 +305,12 @@ A repeat after a change has its own row. The image total includes available pict
 | [Widget preview links](https://github.com/N3moStudio/Elsepin/actions/runs/52036757515) | 48df47d | 17 Pro Max · 27.2 | 4 | 0 | 0 | 0 | 63 / 63 | 0 |
 | [Widget save and touch targets](https://github.com/N3moStudio/Elsepin/actions/runs/52037039981) | 63af156 | 17 Pro Max · 27.2 | 5 | 0 | 0 | 0 | 20 / 20 | 0 |
 | [Driving and slider controls on 162](https://github.com/N3moStudio/Elsepin/actions/runs/52038903030) | 11acbfa | 17 Pro Max · 26.5 | 2 | 0 | 3 | 0 | 169 / 169 | 6 |
+| [Settings and Minimize UI](https://github.com/N3moStudio/Elsepin/actions/runs/52050324665) | 44b626a | 17 Pro Max · 26.5 | 4 | 0 | 0 | 0 | 35 / 35 | 0 |
+| [Driving and stop edits](https://github.com/N3moStudio/Elsepin/actions/runs/52050893935) | d642588 | 17 Pro Max · 26.5 | 4 | 0 | 0 | 0 | 24 / 24 | 0 |
+| [Jumps, Pause and Auto-stop](https://github.com/N3moStudio/Elsepin/actions/runs/52050910177) | d642588 | 17 Pro Max · 26.5 | 4 | 0 | 1 | 0 | 9 / 9 | 1 |
+| [Preview and session maps](https://github.com/N3moStudio/Elsepin/actions/runs/52050935943) | d642588 | 17 Pro Max · 26.5 | 2 | 0 | 4 | 0 | 112 / 112 | 8 |
+| [Stop times and the next trip](https://github.com/N3moStudio/Elsepin/actions/runs/52050946519) | d642588 | 17 Pro Max · 26.5 | 4 | 0 | 0 | 0 | 37 / 37 | 0 |
+| [Speed controls](https://github.com/N3moStudio/Elsepin/actions/runs/52054276909) | d642588 | 17 Pro Max · 26.5 | 3 | 0 | 1 | 0 | 120 / 120 | 2 |
 
 ## Runner availability
 
@@ -337,6 +350,7 @@ The [route and reconnect runner](https://github.com/N3moStudio/Elsepin/actions/r
 - [Route preview](https://github.com/N3moStudio/Elsepin/actions/runs/52009762579/attempts/1) lost contact with the host during simulator project preparation. No UI case started and no images were exported. Requested just the failed job again on the same source.
 - [widgets · macos-26](https://github.com/N3moStudio/Elsepin/actions/runs/51992811744) at beeba03 requested 14 tests.
 - [personal · xcode-27](https://github.com/N3moStudio/Elsepin/actions/runs/51999314807) at 6c55d52 requested 1 tests.
+- [speed163 · macos-26](https://github.com/N3moStudio/Elsepin/actions/runs/52050926254) at d642588 requested 4 tests.
 
 ## What the evidence cannot establish
 
