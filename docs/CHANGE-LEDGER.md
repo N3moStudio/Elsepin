@@ -1,5 +1,9 @@
 # Elsepin Change Ledger
 
+## Build 163 · Route and Settings checks
+
+On 162 the preset popover hid Cancel in both appearances. Use a logged native alert, exercise both buttons with a changed Walk speed and retain all five original slider checks. The Minimize UI test now taps the measured switch thumb once and checks the restored preference again on reopening. Preserve the six-second deadline. Verification pending.
+
 ## Pro Max review · 27 December 2026 UTC
 
 - **Final Pro Max checks**. The [five checks on 162](https://github.com/N3moStudio/Elsepin/actions/runs/52038903030) confirmed the fast sweep in both directions and the usual-speed resets on the first attempt. Walk went from 4 to 3 mph and Drive from 42 to 31 mph. Both held on reopening. The movement slider measured 46.3 pt in the inset sheet. All five Route defaults sliders measured 48 pt. The full driving check ended at Connection lost twice. The first drag left the value at 42 mph with no recorded manual override. The second attempt stopped before the edit. The cause remains open. In both light and dark Settings, the preset prompt offered Restore presets with no visible or accessible Cancel on either attempt. Dismissing by tapping outside and later steps remain unverified.

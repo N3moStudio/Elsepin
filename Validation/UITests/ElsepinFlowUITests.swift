@@ -2513,14 +2513,38 @@ final class ElsepinFlowUITests: XCTestCase {
         XCTAssertEqual(readPresets(), presets)
         captureLayout(prefix + "03-presets", app.screenshot())
         restore.tap()
-        let confirm = app.buttons["Restore presets"]
+        let prompt = app.alerts["Restore path and speed defaults?"]
+        let confirm = prompt.buttons["Restore presets"]
+        let cancel = prompt.buttons["Cancel"]
         XCTAssertTrue(confirm.waitForExistence(timeout: 5) && confirm.isHittable)
+        XCTAssertTrue(cancel.isHittable)
         captureLayout(prefix + "03-restore", app.screenshot())
-        app.buttons["Cancel"].firstMatch.tap()
+        cancel.tap()
         XCTAssertTrue(confirm.waitForNonExistence(timeout: 5))
+        XCTAssertFalse(prompt.exists)
         XCTAssertTrue(restore.isHittable)
         XCTAssertEqual(readPresets(), presets)
         captureLayout(prefix + "03-cancel", app.screenshot())
+
+        // Restoring already-default values cannot detect an accidental reset on Cancel.
+        if !dark {
+            app.sliders["Walk speed in miles per hour"].adjust(toNormalizedSliderPosition: 0.8)
+            let custom = readPresets()
+            XCTAssertNotEqual(custom[0], presets[0])
+            XCTAssertEqual(custom.dropFirst(), presets.dropFirst())
+            restore.tap()
+            XCTAssertTrue(cancel.waitForExistence(timeout: 5) && cancel.isHittable)
+            cancel.tap()
+            XCTAssertTrue(prompt.waitForNonExistence(timeout: 5))
+            XCTAssertEqual(readPresets(), custom)
+            captureLayout(prefix + "03-custom-kept", app.screenshot())
+            restore.tap()
+            XCTAssertTrue(confirm.waitForExistence(timeout: 5) && confirm.isHittable)
+            confirm.tap()
+            XCTAssertTrue(prompt.waitForNonExistence(timeout: 5))
+            XCTAssertEqual(readPresets(), presets)
+            captureLayout(prefix + "03-restored", app.screenshot())
+        }
         usual.buttons.firstMatch.tap()
 
         let activities = revealLayoutElement(app.buttons["Live Activities"])
@@ -7481,15 +7505,19 @@ extension ElsepinFlowUITests {
         XCTAssertTrue(control.isHittable && control.isEnabled)
         if control.value as? String != value {
             XCTAssertEqual(control.value as? String, enabled ? "0" : "1")
-            // Some iOS releases expose only the full row. Its center misses the switch.
-            if control.frame.width > 100 {
-                control.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
-            } else {
-                // On iOS 26 a short press on the track midpoint could leave
-                // the control unchanged. Press the current thumb exactly once.
-                let thumb = CGVector(dx: enabled ? 0.25 : 0.75, dy: 0.5)
-                control.coordinate(withNormalizedOffset: thumb).press(forDuration: 0.15)
+            // While a route is moving, resolving the nested switch repeatedly
+            // during a press can take seconds. Tap once at its measured thumb.
+            let bounds = app.frame
+            let frame = control.frame
+            guard !frame.isEmpty, bounds.contains(frame) else {
+                XCTFail("Minimize switch is outside the visible app: \(frame)")
+                return
             }
+            // Some runtimes expose only the full row, with the switch at its trailing edge.
+            let fraction: CGFloat = frame.width > 100 ? 0.9 : (enabled ? 0.25 : 0.75)
+            let x = frame.minX + fraction * frame.width
+            app.coordinate(withNormalizedOffset: .zero)
+                .withOffset(CGVector(dx: x - bounds.minX, dy: frame.midY - bounds.minY)).tap()
             // Read immediately. Waiting for XCTest's first poll before querying a
             // rebuilding list can spend the entire budget on a single snapshot.
             let deadline = ProcessInfo.processInfo.systemUptime + 6
@@ -7556,7 +7584,9 @@ extension ElsepinFlowUITests {
         XCTAssertTrue(follow.isHittable)
 
         app.tabBars.buttons["Settings"].tap()
-        setMinimizeEnabled(true, using: openMinimizeSettings())
+        let restored = openMinimizeSettings()
+        XCTAssertEqual(restored.value as? String, "0")
+        setMinimizeEnabled(true, using: restored)
         map.tap()
         XCTAssertTrue(directions.waitForNonExistence(timeout: 5))
         confirmStop()

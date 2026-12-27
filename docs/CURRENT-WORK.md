@@ -1,5 +1,9 @@
 # Current work
 
+## Build 163 · Route and Settings checks
+
+Build 163 is in progress on the review branch. The first change gives Restore starting presets a visible Cancel action in a native alert. Verify both actions with a changed speed, then check Minimize UI with a single tap during travel. No new preferences or setup steps. The private build remains 162 until packaging is verified.
+
 ## App review · 27 December 2026 UTC
 
 The [review branch](https://github.com/N3moStudio/Elsepin/tree/review/drive-traffic-and-route-ui) contains [build 162](https://github.com/N3moStudio/Elsepin/commit/11acbfa). Main and the public release remain on earlier app versions. Use the [design decisions](ELSEPIN-STYLE.md), [change ledger](CHANGE-LEDGER.md) and [native results](../qa/NATIVE-RESULTS.md). Keep Ultra Compact, standard system text and iPhone 17 Pro Max. The ten Welcome illustrations remain private and undecided.

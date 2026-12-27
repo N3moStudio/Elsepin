@@ -49,7 +49,8 @@ struct UsualSpeedsSettingsView: View {
         }
         .elsepinSettingsScreen().loggedNavigationTitle("Route defaults")
         .navigationBarTitleDisplayMode(.inline)
-        .loggedConfirmationDialog("Restore path and speed defaults?", isPresented: $restorePresets, titleVisibility: .visible) {
+        // A popover can omit the cancel action. Always offer an explicit exit.
+        .loggedAlert("Restore path and speed defaults?", isPresented: $restorePresets) {
             Button("Restore presets") {
                 preferences.newRouteDefaults = NewRouteDefaults()
                 session.restoreStartingUsualSpeeds()
