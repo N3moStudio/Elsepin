@@ -1,5 +1,11 @@
 # Elsepin Change Ledger
 
+## Pro Max review · 27 December 2026 UTC
+
+- **160 delivered privately**. [Source](https://github.com/N3moStudio/Elsepin/commit/1f5f40c) · [Build](https://github.com/N3moStudio/Elsepin/actions/runs/52028338888). All 1,032 macOS tests passed with Xcode 26.6. The generated project and private IPA matched. App, both extensions, 13 icon choices and Metal verified. Signing and phone acceptance remain open. The private Stop film is not included.
+- **159 delivered privately**. [Source](https://github.com/N3moStudio/Elsepin/commit/ab84131) · [Build](https://github.com/N3moStudio/Elsepin/actions/runs/52027258996). The verified transfer matched. All 1,030 Mac tests passed.
+- **Active map**. [The route resumed testing on iOS 26.5](https://github.com/N3moStudio/Elsepin/actions/runs/52012502741). Compact and dark directions passed first try. Menu passed on retry. Minimize remained off after a single thumb press twice. [Stop](https://github.com/N3moStudio/Elsepin/actions/runs/52010792609) retained the unconfirmed warning. Pending Hide passed on retry. Xcode disconnected before along-route pin saving.
+
 ## Pro Max review · 26 December 2026 UTC
 
 - **160 candidate**. [Backup](https://github.com/N3moStudio/Elsepin/actions/runs/51994362413) passed eleven checks first try. Both Files round trips appended (2) to a name supplied by the file. Track explicit and generated titles separately. Keep the new-name limit and original trip identity. The active export confirmation had dark text on charcoal. Reuse the report button foreground. The [sheet review](https://github.com/N3moStudio/Elsepin/actions/runs/51995705334) showed the saved timestamp explanation while recording was off. Restrict it to a successful write and assert both states.
