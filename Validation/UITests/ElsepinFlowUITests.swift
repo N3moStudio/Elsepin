@@ -272,8 +272,17 @@ final class ElsepinFlowUITests: XCTestCase {
         print("DEMO_LAYOUT \(name) window=\(window) instruction=\(instruction.frame) pause=\(pause.frame) stop=\(stop.frame) tabs=\(tabBar.frame)")
     }
 
+    private func tapCenter(of frame: CGRect, in window: CGRect) {
+        app.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: frame.midX - window.minX, dy: frame.midY - window.minY)).tap()
+    }
+
     private func confirmStop(waitForFilm: Bool = true) {
         app.buttons["session.stop"].tap()
+        acceptStopConfirmation(waitForFilm: waitForFilm)
+    }
+
+    private func acceptStopConfirmation(waitForFilm: Bool) {
         let confirmation = app.alerts["session.stopConfirmation"]
         XCTAssertTrue(confirmation.waitForExistence(timeout: 5))
         confirmation.buttons["Stop spoofing"].tap()
@@ -4591,8 +4600,7 @@ final class ElsepinFlowUITests: XCTestCase {
             return XCTFail("Expected an unselected SUV tile fully inside the window")
         }
         diagnosticPhase("suv_tap_requested")
-        app.coordinate(withNormalizedOffset: .zero)
-            .withOffset(CGVector(dx: tile.frame.midX - window.minX, dy: tile.frame.midY - window.minY)).tap()
+        tapCenter(of: tile.frame, in: window)
         diagnosticPhase("suv_tap_returned")
         XCTAssertTrue(app.navigationBars["Location marker"].exists)
         XCTAssertTrue(suv.isSelected)
@@ -5897,25 +5905,42 @@ final class ElsepinFlowUITests: XCTestCase {
         _ = waitForPlaybackAction("Resume")
         // Allow the paused worker to confirm the held point before handing
         // responsibility back to the session monitor.
-        observePlayback(for: 6)
+        observePlayback(for: 12)
         let paused = try readPlaybackTrace()
         let point = try XCTUnwrap(paused.last)
+        XCTAssertLessThan(try XCTUnwrap(paused.dropLast().last).distance(to: point), 0.01)
         captureLayout("paused-before-end", app.screenshot())
         endRouteAndHold()
         let holding = app.staticTexts["Holding location"]
         XCTAssertTrue(holding.waitForExistence(timeout: 10))
         let ended = ProcessInfo.processInfo.systemUptime
-        observePlayback(for: 18)
+        // The ten-second cadence starts before End route. Observe three
+        // intervals to span the full 17-second evidence lifetime at any phase.
+        observePlayback(for: 30)
         let writes = try readPlaybackTrace(attachmentName: "paused-to-held-confirmations")
         let held = writes.filter { $0.startedAt > ended }
         XCTAssertGreaterThanOrEqual(held.count, 2)
         XCTAssertTrue(writes.dropFirst(paused.count).allSatisfy { point.distance(to: $0) < 0.01 })
         let last = try XCTUnwrap(held.last)
-        XCTAssertGreaterThan(last.confirmedAt - ended, 12)
+        XCTAssertGreaterThan(last.confirmedAt - ended, 17)
+        let sequence = [point] + writes.dropFirst(paused.count)
+        let gaps = zip(sequence, sequence.dropFirst()).map { $1.confirmedAt - $0.confirmedAt }
+        XCTAssertLessThan(try XCTUnwrap(gaps.max()), 17)
+        print("HELD_REFRESH count=\(held.count) elapsed=\(last.confirmedAt - ended) gaps=\(gaps)")
         XCTAssertTrue(holding.exists)
         XCTAssertFalse(app.buttons["session.pause"].exists)
         captureLayout("still-holding-after-end", app.screenshot())
-        confirmStop()
+        // The full-width Stop replaces two side-by-side buttons. Resolve
+        // its current frame once, then send a single touch inside that row.
+        let stop = app.buttons["session.stop"]
+        XCTAssertTrue(stop.isHittable)
+        let window = app.frame
+        let row = try stop.snapshot()
+        XCTAssertEqual(row.identifier, "session.stop")
+        XCTAssertTrue(row.isEnabled && window.contains(row.frame))
+        XCTAssertGreaterThanOrEqual(row.frame.height, 44)
+        tapCenter(of: row.frame, in: window)
+        acceptStopConfirmation(waitForFilm: true)
         XCTAssertTrue(app.buttons["session.stop"].waitForNonExistence(timeout: 10))
     }
 
