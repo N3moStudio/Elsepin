@@ -4,11 +4,12 @@ import UIKit
 struct SpeedSlider: View {
     @Binding var mph: Double
     let mode: TravelMode
+    var touchHeight: CGFloat = 44
     @EnvironmentObject private var preferences: SessionPreferences
 
     var body: some View {
-        TrackingSpeedSlider(mph: $mph, unit: preferences.speedUnit, mode: mode)
-        .frame(minHeight: 44)
+        TrackingSpeedSlider(mph: $mph, unit: preferences.speedUnit, mode: mode, touchHeight: touchHeight)
+        .frame(minHeight: touchHeight)
         .background { EdgeBackNavigationPolicy().allowsHitTesting(false) }
         .accessibilityIdentifier("movement.speedSlider")
         .accessibilityLabel("\(mode.title) speed in \(preferences.speedUnit.spokenName)")
@@ -31,20 +32,22 @@ private struct TrackingSpeedSlider: UIViewRepresentable {
     @Binding var mph: Double
     let unit: SpeedUnit
     let mode: TravelMode
+    let touchHeight: CGFloat
     @Environment(\.isEnabled) private var enabled
-    init(mph: Binding<Double>, unit: SpeedUnit, mode: TravelMode) {
+    init(mph: Binding<Double>, unit: SpeedUnit, mode: TravelMode, touchHeight: CGFloat) {
         _mph = mph
         self.unit = unit
         self.mode = mode
+        self.touchHeight = touchHeight
     }
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
-    // A SwiftUI frame alone can center a 34 pt UISlider in a 44 pt row.
-    // Give the native control the row's touch height, keeping its track width.
+    // A taller SwiftUI frame alone just centers the smaller native control.
+    // Match its row so the inset movement sheet keeps at least 44 pt after scaling.
     func sizeThatFits(_ proposal: ProposedViewSize, uiView: UISlider, context: Context) -> CGSize? {
         guard let width = proposal.width, width.isFinite else { return nil }
-        return CGSize(width: width, height: max(44, uiView.intrinsicContentSize.height))
+        return CGSize(width: width, height: max(touchHeight, uiView.intrinsicContentSize.height))
     }
 
     func makeUIView(context: Context) -> UISlider {

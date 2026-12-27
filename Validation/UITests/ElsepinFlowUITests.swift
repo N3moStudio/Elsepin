@@ -4868,6 +4868,7 @@ final class ElsepinFlowUITests: XCTestCase {
         movement.tap()
         let slider = app.sliders["movement.speedSlider"]
         XCTAssertTrue(slider.waitForExistence(timeout: 5))
+        XCTAssertGreaterThanOrEqual(slider.frame.height, 44, "Native speed slider in the inset sheet")
         if scopedDrive {
             XCTAssertEqual(slider.value as? String, "42.0 mph")
             XCTAssertEqual(app.staticTexts["movement.targetSpeed"].label, "42.0 mph")
@@ -4948,6 +4949,7 @@ final class ElsepinFlowUITests: XCTestCase {
             XCTAssertTrue(movement.waitForExistence(timeout: 8))
             movement.tap()
             XCTAssertTrue(slider.waitForExistence(timeout: 5))
+            XCTAssertGreaterThanOrEqual(slider.frame.height, 44, "Native speed slider in the inset sheet")
         }
         openSlider()
 

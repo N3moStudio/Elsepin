@@ -4,6 +4,8 @@
 
 The [review branch](https://github.com/N3moStudio/Elsepin/tree/review/drive-traffic-and-route-ui) includes the privately delivered [build 160](https://github.com/N3moStudio/Elsepin/actions/runs/52028338888). Main and the public release remain on earlier builds. Check the [design decisions](ELSEPIN-STYLE.md), [record of changes](CHANGE-LEDGER.md) and [test results](../qa/NATIVE-RESULTS.md). Use iPhone 17 Pro Max at standard system text and preserve Ultra compact. Keep the map clear, controls reachable and setup interactive. The ten Welcome art candidates remain private and undecided.
 
+**162 candidate**. The [speed sweep](https://github.com/N3moStudio/Elsepin/actions/runs/52016940394) passed, but the native slider measured only 42.4 pt in the inset sheet. Size it to the existing 48 pt stepper row. In Route defaults reuse 4 pt of padding to preserve the 60 pt spacing. No change to speed values, reset semantics or the compact sheet height.
+
 **161 candidate**. Settings → Home Screen widgets → My widgets showed the same Save treatment for valid and unavailable layouts. Use the same validation for appearance and availability. Keep instructions legible in the app theme and give both route links at least 44 pt. The change is confined to widgets. Build 160 remains the reference for route behavior.
 
 **Widget previews**. On iOS 27.2 the accessibility tree exposes SwiftUI links. Check the grid, both saved layout links and both widget sizes with the link role. Keep SpringBoard registration separate. No changes to the app or IPA.

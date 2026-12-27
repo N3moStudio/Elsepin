@@ -67,7 +67,7 @@ struct TargetSpeedControl: View {
                     Image(systemName: "minus.circle").frame(width: side, height: side).contentShape(Rectangle())
                 }
                 .accessibilityLabel("Decrease speed")
-                SpeedSlider(mph: $mph, mode: mode).frame(minHeight: side)
+                SpeedSlider(mph: $mph, mode: mode, touchHeight: side)
                 Button { adjust(1) } label: {
                     Image(systemName: "plus.circle").frame(width: side, height: side).contentShape(Rectangle())
                 }

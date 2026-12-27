@@ -60,7 +60,7 @@ struct UsualSpeedsSettingsView: View {
 
     private func speedSlider(_ mode: TravelMode) -> some View {
         SpeedSlider(mph: Binding(get: { session.usualSpeedMPH(for: mode) },
-                                 set: { session.setUsualSpeedMPH($0, for: mode) }), mode: mode)
+                                 set: { session.setUsualSpeedMPH($0, for: mode) }), mode: mode, touchHeight: 48)
     }
 
     @ViewBuilder private func speedRow(_ mode: TravelMode) -> some View {
@@ -88,7 +88,8 @@ struct UsualSpeedsSettingsView: View {
                 }
                 stackedSpeedRow(mode)
             }
-            .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
+            // Reuse four points of padding for the slider. The row stays 60 pt.
+            .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
         }
     }
 
@@ -110,6 +111,6 @@ struct UsualSpeedsSettingsView: View {
                 speedSlider(mode)
             }
         }
-        .padding(.vertical, 4)
+        .padding(.vertical, 2)
     }
 }
