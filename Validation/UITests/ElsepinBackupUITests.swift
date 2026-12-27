@@ -194,8 +194,9 @@ final class ElsepinBackupUITests: XCTestCase {
         app.buttons["Choose backup file"].tap()
         selectFile(named: filename, captureName: "33b-original-settings-file", until: app.navigationBars["Review import"])
     }
-    private func selectFile(named filename: String, captureName: String, until result: XCUIElement) {
-        openLocalFilesStorage()
+    private func selectFile(named filename: String, in folder: LocalFilesPath = .root,
+                            captureName: String, until result: XCUIElement) {
+        XCTAssertEqual(openLocalRoundTripStorage(savedAt: folder), folder)
         _ = selectVisibleFile(named: filename, captureName: captureName, until: result)
     }
 
@@ -254,11 +255,15 @@ final class ElsepinBackupUITests: XCTestCase {
     }
 
     @discardableResult
-    private func exportValidationFixture(named filename: String, allowProviderExtension: Bool = false) -> String {
+    private func exportValidationFixture(named filename: String, allowProviderExtension: Bool = false,
+                                         requiredFolder: LocalFilesPath? = nil) -> (name: String, folder: LocalFilesPath) {
         let item = app.buttons["validation.exportFixture.\(filename)"]
         XCTAssertTrue(item.waitForExistence(timeout: 10), "Missing export fixture \(filename)")
         item.tap()
-        openLocalFilesStorage()
+        // Files can start inside On My iPhone → Elsepin. Record the verified
+        // destination of each fixture and require that exact folder on import.
+        let folder = openLocalRoundTripStorage(savedAt: requiredFolder)
+        if let requiredFolder { XCTAssertEqual(folder, requiredFolder) }
         saveToLocalFiles()
         let status = app.staticTexts["validation.fixtureExportStatus"]
         if !status.waitForExistence(timeout: 20) { capture("fixture-export-\(filename)-failure") }
@@ -267,10 +272,10 @@ final class ElsepinBackupUITests: XCTestCase {
         XCTAssertTrue(label.hasPrefix("Staged "), label)
         let exportedFilename = String(label.dropFirst("Staged ".count))
         if allowProviderExtension && (exportedFilename as NSString).deletingPathExtension == filename {
-            return exportedFilename
+            return (exportedFilename, folder)
         }
         XCTAssertEqual(exportedFilename, filename)
-        return exportedFilename
+        return (exportedFilename, folder)
     }
     private func expandSettings() {
         let group = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Settings ·'")).firstMatch
@@ -292,7 +297,7 @@ final class ElsepinBackupUITests: XCTestCase {
 
     func testDownloadedGPXOpensFromLibraryWithoutStarting() {
         launchNativeGPX("home-solid-gpx-malformed")
-        let filename = exportValidationFixture(named: "QA-GPX-small.gpx")
+        let file = exportValidationFixture(named: "QA-GPX-small.gpx")
         app.tabBars.buttons["Library"].tap()
         let routes = app.buttons["library.category.routes"]
         XCTAssertTrue(routes.waitForExistence(timeout: 10))
@@ -310,7 +315,7 @@ final class ElsepinBackupUITests: XCTestCase {
         XCTAssertTrue(choose.isHittable)
         choose.tap()
         let apply = app.buttons["gpx.apply"]
-        selectFile(named: filename, captureName: "library-gpx-files", until: apply)
+        selectFile(named: file.name, in: file.folder, captureName: "library-gpx-files", until: apply)
         XCTAssertTrue(app.staticTexts["64 points"].exists)
         XCTAssertFalse(gpxPlanner.exists)
         apply.tap()
@@ -431,11 +436,11 @@ final class ElsepinBackupUITests: XCTestCase {
         XCTAssertTrue(gpxPlanner.waitForExistence(timeout: 10))
     }
 
-    private func openGPXImportPicker() {
+    private func openGPXImportPicker(in folder: LocalFilesPath) {
         let options = visible(app.buttons["Options"])
         if options.value as? String != "Expanded" { options.tap() }
         visible(app.buttons["Import GPX"]).tap()
-        openLocalFilesStorage()
+        XCTAssertEqual(openLocalRoundTripStorage(savedAt: folder), folder)
     }
 
     private func closeGPXPlanner() {
@@ -470,8 +475,8 @@ final class ElsepinBackupUITests: XCTestCase {
 
     func testMalformedGPXThroughNativeFilesRetriesWithoutReplacingRoute() {
         launchNativeGPX("home-solid-gpx-malformed")
-        exportValidationFixture(named: "QA-GPX-malformed.gpx")
-        exportValidationFixture(named: "QA-GPX-small.gpx")
+        let malformed = exportValidationFixture(named: "QA-GPX-malformed.gpx")
+        let valid = exportValidationFixture(named: "QA-GPX-small.gpx")
         // A generated trip title can be shorter than the destination name.
         // Compare the actual saved title before and after a failed import.
         let originalTitle = "Test botanical garden walking route"
@@ -482,7 +487,7 @@ final class ElsepinBackupUITests: XCTestCase {
         XCTAssertEqual(save.textFields.firstMatch.value as? String, originalTitle)
         save.buttons["Cancel"].tap()
         XCTAssertTrue(save.waitForNonExistence(timeout: 10))
-        openGPXImportPicker()
+        openGPXImportPicker(in: malformed.folder)
         let error = app.staticTexts["gpx.error"]
         _ = selectVisibleFile(named: "QA-GPX-malformed.gpx", captureName: "native-gpx-malformed-files", until: error)
         let message = error.label
@@ -508,7 +513,7 @@ final class ElsepinBackupUITests: XCTestCase {
         XCTAssertEqual(save.textFields.firstMatch.value as? String, originalTitle)
         save.buttons["Cancel"].tap()
 
-        openGPXImportPicker()
+        openGPXImportPicker(in: valid.folder)
         let apply = app.buttons["gpx.apply"]
         _ = selectVisibleFile(named: "QA-GPX-small.gpx", captureName: "native-gpx-valid-after-malformed", until: apply)
         XCTAssertTrue(app.staticTexts["64 points"].exists)
@@ -536,11 +541,11 @@ final class ElsepinBackupUITests: XCTestCase {
         let sourceFilename = "QA-GPX-extensionless"
         let routeName = "QA generic data source"
         launchNativeGPX("home-solid-gpx-generic-data")
-        let selectedFilename = exportValidationFixture(named: sourceFilename, allowProviderExtension: true)
+        let file = exportValidationFixture(named: sourceFilename, allowProviderExtension: true)
         openGPXLibraryRoute(named: "Test botanical garden walking route")
-        openGPXImportPicker()
+        openGPXImportPicker(in: file.folder)
         let apply = app.buttons["gpx.apply"]
-        _ = selectVisibleFile(named: selectedFilename, captureName: "native-gpx-extensionless-files", until: apply)
+        _ = selectVisibleFile(named: file.name, captureName: "native-gpx-extensionless-files", until: apply)
         XCTAssertTrue(app.staticTexts["64 points"].exists)
         XCTAssertTrue(apply.isEnabled)
         apply.tap()
@@ -559,7 +564,7 @@ final class ElsepinBackupUITests: XCTestCase {
         var measurement = try gpxDiskMeasurement(for: sourceFilename)
         let provider = measurement["providerExport"] as? [String: Any]
         measurement["requestedExportType"] = "public.data"
-        measurement["selectedFilename"] = selectedFilename
+        measurement["selectedFilename"] = file.name
         if provider?["contentType"] == nil || provider?["bytes"] == nil {
             measurement["providerObservationLimit"] = "The native export destination did not expose all resource metadata."
         }
@@ -569,7 +574,7 @@ final class ElsepinBackupUITests: XCTestCase {
         XCTAssertEqual(measurement["matches"] as? Int, 1)
         XCTAssertEqual(measurement["verticesRetainedInOrder"] as? Int, 5)
         XCTAssertEqual(measurement["endpointsRetained"] as? Bool, true)
-        if let observedFile = provider?["filename"] as? String { XCTAssertEqual(observedFile, selectedFilename) }
+        if let observedFile = provider?["filename"] as? String { XCTAssertEqual(observedFile, file.name) }
         if let size = provider?["bytes"] as? Int { XCTAssertEqual(size, measurement["sourceBytes"] as? Int) }
         if let identical = provider?["matchesSourceBytes"] as? Bool { XCTAssertTrue(identical) }
     }
@@ -584,9 +589,9 @@ final class ElsepinBackupUITests: XCTestCase {
         var previousBytes = 0
         for (index, sample) in samples.enumerated() {
             try XCTContext.runActivity(named: "Import, save and reopen \(sample.filename)") { activity in
-                exportValidationFixture(named: sample.filename)
+                let file = exportValidationFixture(named: sample.filename)
                 openGPXLibraryRoute(named: "Test botanical garden walking route")
-                openGPXImportPicker()
+                openGPXImportPicker(in: file.folder)
                 let apply = app.buttons["gpx.apply"]
                 let reviewTime = selectVisibleFile(named: sample.filename,
                     captureName: "\(sample.filename)-files", until: apply)
@@ -1010,7 +1015,7 @@ final class ElsepinBackupUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Read settings and export"].waitForExistence(timeout: 20))
         prepareFilesProvider()
         let malformedFilename = "Malformed-Validation-Backup.json"
-        exportValidationFixture(named: malformedFilename)
+        exportValidationFixture(named: malformedFilename, requiredFolder: .root)
         let baseline = try snapshot()
         XCTAssertEqual(baseline["readableTripCount"] as? Int, 1)
         XCTAssertEqual(baseline["pinCount"] as? Int, 1)
