@@ -327,7 +327,7 @@ final class ElsepinBackupUITests: XCTestCase {
 
     /// The system picker can restore the app's folder instead of the root.
     /// Require both its title and the local parent, and reopen that same folder.
-    private func openGPXStorage(savedAt: LocalFilesPath? = nil) -> LocalFilesPath {
+    private func openLocalRoundTripStorage(savedAt: LocalFilesPath? = nil) -> LocalFilesPath {
         let path = openLocalFilesStorage(acceptAppFolder: savedAt != .root)
         guard savedAt == .appFolder, path == .root else { return path }
         let bar = app.navigationBars["FullDocumentManagerViewControllerNavigationBar"]
@@ -348,14 +348,14 @@ final class ElsepinBackupUITests: XCTestCase {
         XCTAssertTrue(visible(app.buttons["Save changes"]).isHittable)
         visible(app.buttons["Options"]).tap()
         visible(app.buttons["Export route"]).tap()
-        let savedAt = openGPXStorage()
+        let savedAt = openLocalRoundTripStorage()
         saveToLocalFiles()
         // A replacement sheet can remain visible while Files commits the copy.
         XCTAssertTrue(app.navigationBars["FullDocumentManagerViewControllerNavigationBar"].waitForNonExistence(timeout: 30))
 
         visible(app.buttons["Import GPX"]).tap()
         let review = app.navigationBars["Import GPX"]
-        XCTAssertEqual(openGPXStorage(savedAt: savedAt), savedAt)
+        XCTAssertEqual(openLocalRoundTripStorage(savedAt: savedAt), savedAt)
         _ = selectVisibleFile(named: "Elsepin-Route.gpx", captureName: "native-gpx-files", until: review)
         XCTAssertTrue(app.staticTexts["3 points"].waitForExistence(timeout: 10))
         let path = app.descendants(matching: .any)["gpx.path"].firstMatch
@@ -672,14 +672,19 @@ final class ElsepinBackupUITests: XCTestCase {
         XCTAssertGreaterThanOrEqual(everything.frame.height, 44)
         capture("files-export-everything")
         everything.tap()
-        openLocalFilesStorage()
+        // Files can restore On My iPhone → Elsepin. Navigating Back from
+        // this valid destination can disconnect the picker before Save.
+        let savedAt = openLocalRoundTripStorage()
         saveToLocalFiles()
         XCTAssertTrue(app.staticTexts["Backup exported."].waitForExistence(timeout: 15))
+        XCTAssertFalse(picker.exists)
 
         visible(choose).tap()
         let review = app.navigationBars["Review import"]
-        selectFile(named: "Elsepin-Library.json", captureName: "files-exported-file", until: review)
+        XCTAssertEqual(openLocalRoundTripStorage(savedAt: savedAt), savedAt)
+        _ = selectVisibleFile(named: "Elsepin-Library.json", captureName: "files-exported-file", until: review)
         XCTAssertTrue(review.exists)
+        XCTAssertEqual(app.staticTexts["backup.review.summary"].label, "No changes selected")
         XCTAssertFalse(visible(app.buttons["backup.review.apply"]).isEnabled)
         capture("files-backup-review")
     }

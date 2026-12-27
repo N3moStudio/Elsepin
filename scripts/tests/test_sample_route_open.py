@@ -1,5 +1,5 @@
 import unittest
-from scripts.sample_route_open import main_thread, opening, validation_pid
+from scripts.sample_route_open import main_thread, opening, session_in_progress, validation_pid
 
 
 class RouteOpenTests(unittest.TestCase):
@@ -13,6 +13,17 @@ class RouteOpenTests(unittest.TestCase):
         self.assertFalse(opening(log.split("Synthesize")[0]))
         self.assertFalse(opening(log + 'Added attachment named details'))
         self.assertFalse(opening(log + "Test Case '-[Suite testOther]' started."))
+
+    def test_session_sample_requires_live_test_and_start(self):
+        for name in ["testMovingPauseResumeAndStop", "testFastMovementSpeedSweepPublishesIntermediateValuesInBothDirections"]:
+            header = f"Test Case '-[Suite {name}]' started (Iteration 1 of 2).\n"
+            self.assertFalse(session_in_progress(header))
+            log = header + 'Tap "validation.start" Button\n'
+            self.assertTrue(session_in_progress(log))
+            self.assertFalse(session_in_progress(log + "Tear Down"))
+            self.assertFalse(session_in_progress(log + "error: -[Suite failed]"))
+            self.assertFalse(session_in_progress(log + "Test Case '-[Suite testOther]' started."))
+            self.assertFalse(session_in_progress(log.replace(name, name + "Other")))
 
     def test_selected_simulator_only(self):
         prefix = "/User/Library/Developer/CoreSimulator/Devices/ABC/data/Containers/Bundle/Application/UUID"

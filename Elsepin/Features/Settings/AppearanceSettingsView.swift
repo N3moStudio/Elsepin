@@ -1,9 +1,19 @@
 import SwiftUI
 
+// Only the destination needs live route context. Subscribing the parent
+// list rebuilt every appearance section on each position and speed update.
+private struct MarkerSettingsDestination: View {
+    @EnvironmentObject private var session: SpoofSession
+
+    var body: some View {
+        MarkerAppearanceSettings(usage: session.routeActive || session.joystickActive ? .moving : .held,
+                                 mode: session.travelMode)
+    }
+}
+
 struct AppearanceSettingsView: View {
     @EnvironmentObject private var preferences: SessionPreferences
     @Environment(\.dynamicTypeSize) private var typeSize
-    @EnvironmentObject private var session: SpoofSession
     @State private var showsThemes = false
     private var style: ElsepinVisualStyle { preferences.visualStyle }
 
@@ -57,8 +67,7 @@ struct AppearanceSettingsView: View {
             layoutSection
             Section {
                 NavigationLink {
-                    MarkerAppearanceSettings(usage: session.routeActive || session.joystickActive ? .moving : .held,
-                                             mode: session.travelMode)
+                    MarkerSettingsDestination()
                 } label: { SettingsRowLabel("Location marker", systemImage: "location.circle") }
                 .accessibilityIdentifier("appearance.marker")
             }.elsepinSettingsRows()

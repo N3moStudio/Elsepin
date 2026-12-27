@@ -115,22 +115,26 @@ final class ScheduleUITests: XCTestCase {
         tap(app.buttons["routeReminder.preset.60"])
         let timing = app.segmentedControls["routeReminder.timing"]
         tap(timing.buttons["Arrive by"])
-        let preparation = app.descendants(matching: .any)["routeReminder.preparation"].firstMatch
-        let leave = app.descendants(matching: .any)["routeReminder.departure"].firstMatch
-        let trigger = app.descendants(matching: .any)["routeReminder.trigger"].firstMatch
+        // Query the concrete controls. Walking every descendant of the date
+        // picker repeatedly was particularly expensive after reopening it.
+        let preparation = app.steppers["routeReminder.preparation"]
+        let leave = app.staticTexts["routeReminder.departure"]
+        let trigger = app.staticTexts["routeReminder.trigger"]
         XCTAssertTrue(preparation.waitForExistence(timeout: 10))
         XCTAssertTrue(leave.exists)
         XCTAssertTrue(trigger.exists)
         XCTAssertTrue(app.staticTexts["Trip time"].exists)
-        preparation.coordinate(withNormalizedOffset: CGVector(dx: 0.94, dy: 0.5)).tap()
+        preparation.buttons["routeReminder.preparation-Increment"].tap()
         XCTAssertEqual(preparation.value as? String, "6 min")
         let departureLabel = leave.label
         let reminderLabel = trigger.label
+        XCTAssertFalse(departureLabel.isEmpty)
+        XCTAssertFalse(reminderLabel.isEmpty)
         capture("schedule-arrival")
         save()
-        let toggle = app.switches["routeReminder.toggle"].firstMatch
-        XCTAssertTrue(toggle.label.contains("Arrive by"))
-        XCTAssertTrue(toggle.label.contains("Next alert"))
+        let toggleLabel = app.switches["routeReminder.toggle"].firstMatch.label
+        XCTAssertTrue(toggleLabel.contains("Arrive by"))
+        XCTAssertTrue(toggleLabel.contains("Next alert"))
         tap(app.buttons["routeReminder.done"])
         manage()
         tap(app.buttons["routeReminder.edit"])

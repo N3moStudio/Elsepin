@@ -2404,11 +2404,15 @@ final class SpoofSession: ObservableObject {
             // Elapsed seconds only. Distinguish an overdue monitor from a pending write
             // without recording a place, route, query or device identifier.
             let now = Date()
-            let age = lastConfirmedAt.map { now.timeIntervalSince($0) } ?? -1
+            let attempts = refresh?.attempts ?? -1
+            let held = routePaused
+            let active = appActive
+            let failed = refresh?.failed ?? false
+            let age = (refresh?.confirmed ?? lastConfirmedAt).map { now.timeIntervalSince($0) } ?? -1
             let pending = (operationStartedAt ?? refresh?.started).map { now.timeIntervalSince($0) } ?? -1
             let late = nextEvidenceCheck.map { max(0, ProcessInfo.processInfo.systemUptime - $0) } ?? -1
             Logger(subsystem: "ElsepinValidation", category: "Session").error(
-                "EVIDENCE_DROP confirmation_s=\(age, privacy: .public) pending_s=\(pending, privacy: .public) late_s=\(late, privacy: .public)")
+                "EVIDENCE_DROP confirmation_s=\(age, privacy: .public) pending_s=\(pending, privacy: .public) late_s=\(late, privacy: .public) paused=\(held, privacy: .public) foreground=\(active, privacy: .public) refreshes=\(attempts, privacy: .public) failed=\(failed, privacy: .public)")
             #endif
             epoch += 1
             activeWriteID = nil

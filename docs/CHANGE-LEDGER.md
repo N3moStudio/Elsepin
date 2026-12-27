@@ -1,5 +1,10 @@
 # Elsepin Change Ledger
 
+## Build 164 · Focused follow-up
+
+- Keep route observations in the marker destination. Target the native segment by its label, record elapsed time during stalls and use a direct screen capture for rapid speed edits. Preserve the movement and connection evidence checks.
+- In validation, sample the actual map projection after layout and on Pause. Use the system file picker’s same local folder on both visits. Require the original metrics, permission callback, selection, content and timing checks.
+
 ## Build 163 · Paused trips and Settings
 
 - **Cause and change**. On the [162 driving run](https://github.com/N3moStudio/Elsepin/actions/runs/52038903030) the monitor ran 8.11 seconds late and the last acknowledgement was 18.03 seconds old. The two paused-stop attempts also timed out with no write in progress. [Keep the acknowledged point refreshed](https://github.com/N3moStudio/Elsepin/commit/d642588) while the main thread is busy. Only the paused foreground route can lend its existing writer to that task. Record the actual acceptance time, preserve the existing deadline and join the task before resuming or jumping. The simulator-only map readout stays below the status bar and resamples when the planner closes.

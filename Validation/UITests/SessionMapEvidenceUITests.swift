@@ -132,7 +132,9 @@ final class SessionMapEvidenceUITests: XCTestCase {
         launch("held-location", extra: ["--prepare-held-session"])
         if simple { selectSimple() }
         let teleport = app.buttons[simple ? "simple.teleport" : "Teleport"]
-        ready(teleport)
+        // A late notification prompt can still be pending on return from
+        // Appearance. The host prepares this pin only after the real callback.
+        requireValidationStart(teleport, timeout: 12)
         for id in ["simple.save", "simple.dismiss", "simple.route"] { ready(app.buttons[id]) }
         XCTAssertFalse(app.buttons["map.favorite"].exists)
         Thread.sleep(forTimeInterval: 1)

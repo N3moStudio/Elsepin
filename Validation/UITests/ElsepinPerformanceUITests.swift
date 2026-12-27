@@ -74,12 +74,17 @@ final class ElsepinPerformanceUITests: XCTestCase {
             launchPhase = .measureStart
             startMeasuring()
             launchPhase = .launch
+            let began = ProcessInfo.processInfo.systemUptime
             app.launch()
+            let launchCallSeconds = ProcessInfo.processInfo.systemUptime - began
             launchPhase = .measureStop
             stopMeasuring()
             launchPhase = .verify
             XCTAssertTrue(app.tabBars.buttons["Map"].isSelected)
             XCTAssertTrue(app.staticTexts["validation.banner"].exists)
+            // Preserve a diagnostic even if XCTest rejects inconsistent native
+            // event counts at aggregation. This never substitutes for a metric.
+            print("ELSEPIN_LAUNCH_CALL invocation=\(launchIteration) seconds=\(launchCallSeconds) includes_automation=true")
             launchPhase = .framework
         }
         print("PERFORMANCE_BASELINE warm_validation_launch iterations=3 fixture_seed_excluded=true production_entrypoint=false clock_includes_automation=true")

@@ -1,5 +1,9 @@
 # Current work
 
+## Build 164 · Focused follow-up
+
+The [review branch](https://github.com/N3moStudio/Elsepin/tree/review/drive-traffic-and-route-ui) isolates live marker updates from the Appearance list. The connection timeout and route safety checks stay in place. Only failed and interrupted non-widget simulator cases are selected for verification. Build 163 remains the private phone package.
+
 ## Build 163 · Paused trips and Settings
 
 The [review branch](https://github.com/N3moStudio/Elsepin/tree/review/drive-traffic-and-route-ui) contains [build 163](https://github.com/N3moStudio/Elsepin/commit/d642588). Main and the public release retain their earlier app versions. Keep Ultra Compact, standard system text and iPhone 17 Pro Max. No new setup or settings. See [design decisions](ELSEPIN-STYLE.md), [change ledger](CHANGE-LEDGER.md) and [native results](../qa/NATIVE-RESULTS.md).

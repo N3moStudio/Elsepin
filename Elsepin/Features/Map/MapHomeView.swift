@@ -457,14 +457,7 @@ struct MapHomeView: View {
                                                      distance: correction, heading: 0, pitch: 0))
                     }
                 }
-                if ValidationFixture.routePaceSteady { samplePreparedEndpoints(proxy) }
-                if ValidationFixture.scenario == "paused", let route = session.activeRoute, let journey = session.journey {
-                    // Sample the line ahead of the paused fixture. UI tests use the actual visible map area.
-                    validationRouteHoldPoints = [80.0, 60.0, 100.0].compactMap { offset in
-                        let coordinate = route.track.point(at: journey.travelledMetres + offset).coordinate
-                        return proxy.convert(coordinate, to: .global)
-                    }
-                }
+                sampleValidationRoute(proxy)
                 if ValidationFixture.scenario == "route-camera", context.camera.distance.isFinite {
                     let offset = RoutePoint(context.camera.centerCoordinate).distance(to: RoutePoint(ValidationFixture.points[0]))
                     validationRouteCamera = "\(offset),\(context.camera.distance),\(context.camera.heading)"
@@ -516,12 +509,9 @@ struct MapHomeView: View {
                 routeSelectionChanged(value, proxy: proxy)
             }
 #if ELSEPIN_UI_TESTING
-            .onChange(of: visualUpdatesEnabled && session.journey == nil && !planner.isPresented
-                      ? displayedRoute?.id : nil, initial: true) { _, _ in
-                // The camera can settle while the planner still covers the map.
-                // Sample again on dismissal even if the route was already present.
-                if ValidationFixture.routePaceSteady { samplePreparedEndpoints(proxy) }
-            }
+            // The camera can settle before the planner closes, before Pause, or before layout.
+            .onChange(of: validationRouteID, initial: true) { _, _ in sampleValidationRoute(proxy) }
+            .onChange(of: mapFrame) { _, _ in sampleValidationRoute(proxy) }
             .overlay(alignment: .topLeading) {
                 if ValidationFixture.scenario == "pin-adjustment" {
                     ValidationGestureTraceView()
@@ -540,28 +530,40 @@ struct MapHomeView: View {
                 } else if ValidationFixture.routeSeekResult != nil, let accepted = session.simulated {
                     ValidationSeekViewportEvidence(probe: validationSeekViewport, accepted: RoutePoint(accepted))
                         .padding(.top, 210).allowsHitTesting(false)
-                } else if !validationRouteHoldPoints.isEmpty {
-                    // Keep the measurement inside the accessible viewport, clear
-                    // of the status bar. The coordinates still come from MapKit.
-                    Text(verbatim: validationRouteHoldPoints.map { "\($0.x),\($0.y)" }.joined(separator: ";"))
-                        .font(.caption).padding(.top, 210)
-                        .foregroundStyle(.clear)
-                        .accessibilityIdentifier("validation.routeHoldPoints")
-                        .allowsHitTesting(false)
                 }
             }
 #endif
     }
 
 #if ELSEPIN_UI_TESTING
-    private func samplePreparedEndpoints(_ proxy: MapProxy) {
-        guard visualUpdatesEnabled, session.journey == nil, let route = displayedRoute else {
+    private var validationRouteID: UUID? {
+        guard visualUpdatesEnabled, !planner.isPresented,
+              ProcessInfo.processInfo.arguments.contains("--read-route-points") else { return nil }
+        if ValidationFixture.routePaceSteady, session.journey == nil { return displayedRoute?.id }
+        if ValidationFixture.scenario == "paused", session.routePaused { return session.activeRoute?.id }
+        return nil
+    }
+
+    private func sampleValidationRoute(_ proxy: MapProxy) {
+        guard let id = validationRouteID, let route = displayedRoute, route.id == id, !mapFrame.isEmpty else {
             if !validationRouteHoldPoints.isEmpty { validationRouteHoldPoints = [] }
             return
         }
-        validationRouteHoldPoints = [route.origin.coordinate, route.destination.coordinate].compactMap {
-            proxy.convert($0, to: .global)
+        let coordinates: [CLLocationCoordinate2D]
+        if let journey = session.journey {
+            coordinates = [80.0, 60.0, 100.0].map { offset in
+                route.track.point(at: journey.travelledMetres + offset).coordinate
+            }
+        } else {
+            coordinates = [route.origin.coordinate, route.destination.coordinate]
         }
+        // Match the map's gesture space and the joystick probe. XCTest uses window coordinates.
+        let points = coordinates.compactMap { coordinate -> CGPoint? in
+            guard let point = proxy.convert(coordinate, to: .named("routeMap")),
+                  point.x.isFinite, point.y.isFinite else { return nil }
+            return CGPoint(x: mapFrame.minX + point.x, y: mapFrame.minY + point.y)
+        }
+        if validationRouteHoldPoints != points { validationRouteHoldPoints = points }
     }
 
     private func setValidationPinCamera(_ action: String) {
@@ -881,6 +883,15 @@ struct MapHomeView: View {
         }
 #if ELSEPIN_UI_TESTING
         .overlay(alignment: .topLeading) {
+            // Keep evidence outside MapKit's annotation tree, alongside the joystick probe.
+            if !validationRouteHoldPoints.isEmpty {
+                Text("Route camera evidence")
+                    .font(.caption2)
+                    .accessibilityLabel(validationRouteHoldPoints.map { "\($0.x),\($0.y)" }.joined(separator: ";"))
+                    .accessibilityIdentifier("validation.routeHoldPoints")
+                    .padding(.top, 210)
+                    .allowsHitTesting(false)
+            }
             if ValidationFixture.scenario == "map-pins" {
                 VStack(alignment: .leading, spacing: 5) {
                     ValidationPinVisibilityControls(probe: pinVisibilityProbe, move: setValidationPinCamera)

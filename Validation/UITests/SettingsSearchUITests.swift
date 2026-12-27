@@ -152,7 +152,9 @@ final class SettingsSearchUITests: XCTestCase {
         let query = app.textFields["route.searchField"]
         tap(query)
         query.typeText(name)
-        let pin = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch
+        // A route or provider result can start with the same place name.
+        // The saved pin's type stays in its label as its address loads.
+        let pin = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "\(name), Pin")).firstMatch
         tap(pin)
         XCTAssertTrue(app.navigationBars["Where to?"].waitForNonExistence(timeout: 5))
         XCTAssertTrue(app.buttons["Teleport"].waitForExistence(timeout: 8))
@@ -189,8 +191,7 @@ final class SettingsSearchUITests: XCTestCase {
     private func assertHistory(retention: String?, hasRecents: Bool) {
         let control = savingSwitch
         let state = retention == nil ? "0" : "1"
-        let expected = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", state), object: control)
-        XCTAssertEqual(XCTWaiter.wait(for: [expected], timeout: 5), .completed)
+        checkSettingsControl(control, matches: NSPredicate(format: "value == %@", state))
         let trips = app.buttons["privacy.tripHistory"]
         if let retention {
             let picker = retentionPicker
@@ -228,10 +229,24 @@ final class SettingsSearchUITests: XCTestCase {
         XCTAssertTrue(stop.waitForNonExistence(timeout: 5))
     }
 
-    private func ready(_ element: XCUIElement) {
-        let predicate = NSPredicate(format: "exists == true AND hittable == true AND enabled == true")
+    // XCTest defers its first predicate poll by about a second. Start the
+    // accessibility query immediately and charge it to the same five seconds.
+    private func checkSettingsControl(_ element: XCUIElement, matches predicate: NSPredicate,
+                                      file: StaticString = #filePath, line: UInt = #line) {
+        let deadline = ProcessInfo.processInfo.systemUptime + 5
+        let matched = predicate.evaluate(with: element)
+        let remaining = deadline - ProcessInfo.processInfo.systemUptime
+        guard remaining >= 0 else {
+            return XCTFail("Timed out reading \(element) for \(predicate)", file: file, line: line)
+        }
+        if matched { return }
         let wait = XCTNSPredicateExpectation(predicate: predicate, object: element)
-        XCTAssertEqual(XCTWaiter.wait(for: [wait], timeout: 5), .completed, element.description)
+        XCTAssertEqual(XCTWaiter.wait(for: [wait], timeout: remaining), .completed,
+                       "\(element) must satisfy \(predicate)", file: file, line: line)
+    }
+
+    private func ready(_ element: XCUIElement) {
+        checkSettingsControl(element, matches: NSPredicate(format: "exists == true AND hittable == true AND enabled == true"))
     }
 
     private func tap(_ element: XCUIElement) {
@@ -293,8 +308,7 @@ extension SettingsSearchUITests {
                 let x: CGFloat = control.frame.width > 100 ? 0.9 : 0.5
                 control.coordinate(withNormalizedOffset: CGVector(dx: x, dy: 0.5)).tap()
             }
-            let updated = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", value), object: control)
-            XCTAssertEqual(XCTWaiter.wait(for: [updated], timeout: 5), .completed)
+            checkSettingsControl(control, matches: NSPredicate(format: "value == %@", value))
         }
 
         func openTimeline() {

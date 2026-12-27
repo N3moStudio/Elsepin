@@ -1,4 +1,4 @@
-"""On CI, sample only the disposable validation app if opening Route details stalls."""
+"""On CI, sample only the disposable validation app if a route check stalls."""
 from pathlib import Path
 import os
 import subprocess
@@ -13,6 +13,17 @@ def opening(text):
     _, marker, tail = case.rpartition('Find the "Route details" Button')
     return bool(marker and "Synthesize event" in tail and 'Find the "Movement to ' not in tail
                 and "Added attachment named" not in tail and "error: -" not in tail)
+
+
+def session_in_progress(text):
+    # Both UI checks can spend seconds in setup. Start only once the session
+    # command has been tapped and stop at failure, teardown or a different test.
+    case = text.rsplit("Test Case '", 1)[-1]
+    header = case.partition("\n")[0]
+    return ("started" in header and any(method + "]'" in header for method in (
+        "testMovingPauseResumeAndStop",
+        "testFastMovementSpeedSweepPublishesIntermediateValuesInBothDirections",
+    )) and 'Tap "validation.start" Button' in case and "Tear Down" not in case and "error: -" not in case)
 
 
 def validation_pid(device, rows):
@@ -52,11 +63,24 @@ def watch():
     log = evidence / "ui-tests.log"
     parent = os.getppid()
     seen = set()
+    previous = time.monotonic()
     while os.getppid() == parent and len(seen) < 2:
         time.sleep(3)
-        if not log.exists() or time.time() - log.stat().st_mtime < 15:
+        tick = time.monotonic()
+        gap = tick - previous
+        previous = tick
+        if not log.exists():
             continue
-        if not opening(log.read_text(errors="replace")):
+        quiet = time.time() - log.stat().st_mtime
+        if quiet < 8 and gap < 8:
+            continue
+        text = log.read_text(errors="replace")
+        if session_in_progress(text):
+            with (evidence / "session-timing.txt").open("a") as stream:
+                print(f"host_interval_s={gap:.2f} xctest_silence_s={quiet:.2f}", file=stream)
+            if quiet < 8:
+                continue
+        elif quiet < 15 or not opening(text):
             continue
         rows = subprocess.check_output(["ps", "-axww", "-o", "pid=,comm="], text=True)
         pid = validation_pid(os.environ["VALIDATION_SIMULATOR"], rows)

@@ -133,7 +133,7 @@ final class ElsepinFlowUITests: XCTestCase {
                         resetWelcomeInstallationLock: Bool = false, seedLegacyWelcomeLock: Bool = false, routeBrowserFixture: Bool = false,
                         simpleDrive: Bool = false, missingPairing: Bool = false, extendedUndo: Bool = false, pairingUIFixture: Bool = false,
                         prepareHold: Bool = false, starredSavedRoute: Bool = false,
-                        previewDirection: String? = nil) {
+                        previewDirection: String? = nil, readRoutePoints: Bool = false) {
         app = XCUIApplication()
         app.launchArguments = ["--elsepin-ui-test"]
         if starredSavedRoute { app.launchArguments.append("--starred-saved-route") }
@@ -142,6 +142,7 @@ final class ElsepinFlowUITests: XCTestCase {
         if extendedUndo { app.launchArguments += ["-locus.teleportUndoSeconds", "30"] }
         if missingPairing { app.launchArguments.append("--missing-pairing-fixture") }
         if simpleDrive { app.launchArguments.append("--tour-simple") }
+        if readRoutePoints || previewDirection != nil { app.launchArguments.append("--read-route-points") }
         if let previewDirection { app.launchEnvironment["ELSEPIN_PREVIEW_DIRECTION"] = previewDirection }
         if routeBrowserFixture { app.launchArguments.append("--route-browser-fixture") }
         if guidedCapture { app.launchArguments.append("--guided-capture") }
@@ -198,8 +199,8 @@ final class ElsepinFlowUITests: XCTestCase {
             start.tap()
         }
     }
-    private func capture(_ name: String, layoutEvidence: String? = nil) {
-        let screenshot = app.screenshot()
+    private func capture(_ name: String, layoutEvidence: String? = nil, screen: Bool = false) {
+        let screenshot = screen ? XCUIScreen.main.screenshot() : app.screenshot()
         let attachment = XCTAttachment(screenshot: screenshot)
         attachment.name = name; attachment.lifetime = .keepAlways
         add(attachment)
@@ -4252,7 +4253,23 @@ final class ElsepinFlowUITests: XCTestCase {
         XCTAssertTrue(revealLayoutElement(restoredRoute, towardTop: true).isHittable)
     }
 
-    func testDemoActiveTurnInDarkAppearance() {
+    // UIKit may replace a menu button's identifier with its SF Symbol during
+    // presentation. Read the label, enabled state and bounds from one AX tree.
+    private func movementMenuRow(in window: CGRect) -> CGRect? {
+        guard let snapshot = try? app.snapshot() else { return nil }
+        var pending: [any XCUIElementSnapshot] = [snapshot]
+        var row: CGRect?
+        while let node = pending.popLast() {
+            pending.append(contentsOf: node.children)
+            guard node.elementType == .button, node.label == "Mode & speed" else { continue }
+            guard row == nil, node.isEnabled, !node.frame.isEmpty, !node.frame.isInfinite,
+                  window.contains(node.frame) else { return nil }
+            row = node.frame
+        }
+        return row
+    }
+
+    func testDemoActiveTurnInDarkAppearance() throws {
         launch("route-directions-demo", dark: true, narrow: false, guidedCapture: true)
         let instruction = app.buttons["map.routeInstruction"]
         XCTAssertTrue(instruction.waitForExistence(timeout: 10))
@@ -4277,12 +4294,13 @@ final class ElsepinFlowUITests: XCTestCase {
         }
         captureLayout("guided-18-route-actions", app.screenshot())
         // The native menu can expose the row before UIKit publishes a usable rectangle.
+        var measuredRow: CGRect?
         let visibleRow = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            let frame = movement.frame
-            return !frame.isEmpty && !frame.isInfinite && applicationFrame.contains(frame)
+            measuredRow = self.movementMenuRow(in: applicationFrame)
+            return measuredRow != nil
         }, object: nil)
         XCTAssertEqual(XCTWaiter.wait(for: [visibleRow], timeout: 10), .completed)
-        let row = movement.frame
+        let row = try XCTUnwrap(measuredRow)
         XCTAssertTrue(!row.isEmpty && !row.isInfinite && applicationFrame.contains(row))
         // A visible native menu row can still report an invalid AX activation point on iOS 27.2.
         app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0))
@@ -4312,7 +4330,9 @@ final class ElsepinFlowUITests: XCTestCase {
         openMarkerSettings()
         diagnosticPhase("map_options_returned")
 
-        let usagePicker = app.segmentedControls.containing(NSPredicate(format: "label == %@", "While moving")).firstMatch
+        // Resolve the actual UIKit control directly. A descendant predicate
+        // repeatedly traversed the moving screen during a single segment lookup.
+        let usagePicker = app.segmentedControls["Location icon"]
         let stopped = (button: usagePicker.buttons["When stopped"], caption: "Held location marker", phase: "marker_held")
         let moving = (button: usagePicker.buttons["While moving"], caption: "Route or joystick marker", phase: "marker_moving")
         let initial = initiallyMoving ? moving : stopped
@@ -4968,7 +4988,9 @@ final class ElsepinFlowUITests: XCTestCase {
         let sheet = app.navigationBars["Mode & speed"]
         let slider = app.sliders["movement.speedSlider"]
         func openSlider() {
-            app.buttons["Route controls and shortcuts"].tap()
+            let controls = app.buttons["route.actions"]
+            XCTAssertEqual(controls.label, "Route controls and shortcuts")
+            controls.tap()
             let movement = app.buttons["Mode & speed"]
             XCTAssertTrue(movement.waitForExistence(timeout: 8))
             movement.tap()
@@ -5014,7 +5036,9 @@ final class ElsepinFlowUITests: XCTestCase {
             XCTAssertTrue(slider.isHittable)
             let start = previous.thumbX
             XCTAssertTrue((0...1).contains(start))
-            capture(name + "-start")
+            // The screen capture needs no extra AX lookup of the moving app
+            // window. Keep the accessibility tree and actual finger trace.
+            capture(name + "-start", screen: true)
             // Resolve the two endpoints from one frame. Repeatedly querying
             // a live slider during event synthesis interrupted a fast drag.
             let frame = slider.frame
@@ -5030,10 +5054,10 @@ final class ElsepinFlowUITests: XCTestCase {
             let displayed = try XCTUnwrap(Double((slider.value as? String ?? "").components(separatedBy: " ")[0]))
             let visible = app.staticTexts["movement.targetSpeed"].label
             XCTAssertEqual(slider.value as? String, visible)
-            capture(name + "-released")
+            capture(name + "-released", screen: true)
             let trace = try readTrace(name)
             openSlider()
-            capture(name + "-reopened")
+            capture(name + "-reopened", screen: true)
             let begin = try XCTUnwrap(trace.first)
             XCTAssertEqual(begin.phase, "begin")
             XCTAssertEqual(begin.thumbX, start, accuracy: 2 / Double(slider.frame.width))
@@ -5219,8 +5243,8 @@ final class ElsepinFlowUITests: XCTestCase {
         // Resolve the visible menu once. Asking XCTest to scroll this item
         // while the map moves behind it can lose the row's hit point.
         let window = app.frame
-        let row = movement.frame
-        XCTAssertTrue(movement.isEnabled && !row.isEmpty && window.contains(row))
+        let row = try XCTUnwrap(movementMenuRow(in: window), "Expected an enabled, visible Mode & speed row")
+        XCTAssertTrue(!row.isEmpty && window.contains(row))
         app.coordinate(withNormalizedOffset: .zero)
             .withOffset(CGVector(dx: row.midX - window.minX, dy: row.midY - window.minY)).tap()
         let speed = app.staticTexts["movement.targetSpeed"]
@@ -6546,7 +6570,7 @@ final class ElsepinFlowUITests: XCTestCase {
     }
 
     func testRouteJumpHintDismissesAfterPlacingMarker() throws {
-        launch("paused", narrow: false)
+        launch("paused", narrow: false, readRoutePoints: true)
         let resume = app.buttons.matching(NSPredicate(format: "identifier == 'session.pause' AND label CONTAINS 'Resume'")).firstMatch
         XCTAssertTrue(resume.waitForExistence(timeout: 10))
         let hint = app.staticTexts["map.routeJumpHint"]
