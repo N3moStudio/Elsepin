@@ -1,5 +1,17 @@
 # Current work
 
+## Build 166 · Local backup replacement
+
+**Settings → Import & export → Export backup.** When a matching backup already uses the default filename in On My iPhone → Elsepin, choose Replace, Save a Copy or Cancel. Replace checks that the file has not changed, writes atomically and verifies the saved bytes. New files and copies still use Files. For other folders, custom names and cloud providers, use a fresh filename and check it opens before discarding an older backup.
+
+**[iPhone 17 Pro Max · iOS 26.5 simulator](https://github.com/N3moStudio/Elsepin/actions/runs/52151065054)** at `5d93b33`. Two of three checks passed first try. Replace reopened the same filename with all 33 settings matching and no duplicate. Exporting and reopening a new backup from Settings also passed. The third check timed out waiting for the initial save message before reaching Cancel or Save a Copy. The message is visible in the failure captures. On retry both actions preserved the original byte for byte and the numbered copy contained the changed settings.
+
+**Core review across revisions.** The latest result for each of 248 core simulator checks was a pass, with 232 on the first attempt and 16 on retry. Only the three backup checks above ran on this revision. The earlier failures for live cycling and the Home Screen widget remain outside this scope.
+
+**[Private test build 2.7.9 (166)](https://github.com/N3moStudio/Elsepin/actions/runs/52149196616)** at `e69954a` uses the same app sources as the [review branch](https://github.com/N3moStudio/Elsepin/tree/review/drive-traffic-and-route-ui). Only the build workflow differs. All 1,044 macOS Swift tests passed. The local suite passed 1,024 Swift tests and 187 Python tests. The IPA requires signing and omits the private Stop film and experimental phone-only VPN extension. Physical device and third-party file provider behavior remain unverified. No public release or app merge.
+
+See the [design guide](https://github.com/N3moStudio/Elsepin/blob/review/drive-traffic-and-route-ui/docs/ELSEPIN-STYLE.md), [native results](https://github.com/N3moStudio/Elsepin/blob/review/drive-traffic-and-route-ui/qa/NATIVE-RESULTS.md) and [change ledger](https://github.com/N3moStudio/Elsepin/blob/review/drive-traffic-and-route-ui/docs/CHANGE-LEDGER.md). Earlier entries describe previous builds.
+
 ## Build 165 · Paused routes and consecutive trips
 
 **22 focused checks** on iPhone 17 Pro Max across the 164 and 165 revisions and the reverted Files experiment. Latest results per scenario were 20 first try · 1 on retry · 1 failed. Of the original 18, all 15 in scope have passed across revisions. Two needed a retry. The first attempts timed out finding Hold location and add stop at the 50-route limit and reading the auto-stop value. On retry, the edit kept all 50 trips and the two-hour deadline survived a check-in change. The two widget checks and live cycling are outside this pass.
