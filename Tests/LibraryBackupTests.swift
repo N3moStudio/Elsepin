@@ -7,6 +7,114 @@ final class LibraryBackupTests: XCTestCase {
             preferences: BackupPreferences(usualSpeeds: ["eBike": 20], glassPanel: true, appearance: "dark", smoothMovement: false,
                 preferWalkingPaths: true, shortcuts: [.joystick, .speed, .pause]))
     }
+
+    private func withExportFolder(_ check: (URL) throws -> Void) throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try check(folder)
+    }
+
+    func testLocalReplacementReopensOnlyTheChangedBackupForEveryScope() throws {
+        try withExportFolder { folder in
+            for scope in BackupExportScope.allCases {
+                let first = fixture().selecting(scope.categories)
+                let url = folder.appendingPathComponent(scope.filename)
+                let initial = try PreparedBackupExport(first, scope: scope, workspace: AppDataWorkspace.shared.context, folder: folder)
+                XCTAssertEqual(initial.suggestedName, scope.filename)
+                XCTAssertFalse(initial.canReplace)
+                XCTAssertThrowsError(try initial.replace())
+                XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
+                try initial.data.write(to: url)
+                var changed = first
+                if changed.preferences != nil { changed.preferences?.usualSpeeds["walk"] = 6 }
+                if !changed.places.isEmpty { changed.places[0].name = "Changed" }
+                let second = try PreparedBackupExport(changed, scope: scope, workspace: AppDataWorkspace.shared.context, folder: folder)
+                XCTAssertTrue(second.canReplace)
+                XCTAssertNotEqual(second.data, initial.data)
+                XCTAssertNotEqual(second.suggestedName, scope.filename)
+                // Merely offering the replacement cannot touch the existing file.
+                XCTAssertEqual(try Data(contentsOf: url), initial.data)
+                try second.replace()
+                XCTAssertEqual(try Data(contentsOf: url), second.data)
+                let reopened = try BackupImportReader.file(url).backup
+                XCTAssertEqual(reopened.preferences, changed.preferences)
+                XCTAssertEqual(reopened.places, changed.places)
+                XCTAssertEqual(reopened.included, scope.categories)
+                XCTAssertThrowsError(try second.replace(), "The old confirmation is stale")
+            }
+            XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted(),
+                           BackupExportScope.allCases.map(\.filename).sorted())
+        }
+    }
+
+    func testReplacementRejectsDeletedEditedAndSubstitutedFiles() throws {
+        try withExportFolder { folder in
+            let url = folder.appendingPathComponent("Elsepin-Library.json")
+            let backup = fixture()
+            let first = try backup.encoded()
+            try first.write(to: url)
+            let export = try PreparedBackupExport(fixture(), scope: .everything, workspace: AppDataWorkspace.shared.context, folder: folder)
+            XCTAssertTrue(export.canReplace)
+            var edit = first
+            edit[0] = 0
+            try edit.write(to: url, options: .atomic)
+            XCTAssertThrowsError(try export.replace())
+            XCTAssertEqual(try Data(contentsOf: url), edit)
+            try FileManager.default.removeItem(at: url)
+            XCTAssertThrowsError(try export.replace())
+            XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
+            let other = folder.appendingPathComponent("unrelated.json")
+            try first.write(to: other)
+            try FileManager.default.createSymbolicLink(at: url, withDestinationURL: other)
+            XCTAssertThrowsError(try export.replace())
+            XCTAssertEqual(try Data(contentsOf: other), first)
+            XCTAssertEqual(try FileManager.default.destinationOfSymbolicLink(atPath: url.path), other.path)
+        }
+    }
+
+    func testDamagedAndDifferentBackupsGetFreshNamesOnly() throws {
+        try withExportFolder { folder in
+            let file = folder.appendingPathComponent("Elsepin-Settings.json")
+            let second = folder.appendingPathComponent("Elsepin-Settings 2.json")
+            let data = Data("not a backup".utf8)
+            try data.write(to: second)
+            for bytes in [data, try fixture().encoded()] {
+                try bytes.write(to: file)
+                let export = try PreparedBackupExport(fixture().selecting([.settings]), scope: .settings,
+                                                      workspace: AppDataWorkspace.shared.context, folder: folder)
+                XCTAssertEqual(export.suggestedName, "Elsepin-Settings 3.json")
+                XCTAssertFalse(export.canReplace)
+                XCTAssertThrowsError(try export.replace())
+                XCTAssertEqual(try Data(contentsOf: file), bytes)
+                XCTAssertEqual(try Data(contentsOf: second), data)
+            }
+            XCTAssertThrowsError(try PreparedBackupExport(fixture(), scope: .settings,
+                                                          workspace: AppDataWorkspace.shared.context, folder: folder))
+        }
+    }
+
+    func testWorkspaceChangeInvalidatesReplacementAndDemoCannotTargetPersonalFile() throws {
+        try withExportFolder { folder in
+            let suite = UUID().uuidString
+            let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+            defer { defaults.removePersistentDomain(forName: suite) }
+            let workspace = AppDataWorkspace(personal: defaults, directory: folder, suitePrefix: suite)
+            let url = folder.appendingPathComponent("Elsepin-Library.json")
+            let bytes = try fixture().encoded()
+            try bytes.write(to: url)
+            let export = try PreparedBackupExport(fixture(), scope: .everything, workspace: workspace.context, folder: folder)
+            XCTAssertTrue(export.canReplace)
+            try workspace.activateDemo { _ in }
+            defer { workspace.deactivateDemo() }
+            XCTAssertThrowsError(try export.replace(in: workspace))
+            let demo = try PreparedBackupExport(fixture(), scope: .everything, workspace: workspace.context, folder: folder)
+            XCTAssertFalse(demo.canReplace)
+            XCTAssertThrowsError(try demo.replace(in: workspace))
+            XCTAssertEqual(try Data(contentsOf: url), bytes)
+        }
+    }
+
     func testRoundTripPreservesLibraryAndPreferences() throws {
         let backup = fixture()
         let restored = try LibraryBackup.decode(backup.encoded())

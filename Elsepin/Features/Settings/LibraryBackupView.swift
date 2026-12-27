@@ -8,6 +8,8 @@ struct LibraryBackupView: View {
     @StateObject private var input = LibraryBackupInput()
     @State private var document = LibraryBackupDocument()
     @State private var exporting = false
+    @State private var replacement: PreparedBackupExport?
+    @State private var replacing = false
     @State private var confirmExport = false
     @State private var reviewing = false
     @State private var selection = BackupImportSelection()
@@ -19,7 +21,8 @@ struct LibraryBackupView: View {
     @State private var showingJSONSite = false
 
     private var inputUnavailable: Bool {
-        input.state.isLoading || input.isChoosingFile || preparingExport != nil || exporting || confirmExport || showingJSONSite
+        input.state.isLoading || input.isChoosingFile || preparingExport != nil || exporting
+            || replacing || replacement != nil || confirmExport || showingJSONSite
     }
 
     var body: some View {
@@ -150,6 +153,7 @@ struct LibraryBackupView: View {
                     .onDisappear { DeveloperLogStore.shared.record("dialog_dismissed", ["title": "Export this backup?"]) }
                 }
                 if preparingExport != nil { ProgressView("Preparing backup…") }
+                if replacing { ProgressView("Saving backup…") }
             } header: { Text("Export a backup") }.elsepinSettingsRows()
             Section {
                 SettingsHelp(title: "What's in a backup?", lines: [
@@ -173,6 +177,24 @@ struct LibraryBackupView: View {
                     message = result
                 }, selection: $selection).id(preview.id)
             }
+        }
+        .alert("Replace \(exportScope.filename)?", isPresented: Binding(
+            get: { replacement != nil }, set: { if !$0 { replacement = nil } }
+        ), presenting: replacement) { export in
+            Button("Replace", role: .destructive) {
+                replacing = true
+                Task {
+                    defer { replacing = false }
+                    do {
+                        try await Task.detached(priority: .userInitiated) { try export.replace() }.value
+                        message = "Backup exported."
+                    } catch { message = error.localizedDescription }
+                }
+            }
+            Button("Save a Copy…") { saveInFiles(export) }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("This will overwrite the backup in the Elsepin folder on this device.")
         }
         .fileExporter(isPresented: $exporting, document: document, contentType: .json, defaultFilename: exportName) { result in
             switch result {
@@ -213,6 +235,13 @@ struct LibraryBackupView: View {
         reviewing = true
     }
 
+    private func saveInFiles(_ export: PreparedBackupExport) {
+        guard library.isCurrentWorkspace else { message = BackupError.exportWorkspaceChanged.localizedDescription; return }
+        document = LibraryBackupDocument(data: export.data)
+        exportName = export.suggestedName
+        exporting = true
+    }
+
     @MainActor
     private func prepareBackup(_ scope: BackupExportScope) async {
         guard library.isCurrentWorkspace else {
@@ -220,7 +249,7 @@ struct LibraryBackupView: View {
             message = "The data workspace changed. Reopen the backup and try again."
             return
         }
-        let workspace = AppDataWorkspace.shared.context.generation
+        let workspace = AppDataWorkspace.shared.context
         let categories = scope.categories
         var backup = LibraryBackup(places: session.savedPins.map(\.backupPlace), trips: [],
             preferences: session.backupPreferences, areas: session.namedAreas).selecting(categories)
@@ -233,36 +262,18 @@ struct LibraryBackupView: View {
             }
             if categories.contains(.trips) { backup.trips = try await library.tripsForBackup() }
             let exportBackup = backup
-            let worker = Task.detached(priority: .userInitiated) { try exportBackup.encoded() }
-            let data = try await worker.value
+            let export = try await Task.detached(priority: .userInitiated) {
+                try PreparedBackupExport(exportBackup, scope: scope, workspace: workspace, folder: .documentsDirectory)
+            }.value
             try Task.checkCancellation()
-            guard AppDataWorkspace.shared.context.generation == workspace else { throw BackupError.exportWorkspaceChanged }
-            document = LibraryBackupDocument(data: data)
-            exportName = scope.filename
-            exporting = true
+            guard library.isCurrentWorkspace else { throw BackupError.exportWorkspaceChanged }
+            if export.canReplace { replacement = export }
+            else { saveInFiles(export) }
         } catch {
             guard !Task.isCancelled else { return }
             message = error.localizedDescription
         }
         preparingExport = nil
-    }
-}
-
-private enum BackupExportScope: String, CaseIterable, Identifiable {
-    case everything, settings, library
-    var id: String { rawValue }
-    var title: String {
-        switch self {
-        case .settings: return "Settings"
-        case .library: return "Saved pins, routes & areas"
-        case .everything: return "Settings & library"
-        }
-    }
-    var categories: Set<BackupCategory> {
-        switch self { case .settings: return [.settings]; case .library: return [.places, .trips]; case .everything: return Set(BackupCategory.allCases) }
-    }
-    var filename: String {
-        switch self { case .settings: return "Elsepin-Settings.json"; case .library: return "Elsepin-Routes-Areas.json"; case .everything: return "Elsepin-Library.json" }
     }
 }
 

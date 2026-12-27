@@ -50,6 +50,16 @@ struct ValidationBackupHarness: View {
             ]
             if reloaded.error == nil { result["readableTripCount"] = reloaded.trips.count }
             if ValidationFixture.scenario == "backup-settings" {
+                if ProcessInfo.processInfo.arguments.contains("--fresh-local-library-export") {
+                    for name in ["Elsepin-Library.json", "Elsepin-Library 2.json"] {
+                        let file = URL.documentsDirectory.appendingPathComponent(name)
+                        guard FileManager.default.fileExists(atPath: file.path) else { continue }
+                        let data = try Data(contentsOf: file)
+                        let backup = try LibraryBackup.decode(data)
+                        result[name] = try JSONSerialization.jsonObject(with: JSONEncoder().encode(backup.preferences))
+                        result[name + ".bytes"] = data.base64EncodedString()
+                    }
+                }
                 let identifier = Bundle.main.bundleIdentifier!
                 let active = UserDefaults.standard.persistentDomain(forName: identifier) ?? [:]
                 let plist = URL.libraryDirectory.appending(path: "Preferences/\(identifier).plist")

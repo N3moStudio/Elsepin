@@ -311,6 +311,17 @@ enum ValidationFixture {
         // The validation bundle has its own sandbox and no App Group entitlement.
         // Each launch resets fixture data, except when a relaunch checks a saved preference.
         if scenario == "home-professional-demo", ProcessInfo.processInfo.arguments.contains("--preserve-favorites") { return }
+        if ProcessInfo.processInfo.arguments.contains("--fresh-local-library-export") {
+            // Separate tests and XCTest retries share this disposable app container.
+            precondition(Bundle.main.bundleIdentifier == "com.n3mostudio.elsepin.validation")
+            for name in ["Elsepin-Library.json", "Elsepin-Library 2.json"] {
+                let file = URL.documentsDirectory.appendingPathComponent(name)
+                if FileManager.default.fileExists(atPath: file.path) {
+                    do { try FileManager.default.removeItem(at: file) }
+                    catch { preconditionFailure("Could not reset disposable export: \(error)") }
+                }
+            }
+        }
         if scenario == "backup-settings" {
             let manager = FileManager.default
             let observation = ValidationBackupHarness.observedExportURL

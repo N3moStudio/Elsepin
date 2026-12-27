@@ -1,6 +1,6 @@
 # Elsepin · Design and decisions
 
-**N3mo Studio · 27 December 2026 · iPhone review 2.7.9 (165)**
+**N3mo Studio · 27 December 2026 · iPhone review 2.7.9 (166)**
 
 > Start here in a new chat. Preserve Elsepin’s existing SwiftUI components, native type and compact spacing. Make the next useful action obvious. Carry out the current request only. Keep suggestions marked Held separate from requested work.
 
@@ -241,6 +241,8 @@ Start in mph, offer km/h. The quick minus and plus buttons change by one display
 | 6 | **Help, updates & about** contains Replay tutorial, Report a problem, Diagnostics, Software updates and About Elsepin. |
 
 **Settings → Session safety.** Open a normal pushed screen. Use Session limits with Auto-stop and Check in. Under Recovery & guidance put Teleport undo with its current value and picker, Trip recovery with disclosure, then Safety notice once. Away from the app follows. Keep current session controls and Stop now when active, notification actions when needed and Retry clear when uncertain. The sketch shows an idle, permission-granted example. Update Settings search, tutorial highlights, deep links and accessibility identifiers in the same change.
+
+**Build 166 · Settings → Import & export.** Offer a local Replace action only for a matching backup in the Elsepin folder. Always name the file, explain the destination and allow Save a Copy and Cancel. Keep the export row and existing Settings layout.
 
 **Build 164 · Settings → Import & export.** Keep the native Files picker and the same review step. Read a copy, preserve the original and leave import disabled when the backup matches. In Appearance → Location marker, only the marker screen needs live movement updates. Preserve both marker choices and the existing Settings layout.
 

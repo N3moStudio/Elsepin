@@ -18,10 +18,11 @@ enum BackupImportReader {
 
     static func file(_ url: URL, using coordinatedRead: ImportFileReadCoordinator = .init()) throws -> BackupImportPreview {
         guard url.isFileURL else { throw BackupImportError.notFile }
-        return try coordinatedRead.read(url, using: readLocalFile)
+        return try coordinatedRead.read(url) { try decode(localData($0)) }
     }
 
-    private static func readLocalFile(_ url: URL) throws -> BackupImportPreview {
+    // Call within the existing read or write coordination scope.
+    static func localData(_ url: URL) throws -> Data {
         let info = try url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
         guard info.isRegularFile == true else { throw BackupImportError.notFile }
         if let size = info.fileSize, size > LibraryBackup.maximumBytes { throw BackupError.tooLarge }
@@ -37,7 +38,7 @@ enum BackupImportReader {
             data.append(chunk)
             guard data.count <= LibraryBackup.maximumBytes else { throw BackupError.tooLarge }
         }
-        return try decode(data)
+        return data
     }
 
     private static func decode(_ data: Data) throws -> BackupImportPreview {

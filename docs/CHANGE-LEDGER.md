@@ -1,5 +1,11 @@
 # Elsepin Change Ledger
 
+## Build 166 · Local backup replacement
+
+Settings → Import & export → Export backup. If the default filename in On My iPhone → Elsepin already holds a matching backup, Elsepin offers Replace, Save a Copy or Cancel. Replace checks the current file against the one reviewed, writes atomically and verifies the bytes. New exports and copies still use Files. This does not change the system Replace action in other folders or providers.
+
+The local suite passed 1,024 Swift and 187 Python tests. Focused simulator checks are pending. Build 165 remains the private test package.
+
 ## Build 165 · Paused routes and consecutive trips
 
 **22 focused checks** on iPhone 17 Pro Max across the 164 and 165 revisions and the reverted Files experiment. Latest results per scenario were 20 first try · 1 on retry · 1 failed. Of the original 18, all 15 in scope have passed across revisions. Two needed a retry. The first attempts timed out finding Hold location and add stop at the 50-route limit and reading the auto-stop value. On retry, the edit kept all 50 trips and the two-hour deadline survived a check-in change. The two widget checks and live cycling are outside this pass.

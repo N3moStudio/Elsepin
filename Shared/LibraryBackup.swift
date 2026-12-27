@@ -185,12 +185,102 @@ struct LibraryBackup: Codable {
     }
 }
 
+enum BackupExportScope: String, CaseIterable, Identifiable {
+    case everything, settings, library
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .settings: return "Settings"
+        case .library: return "Saved pins, routes & areas"
+        case .everything: return "Settings & library"
+        }
+    }
+    var categories: Set<BackupCategory> {
+        switch self { case .settings: return [.settings]; case .library: return [.places, .trips]; case .everything: return Set(BackupCategory.allCases) }
+    }
+    var filename: String {
+        switch self { case .settings: return "Elsepin-Settings.json"; case .library: return "Elsepin-Routes-Areas.json"; case .everything: return "Elsepin-Library.json" }
+    }
+}
+
+/// Files can stall on Replace in this app's own Documents folder. Only
+/// offer an in-app replacement for a readable backup of the selected type.
+struct PreparedBackupExport: Sendable {
+    let data: Data
+    let suggestedName: String
+    private let destination: URL
+    private let previous: Data?
+    private let generation: UUID
+
+    var canReplace: Bool { previous != nil }
+
+    init(_ backup: LibraryBackup, scope: BackupExportScope, workspace: AppDataWorkspace.Context,
+         folder: URL) throws {
+        guard backup.included == scope.categories else { throw BackupError.invalid }
+        data = try backup.encoded()
+        generation = workspace.generation
+        let file = folder.appendingPathComponent(scope.filename)
+        destination = file
+        guard (try? FileManager.default.attributesOfItem(atPath: file.path)) != nil else {
+            previous = nil
+            suggestedName = scope.filename
+            return
+        }
+        let stem = file.deletingPathExtension().lastPathComponent
+        var number = 2
+        while FileManager.default.fileExists(atPath: folder.appendingPathComponent("\(stem) \(number).json").path) {
+            number += 1
+        }
+        suggestedName = "\(stem) \(number).json"
+        // A demo export must never replace a personal file.
+        guard workspace.id == nil else { previous = nil; return }
+        previous = try? ImportFileReadCoordinator().read(file) { url in
+            let original = try Self.read(url, at: file)
+            guard try LibraryBackup.decode(original).included == scope.categories else { throw BackupError.invalid }
+            return original
+        }
+    }
+
+    private static func read(_ url: URL, at destination: URL) throws -> Data {
+        guard url.standardizedFileURL == destination.standardizedFileURL,
+              try FileManager.default.attributesOfItem(atPath: url.path)[.type] as? FileAttributeType == .typeRegular
+        else { throw BackupError.exportFileChanged }
+        return try BackupImportReader.localData(url)
+    }
+
+    func replace(in workspace: AppDataWorkspace = .shared) throws {
+        guard let previous else { throw BackupError.exportFileChanged }
+        func write(_ url: URL) throws {
+            try Task.checkCancellation()
+            guard try Self.read(url, at: destination) == previous else { throw BackupError.exportFileChanged }
+            guard workspace.context.generation == generation else { throw BackupError.exportWorkspaceChanged }
+            // Do not remove the original first. Commit only the completely encoded file.
+            try data.write(to: url, options: .atomic)
+            guard try Self.read(url, at: destination) == data else { throw BackupError.exportNotVerified }
+        }
+        #if canImport(Darwin)
+        var error: NSError?
+        var result: Result<Void, Error>?
+        NSFileCoordinator().coordinate(writingItemAt: destination, options: .forReplacing, error: &error) { url in
+            result = Result { try write(url) }
+        }
+        if let error { throw error }
+        guard let result else { throw BackupError.exportNotVerified }
+        try result.get()
+        #else
+        try write(destination)
+        #endif
+    }
+}
+
 enum BackupError: LocalizedError {
-    case invalid, tooLarge, capacity
+    case invalid, tooLarge, capacity, exportFileChanged, exportNotVerified
     case overlappingArea(String)
     case unreadableTrips, missingTrips, exportWorkspaceChanged, unreadableWidgets, widgetCapacity
     var errorDescription: String? {
         switch self {
+        case .exportFileChanged: return "The file changed. Check it in Files before exporting again."
+        case .exportNotVerified: return "Couldn’t verify the saved file. Check it in Files before using it."
         case .invalid: return "This backup is damaged or uses a version Elsepin cannot read. Nothing was imported."
         case .tooLarge: return "This backup is too large. The limit is 32 MB."
         case .capacity: return "There isn't room for this backup. Elsepin supports 50 trips, 1,000 saved places, and 100 named areas. Nothing was imported."
