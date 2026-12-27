@@ -27,7 +27,8 @@ struct HomeWidgetsSettingsView: View {
                         Label {
                             VStack(alignment: .leading, spacing: 3) {
                                 Text("My widgets").font(.headline)
-                                Text("Create and name layouts with your own pins and routes.").font(.footnote).foregroundStyle(.secondary)
+                                Text("Create and name layouts with your own pins and routes.").font(.footnote)
+                                    .foregroundStyle(ElsepinPalette.color(.muted, style: preferences.visualStyle))
                             }.padding(.vertical, 5)
                         } icon: { Image(systemName: "square.grid.2x2.fill") }
                     }.accessibilityIdentifier("widgets.mine")

@@ -2,6 +2,7 @@
 
 ## Pro Max review · 27 December 2026 UTC
 
+- **161 candidate**. [Widget review](https://github.com/N3moStudio/Elsepin/actions/runs/52024972575) showed indistinguishable enabled and disabled Save labels, faint help and 38 pt medium route links. Adopt the existing disabled opacity, muted app text and minimum target height. Verify the empty and repaired states and both handoffs. No change to storage or movement.
 - **Widget validation**. [Four iOS 27.2 checks](https://github.com/N3moStudio/Elsepin/actions/runs/52024972575) queried buttons where widget previews exposed links. Require the exact role for each runtime. Keep the two layout counts, exact pin and route names, tile geometry, destinations and idle session checks. Require the tapped targets to be hittable. No production code changed.
 - **160 delivered privately**. [Source](https://github.com/N3moStudio/Elsepin/commit/1f5f40c) · [Build](https://github.com/N3moStudio/Elsepin/actions/runs/52028338888). All 1,032 macOS tests passed with Xcode 26.6. The generated project and private IPA matched. App, both extensions, 13 icon choices and Metal verified. Signing and phone acceptance remain open. The private Stop film is not included.
 - **159 delivered privately**. [Source](https://github.com/N3moStudio/Elsepin/commit/ab84131) · [Build](https://github.com/N3moStudio/Elsepin/actions/runs/52027258996). The verified transfer matched. All 1,030 Mac tests passed.

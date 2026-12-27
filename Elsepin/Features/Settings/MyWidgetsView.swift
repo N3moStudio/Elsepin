@@ -110,12 +110,12 @@ struct MyWidgetsView: View {
             Text("Your places, your way").font(.title2.bold())
             Text(items.isEmpty ? "Save a pin or route in your Library first." :
                     "Group up to four pins and routes. Give each widget its own layout and colors.")
-                .font(.subheadline).foregroundStyle(.secondary)
+                .font(.subheadline).foregroundStyle(ElsepinPalette.color(.muted, style: preferences.visualStyle))
             if !items.isEmpty {
                 let sample = example(items)
                 SavedWidgetPreview(widget: sample, choices: items, style: preferences.visualStyle)
                     .allowsHitTesting(false).accessibilityHidden(true)
-                Text("Example using your saved places").font(.caption).foregroundStyle(.secondary)
+                Text("Example using your saved places").font(.caption).foregroundStyle(ElsepinPalette.color(.muted, style: preferences.visualStyle))
             }
             instructions
         }.padding(.top, 12)
@@ -130,7 +130,7 @@ struct MyWidgetsView: View {
 
     private var instructions: some View {
         Label("On your Home Screen, add Elsepin → My widget. Hold the widget and choose Edit Widget to pick a saved layout. For an independent copy, duplicate the layout here first.",
-              systemImage: "iphone.gen3").font(.footnote).foregroundStyle(.secondary)
+              systemImage: "iphone.gen3").font(.footnote).foregroundStyle(ElsepinPalette.color(.muted, style: preferences.visualStyle))
     }
 
     private func load() {
@@ -221,12 +221,13 @@ private struct SavedWidgetEditor: View {
     }
 
     var body: some View {
+        let canSave = draft.named(name, among: widgets) != nil && !slots.contains(nil)
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 17) {
                     if existing {
                         Text("Saving updates every Home Screen copy using this layout. For separate changes, choose … → Duplicate in My widgets.")
-                            .font(.footnote).foregroundStyle(.secondary)
+                            .font(.footnote).foregroundStyle(ElsepinPalette.color(.muted, style: style))
                             .accessibilityIdentifier("myWidget.sharedEdits")
                     }
                     if let missing = slots.firstIndex(of: nil) { repair(missing) }
@@ -240,7 +241,7 @@ private struct SavedWidgetEditor: View {
                     if !draft.keys.isEmpty { contentEditor }
                     themePicker
                     Text("Each tap opens a preview in Elsepin. Your saved names are visible on the Home Screen.")
-                        .font(.footnote).foregroundStyle(.secondary)
+                        .font(.footnote).foregroundStyle(ElsepinPalette.color(.muted, style: style))
                 }.padding(.horizontal, 21).padding(.vertical, 13)
             }
             .scrollDismissesKeyboard(.interactively)
@@ -256,7 +257,8 @@ private struct SavedWidgetEditor: View {
                         guard let value = draft.named(name, among: widgets) else { return }
                         if save(value) { dismiss() } else { failed = true }
                     }
-                    .disabled(draft.named(name, among: widgets) == nil || slots.contains(nil))
+                    .disabled(!canSave)
+                    .opacity(canSave ? 1 : 0.4)
                     .accessibilityIdentifier("myWidget.save")
                 }
             }
@@ -300,7 +302,7 @@ private struct SavedWidgetEditor: View {
             } else {
                 Text(draft.keys.count > 1 ? "Remove the tile below or save another pin or route in Library." :
                      "Save a pin or route in Library, then return here to replace this tile.")
-                    .font(.footnote).foregroundStyle(.secondary)
+                    .font(.footnote).foregroundStyle(ElsepinPalette.color(.muted, style: style))
             }
         }
     }
@@ -310,7 +312,7 @@ private struct SavedWidgetEditor: View {
             Image(systemName: "square.grid.2x2").font(.title).foregroundStyle(.secondary)
             Text("Choose pins and routes").font(.headline)
             Text("Pick up to four in the order you want. You can rearrange them here.")
-                .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                .font(.subheadline).foregroundStyle(ElsepinPalette.color(.muted, style: style)).multilineTextAlignment(.center)
             addButton
         }.padding(18).background(ElsepinPalette.color(.surface, style: style), in: RoundedRectangle(cornerRadius: 24))
     }
@@ -332,7 +334,7 @@ private struct SavedWidgetEditor: View {
             }
             if draft.keys.count > 1 {
                 Label(selected == nil ? "Tap two tiles to swap them." : "Tap a second tile, or tap the same one to cancel.",
-                      systemImage: "arrow.left.arrow.right").font(.footnote).foregroundStyle(.secondary)
+                      systemImage: "arrow.left.arrow.right").font(.footnote).foregroundStyle(ElsepinPalette.color(.muted, style: style))
             }
         }
     }

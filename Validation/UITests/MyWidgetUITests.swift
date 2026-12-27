@@ -77,6 +77,8 @@ final class MyWidgetUITests: XCTestCase {
         capture("my-02-list")
         tap("myWidget.new")
         XCTAssertTrue(app.buttons["myWidget.add"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["myWidget.save"].exists)
+        XCTAssertFalse(app.buttons["myWidget.save"].isEnabled)
         capture("my-03-new")
         tap("myWidget.add")
         tap("myWidget.item.Riverside Walk")
@@ -127,6 +129,7 @@ final class MyWidgetUITests: XCTestCase {
         capture("my-repair-missing")
         tap("myWidget.repairSlot.1")
         tap("myWidget.item.Oak Terrace")
+        XCTAssertTrue(app.buttons["myWidget.save"].isEnabled)
         tap("myWidget.save")
         tap("myWidget.edit.Riverside Walk")
         let first = app.buttons["myWidget.slot.0"]

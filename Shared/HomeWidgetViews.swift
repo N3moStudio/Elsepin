@@ -132,11 +132,11 @@ struct HomeWidgetCard: View {
             HStack(spacing: 8) {
                 Link(destination: pin.url) {
                     Label("Start pin", systemImage: "mappin")
-                        .frame(maxWidth: .infinity, minHeight: family == .systemLarge ? 48 : 38).background(accent.opacity(0.12), in: Capsule())
+                        .frame(maxWidth: .infinity, minHeight: family == .systemLarge ? 48 : 44).background(accent.opacity(0.12), in: Capsule())
                 }.accessibilityLabel("Preview starting pin").accessibilityIdentifier("widget.startPin")
                 Link(destination: review) {
                     Label("Review route", systemImage: routeSymbol)
-                        .frame(maxWidth: .infinity, minHeight: family == .systemLarge ? 48 : 38)
+                        .frame(maxWidth: .infinity, minHeight: family == .systemLarge ? 48 : 44)
                         .foregroundStyle(fullColor ? ink.color(ink.onAccent) : text)
                         .background(fullColor ? accent : accent.opacity(0.2), in: Capsule())
                 }.accessibilityIdentifier("widget.reviewRoute")

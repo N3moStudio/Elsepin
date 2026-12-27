@@ -2922,6 +2922,8 @@ final class ElsepinFlowUITests: XCTestCase {
         launch("widget-gallery", narrow: false)
         let link = app.descendants(matching: .any)["widget.startPin"].firstMatch
         XCTAssertTrue(link.waitForExistence(timeout: 12))
+        XCTAssertTrue(link.isHittable)
+        XCTAssertGreaterThanOrEqual(link.frame.height, 44)
         capture("widget-06-independent")
         link.tap()
         XCTAssertTrue(app.buttons["simple.route"].waitForExistence(timeout: 10))
@@ -2948,6 +2950,8 @@ final class ElsepinFlowUITests: XCTestCase {
         launch("widget-gallery", narrow: false)
         let link = app.descendants(matching: .any)["widget.reviewRoute"].firstMatch
         XCTAssertTrue(link.waitForExistence(timeout: 12))
+        XCTAssertTrue(link.isHittable)
+        XCTAssertGreaterThanOrEqual(link.frame.height, 44)
         link.tap()
         XCTAssertTrue(app.navigationBars["Plan a route"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.buttons["Show route"].waitForExistence(timeout: 8))
