@@ -1,5 +1,14 @@
 import XCTest
 
+extension XCUIApplication {
+    // SwiftUI Link exposes the link role on iOS 27. Older widget previews
+    // exposed buttons. Require the precise role instead of matching static text.
+    var widgetPreviewLinks: XCUIElementQuery {
+        if #available(iOS 27, *) { return links }
+        return buttons
+    }
+}
+
 final class MyWidgetUITests: XCTestCase {
     private let app = XCUIApplication()
     private func open(_ scenario: String, arguments: [String] = []) {
@@ -39,8 +48,8 @@ final class MyWidgetUITests: XCTestCase {
             XCTAssertTrue(label.waitForExistence(timeout: i == 0 ? 20 : 4))
             if i == 1 {
                 // Both sizes must offer a full route review and its starting pin.
-                XCTAssertEqual(app.buttons.matching(identifier: "widget.reviewRoute").count, 2)
-                XCTAssertEqual(app.buttons.matching(identifier: "widget.startPin").count, 2)
+                XCTAssertEqual(app.widgetPreviewLinks.matching(identifier: "widget.reviewRoute").count, 2)
+                XCTAssertEqual(app.widgetPreviewLinks.matching(identifier: "widget.startPin").count, 2)
             }
             capture(String(format: "matrix-%02d", i + 1))
             if i < 57 { next.tap() }
@@ -161,12 +170,13 @@ final class MyWidgetUITests: XCTestCase {
 
     func testSavedWidgetSwappedPinHandoff() {
         open("widget-saved-links")
-        let target = app.buttons["Preview pin, Cedar Point"]
+        let target = app.widgetPreviewLinks["Preview pin, Cedar Point"]
         XCTAssertTrue(target.waitForExistence(timeout: 18))
-        let route = app.buttons["Review route, Riverside Walk"]
+        let route = app.widgetPreviewLinks["Review route, Riverside Walk"]
         XCTAssertGreaterThan(target.frame.height, route.frame.height)
         XCTAssertLessThan(target.frame.midX, route.frame.midX)
         capture("my-15-links")
+        XCTAssertTrue(target.isHittable)
         target.tap()
         XCTAssertTrue(app.buttons["simple.route"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts["Cedar Point"].waitForExistence(timeout: 6))
@@ -176,8 +186,9 @@ final class MyWidgetUITests: XCTestCase {
 
     func testSavedWidgetRouteHandoff() {
         open("widget-saved-links")
-        let route = app.buttons["Review route, Riverside Walk"]
+        let route = app.widgetPreviewLinks["Review route, Riverside Walk"]
         XCTAssertTrue(route.waitForExistence(timeout: 18))
+        XCTAssertTrue(route.isHittable)
         route.tap()
         XCTAssertTrue(app.navigationBars["Plan a route"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.buttons["Show route"].waitForExistence(timeout: 8))

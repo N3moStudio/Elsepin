@@ -2933,9 +2933,10 @@ final class ElsepinFlowUITests: XCTestCase {
 
     func testWidgetGridOpensTheSelectedPin() {
         launch("widget-gallery", narrow: false)
-        let tile = app.buttons["Preview pin, Cedar Point"]
+        let tile = app.widgetPreviewLinks["Preview pin, Cedar Point"]
         XCTAssertTrue(tile.waitForExistence(timeout: 12))
         XCTAssertGreaterThanOrEqual(tile.frame.height, 44)
+        XCTAssertTrue(tile.isHittable)
         tile.tap()
         XCTAssertTrue(app.buttons["simple.route"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts["Cedar Point"].waitForExistence(timeout: 6))
