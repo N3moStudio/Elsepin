@@ -102,7 +102,8 @@ enum ValidationFixture {
     static var routePaceDwell: Bool { scenario == "route-pace-dwell" || routePausedStop }
     static var routePausedStop: Bool { scenario == "route-paused-stop" }
     static var routeLoop: Bool { scenario == "route-pace-loop" }
-    static var routeChain: Bool { scenario == "route-pace-next" }
+    static var routeChainOverlap: Bool { scenario == "route-pace-next-overlap" }
+    static var routeChain: Bool { scenario == "route-pace-next" || routeChainOverlap }
     static var tracksSessionScene: Bool {
         routePaceDwell || routeChain || routeHeld || scenario == "moving" || scenario == "paused"
     }
@@ -675,7 +676,7 @@ private struct ValidationRouteSeekRelease: View {
     var body: some View {
         if write.pending {
             Button { write.release() } label: {
-                Text("Finish route jump write").frame(minHeight: 44).contentShape(Rectangle())
+                Text(ValidationFixture.routeChainOverlap ? "Finish held refresh" : "Finish route jump write").frame(minHeight: 44).contentShape(Rectangle())
             }.accessibilityIdentifier("validation.releaseRouteSeekWrite")
         }
     }
@@ -1025,8 +1026,8 @@ private struct ValidationHost: View {
                         }
                     }
                 }
-                if ValidationFixture.scenario == "route-directions-step",
-                   ValidationFixture.routeSeekResult != nil, session.routeJumping {
+                if ValidationFixture.routeChainOverlap || (ValidationFixture.scenario == "route-directions-step"
+                    && ValidationFixture.routeSeekResult != nil && session.routeJumping) {
                     ValidationRouteSeekRelease()
                 }
                 if MovingSeekBaseline.enabled {

@@ -189,6 +189,14 @@ enum LocationEngine {
         let observePlayback = ValidationFixture.routePace || ValidationFixture.tightTurns || ValidationFixture.scenario == "joystick-presets"
         let latency = observePlayback ? playbackLatencyMillis() : 60
         let startedAt = ProcessInfo.processInfo.systemUptime
+        // Hold only a repeat of the confirmed destination. The test must
+        // tap Start next route while the actual refresh still owns the slot.
+        if ValidationFixture.routeChainOverlap, let last = confirmedPlaybackWrites().last,
+           abs(latitude - 40.7705) < 1e-8, abs(longitude + 73.9802) < 1e-8,
+           last.latitude == latitude, last.longitude == longitude {
+            await routeSeekWrite.waitForRelease()
+            guard !Task.isCancelled else { return .failure(.notActive) }
+        }
         try? await Task.sleep(for: .milliseconds(latency))
         // Fail after one accepted test command so recovery includes a location
         // that may remain, rather than the separate never-started case.

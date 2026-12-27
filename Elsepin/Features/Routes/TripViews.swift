@@ -23,7 +23,7 @@ struct ArrivalControls: View {
                         Text(timerInterval: Date()...due, countsDown: true).monospacedDigit()
                     }.font(.caption).foregroundStyle(.secondary)
                 } else if session.journey?.state == .arrived, !next.automatically {
-                    Button("Start next route", systemImage: "play.fill") { _ = session.startNextRoute(pairing: pairing) }
+                    Button("Start next route", systemImage: "play.fill") { session.startNextRoute(pairing: pairing) }
                         .disabled(session.isBusy || session.effectivePhase != .active).frame(minHeight: 44)
                 } else {
                     let timing = next.waitSeconds == 0 ? "Starts on arrival" :

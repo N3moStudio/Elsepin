@@ -5460,9 +5460,9 @@ final class ElsepinFlowUITests: XCTestCase {
         case manual = "Manually", onArrival = "On arrival", delayed = "After a delay"
     }
 
-    private func startOutbound(name: String, departureChoice: ReturnDeparture, repeatAtDestination: Bool = false) -> TimeInterval {
+    private func startOutbound(name: String, departureChoice: ReturnDeparture, repeatAtDestination: Bool = false, holdRefresh: Bool = false) -> TimeInterval {
         let delayed = departureChoice == .delayed
-        launch("route-pace-next", narrow: false, cellular: false)
+        launch(holdRefresh ? "route-pace-next-overlap" : "route-pace-next", narrow: false, cellular: false)
         openLibrary()
         let trip = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Test straight drive")).firstMatch
         XCTAssertTrue(trip.waitForExistence(timeout: 10))
@@ -5677,8 +5677,16 @@ final class ElsepinFlowUITests: XCTestCase {
     }
 
     func testNextRouteManualStartHoldsUntilExplicitDeparture() throws {
-        let name = "chain-manual"
-        let beforeStart = startOutbound(name: name, departureChoice: .manual)
+        try checkManualDeparture(holdRefresh: false)
+    }
+
+    func testManualDepartureDuringHeldRefresh() throws {
+        try checkManualDeparture(holdRefresh: true)
+    }
+
+    private func checkManualDeparture(holdRefresh: Bool) throws {
+        let name = holdRefresh ? "chain-manual-refresh" : "chain-manual"
+        let beforeStart = startOutbound(name: name, departureChoice: .manual, holdRefresh: holdRefresh)
         let start = app.buttons["Start next route"]
         XCTAssertTrue(start.waitForExistence(timeout: 20))
         XCTAssertTrue(app.staticTexts["Arrived"].exists)
@@ -5692,8 +5700,11 @@ final class ElsepinFlowUITests: XCTestCase {
         let turn = try checkHeldAtRiverside(held, after: beforeStart)
         let origin = try XCTUnwrap(held.first)
         XCTAssertTrue(start.isEnabled && start.isHittable)
+        let release = app.buttons["validation.releaseRouteSeekWrite"]
+        if holdRefresh { XCTAssertTrue(release.waitForExistence(timeout: 15)) }
         let tappedAt = ProcessInfo.processInfo.systemUptime
         start.tap()
+        if holdRefresh { release.tap() }
         let returning = app.staticTexts.matching(NSPredicate(
             format: "identifier == %@ AND label == %@", "route.destinationName", "Museum Mile")).firstMatch
         XCTAssertTrue(returning.waitForExistence(timeout: 10))
@@ -5708,6 +5719,11 @@ final class ElsepinFlowUITests: XCTestCase {
         let moving = writes.dropFirst(held.count).filter { turn.distance(to: $0) > 0.01 }
         let first = try XCTUnwrap(moving.first)
         let last = try XCTUnwrap(moving.last)
+        if holdRefresh {
+            let refresh = try XCTUnwrap(writes.first { $0.startedAt < tappedAt && $0.confirmedAt > tappedAt })
+            XCTAssertLessThan(refresh.distance(to: turn), 0.01)
+            XCTAssertGreaterThanOrEqual(first.startedAt, refresh.confirmedAt)
+        }
         XCTAssertGreaterThanOrEqual(tappedAt - turn.confirmedAt, 4)
         XCTAssertGreaterThanOrEqual(first.startedAt, tappedAt, "Return movement preceded Start next route")
         XCTAssertGreaterThan(moving.count, 3, "The return should progress through confirmed points")

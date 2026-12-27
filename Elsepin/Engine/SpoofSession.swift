@@ -810,7 +810,7 @@ final class SpoofSession: ObservableObject {
                                                routeID: plan.id, now: Date()) else {
             trace.record("rejected", ["reason": "undo_unavailable_expired_or_connection_not_ready"]); return
         }
-        nextRouteTask?.cancel(); nextRouteTask = nil; nextRouteDueAt = nil
+        cancelNextDeparture()
         routeSeekCompletion = nil
         pendingSeek = (accepted, undo.wasPaused, undo, trace)
         trace.record("queued", ["epoch": String(epoch)])
@@ -1727,7 +1727,7 @@ final class SpoofSession: ObservableObject {
             lastError = isSpoofing ? "Wait for the pending route command to finish." : "Reconnect before teleporting along this route."
             return false
         }
-        nextRouteTask?.cancel(); nextRouteTask = nil; nextRouteDueAt = nil
+        cancelNextDeparture()
         routeSeekCompletion = nil
         pendingSeek = (accepted, routePaused, nil, trace)
         trace.record("queued", ["epoch": String(epoch)])
@@ -1884,15 +1884,27 @@ final class SpoofSession: ObservableObject {
         appliedSectionID = nil
     }
 
+    private func cancelNextDeparture() {
+        nextRouteTask?.cancel()
+        nextRouteTask = nil
+        nextRouteDueAt = nil
+    }
+
     /// Clearing the queue never clears the currently held location or route.
     /// This permission is deliberately absent from persistence and recovery.
     func cancelNextRoute() {
-        nextRouteTask?.cancel(); nextRouteTask = nil
-        nextRoutePlan = nil; nextRouteDueAt = nil
+        cancelNextDeparture()
+        nextRoutePlan = nil
     }
 
-    @discardableResult
-    func startNextRoute(pairing: PairingStore) -> Bool {
+    func startNextRoute(pairing: PairingStore) {
+        guard let source = activeRoute, nextRoutePlan?.automatically == false,
+              journey?.state == .arrived, !routeActive, !isBusy,
+              !stopInFlight, effectivePhase == .active else { return }
+        scheduleNextRoute(after: source.id, pairing: pairing, manual: true)
+    }
+
+    private func departIfReady(pairing: PairingStore) -> Bool {
         guard let next = nextRoutePlan, let source = activeRoute,
               journey?.state == .arrived, !routeActive, !isBusy, !sendInFlight,
               !stopInFlight, effectivePhase == .active, next.begins(at: source),
@@ -1904,14 +1916,17 @@ final class SpoofSession: ObservableObject {
         return startPreparedRoute(next.prepared, pairing: pairing)
     }
 
-    private func scheduleNextRoute(after routeID: UUID, pairing: PairingStore) {
-        guard let next = nextRoutePlan, next.automatically, nextRouteTask == nil else { return }
+    private func scheduleNextRoute(after routeID: UUID, pairing: PairingStore, manual: Bool = false) {
+        guard let next = nextRoutePlan, next.automatically != manual, nextRouteTask == nil else { return }
         let ticket = epoch
-        let due = ProcessInfo.processInfo.systemUptime + next.waitSeconds
-        nextRouteDueAt = Date().addingTimeInterval(next.waitSeconds)
+        let delay = manual ? 0 : next.waitSeconds
+        let due = ProcessInfo.processInfo.systemUptime + delay
+        if !manual { nextRouteDueAt = Date().addingTimeInterval(delay) }
         nextRouteTask = Task { @MainActor [weak self] in
-            do { try await Task.sleep(nanoseconds: UInt64(next.waitSeconds * 1_000_000_000)) }
-            catch { return }
+            if delay > 0 {
+                do { try await Task.sleep(for: .seconds(delay)) }
+                catch { return }
+            }
             guard let self, !Task.isCancelled, self.epoch == ticket, self.nextRoutePlan != nil else { return }
             // A held-location heartbeat can already own the native write slot
             // at the deadline. Await its signal instead of treating that normal
@@ -1930,7 +1945,7 @@ final class SpoofSession: ObservableObject {
                 connected: self.effectivePhase == .active,
                 sameRoute: self.activeRoute?.id == routeID && self.journey?.state == .arrived, atOrigin: atOrigin)
             self.nextRouteTask = nil
-            guard decision == .start, self.startNextRoute(pairing: pairing) else {
+            guard decision == .start, self.departIfReady(pairing: pairing) else {
                 self.cancelNextRoute()
                 self.lastError = "The next route was cancelled because its connection or timing changed. Your current location was not moved by this plan."
                 return
@@ -2469,6 +2484,8 @@ final class SpoofSession: ObservableObject {
         stopRecoveryMonitor()
         stopInterval?.foreground = false
         appActive = false
+        // A manual tap waiting for a refresh cannot start travel after leaving the app.
+        if nextRoutePlan?.automatically == false { cancelNextDeparture() }
         closePausedRefresh()
         routeControls.signal()
         reliability.setAppActive(false, configuration: reliabilityConfiguration)
