@@ -155,7 +155,9 @@ private enum WelcomeSlide: Int {
 struct FirstRunView: View {
     let onOpenMap: () -> Void
     @AppStorage(SafetyNoticeView.acceptedKey) private var acceptedSafety = false
-    @AppStorage(SetupGate.inProgressKey) private var setupInProgress = false
+    // Restore once. Finishing or deferring clears the saved flag while this view
+    // can still be on screen. Keep showing setup until the map takes over.
+    @State private var setupInProgress = UserDefaults.standard.bool(forKey: SetupGate.inProgressKey)
     @EnvironmentObject private var pairing: PairingStore
     @EnvironmentObject private var preferences: SessionPreferences
 
@@ -173,7 +175,10 @@ struct FirstRunView: View {
             })
             .preferredColorScheme(preferences.colorScheme)
         } else {
-            WelcomeQuizView { setupInProgress = true }
+            WelcomeQuizView {
+                setupInProgress = true
+                SetupGate.markInProgress()
+            }
         }
     }
 }
@@ -421,6 +426,15 @@ private struct WelcomeQuizView: View {
                     .accessibilityAddTraits(.isHeader)
                     .accessibilityIdentifier("welcome.intro.title")
                     .accessibilityFocused($titleFocus, equals: item)
+                    #if ELSEPIN_UI_TESTING && targetEnvironment(simulator)
+                    // XCTest may miss a brief return to the intro while waiting for idle.
+                    .onAppear {
+                        if ValidationFixture.firstLaunch {
+                            precondition(!UserDefaults.standard.bool(forKey: SafetyNoticeView.acceptedKey),
+                                         "The opening screen returned after safety acceptance")
+                        }
+                    }
+                    #endif
             }
             .shadow(color: .black.opacity(0.6), radius: 16, y: 5)
             .padding(.top, 52)
@@ -642,7 +656,9 @@ private struct WelcomeQuizView: View {
         case .priority: if !priorities.isEmpty { go(to: .map) }
         case .map: if mapChoice != nil { go(to: .comparison) }
         case .comparison:
-            if !goals.isEmpty, !priorities.isEmpty, mapChoice != nil { showingSafety = true }
+            if !goals.isEmpty, !priorities.isEmpty, mapChoice != nil {
+                withAnimation(motion()) { showingSafety = true }
+            }
         }
     }
 
@@ -678,12 +694,12 @@ private struct WelcomeQuizView: View {
         }
     }
 
-    private func motion(to destination: WelcomeSlide, fraction: CGFloat = 1) -> Animation? {
-        guard !reduceMotion, fraction > 0 else { return nil }
-        if slide.isQuestion && destination.isQuestion {
-            return .timingCurve(1.0 / 3, 0, 2.0 / 3, 1, duration: 0.34 * Double(fraction))
-        }
-        return .easeOut(duration: 0.18 * Double(fraction))
+    private func motion(to destination: WelcomeSlide? = nil, fraction: CGFloat = 1) -> Animation? {
+        let push = slide.isQuestion && destination?.isQuestion == true
+        guard let duration = DisplayEnergyPolicy.welcomeDuration(
+            betweenQuestions: push, reduceMotion: reduceMotion, remaining: Double(fraction)
+        ) else { return nil }
+        return push ? .timingCurve(1.0 / 3, 0, 2.0 / 3, 1, duration: duration) : .easeOut(duration: duration)
     }
 
     private func go(to destination: WelcomeSlide) {

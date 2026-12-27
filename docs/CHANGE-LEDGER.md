@@ -1,5 +1,13 @@
 # Elsepin Change Ledger
 
+## After build 166 · Welcome and setup
+
+The [review branch](https://github.com/N3moStudio/Elsepin/tree/review/drive-traffic-and-route-ui) keeps setup visible while finishing or choosing Set up later. The comparison now fades into the safety notice using the existing 0.18 s transition. Question navigation keeps its 0.34 s push and interactive Back. Reduce Motion is honored throughout. No app-level Low Power Mode check was found on the question pages. The effect of iOS power saving on frame rate remains unverified.
+
+**Source only.** The latest packaged build is still 166. Verify setup completion, Set up later, interrupted setup and the partial Back gesture before packaging. Check Low Power Mode and Reduce Motion separately on a phone. No change to widgets, signing, map power settings or the safety agreement.
+
+The saved in-progress flag previously controlled the visible page and could be cleared before the map appeared. Restore that flag once per presentation and persist entry after acceptance. Both exits still use the existing setup gate. A simulator-only check watches the intro itself for reappearance after acceptance, even if the map is visible by the next UI query. The portable test covers full and fractional durations, zero distance and Reduce Motion. These new checks have not run yet.
+
 ## Build 166 · Local backup replacement
 
 **Settings → Import & export → Export backup.** When a matching backup already uses the default filename in On My iPhone → Elsepin, choose Replace, Save a Copy or Cancel. Replace checks that the file has not changed, writes atomically and verifies the saved bytes. New files and copies still use Files. For other folders, custom names and cloud providers, use a fresh filename and check it opens before discarding an older backup.

@@ -3,6 +3,12 @@ import Foundation
 /// Only optional rendering/waiting work. Never changes movement speed, sample
 /// cadence, provider verification, connection keep-alives or recovery windows.
 enum DisplayEnergyPolicy {
+    // Map power saving begins on the map. Welcome always follows Reduce Motion.
+    static func welcomeDuration(betweenQuestions: Bool, reduceMotion: Bool, remaining: Double = 1) -> Double? {
+        guard !reduceMotion, remaining > 0 else { return nil }
+        return (betweenQuestions ? 0.34 : 0.18) * min(1, remaining)
+    }
+
     enum MapPower: Int {
         case followPhone, on, off
         static let key = "locus.mapPower"
