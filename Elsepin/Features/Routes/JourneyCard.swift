@@ -17,15 +17,6 @@ struct RoutePlaybackControls: View {
         VStack(spacing: 8) {
             ArrivalControls()
             RouteExtrasControls()
-            if !compact && session.routeRerouting {
-                HStack {
-                    ProgressView("Finding a new route…")
-                    Spacer()
-                    Button { session.cancelReroute() } label: {
-                        Text("Cancel").padding(.horizontal, 8).frame(minHeight: 44).contentShape(Rectangle())
-                    }.buttonStyle(.plain)
-                }.font(.caption)
-            }
             let controlLayout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
             controlLayout {
                 Button {

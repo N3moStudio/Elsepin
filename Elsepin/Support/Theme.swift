@@ -5,7 +5,6 @@ enum ElsepinTheme {
     static let onAccent = ElsepinPalette.onAccent
     static let accentSecondary = ElsepinPalette.secondary
     static let danger = ElsepinPalette.danger
-    static let panelStroke = Color.primary.opacity(0.12)
     static let statusGood = ElsepinPalette.good
     static let statusWarn = ElsepinPalette.warning
     static let statusBad = ElsepinPalette.danger

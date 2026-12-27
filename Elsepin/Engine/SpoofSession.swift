@@ -64,12 +64,7 @@ final class SpoofSession: ObservableObject {
               values.count <= 100, values.allSatisfy(\.isValid) else { return [] }
         return values
     }()
-    private struct RememberedPlaceName {
-        let spot: SessionSpotName
-        let usesAddress: Bool
-        let updatedSavedName: String?
-    }
-    @Published private var chosenNames: [RememberedPlaceName] = []
+    @Published private var chosenNames: [SessionSpotName] = []
     @Published private(set) var activeSavedTripID: UUID?
     @Published private(set) var previewSpotName: SessionSpotName?
     @Published private(set) var sessionSpotName: SessionSpotName?
@@ -98,7 +93,6 @@ final class SpoofSession: ObservableObject {
     @Published private(set) var routeJumping = false {
         didSet { if routeJumping { clearRouteMarkerPresentation() } }
     }
-    @Published private(set) var routeRerouting = false
     @Published var smoothMovement = MovementDefaults.loadSmoothMovement(from: AppDataWorkspace.defaults) {
         didSet { AppDataWorkspace.defaults.set(smoothMovement, forKey: "locus.smoothMovement") }
     }
@@ -168,8 +162,7 @@ final class SpoofSession: ObservableObject {
         stopProgress.settleWait(elapsed: elapsed, scheduled: pending.scheduled,
                                 stayedForeground: pending.foreground && appActive)
     }
-    private var rerouteTask: Task<Void, Never>?
-    private var rerouteGeneration = UUID()
+
     @Published private(set) var routeActive = false
     @Published private(set) var routePaused = false {
         didSet {
@@ -612,12 +605,6 @@ final class SpoofSession: ObservableObject {
             AppDataWorkspace.defaults.set(settings.preferWalkingPaths, forKey: "locus.preferWalkingPaths")
         }
     }
-    func moveFavorite(_ place: SavedPlace, folder: String) {
-        guard let index = savedPins.firstIndex(where: { $0.id == place.id }) else { return }
-        let value = String(folder.trimmingCharacters(in: .whitespacesAndNewlines).prefix(60))
-        savedPins[index].folder = value.isEmpty ? nil : value
-        SavedPlace.save(savedPins, key: favoritesKey)
-    }
 
     private var writeToken = UUID()
 
@@ -690,18 +677,6 @@ final class SpoofSession: ObservableObject {
         return address(at: pin)
     }
 
-    var selectedPinUsesAddressAsTitle: Bool {
-        guard let pin else { return false }
-        let point = RoutePoint(pin)
-        guard previewSpotName?.point != point, sessionSpotName?.point != point,
-              let remembered = chosenNames.first(where: { $0.spot.point == point }),
-              remembered.usesAddress else { return false }
-        if let savedName = savedPin(at: pin)?.name, !Self.isGenericFavoriteName(savedName) {
-            return savedName == remembered.updatedSavedName
-        }
-        return true
-    }
-
     func address(at coordinate: CLLocationCoordinate2D) -> String? {
         resolvedAddress(at: coordinate) ?? savedPin(at: coordinate)?.address ??
             recents.first(where: { RoutePoint($0.coordinate) == RoutePoint(coordinate) })?.address
@@ -740,11 +715,8 @@ final class SpoofSession: ObservableObject {
             if let address = details.address { self.resolvedPinAddress = (point, address) }
             if self.previewSpotName?.point != point,
                !Self.isGenericFavoriteName(details.name),
-               !self.chosenNames.contains(where: { $0.spot.point == point }) {
-                let savedName = self.savedPin(at: coordinate)?.name
-                let updatesSavedName = details.nameUsesAddress && savedName.map(Self.isGenericFavoriteName) == true
-                self.rememberPlaceName(details.name, at: coordinate, usesAddress: details.nameUsesAddress,
-                                       updatedSavedName: updatesSavedName ? details.name : nil)
+               !self.chosenNames.contains(where: { $0.point == point }) {
+                self.rememberPlaceName(details.name, at: coordinate)
             }
             if let index = self.savedPins.firstIndex(where: { RoutePoint($0.coordinate) == point }) {
                 var saved = self.savedPins[index]
@@ -773,7 +745,7 @@ final class SpoofSession: ObservableObject {
             let destination = Self.isGenericFavoriteName(route.destination.name) ? "selected destination" : route.destination.name
             return journey?.state == .arrived ? destination : "Route to \(destination)"
         }
-        return suggestedFavoriteName(for: simulated)
+        return "Dropped pin"
     }
 
     var defaultRouteOrigin: RoutePlace? {
@@ -1395,7 +1367,9 @@ final class SpoofSession: ObservableObject {
                 let stopAt = min(nextBoundary?.metres ?? plan.track.length, sectionEnd)
                 let dispatchAt = ProcessInfo.processInfo.systemUptime
                 let elapsed = clock.advance(now: dispatchAt)
-                if smoothStep, motion == nil { motion = RouteMotion(track: plan.track) }
+                if smoothStep, motion == nil {
+                    motion = plan.timingCache.preparedMotion(for: plan.id) ?? RouteMotion(track: plan.track)
+                }
                 let desired = smoothStep
                     ? motion?.target(cruise: planned, position: current.travelledMetres, stopAt: stopAt, mode: travelMode,
                                      speed: motionSpeed, seconds: elapsed, limits: limits, pace: pace) ?? cruise
@@ -1519,7 +1493,7 @@ final class SpoofSession: ObservableObject {
         }
     }
 
-    var canEditRouteMovement: Bool { !isBusy && !routeStopping && !routeJumping && !routeRerouting }
+    var canEditRouteMovement: Bool { !isBusy && !routeStopping && !routeJumping }
 
     var currentPlannedSection: RouteTravelSection? {
         guard routeSectionSettingsEnabled, let route = activeRoute else { return nil }
@@ -1739,76 +1713,6 @@ final class SpoofSession: ObservableObject {
         return true
     }
 
-    /// Keep the old path paused until a replacement is available. Stop and
-    /// cancellation invalidate the request so a late result cannot restart it.
-    func reroute(to mode: TravelMode, pairing: PairingStore) {
-        guard let plan = activeRoute, canEditRouteMovement, isSpoofing, routeActive else { return }
-        let wasPaused = routePaused
-        routePaused = true
-        motionSpeed = 0
-        waitRevision += 1
-        routeRerouting = true
-        journey?.state = sendInFlight ? .pausing : .paused
-        let token = UUID()
-        rerouteGeneration = token
-        let ticket = epoch
-        let requestedSpeed = usualSpeedMPH(for: mode)
-        publishActivity(force: true)
-        rerouteTask = Task { [weak self] in
-            guard let self else { return }
-            do {
-                while sendInFlight {
-                    try await Task.sleep(nanoseconds: 100_000_000)
-                    try Task.checkCancellation()
-                }
-                guard token == rerouteGeneration, ticket == epoch, let coordinate = simulated else { return }
-                let start = RoutePlace(name: "Current simulated location", coordinate: coordinate)
-                let remainingStops = plan.stops.filter { !self.stopProgress.completed.contains($0.id) }.map {
-                    TripWaypoint(id: $0.id, name: $0.name, point: plan.track.point(at: $0.metres),
-                        waitSeconds: $0.id == self.stopProgress.currentID ? self.stopProgress.remainingSeconds : $0.waitSeconds)
-                }
-                let routes = try await RouteBuilder.itinerary(from: start, to: plan.destination, via: remainingStops,
-                    mode: mode, preferWalkingPaths: AppDataWorkspace.defaults.bool(forKey: "locus.preferWalkingPaths"))
-                try Task.checkCancellation()
-                while sendInFlight {
-                    try await Task.sleep(nanoseconds: 100_000_000)
-                    try Task.checkCancellation()
-                }
-                guard token == rerouteGeneration, ticket == epoch, activeRoute?.id == plan.id,
-                      isSpoofing, let replacement = routes.first else { throw CancellationError() }
-                guard pairing.hasPairingFile, replacement.source.supports(mode) else {
-                    throw NSError(domain: "Elsepin", code: 4, userInfo: [NSLocalizedDescriptionKey: "Check pairing and choose the travel mode again."])
-                }
-                rerouteTask = nil
-                let smoothing = currentSmoothMovement
-                cancelRoute()
-                travelMode = mode
-                setSpeedMPH(requestedSpeed, for: mode)
-                if followRoute(replacement, pairing: pairing, smoothing: smoothing) {
-                    routePaused = wasPaused
-                    journey?.state = wasPaused ? .paused : .moving
-                } else {
-                    lastError = "The replacement could not start. Your location is held; choose a route again."
-                }
-            } catch {
-                guard token == rerouteGeneration, ticket == epoch, activeRoute?.id == plan.id else { return }
-                routeRerouting = false
-                rerouteTask = nil
-                routePaused = routeActive
-                journey?.state = routeActive ? .paused : .arrived
-                if !(error is CancellationError) { lastError = "Couldn't replace the route. Your original path is still selected. " + error.localizedDescription }
-                publishActivity(force: true)
-            }
-        }
-    }
-
-    func cancelReroute() {
-        rerouteGeneration = UUID()
-        rerouteTask?.cancel()
-        rerouteTask = nil
-        routeRerouting = false
-    }
-
     func toggleRoutePause() {
         DeveloperLogStore.shared.record("route_pause_continue_tapped")
         guard routeActive, canEditRouteMovement, journey?.state != .pausing else { return }
@@ -1831,7 +1735,6 @@ final class SpoofSession: ObservableObject {
         cancelNextRoute()
         guard journey != nil, !routeStopping, !isBusy else { return }
         discardRecovery()
-        cancelReroute()
         if let routeTask {
             closePausedRefresh()
             routeStopping = true
@@ -1847,7 +1750,6 @@ final class SpoofSession: ObservableObject {
     private func cancelRoute(clearJourney: Bool = true) {
         cancelNextRoute()
         recoveringRoute = false
-        cancelReroute()
         routeWorkerID = UUID()
         routeSpeedSamples.reset()
         clearRouteMarkerPresentation()
@@ -2661,7 +2563,8 @@ final class SpoofSession: ObservableObject {
             expiry = (operationStartedAt ?? Date()).addingTimeInterval(SessionTiming.operationDeadline)
         default: expiry = nil
         }
-        let place = SessionSnapshot.activityName(activityPlaceLabel)
+        let place = preferences.hideLocation && preferences.hideIslandLocation
+            ? nil : SessionSnapshot.activityName(activityPlaceLabel)
         let trip = journey.map { value in
             JourneyActivity(state: value.state, progress: value.fraction, remainingMetres: value.remainingMetres,
                             estimatedArrival: journeyRemainingSeconds.map { Date().addingTimeInterval($0) })
@@ -2700,10 +2603,6 @@ final class SpoofSession: ObservableObject {
         guard backgroundTask != .invalid else { return }
         UIApplication.shared.endBackgroundTask(backgroundTask)
         backgroundTask = .invalid
-    }
-
-    func addFavorite(name: String, coordinate: CLLocationCoordinate2D) {
-        _ = savePin(name: name, coordinate: coordinate, favorite: true)
     }
 
     @discardableResult
@@ -2783,25 +2682,6 @@ final class SpoofSession: ObservableObject {
 
     func savedPin(at coordinate: CLLocationCoordinate2D) -> SavedPlace? {
         savedPins.first { $0.latitude == coordinate.latitude && $0.longitude == coordinate.longitude }
-    }
-
-    @discardableResult
-    func renameFavorite(_ place: SavedPlace, to name: String, icon: SavedPlaceSymbol? = nil, tint: SavedPlaceTint? = nil) -> Bool {
-        let trimmed = NameLimit.normalized(name)
-        guard !trimmed.isEmpty,
-              let index = savedPins.firstIndex(where: { $0.id == place.id }) else { return false }
-        guard NameLimit.pin.acceptsSave(trimmed, replacing: savedPins[index].name) else {
-            lastError = NameLimit.pin.tooLongMessage
-            return false
-        }
-        var updated = savedPins
-        updated[index].name = trimmed
-        if let icon { updated[index].icon = icon.rawValue }
-        if let tint { updated[index].color = tint.rawValue }
-        if updated != savedPins { savedPins = updated }
-        publishActivity(force: true)
-        SavedPlace.save(updated, key: favoritesKey)
-        return true
     }
 
     func removeFavorite(_ place: SavedPlace) {
@@ -2981,11 +2861,10 @@ final class SpoofSession: ObservableObject {
         recents = SavedPlace.saveRecents(recents, retention: preferences.recentHistoryRetention, saveEnabled: preferences.saveRecentLocations)
     }
 
-    func rememberPlaceName(_ text: String, at coordinate: CLLocationCoordinate2D,
-                           usesAddress: Bool = false, updatedSavedName: String? = nil) {
+    private func rememberPlaceName(_ text: String, at coordinate: CLLocationCoordinate2D) {
         guard !Self.isGenericFavoriteName(text), let name = SessionSpotName(text, at: RoutePoint(coordinate)) else { return }
-        let otherNames = chosenNames.lazy.filter { $0.spot.point != name.point }.prefix(99)
-        chosenNames = [RememberedPlaceName(spot: name, usesAddress: usesAddress, updatedSavedName: updatedSavedName)] + Array(otherNames)
+        let otherNames = chosenNames.lazy.filter { $0.point != name.point }.prefix(99)
+        chosenNames = [name] + Array(otherNames)
     }
 
     func placeName(at coordinate: CLLocationCoordinate2D) -> String? {
@@ -2999,7 +2878,7 @@ final class SpoofSession: ObservableObject {
                 Self.isGenericFavoriteName(place.name) ? nil : (RoutePoint(place.coordinate), place.name)
             }
         } ?? []
-        let exactRemembered = chosenNames.first(where: { $0.spot.point == point })?.spot.name ?? address(at: coordinate)
+        let exactRemembered = chosenNames.first(where: { $0.point == point })?.name ?? address(at: coordinate)
             ?? recents.first(where: { RoutePoint($0.coordinate) == point && !Self.isGenericFavoriteName($0.name) })?.name
         let isSelectedPreview = pinIsPreview && pin.map { RoutePoint($0) == point } == true
         let allowsNearby = !isSelectedPreview && (activeRoute != nil || joystickActive)
@@ -3008,9 +2887,12 @@ final class SpoofSession: ObservableObject {
             explicit: [previewSpotName, sessionSpotName].compactMap { $0 }, route: routeLabels,
             exactSaved: nil, exactRemembered: exactRemembered, allowsNearby: allowsNearby) { return label }
         if allowsNearby {
-            if let place = savedPins.first(where: { RoutePoint($0.coordinate).distance(to: point) <= 5 && !Self.isGenericFavoriteName($0.name) }) { return place.name }
-            if let name = chosenNames.first(where: { $0.spot.point.distance(to: point) <= 5 }) { return name.spot.name }
-            if let place = recents.first(where: { RoutePoint($0.coordinate).distance(to: point) <= 5 && !Self.isGenericFavoriteName($0.name) }) { return place.name }
+            func nearby(_ candidate: RoutePoint) -> Bool {
+                candidate.couldBeWithin(5, of: point) && candidate.distance(to: point) <= 5
+            }
+            if let place = savedPins.first(where: { nearby(RoutePoint($0.coordinate)) && !Self.isGenericFavoriteName($0.name) }) { return place.name }
+            if let spot = chosenNames.first(where: { nearby($0.point) }) { return spot.name }
+            if let place = recents.first(where: { nearby(RoutePoint($0.coordinate)) && !Self.isGenericFavoriteName($0.name) }) { return place.name }
         }
         return NamedArea.name(at: point, in: namedAreas)
     }

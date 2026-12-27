@@ -82,6 +82,15 @@ private func verifyParity() -> (nearest: Int, candidates: Int) {
                 compare(RoutePoint(latitude: query.latitude + 0.001, longitude: query.longitude), preference: 0)
             }
         }
+        // A search at the start of the route can omit full-track clipping.
+        // Compare it independently to the clipped exhaustive implementation.
+        for point in [track.points[0], track.points[track.points.count / 2], track.points.last!] {
+            let full = 0...track.length
+            let expected = swift.exhaustiveNearest(to: point, preferredDistance: track.length, within: full)
+            for index in [swift, rust] {
+                expectMatch(index.nearest(to: point, preferredDistance: track.length, within: full), expected)
+            }
+        }
         compare(track.points[0], preference: 0, range: (track.length + 1)...(track.length + 2))
         for invalid in [RoutePoint(latitude: .nan, longitude: 0),
                         RoutePoint(latitude: .infinity, longitude: 0),
@@ -144,6 +153,15 @@ private func verifyFacadeBoundaries() {
                  "Candidates before the first segment were not removed")
     precondition(rust.candidateSegments(near: nearEnd, preferredDistance: track.length + 1) == [7, 8],
                  "Candidates after the last segment were not removed")
+
+    for end in 1..<track.points.count {
+        let point = track.points[end - 1].interpolated(to: track.points[end], fraction: 0.5)
+        for preferred in 1..<track.points.count {
+            let expected = (1..<track.points.count).filter { abs($0 - end) <= 1 || abs($0 - preferred) <= 1 }
+            precondition(rust.candidateSegments(near: point, preferredDistance: track.cumulative[preferred]) == expected,
+                         "Candidate windows must merge in original order without gaps or duplicates")
+        }
+    }
 
     let invalid = RoutePoint(latitude: 0, longitude: 181)
     for index in [swift, rust] {
@@ -229,6 +247,16 @@ private func measureProductionAdapter() {
             let point = track.point(at: track.length * Double(i) / 127)
             return RoutePoint(latitude: point.latitude + 0.0007, longitude: point.longitude)
         }
+        // Nearby results can fall behind the cursor. Match only against
+        // the remaining route, including the original start of the window.
+        let cursor = track.length * 0.75
+        let span = min(2_000, track.length / 8)
+        let nearby = (0..<128).map { i in
+            let point = track.point(at: cursor + (Double(i) * 3 / 127 - 1) * span)
+            return RoutePoint(latitude: point.latitude + 0.0007, longitude: point.longitude)
+        }
+        var corridorTimes: [String: [Double]] = [:]
+        var firstPass: [(metres: Double, segmentIndex: Int)] = []
         var builds: [String: [Double]] = ["swift": [], "rust": []]
         var queryTimes: [String: [Double]] = ["swift": [], "rust": []]
         var checksum = 0.0
@@ -250,13 +278,22 @@ private func measureProductionAdapter() {
                     checksum += result.metres
                     if sample >= 2 { queryTimes[key, default: []].append(Double(elapsed) / 1_000) }
                 }
+                let window = cursor...track.length
+                let begin = now()
+                let matches = nearby.compactMap { index.nearest(to: $0, preferredDistance: cursor, within: window) }
+                let elapsed = now() - begin
+                precondition(matches.count == nearby.count, "Lost a remaining-route match")
+                if firstPass.isEmpty { firstPass = matches }
+                for (match, expected) in zip(matches, firstPass) { expectMatch(match, expected) }
+                if sample >= 2 { corridorTimes[key, default: []].append(Double(elapsed) / 1_000_000) }
                 withExtendedLifetime(index) {}
             }
         }
         precondition(checksum.isFinite && checksum > 0)
         for key in ["swift", "rust"] {
             print("ROUTE_INDEX_APP_PERF fixture=\(name) backend=\(key) build_ms_median=\(percentile(builds[key]!, 0.5)) "
-                  + "query_us_p50=\(percentile(queryTimes[key]!, 0.5)) query_us_p95=\(percentile(queryTimes[key]!, 0.95))")
+                  + "query_us_p50=\(percentile(queryTimes[key]!, 0.5)) query_us_p95=\(percentile(queryTimes[key]!, 0.95)) "
+                  + "corridor_128_ms_median=\(percentile(corridorTimes[key]!, 0.5))")
         }
     }
 }

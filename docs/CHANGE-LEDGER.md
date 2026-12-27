@@ -1,12 +1,20 @@
 # Elsepin Change Ledger
 
-## After build 166 · Welcome and setup
+## Build 167 · Route performance, GPX and Welcome
+
+**Map and planner.** Speed edits reuse the current route’s turns, while changes to traffic, speed and stops still recalculate the arrival estimate. Rust skips branches outside the distance being searched. Files now formats GPX coordinates on demand. The compact controls and the behavior of manual speed, Reset, pause and Stop are unchanged.
 
 The [review branch](https://github.com/N3moStudio/Elsepin/tree/review/drive-traffic-and-route-ui) keeps setup visible while finishing or choosing Set up later. The comparison now fades into the safety notice using the existing 0.18 s transition. Question navigation keeps its 0.34 s push and interactive Back. Reduce Motion is honored throughout. No app-level Low Power Mode check was found on the question pages. The effect of iOS power saving on frame rate remains unverified.
 
-**Source only.** The latest packaged build is still 166. Verify setup completion, Set up later, interrupted setup and the partial Back gesture before packaging. Check Low Power Mode and Reduce Motion separately on a phone. No change to widgets, signing, map power settings or the safety agreement.
+The saved in-progress flag previously controlled the visible page and could be cleared before the map appeared. Restore that flag once per presentation and persist entry after acceptance. Both exits still use the existing setup gate. A simulator-only check watches the intro itself for reappearance after acceptance, even if the map is visible by the next UI query. The portable test covers full and fractional durations, zero distance and Reduce Motion.
 
-The saved in-progress flag previously controlled the visible page and could be cleared before the map appeared. Restore that flag once per presentation and persist entry after acceptance. Both exits still use the existing setup gate. A simulator-only check watches the intro itself for reappearance after acceptance, even if the map is visible by the next UI query. The portable test covers full and fractional durations, zero distance and Reduce Motion. These new checks have not run yet.
+**Implementation.** The route ID belongs to a single immutable track. A new ID cannot reuse the last track’s turns. A timed stop, a speed change and a new traffic seed must still match a fresh profile sample by sample. The Rust index keeps distance bounds in its existing node footprint and uses the same tie rules. The GPX reader still rejects declarations, and the writer uses one POSIX formatter per export. Removed the uncalled session reroute task and its unreachable progress controls. The planner still recalculates legs and the session changes modes.
+
+**Local verification.** Swift 6.2.3 on Linux ran 1,028 portable tests. The setup model passed 39 scenarios, tooling passed 187 tests, and 127 helper tests passed with Windows account protection skipped on Linux. All 16 Rust release tests passed. The linked adapter matched 7,115 exhaustive lookups and 2,860 candidate lists, including full and bounded searches.
+
+**Measurements against 2e13bc9.** For a 100,000-point GPX, five warm in-memory Linux runs gave median export times of 4,787 ms before and 179 ms after, with identical bytes. Parsing went from 342 to 173 ms. Eight speed edits on the 20,000-point hairpin fixture took 59.7 ms before and 30.8 ms after across nine paired runs. All 158,204 time samples across four fixtures matched. For 128 remaining-route queries on 80,000 points the rolling track improved from 0.217 to 0.063 ms. The hairpin track changed from 0.104 to 0.106 ms. These timings exclude Files, map rendering and device I/O.
+
+**Validation pending.** Check the production build, iPhone 17 Pro Max simulator flows and screenshots. Low Power Mode, Reduce Motion, live pairing and restoration still need a phone. No change to signing or widget access.
 
 ## Build 166 · Local backup replacement
 

@@ -576,9 +576,3 @@ extension RoutePoint {
     init(_ coordinate: CLLocationCoordinate2D) { self.init(latitude: coordinate.latitude, longitude: coordinate.longitude) }
     var coordinate: CLLocationCoordinate2D { CLLocationCoordinate2D(latitude: latitude, longitude: longitude) }
 }
-
-enum GPXCodec {
-    static func export(_ coordinates: [CLLocationCoordinate2D], name: String = "Elsepin Route") -> String {
-        GPXDocument.export(coordinates.map(RoutePoint.init), name: name)
-    }
-}

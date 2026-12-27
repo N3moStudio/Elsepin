@@ -108,7 +108,7 @@ struct MapHomeView: View {
     private var routeMarkerPresentationEnabled: Bool {
         visualUpdatesEnabled && !reduceMotion && !session.mapLowPower && !thermallyLimited && !reducedResources
             && session.routeActive && session.isSpoofing && !session.joystickActive && !session.routePaused
-            && !session.routeJumping && !session.routeStopping && !session.routeRerouting
+            && !session.routeJumping && !session.routeStopping
             && session.journey?.state == .moving && !markerDragging && selection == nil
     }
 

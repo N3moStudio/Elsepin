@@ -59,13 +59,15 @@ enum GPXDocument {
         else if Array(bytes.prefix(2)) == [255, 254] || Array(bytes.prefix(2)) == [60, 0] { encoding = .utf16LittleEndian }
         else { encoding = .utf8 }
         guard let text = String(data: data, encoding: encoding) else { throw GPXImportError.malformedXML }
-        // Scan markup once; comments and CDATA may contain declaration-like text.
+        // Only declarations, comments and CDATA need preflight. Skip ordinary
+        // point tags and let XMLParser handle them once.
         var cursor = text.startIndex
-        while let start = text.range(of: "<", range: cursor..<text.endIndex) {
+        while let start = text.range(of: "<!", options: .literal, range: cursor..<text.endIndex) {
             try Task.checkCancellation()
             let tail = text[start.lowerBound...]
-            if tail.hasPrefix("<!--") || tail.hasPrefix("<![CDATA[") {
-                let close = tail.hasPrefix("<!--") ? "-->" : "]]>"
+            let comment = tail.hasPrefix("<!--")
+            if comment || tail.hasPrefix("<![CDATA[") {
+                let close = comment ? "-->" : "]]>"
                 guard let end = text.range(of: close, range: start.upperBound..<text.endIndex) else { throw GPXImportError.malformedXML }
                 cursor = end.upperBound
             } else {
@@ -73,6 +75,7 @@ enum GPXDocument {
                 cursor = start.upperBound
             }
         }
+        try Task.checkCancellation()
         let delegate = GPXParserDelegate()
         let parser = XMLParser(data: data)
         parser.delegate = delegate
@@ -88,14 +91,29 @@ enum GPXDocument {
     static func export(_ points: [RoutePoint], name: String = "Elsepin Route") -> String {
         let name = name.replacingOccurrences(of: "&", with: "&amp;")
             .replacingOccurrences(of: "<", with: "&lt;").replacingOccurrences(of: ">", with: "&gt;")
-        var lines = ["<?xml version=\"1.0\" encoding=\"UTF-8\"?>",
-                     "<gpx version=\"1.1\" creator=\"Elsepin\" xmlns=\"http://www.topografix.com/GPX/1/1\"><trk><name>\(name)</name><trkseg>"]
-        for point in points where point.isValid {
-            lines.append(String(format: "<trkpt lat=\"%.6f\" lon=\"%.6f\"/>",
-                                locale: Locale(identifier: "en_US_POSIX"), point.latitude, point.longitude))
+        // Keep the POSIX decimal and rounding rules, reusing the formatter
+        // within one export without sharing mutable state across writers.
+        let locale = Locale(identifier: "en_US_POSIX")
+        let formatter = NumberFormatter()
+        formatter.locale = locale
+        formatter.numberStyle = .decimal
+        formatter.usesGroupingSeparator = false
+        formatter.minimumFractionDigits = 6
+        formatter.maximumFractionDigits = 6
+        formatter.roundingMode = .halfEven
+        func coordinate(_ value: Double) -> String {
+            formatter.string(from: NSNumber(value: value)) ?? String(format: "%.6f", locale: locale, value)
         }
-        lines.append("</trkseg></trk></gpx>")
-        return lines.joined(separator: "\n")
+        var xml = """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <gpx version="1.1" creator="Elsepin" xmlns="http://www.topografix.com/GPX/1/1"><trk><name>\(name)</name><trkseg>
+        """
+        xml.reserveCapacity(xml.utf8.count + points.count * 46)
+        for point in points where point.isValid {
+            xml += "\n<trkpt lat=\"\(coordinate(point.latitude))\" lon=\"\(coordinate(point.longitude))\"/>"
+        }
+        xml += "\n</trkseg></trk></gpx>"
+        return xml
     }
 }
 enum GPXImporter {

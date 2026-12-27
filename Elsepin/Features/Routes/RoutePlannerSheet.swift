@@ -29,7 +29,7 @@ struct RoutePlannerSheet: View {
     @StateObject private var gpxImport = GPXImportReviewModel()
     @State private var pendingGPX: GPXSelection?
     @State private var showExporter = false
-    @State private var exportDocument = GPXRouteDocument(text: "")
+    @State private var exportDocument: GPXRouteDocument?
     private struct PathStopTarget: Hashable {
         let id: UUID
         let live: Bool
@@ -791,7 +791,7 @@ struct RoutePlannerSheet: View {
                     Divider()
                     Button {
                         guard let route else { return }
-                        exportDocument = GPXRouteDocument(text: GPXCodec.export(route.coordinates, name: route.name))
+                        exportDocument = .route(route.coordinates, name: route.name)
                         showExporter = true
                     } label: { optionLabel("Export route", "square.and.arrow.up") }
                     .disabled(route == nil)
@@ -1331,14 +1331,21 @@ private struct PlannerMapControlStyle: ButtonStyle {
     }
 }
 
-private struct GPXRouteDocument: FileDocument {
+private enum GPXRouteDocument: FileDocument {
     static var readableContentTypes: [UTType] { [ImportFileTypes.gpx] }
-    let text: String
-    init(text: String) { self.text = text }
+    // Snapshot only the export values on tap. Encode when Files requests the document.
+    case route([CLLocationCoordinate2D], name: String)
+    case loaded(String)
+
     init(configuration: ReadConfiguration) throws {
-        text = String(decoding: configuration.file.regularFileContents ?? Data(), as: UTF8.self)
+        self = .loaded(String(decoding: configuration.file.regularFileContents ?? Data(), as: UTF8.self))
     }
     func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
-        FileWrapper(regularFileWithContents: Data(text.utf8))
+        let text: String
+        switch self {
+        case .route(let coordinates, let name): text = GPXDocument.export(coordinates.map(RoutePoint.init), name: name)
+        case .loaded(let content): text = content
+        }
+        return FileWrapper(regularFileWithContents: Data(text.utf8))
     }
 }

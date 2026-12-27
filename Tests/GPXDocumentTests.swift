@@ -182,6 +182,26 @@ final class GPXDocumentTests: XCTestCase {
         }
     }
 
+    func testDeclarationScanSkipsOnlyCommentsAndCDATA() throws {
+        let prefix = "<!-- <!DOCTYPE ignored> --><gpx><trk><name><![CDATA[<!ENTITY harmless>]]></name>"
+        let track = "<trkseg><trkpt lat='1' lon='2'/></trkseg></trk></gpx>"
+        let parsed = try GPXDocument.parse(Data((prefix + track).utf8))
+        XCTAssertEqual(parsed.paths.first?.name, "<!ENTITY harmless>")
+        for marker in ["<!DOCTYPE gpx>", "<!ENTITY other 'x'>"] {
+            for encoding in [String.Encoding.utf8, .utf16LittleEndian, .utf16BigEndian, .utf32LittleEndian, .utf32BigEndian] {
+                let file = try XCTUnwrap((prefix + marker + track).data(using: encoding))
+                XCTAssertThrowsError(try GPXDocument.parse(file)) {
+                    XCTAssertEqual($0 as? GPXImportError, .forbiddenDeclaration)
+                }
+            }
+        }
+        for unfinished in ["<!--", "<![CDATA["] {
+            XCTAssertThrowsError(try GPXDocument.parse(Data((prefix + unfinished + track).utf8))) {
+                XCTAssertEqual($0 as? GPXImportError, .malformedXML)
+            }
+        }
+    }
+
     func testExcessivePointsAreBounded() throws {
         let points = (0...GPXDocument.maximumPoints)
             .map { "<trkpt lat='0' lon='\(Double($0) / 100_000)'/>" }.joined()
@@ -203,6 +223,26 @@ final class GPXDocumentTests: XCTestCase {
             XCTAssertEqual(expected.latitude, actual.latitude, accuracy: 0.000001)
             XCTAssertEqual(expected.longitude, actual.longitude, accuracy: 0.000001)
         }
+    }
+
+    func testExportMatchesPOSIXBytesAtRoundingBoundariesAndSkipsInvalidPoints() {
+        let tie = 46.9990005
+        let values = [0.0, -0.0, Double.leastNonzeroMagnitude, -0.00000005, 0.0000005,
+                      -0.0009995, tie.nextDown, tie, tie.nextUp, 89.9999999, 90.0]
+        let points = values.map { RoutePoint(latitude: $0, longitude: -2 * $0) }
+        let invalid = [RoutePoint(latitude: .nan, longitude: 0), RoutePoint(latitude: 0, longitude: 181)]
+        let reference = points.map {
+            String(format: "<trkpt lat=\"%.6f\" lon=\"%.6f\"/>",
+                   locale: Locale(identifier: "en_US_POSIX"), $0.latitude, $0.longitude)
+        }.joined(separator: "\n")
+        let expected = """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <gpx version="1.1" creator="Elsepin" xmlns="http://www.topografix.com/GPX/1/1"><trk><name>Río &amp; 山 &lt;trail&gt;</name><trkseg>
+        \(reference)
+        </trkseg></trk></gpx>
+        """
+        let actual = GPXDocument.export(points + invalid, name: "Río & 山 <trail>")
+        XCTAssertEqual(Data(actual.utf8), Data(expected.utf8))
     }
 
     func testBoundedReaderLoadsAFileOffTheMainPath() async throws {

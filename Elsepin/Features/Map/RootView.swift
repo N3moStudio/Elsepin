@@ -992,9 +992,7 @@ struct BottomControlsView: View {
                 RouteExtrasControls(showStopSummary: trip.state != .waiting || session.effectivePhase != .active)
             }
             ArrivalControls()
-            if session.routeRerouting {
-                HStack { ProgressView("Finding route…"); Spacer(); Button("Cancel") { session.cancelReroute() }.frame(minHeight: 44) }.font(.caption)
-            } else if session.routeJumping {
+            if session.routeJumping {
                 ProgressView("Moving to selected point…").font(.caption)
             }
             if session.pinIsPreview, let point = session.pin {
@@ -1299,13 +1297,7 @@ struct BottomControlsView: View {
             } else { teleportPin }
         }
         if session.journey != nil {
-            if session.routeRerouting {
-                HStack {
-                    ProgressView("Finding route…")
-                    Spacer()
-                    Button("Cancel") { session.cancelReroute() }.frame(minHeight: 44)
-                }.font(.caption)
-            } else if session.routeJumping {
+            if session.routeJumping {
                 ProgressView("Moving to selected point…").font(.caption)
             }
             RoutePlaybackControls(compact: true)

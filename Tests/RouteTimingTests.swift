@@ -128,6 +128,36 @@ final class RouteTimingTests: XCTestCase {
         XCTAssertLessThan(estimate.seconds - profile(route).seconds, 10)
     }
 
+    func testCachedTurnsFollowTheRouteAndRespectNewStopsAndTraffic() throws {
+        let corner = try track([.init(latitude: 0, longitude: 0), .init(latitude: 0, longitude: 0.01),
+                                .init(latitude: 0.01, longitude: 0.01)])
+        let cache = RouteTimingCache(), id = UUID(), nextID = UUID()
+        XCTAssertNil(cache.preparedMotion(for: id))
+        let original = cache.profile(routeID: id, track: corner, mode: .drive, speed: 10,
+                                     smooth: true, stops: [], sections: [])
+        XCTAssertFalse(try XCTUnwrap(cache.preparedMotion(for: id)).turns.isEmpty)
+        XCTAssertNil(cache.preparedMotion(for: nextID))
+
+        let stops = [RouteStop(name: "Break", metres: corner.length / 3, waitSeconds: 12)]
+        let pace = DriveTraffic.Pace(level: .light, seed: 42)
+        let edited = cache.profile(routeID: id, track: corner, mode: .drive, speed: 15,
+                                   smooth: true, stops: stops, sections: [], pace: pace)
+        let fresh = RouteTimingProfile(track: corner, mode: .drive, speed: 15, smooth: true,
+                                       stops: stops, sections: [], pace: pace)
+        XCTAssertNotEqual(original.seconds, edited.seconds)
+        XCTAssertEqual(edited.samples.map(\.metres), fresh.samples.map(\.metres))
+        XCTAssertEqual(edited.samples.map(\.seconds), fresh.samples.map(\.seconds))
+
+        let straight = try track([.init(latitude: 0, longitude: 0), .init(latitude: 0, longitude: 0.02)])
+        _ = cache.profile(routeID: nextID, track: straight, mode: .drive, speed: 15,
+                          smooth: true, stops: stops, sections: [], pace: pace)
+        XCTAssertNil(cache.preparedMotion(for: id))
+        XCTAssertTrue(try XCTUnwrap(cache.preparedMotion(for: nextID)).turns.isEmpty)
+        _ = cache.profile(routeID: nextID, track: straight, mode: .drive, speed: 15,
+                          smooth: false, stops: [], sections: [])
+        XCTAssertNil(cache.preparedMotion(for: nextID))
+    }
+
     func testCacheInvalidatesAfterSpeedAndSmoothChanges() throws {
         let route = try track([.init(latitude: 0, longitude: 0), .init(latitude: 0, longitude: 0.01)])
         let cache = RouteTimingCache(), id = UUID()

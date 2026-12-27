@@ -256,6 +256,9 @@ final class RouteSnapIndex: Sendable {
         // particular, keep nonfinite values away from the foreign boundary.
         guard point.isValid, preferredDistance.isFinite else { return nil }
         if let range, !range.lowerBound.isFinite || !range.upperBound.isFinite { return nil }
+        // Before departure the search corridor covers the entire track.
+        // Every segment already clamps projections to its own endpoints.
+        let range = range == 0...track.length ? nil : range
         #if canImport(ElsepinRouteIndexC)
         if let foreign {
             switch foreign.nearest(to: point, preferredDistance: preferredDistance, within: range) {
@@ -279,9 +282,15 @@ final class RouteSnapIndex: Sendable {
             let middle = (low + high) / 2
             if cumulative[middle] < preferredDistance { low = middle + 1 } else { high = middle }
         }
-        return Set([nearest.segmentIndex - 1, nearest.segmentIndex, nearest.segmentIndex + 1,
-                    low - 1, low, low + 1])
-            .filter { $0 > 0 && $0 < cumulative.count }.sorted()
+        // Merge the two ordered neighborhoods directly on each drag update.
+        var result = [Int]()
+        result.reserveCapacity(6)
+        for center in [min(low, nearest.segmentIndex), max(low, nearest.segmentIndex)] {
+            let first = max((result.last ?? 0) + 1, center - 1)
+            let last = min(cumulative.count - 1, center + 1)
+            if first <= last { result.append(contentsOf: first...last) }
+        }
+        return result
     }
 
     // Same finite-input Mercator metric, inclusive range clipping and tie policy
@@ -419,7 +428,6 @@ final class SwiftRouteSnapIndex: Sendable {
     }
     private let segments: [Segment]
     private let nodes: [Node]
-    private let cumulative: [Double]
 
     init(track: RouteTrack) {
         let segments = (1..<track.points.count).map { index in
@@ -445,7 +453,6 @@ final class SwiftRouteSnapIndex: Sendable {
         let cellFraction = min(1, 4 / sqrt(Double(blocks.count)))
         let maxWidth = (extent.maxX - extent.minX) * cellFraction
         let maxHeight = (extent.maxY - extent.minY) * cellFraction
-        cumulative = track.cumulative
         // Sample the bounds already computed above. When most blocks span
         // multiple cells, partition segments directly and skip block expansion.
         let samples = min(32, blocks.count)
@@ -618,17 +625,6 @@ final class SwiftRouteSnapIndex: Sendable {
             search(0, lowerBound: nodes[0].distanceSquared(x: queryX, y: queryY), x: queryX)
         }
         return bestDistance.isFinite ? (bestMetres, bestIndex) : nil
-    }
-
-    func candidateSegments(near point: RoutePoint, preferredDistance: Double) -> [Int] {
-        guard let nearest = nearest(to: point, preferredDistance: preferredDistance) else { return [] }
-        var low = 1, high = cumulative.count - 1
-        while low < high {
-            let middle = (low + high) / 2
-            if cumulative[middle] < preferredDistance { low = middle + 1 } else { high = middle }
-        }
-        return Set([nearest.segmentIndex - 1, nearest.segmentIndex, nearest.segmentIndex + 1, low - 1, low, low + 1])
-            .filter { $0 > 0 && $0 < cumulative.count }.sorted()
     }
 }
 

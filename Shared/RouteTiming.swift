@@ -8,10 +8,12 @@ struct RouteTimingProfile {
     let samples: [Sample]
     let approximatedTail: Bool
     private let restart: RestartApproach?
+    fileprivate var motion: RouteMotion? { restart?.motion }
     var seconds: Double { samples.last?.seconds ?? 0 }
 
     init(track: RouteTrack, mode: TravelMode, speed: Double, smooth: Bool,
-         stops: [RouteStop], sections: [RouteTravelSection], limits: RoadSpeedProfile? = nil, pace: DriveTraffic.Pace? = nil) {
+         stops: [RouteStop], sections: [RouteTravelSection], limits: RoadSpeedProfile? = nil, pace: DriveTraffic.Pace? = nil,
+         preparedMotion: RouteMotion? = nil) {
         let speed = speed.isFinite && speed > 0 ? speed : mode.baseSpeed
         let sections = RouteTravelSection.valid(sections, length: track.length) ? sections : []
         let movementBoundaries: [Double] = zip(sections, sections.dropFirst()).compactMap { section, next in
@@ -64,7 +66,7 @@ struct RouteTimingProfile {
             samples = output; approximatedTail = false
             return
         }
-        let motion = RouteMotion(track: track)
+        let motion = preparedMotion ?? RouteMotion(track: track)
         restart = RestartApproach(track: track, motion: motion, mode: mode, cruise: speed, sections: sections, boundaries: boundaries, limits: limits, pace: pace)
         var position = 0.0, elapsed = 0.0, velocity = 0.0
         var boundaryIndex = 0, turnIndex = 0
@@ -253,14 +255,22 @@ final class RouteTimingCache {
     }
     private var stored: (key: Key, profile: RouteTimingProfile)?
     private let lock = NSLock()
+
+    // A plan's track is immutable. Speeds, traffic and stops change the ETA,
+    // but the same geometric turns also drive live playback.
+    func preparedMotion(for routeID: UUID) -> RouteMotion? {
+        lock.withLock { stored?.key.routeID == routeID ? stored?.profile.motion : nil }
+    }
+
     func profile(routeID: UUID, track: RouteTrack, mode: TravelMode, speed: Double,
                  smooth: Bool, stops: [RouteStop], sections: [RouteTravelSection],
                  limits: RoadSpeedProfile? = nil, pace: DriveTraffic.Pace? = nil) -> RouteTimingProfile {
         let key = Key(routeID: routeID, limitsID: limits?.id, pace: pace, mode: mode, speed: speed, smooth: smooth, stops: stops, sections: sections)
-        lock.lock()
-        if let stored, stored.key == key { lock.unlock(); return stored.profile }
-        lock.unlock()
-        let profile = RouteTimingProfile(track: track, mode: mode, speed: speed, smooth: smooth, stops: stops, sections: sections, limits: limits, pace: pace)
+        let previous = lock.withLock { stored }
+        if let previous, previous.key == key { return previous.profile }
+        let profile = RouteTimingProfile(track: track, mode: mode, speed: speed, smooth: smooth,
+            stops: stops, sections: sections, limits: limits, pace: pace,
+            preparedMotion: previous?.key.routeID == routeID ? previous?.profile.motion : nil)
         lock.lock(); stored = (key, profile); lock.unlock()
         return profile
     }

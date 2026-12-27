@@ -1,10 +1,12 @@
 # Current work
 
-## After build 166 · Welcome and setup
+## Build 167 · Route performance, GPX and Welcome
+
+**Map and planner.** Speed edits reuse the current route’s turns, while changes to traffic, speed and stops still recalculate the arrival estimate. Rust skips branches outside the distance being searched. Files now formats GPX coordinates on demand. The compact controls and the behavior of manual speed, Reset, pause and Stop are unchanged.
 
 The [review branch](https://github.com/N3moStudio/Elsepin/tree/review/drive-traffic-and-route-ui) keeps setup visible while finishing or choosing Set up later. The comparison now fades into the safety notice using the existing 0.18 s transition. Question navigation keeps its 0.34 s push and interactive Back. Reduce Motion is honored throughout. No app-level Low Power Mode check was found on the question pages. The effect of iOS power saving on frame rate remains unverified.
 
-**Source only.** The latest packaged build is still 166. Verify setup completion, Set up later, interrupted setup and the partial Back gesture before packaging. Check Low Power Mode and Reduce Motion separately on a phone. No change to widgets, signing, map power settings or the safety agreement.
+**Validation pending.** Check the production build, iPhone 17 Pro Max simulator flows and screenshots. Low Power Mode, Reduce Motion, live pairing and restoration still need a phone. No change to signing or widget access.
 
 ## Build 166 · Local backup replacement
 

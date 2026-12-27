@@ -308,7 +308,7 @@ struct MovementControlsSheet: View {
     // Choose a size from the route context, never from the changing speed.
     // Appearing or hiding the reset action must not move a held slider.
     private var detents: Set<PresentationDetent> {
-        guard !typeSize.isAccessibilitySize, !session.routeRerouting else { return [.large] }
+        guard !typeSize.isAccessibilitySize else { return [.large] }
         var height: CGFloat = session.journey == nil ? 248 : 296
         if session.journey != nil {
             if session.travelMode == .drive {
@@ -339,12 +339,6 @@ struct MovementControlsSheet: View {
                             }
                             RecentRouteSpeedLabel(showTitle: true).font(.footnote).foregroundStyle(.secondary)
                                 .accessibilityIdentifier("movement.recentSpeed")
-                        }
-                        if session.routeRerouting {
-                            Divider()
-                            ProgressView("Finding your new route…")
-                            Button("Cancel route change") { session.cancelReroute() }
-                                .buttonStyle(ElsepinActionStyle(kind: .row))
                         }
                     }
                     .padding(.horizontal, 16).padding(.vertical, 10)

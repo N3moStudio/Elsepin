@@ -16,7 +16,10 @@ pub const EP_ROUTE_PANIC: i32 = 3;
 
 const MAX_VERTICES: usize = 100_000;
 const LEAF_SIZE: usize = 8;
-const NO_CHILD: usize = usize::MAX;
+// At most one leaf per segment and fewer branches than leaves. Compact
+// offsets keep the two extra distance bounds inside the 64-byte node.
+const NO_CHILD: u32 = u32::MAX;
+const _: () = assert!(2 * MAX_VERTICES < NO_CHILD as usize);
 const TIE: f64 = 1e-12;
 const MAX_LATITUDE: f64 = 85.05112878;
 // Swift's decimal clamp produces a value slightly beyond exact PI.
@@ -80,10 +83,12 @@ struct Node {
     min_y: f64,
     max_x: f64,
     max_y: f64,
-    lower: usize,
-    upper: usize,
-    left: usize,
-    right: usize,
+    min_metres: f64,
+    max_metres: f64,
+    lower: u32,
+    upper: u32,
+    left: u32,
+    right: u32,
 }
 
 impl Node {
@@ -93,17 +98,24 @@ impl Node {
             min_y: segment.min_y(),
             max_x: segment.max_x(),
             max_y: segment.max_y(),
-            lower,
-            upper,
+            min_metres: segment.start_metres,
+            max_metres: segment.start_metres + segment.length,
+            lower: lower as u32,
+            upper: upper as u32,
             left: NO_CHILD,
             right: NO_CHILD,
         }
+    }
+
+    fn span(self) -> std::ops::Range<usize> {
+        self.lower as usize..self.upper as usize
     }
 
     fn from_range(segments: &[Segment], lower: usize, upper: usize) -> Self {
         let mut node = Self::from_segment(segments[lower], lower, upper);
         for &segment in &segments[lower + 1..upper] {
             node.enclose_segment(segment);
+            node.enclose_metres(segment);
         }
         node
     }
@@ -115,11 +127,18 @@ impl Node {
         self.max_y = self.max_y.max(segment.max_y());
     }
 
+    fn enclose_metres(&mut self, segment: Segment) {
+        self.min_metres = self.min_metres.min(segment.start_metres);
+        self.max_metres = self.max_metres.max(segment.start_metres + segment.length);
+    }
+
     fn enclose(&mut self, other: Self) {
         self.min_x = self.min_x.min(other.min_x);
         self.max_x = self.max_x.max(other.max_x);
         self.min_y = self.min_y.min(other.min_y);
         self.max_y = self.max_y.max(other.max_y);
+        self.min_metres = self.min_metres.min(other.min_metres);
+        self.max_metres = self.max_metres.max(other.max_metres);
     }
 
     fn center_sum(self, horizontal: bool) -> f64 {
@@ -210,7 +229,7 @@ fn build_segment_node(
     lower: usize,
     upper: usize,
     sorted_horizontally: Option<bool>,
-) -> usize {
+) -> u32 {
     let mut node = Node::from_segment(segments[order[lower]], lower, upper);
     for &segment_index in &order[lower + 1..upper] {
         node.enclose_segment(segments[segment_index]);
@@ -230,9 +249,19 @@ fn build_segment_node(
         let middle = (lower + upper) / 2;
         node.left = build_segment_node(segments, order, nodes, lower, middle, Some(horizontal));
         node.right = build_segment_node(segments, order, nodes, middle, upper, Some(horizontal));
-        nodes[index] = node;
+        // Accumulate distance bounds once per branch instead of scanning
+        // every segment at every depth of a scattered route.
+        let left = nodes[node.left as usize];
+        let right = nodes[node.right as usize];
+        node.min_metres = left.min_metres.min(right.min_metres);
+        node.max_metres = left.max_metres.max(right.max_metres);
+    } else {
+        for &segment_index in &order[lower + 1..upper] {
+            node.enclose_metres(segments[segment_index]);
+        }
     }
-    index
+    nodes[index] = node;
+    index as u32
 }
 
 fn segment_tree(segments: &[Segment]) -> (Vec<usize>, Vec<Node>) {
@@ -251,13 +280,13 @@ fn build_block_node(
     lower: usize,
     upper: usize,
     sorted_horizontally: Option<bool>,
-) -> usize {
+) -> u32 {
     let mut node = items[item_order[lower]];
-    let mut count = node.upper - node.lower;
+    let mut count = node.span().len();
     for &item_index in &item_order[lower + 1..upper] {
         let item = items[item_index];
         node.enclose(item);
-        count += item.upper - item.lower;
+        count += item.span().len();
     }
 
     let index = nodes.len();
@@ -291,15 +320,15 @@ fn build_block_node(
             Some(horizontal),
         );
     } else {
-        node.lower = order.len();
+        node.lower = order.len() as u32;
         for &item_index in &item_order[lower..upper] {
             let item = items[item_index];
-            order.extend(item.lower..item.upper);
+            order.extend(item.span());
         }
-        node.upper = order.len();
+        node.upper = order.len() as u32;
     }
     nodes[index] = node;
-    index
+    index as u32
 }
 
 fn block_tree(
@@ -313,7 +342,7 @@ fn block_tree(
         if block.max_x - block.min_x <= max_width && block.max_y - block.min_y <= max_height {
             items.push(block);
         } else {
-            for i in block.lower..block.upper {
+            for i in block.span() {
                 items.push(Node::from_range(segments, i, i + 1));
             }
         }
@@ -400,7 +429,7 @@ impl EPRouteIndex {
     #[allow(clippy::too_many_arguments)]
     fn search(
         &self,
-        node_index: usize,
+        node_index: u32,
         lower_bound: f64,
         x: f64,
         query_y: f64,
@@ -412,9 +441,14 @@ impl EPRouteIndex {
             return;
         }
 
-        let node = self.nodes[node_index];
+        let node = self.nodes[node_index as usize];
+        // A nearby road may be entirely behind the remaining route. Prune
+        // only disjoint windows so both segments at a shared vertex compete.
+        if range.is_some_and(|(lower, upper)| node.max_metres < lower || node.min_metres > upper) {
+            return;
+        }
         if node.left == NO_CHILD {
-            for &segment in &self.segments[node.lower..node.upper] {
+            for &segment in &self.segments[node.span()] {
                 let end_metres = segment.start_metres + segment.length;
                 if let Some((lower, upper)) = range {
                     if end_metres < lower || segment.start_metres > upper {
@@ -465,8 +499,8 @@ impl EPRouteIndex {
                 best.radius_squared = (distance + TIE) * (distance + TIE);
             }
         } else {
-            let left = self.nodes[node.left].distance_squared(x, query_y);
-            let right = self.nodes[node.right].distance_squared(x, query_y);
+            let left = self.nodes[node.left as usize].distance_squared(x, query_y);
+            let right = self.nodes[node.right as usize].distance_squared(x, query_y);
             if left <= right {
                 self.search(node.left, left, x, query_y, preferred, range, best);
                 self.search(node.right, right, x, query_y, preferred, range, best);
@@ -738,6 +772,46 @@ mod tests {
         );
         let metres = a.cumulative_metres + (b.cumulative_metres - a.cumulative_metres) * fraction;
         (latitude, longitude, metres)
+    }
+
+    #[test]
+    fn window_pruning_preserves_segment_and_exact_distance() {
+        let mut seed = 167;
+        for scattered in [false, true] {
+            let vertices: Vec<_> = (0..=2048)
+                .map(|i| {
+                    let lon = if scattered {
+                        next_fraction(&mut seed) * 0.05
+                    } else {
+                        // Reverse direction at the halfway point to revisit each road.
+                        (i as f64 - 1024.0).abs() * 0.0001
+                    };
+                    vertex(lon, 0.0, i as f64 * 3.7)
+                })
+                .collect();
+            let index = make_index(&vertices);
+            // Use the identical tree and leaf ordering, but let only the
+            // original per-segment checks reject points outside the window.
+            let mut reference = make_index(&vertices);
+            for node in &mut reference.nodes {
+                node.min_metres = f64::NEG_INFINITY;
+                node.max_metres = f64::INFINITY;
+            }
+            for end in (1..vertices.len()).step_by(13) {
+                let cursor = vertices[end].cumulative_metres;
+                let lon = vertices[vertices.len() - 1 - end].longitude_degrees;
+                for range in [
+                    (cursor, cursor),
+                    (cursor - 0.3, cursor + 0.2),
+                    (cursor, vertices.last().unwrap().cumulative_metres),
+                ] {
+                    assert_eq!(
+                        index.nearest(0.0, lon, cursor, Some(range)),
+                        reference.nearest(0.0, lon, cursor, Some(range))
+                    );
+                }
+            }
+        }
     }
 
     #[test]

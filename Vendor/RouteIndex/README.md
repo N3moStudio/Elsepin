@@ -1,7 +1,7 @@
 # Elsepin route index
 
-This is the app's immutable route geometry index, derived without algorithm
-changes from the Elsepin benchmark at commit d5873955. It uses the repository's
+This is the app's immutable route geometry index, originally derived from
+the Elsepin benchmark at commit d5873955. It uses the repository's
 MIT license. The static library also contains a local connection helper built with BoringTun. Rust 1.100.0 is pinned
 in rust-toolchain.toml, and Cargo.lock is committed.
 
@@ -21,6 +21,40 @@ scripts/route-index-app-check/main.swift exercises the production adapter, expli
 Swift backend, fallback scan, C statuses, boundaries, ownership and concurrent reads.
 Native UI validation additionally checks the active route's shared Rust cache. These
 checks do not measure physical-phone battery life or pairing success.
+
+## Searching the remaining route
+
+Rust stores the minimum and maximum distance along the route for each subtree.
+Search skips a subtree only if its entire distance interval falls outside the
+requested window, keeping shared endpoints eligible. The 100,000-vertex limit
+allows 32-bit offsets, keeping each node at 64 bytes on 64-bit targets. The
+Swift adapter skips clipping for a full-track window and merges the two sorted
+groups of drag candidates directly.
+
+The adapter check times 128 nearby matches at 75% progress and checks every
+segment ID and distance against Swift. Median batch times in milliseconds
+on Linux x86-64 (AMD EPYC 9V74, Swift 6.2.3, Rust 1.100.0) were
+
+| Route | Before (2e13bc9) | With distance bounds |
+| --- | ---: | ---: |
+| Rolling, 2,000 points | 0.0776 | 0.0450 |
+| Rolling, 80,000 points | 0.2171 | 0.0634 |
+| Hairpins, 80,000 points | 0.1037 | 0.1055 |
+
+Dense hairpins showed no improvement. Index construction varied from 6.5%
+faster to 5.7% slower. These synthetic timings exclude MapKit and UI work.
+For comparison use the same check source for both builds, alternate five runs
+of each on one CPU and compare the medians of `corridor_128_ms_median` for
+`backend=rust`. Each run discards two warmups before eleven timed rounds.
+
+```sh
+export CARGO_TARGET_DIR="$PWD/.build/route-index-check"
+cargo build --locked --release --manifest-path Vendor/RouteIndex/Cargo.toml
+swiftc -O -D ELSEPIN_REQUIRE_RUST -I Vendor/RouteIndex/include \
+    Shared/RouteGeometry.swift scripts/route-index-app-check/main.swift \
+    "$CARGO_TARGET_DIR/release/libelsepin_route_index.a" -o "$CARGO_TARGET_DIR/check"
+"$CARGO_TARGET_DIR/check"
+```
 
 ## Offline speed-limit matching
 

@@ -508,16 +508,6 @@ final class RoutePlanner: ObservableObject {
         destination = previous
         rebuild(mode: mode, preserving: previousDraft)
     }
-    func modeChanged(_ mode: TravelMode) {
-        guard isPresented else { return }
-        if usesStoredPath {
-            if hasSectionSettings { return }
-            for index in alternatives.indices { alternatives[index].storedMode = mode }
-            return
-        }
-        if selectedRoute?.source.isAutomatic == false { return }
-        rebuild(mode: mode)
-    }
     func choose(_ route: PlannedRoute) {
         if selectedID != route.id, let index = alternatives.firstIndex(where: { $0.id == selectedID }) {
             alternatives[index].roadLimits?.clearStretchSpeeds()
