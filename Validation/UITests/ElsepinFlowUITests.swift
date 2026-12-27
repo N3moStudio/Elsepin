@@ -4582,7 +4582,18 @@ final class ElsepinFlowUITests: XCTestCase {
         let suv = app.buttons["map.icon.suv"]
         XCTAssertTrue(suv.waitForExistence(timeout: 5))
         XCTAssertTrue(revealLayoutElement(suv).isHittable)
-        suv.tap()
+        // Resolving the button again during tap took 13.5 seconds on a busy
+        // simulator. Send a single touch at the measured tile center and
+        // require both the selected trait and the live preview to change.
+        let window = app.frame
+        guard let tile = try? suv.snapshot(), tile.identifier == "map.icon.suv",
+              tile.isEnabled, !tile.isSelected, !tile.frame.isEmpty, window.contains(tile.frame) else {
+            return XCTFail("Expected an unselected SUV tile fully inside the window")
+        }
+        diagnosticPhase("suv_tap_requested")
+        app.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: tile.frame.midX - window.minX, dy: tile.frame.midY - window.minY)).tap()
+        diagnosticPhase("suv_tap_returned")
         XCTAssertTrue(app.navigationBars["Location marker"].exists)
         XCTAssertTrue(suv.isSelected)
         let preview = app.descendants(matching: .any)["map.iconPreview"].firstMatch

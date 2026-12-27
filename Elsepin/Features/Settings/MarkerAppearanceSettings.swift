@@ -1,5 +1,8 @@
 import SwiftUI
 import UIKit
+#if ELSEPIN_UI_TESTING && targetEnvironment(simulator)
+import OSLog
+#endif
 
 struct MarkerAppearanceSettings: View {
     @State var usage: MapLocationSymbol.Usage
@@ -66,6 +69,14 @@ struct MarkerAppearanceSettings: View {
                 Button {
                     if usage == .moving { preferences.movingLocationSymbol = symbol }
                     else { preferences.heldLocationSymbol = symbol }
+                    #if ELSEPIN_UI_TESTING && targetEnvironment(simulator)
+                    // XCTest can synthesize a touch without the action running.
+                    // Record delivery and immediate readback, without any route data.
+                    let moving = usage == .moving
+                    let matched = selection == symbol
+                    Logger(subsystem: "ElsepinValidation", category: "Marker").error(
+                        "MARKER_ACTION moving=\(moving, privacy: .public) matched=\(matched, privacy: .public)")
+                    #endif
                 } label: {
                     let layout = textSize.isAccessibilitySize
                         ? AnyLayout(HStackLayout(spacing: 12))
