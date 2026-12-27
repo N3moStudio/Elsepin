@@ -1,5 +1,13 @@
 # Current work
 
+## Build 169 · Stop and live speed edits
+
+**Map → Stop.** If the connection drops with the confirmation open, the choice stays available for that trip. Cancel keeps the interrupted trip. Confirm requests a clear. Starting a new command dismisses the old prompt. A failed clear still requires a retry.
+
+**Mode & speed.** Repeated speed changes during travel used to restart the movement timer. The next update now uses the latest speed and the existing timer. Pause, jump, lost connection and Stop still take precedence. No new controls or settings.
+
+**Validation pending.** Check the moving and paused speed sweep, connection loss with Stop open, cancellation, replacement, reconnect and explicit clear.
+
 ## Build 168 · Map, joystick, recent places and search
 
 **Everyday use.** One accessibility direction tap on the joystick could stop before the first movement. A tap now requests one step using the same heading and speed as steering. Stop and a new touch cancel a pending step. The map checks the selected symbol once for all visible saved pins. Recent places read their history once during a refresh. Settings search prepares its fixed labels once. The place picker keeps the first 20 matching pins in order and the Library hint.

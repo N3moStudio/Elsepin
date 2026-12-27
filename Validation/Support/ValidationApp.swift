@@ -106,7 +106,7 @@ enum ValidationFixture {
     static var routeChain: Bool { scenario == "route-pace-next" || routeChainOverlap }
     static var tracksSessionScene: Bool {
         routePaceDwell || routeChain || routeHeld || joystickViewport
-            || scenario == "moving" || scenario == "paused" || scenario == "route-search-coverage"
+            || scenario == "moving" || scenario == "paused" || scenario == "route-search-coverage" || scenario == "route-stop-loss"
     }
     static var routeSeekResult: String? { ProcessInfo.processInfo.environment["ELSEPIN_TEST_SEEK_RESULT"] }
     static var tightTurns: Bool { scenario == "route-tight-turns" }
@@ -156,6 +156,7 @@ enum ValidationFixture {
     static let reconnectTripName = "Test park loop"
     static let paceTripName = "Test straight drive"
     static let routeReplacementRequest = Notification.Name("com.n3mostudio.elsepin.validation.replace-route")
+    static let expireRouteRequest = Notification.Name("com.n3mostudio.elsepin.validation.expire-route")
     static let unreadableTrips = Data("corrupt disposable trips".utf8)
     static let longName = ProcessInfo.processInfo.arguments.contains("--short-sample") ? "Riverside Walk" : "Test botanical garden walking route beside the riverside observatory and community orchard"
     static let updatedPinAddress = "12 Main Street, New York, NY 10019"
@@ -296,6 +297,13 @@ enum ValidationFixture {
                     NotificationCenter.default.post(name: ValidationFixture.routeReplacementRequest, object: nil)
                 }
             }, routeReplacementRequest.rawValue as CFString, nil, .deliverImmediately)
+        }
+        if scenario == "route-stop-loss" {
+            CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), nil, { _, _, _, _, _ in
+                Task { @MainActor in
+                    NotificationCenter.default.post(name: ValidationFixture.expireRouteRequest, object: nil)
+                }
+            }, expireRouteRequest.rawValue as CFString, nil, .deliverImmediately)
         }
         if scenario == "home-solid", ProcessInfo.processInfo.arguments.contains("--preserve-panel-shortcuts") { return }
         // Recreating the Weekend fixture assigns new IDs to a layout that is
@@ -762,6 +770,7 @@ private struct ValidationHost: View {
     @State private var routePlaybackTrace = "[]"
     @State private var firstWaitTrace = ""
     @State private var speedSliderTrace = "[]"
+    @State private var speedSweepReport = "ready"
     @State private var routeTurnPages: [String] = []
     @State private var routeDwellTrace = "null"
     @State private var nativeGPXDiskReport = ""
@@ -810,6 +819,29 @@ private struct ValidationHost: View {
         return String(decoding: data, as: UTF8.self)
     }
 
+    // Exercise the production setter and worker without blocking them on
+    // repeated accessibility queries. Count only acknowledged changes in position.
+    @MainActor private func runSpeedSweep() async -> String {
+        guard let id = session.activeRoute?.id, session.journey?.state == .paused,
+              var previous = session.journey?.travelledMetres else { return "not paused" }
+        var advances = 0
+        for index in 0..<48 {
+            if index == 8 { session.toggleRoutePause() }
+            let target = Double(10 + index)
+            session.setManualDriveMPH(target, routeID: id)
+            do { try await Task.sleep(for: .milliseconds(100)) } catch { return "cancelled" }
+            guard session.activeRoute?.id == id, session.isSpoofing, session.activeRoute?.manualDriveMPH == target,
+                  let metres = session.journey?.travelledMetres else { return "lost drive or edit" }
+            if index < 8 {
+                guard session.routePaused, metres == previous else { return "moved while paused" }
+            } else if metres > previous {
+                advances += 1
+            }
+            previous = metres
+        }
+        return String(advances)
+    }
+
     private func checkSavedAddressRefresh() {
         let coordinate = ValidationFixture.points[0]
         let address = ValidationFixture.updatedPinAddress
@@ -829,7 +861,7 @@ private struct ValidationHost: View {
         ValidationFixture.routeIdentityScenario
             || ["moving", "paused", "connecting", "failed", "map-pins", "route-search-replacement",
                 "route-search-coverage", "route-camera", "route-directions-step", "route-directions-demo",
-                "route-tight-turns"].contains(ValidationFixture.scenario)
+                "route-tight-turns", "route-stop-loss"].contains(ValidationFixture.scenario)
     }
 
     private var showsWelcome: Bool { ValidationFixture.firstLaunch && !setupComplete && !setupDeferred }
@@ -913,6 +945,16 @@ private struct ValidationHost: View {
                     }.accessibilityIdentifier("validation.readRouteLibrary")
                     Text("Saved routes").accessibilityLabel(Text(verbatim: routeLibrarySnapshot))
                         .accessibilityIdentifier("validation.routeLibrarySnapshot")
+                }
+                if ValidationFixture.speedResetScope && ProcessInfo.processInfo.arguments.contains("--live-speed-sweep") {
+                    Button("Run speed sweep") {
+                        speedSweepReport = "running"
+                        Task { speedSweepReport = await runSpeedSweep() }
+                    }
+                    .frame(minHeight: 44)
+                    .accessibilityIdentifier("validation.speedSweep")
+                    .accessibilityValue(speedSweepReport)
+                    .disabled(speedSweepReport != "ready" || session.journey?.state != .paused)
                 }
                 if ValidationSpeedSliderTrace.enabled {
                     Button {
@@ -1114,6 +1156,11 @@ private struct ValidationHost: View {
             .tint(ElsepinPalette.color(.accent, style: preferences.visualStyle))
             .onReceive(NotificationCenter.default.publisher(for: ValidationFixture.routeReplacementRequest)) { _ in
                 Task { await replaceRoute() }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: ValidationFixture.expireRouteRequest)) { _ in
+                guard session.validationExpireRouteEvidence() else { return }
+                let reply = CFNotificationName(rawValue: "com.n3mostudio.elsepin.validation.route-expired" as CFString)
+                CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), reply, nil, nil, true)
             }
             .task {
                 guard !started else { return }; started = true

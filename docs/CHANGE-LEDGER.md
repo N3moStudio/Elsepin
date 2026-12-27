@@ -1,5 +1,19 @@
 # Elsepin Change Ledger
 
+## Build 169 · Stop and live speed edits
+
+**Map → Stop.** If the connection drops with the confirmation open, the choice stays available for that trip. Cancel keeps the interrupted trip. Confirm requests a clear. Starting a new command dismisses the old prompt. A failed clear still requires a retry.
+
+**Mode & speed.** Repeated speed changes during travel used to restart the movement timer. The next update now uses the latest speed and the existing timer. Pause, jump, lost connection and Stop still take precedence. No new controls or settings.
+
+**Reproduction.** In the [build 167 drive check](https://github.com/N3moStudio/Elsepin/actions/runs/52177133103), XCTest took 25 seconds to send Stop and the next capture showed Connection lost. The retry passed. Whether the tap reached the app is unknown. Independently, the old confirmation was attached to a button removed by the disconnect and shared the write cancellation counter. The prompt now belongs to a stable parent and checks the original command and individual request before clearing. Outstanding writes still expire normally.
+
+**Local timing model.** In an isolated Swift simulation with an edit every 100 ms and 20 ms replies, four seconds of editing allowed zero updates before the fix and eight after. Eighteen seconds of editing previously outlasted the default 17-second confirmation window. The revised worker model sent 36 updates. These timings describe the local model only.
+
+**Local verification.** The 1,032 debug and 1,033 optimized portable Swift tests passed, including the linked Rust route index in the optimized run. All 187 script tests passed. A local harness verified 12 Stop transitions.
+
+**Validation pending.** Check the moving and paused speed sweep, connection loss with Stop open, cancellation, replacement, reconnect and explicit clear.
+
 ## Build 168 · Map, joystick, recent places and search
 
 **Everyday use.** One accessibility direction tap on the joystick could stop before the first movement. A tap now requests one step using the same heading and speed as steering. Stop and a new touch cancel a pending step. The map checks the selected symbol once for all visible saved pins. Recent places read their history once during a refresh. Settings search prepares its fixed labels once. The place picker keeps the first 20 matching pins in order and the Library hint.

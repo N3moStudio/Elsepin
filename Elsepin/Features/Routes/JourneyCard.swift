@@ -72,9 +72,49 @@ extension EnvironmentValues {
 }
 #endif
 
-struct StopSpoofingButton<Label: View>: View {
+struct StopRequest: Identifiable {
+    let id = UUID()
+    let target: UUID
+    let message: String
+}
+
+/// Keep the prompt on a stable parent when the map swaps its travel controls
+/// for Reconnect. A new command must never inherit an earlier confirmation.
+struct StopConfirmationHost: View {
     @EnvironmentObject private var session: SpoofSession
     @EnvironmentObject private var pairing: PairingStore
+    @EnvironmentObject private var privacy: AppPrivacyController
+    @Environment(\.scenePhase) private var scenePhase
+    @Binding var pendingStop: StopRequest?
+    var isVisible = true
+
+    private var currentTarget: UUID? {
+        isVisible && scenePhase == .active ? session.stopConfirmationID : nil
+    }
+
+    var body: some View {
+        Color.clear
+            .fullScreenCover(item: $pendingStop) { request in
+                StopConfirmation(message: request.message, cancel: {
+                    if pendingStop?.id == request.id { pendingStop = nil }
+                }) {
+                    guard pendingStop?.id == request.id else { return }
+                    pendingStop = nil
+                    guard currentTarget == request.target else { return }
+                    let film = StopFilm.afterClear(session: session, privacy: privacy)
+                    session.stop(pairing: pairing, onCleared: film)
+                }
+                .presentationBackground(.clear)
+            }
+            .transaction { $0.disablesAnimations = true }
+            .onChange(of: currentTarget) { _, target in
+                if pendingStop?.target != target { pendingStop = nil }
+            }
+    }
+}
+
+struct StopSpoofingButton<Label: View>: View {
+    @EnvironmentObject private var session: SpoofSession
     @Environment(\.scenePhase) private var scenePhase
     #if ELSEPIN_UI_TESTING && targetEnvironment(simulator)
     @Environment(\.stopNetworkPathOverride) private var pathOverride
@@ -82,27 +122,12 @@ struct StopSpoofingButton<Label: View>: View {
     private let pathOverride: StopNetworkPath? = nil
     #endif
     @State private var monitor: NWPathMonitor?
-    private struct StopRequest: Identifiable {
-        let id: Int
-        let message: String
-    }
-
-    @State private var pendingStop: StopRequest?
-    @EnvironmentObject private var privacy: AppPrivacyController
-    let isVisible: Bool
-    let label: () -> Label
-
-    init(isVisible: Bool = true, @ViewBuilder label: @escaping () -> Label) {
-        self.isVisible = isVisible
-        self.label = label
-    }
+    @Binding var pendingStop: StopRequest?
+    var isVisible = true
+    @ViewBuilder let label: () -> Label
 
     private var observesNetwork: Bool {
         isVisible && scenePhase == .active && session.hasSession && pathOverride == nil
-    }
-
-    private var canWarn: Bool {
-        isVisible && scenePhase == .active && session.hasSession && !session.isStopping
     }
 
     private var cellularPath: Bool {
@@ -121,29 +146,12 @@ struct StopSpoofingButton<Label: View>: View {
 
     var body: some View {
         Button {
-            guard canWarn, pendingStop == nil else { return }
-            pendingStop = StopRequest(id: session.commandGeneration, message: message)
+            guard isVisible, scenePhase == .active, pendingStop == nil,
+                  let target = session.stopConfirmationID else { return }
+            pendingStop = StopRequest(target: target, message: message)
         } label: { label() }
-        .background {
-            // Keep the presentation transaction local to the alert, outside
-            // the map's animated controls and any enclosing button style.
-            Color.clear
-                .fullScreenCover(item: $pendingStop) { request in
-                    StopConfirmation(message: request.message, cancel: { pendingStop = nil }) {
-                        guard pendingStop?.id == request.id else { return }
-                        pendingStop = nil
-                        guard canWarn, session.commandGeneration == request.id else { return }
-                        let film = StopFilm.afterClear(session: session, privacy: privacy)
-                        session.stop(pairing: pairing, onCleared: film)
-                    }
-                    .presentationBackground(.clear)
-                }
-                .transaction { $0.disablesAnimations = true }
-        }
         .onAppear { updateMonitor() }
         .onChange(of: observesNetwork) { _, _ in updateMonitor() }
-        .onChange(of: session.commandGeneration) { _, _ in pendingStop = nil }
-        .onChange(of: canWarn) { _, canWarn in if !canWarn { pendingStop = nil } }
         .onDisappear {
             monitor?.cancel()
             monitor = nil

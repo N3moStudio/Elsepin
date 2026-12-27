@@ -107,6 +107,7 @@ struct SessionSettingsSections: View {
 struct ConnectionSessionActions: View {
     @EnvironmentObject private var session: SpoofSession
     @EnvironmentObject private var pairing: PairingStore
+    @State private var pendingStop: StopRequest?
     let idPrefix: String
 
     var body: some View {
@@ -124,11 +125,12 @@ struct ConnectionSessionActions: View {
                     .buttonStyle(ElsepinActionStyle(immediatePress: true, compact: true))
                     .accessibilityIdentifier("\(idPrefix).retryConnection")
             }
-            StopSpoofingButton {
+            StopSpoofingButton(pendingStop: $pendingStop) {
                 Label(session.stopButtonTitle, systemImage: "stop.circle")
                     .frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
             }
             .buttonStyle(ElsepinActionStyle(kind: .destructive, immediatePress: true, compact: true))
+            .background { StopConfirmationHost(pendingStop: $pendingStop) }
             .accessibilityIdentifier("\(idPrefix).stop")
         }
     }

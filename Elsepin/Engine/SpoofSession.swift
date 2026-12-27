@@ -138,6 +138,20 @@ final class SpoofSession: ObservableObject {
     #if ELSEPIN_UI_TESTING && targetEnvironment(simulator)
     var validationSessionIsForeground: Bool { appActive }
     private(set) var validationFirstWait: (foreground: Bool, seconds: TimeInterval)?
+
+    /// Expire only the simulator's last acknowledgment. The normal monitor must
+    /// revoke the old writer and retain the same trip for the Stop review.
+    func validationExpireRouteEvidence() -> Bool {
+        guard ValidationFixture.enabled, ValidationFixture.scenario == "route-stop-loss",
+              appActive, routeActive, !routePaused, isSpoofing, !isStopping,
+              let routeID = activeRoute?.id, lastConfirmedAt != nil else { return false }
+        let previous = (session: sessionID, epoch: epoch, writer: writeToken)
+        lastConfirmedAt = Date().addingTimeInterval(-connectionEvidenceLifetime - 1)
+        checkEvidence()
+        return status.isDropped && canRetryConnection && sessionID == previous.session
+            && activeRoute?.id == routeID && epoch != previous.epoch
+            && !SessionLifetime.shared.acceptsWrite(previous.writer)
+    }
     #endif
     private var waitRevision = 0 {
         didSet { stopInterval = nil; routeControls.signal() }
@@ -608,6 +622,12 @@ final class SpoofSession: ObservableObject {
     }
 
     private var writeToken = UUID()
+
+    // A connection timeout invalidates writes but leaves the same location to
+    // clear. Only a new command (including a replacement route) gets a new ID.
+    var stopConfirmationID: UUID? {
+        hasSession && !stopInFlight && !terminating ? writeToken : nil
+    }
 
     var hasSession: Bool { sessionRequested || requiresClear }
     var isStopping: Bool { stopInFlight }
@@ -1386,8 +1406,13 @@ final class SpoofSession: ObservableObject {
                     resetMovementClock()
                     continue
                 }
-                if routePaused || pendingSeek != nil || sendInFlight || effectivePhase != .active
-                    || sampledRevision != speedRevision { continue }
+                if routePaused || pendingSeek != nil || sendInFlight || effectivePhase != .active { continue }
+                if sampledRevision != speedRevision {
+                    // Replan from the last dispatch. Restarting the clock on every
+                    // slider sample can defer all writes until the drag ends.
+                    sampledRevision = speedRevision
+                    continue
+                }
                 guard let current = journey else { return }
                 let routeStops = activeRoute?.playbackStops ?? plan.playbackStops
                 let sections = routeSectionSettingsEnabled ? (activeRoute?.movementSections ?? plan.movementSections) : []

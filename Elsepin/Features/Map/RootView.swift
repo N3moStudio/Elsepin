@@ -507,6 +507,7 @@ struct BottomControlsView: View {
     var controlsEnabled = true
     var availableWidth: CGFloat = 0
     var availableHeight: CGFloat = .infinity
+    @State private var pendingStop: StopRequest?
     @State private var collapsed = false
     @State private var routeDetailsCollapsed = false
     @State private var showMovementSheet = false
@@ -588,6 +589,7 @@ struct BottomControlsView: View {
                 }
             }
         }
+        .background { StopConfirmationHost(pendingStop: $pendingStop, isVisible: controlsEnabled) }
         .sheet(isPresented: $showMovementSheet) { MovementControlsSheet() }
         .sheet(item: $simplePinEditor) { draft in
             PinEditor.presented(draft)
@@ -1444,7 +1446,7 @@ struct BottomControlsView: View {
     }
 
     private func stopSpoofing(cornerRadius: CGFloat?) -> some View {
-        StopSpoofingButton(isVisible: controlsEnabled) {
+        StopSpoofingButton(pendingStop: $pendingStop, isVisible: controlsEnabled) {
             Group {
                 if cornerRadius != nil && compactJourneyControls && !session.isStopping {
                     compactJourneyActionTitle(compactStopTitle, icon: session.recoveringRoute ? "xmark" : "stop.circle.fill")

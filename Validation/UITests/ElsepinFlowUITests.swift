@@ -128,6 +128,7 @@ final class ElsepinFlowUITests: XCTestCase {
     private func launch(_ scenario: String, large: Bool = false, dark: Bool = false, fallback: Bool = false,
                         narrow: Bool = true, cellular: Bool? = nil, failClear: Bool = false,
                         traceSpeed: Bool = false, speedResetScope: Bool = false, restorePlan: DriveRestorePlan? = nil,
+                        liveSpeedSweep: Bool = false,
                         freshCellular: Bool = false, joystickViewport: Bool = false, joystickNudge: Bool = false,
                         guidedCapture: Bool = false, welcomePairing: Bool = false, retainedLibraryItem: Bool = false,
                         resetWelcomeInstallationLock: Bool = false, seedLegacyWelcomeLock: Bool = false, routeBrowserFixture: Bool = false,
@@ -157,6 +158,7 @@ final class ElsepinFlowUITests: XCTestCase {
         if failClear { app.launchArguments.append("--fail-clear") }
         if traceSpeed { app.launchArguments.append("--speed-slider-trace") }
         if speedResetScope { app.launchArguments.append("--speed-reset-scope") }
+        if liveSpeedSweep { app.launchArguments.append("--live-speed-sweep") }
         if let restorePlan { app.launchArguments.append("--speed-restore-\(restorePlan.rawValue)") }
         if freshCellular { app.launchArguments.append("--fresh-cellular") }
         if joystickViewport { app.launchArguments.append("--joystick-viewport") }
@@ -173,7 +175,7 @@ final class ElsepinFlowUITests: XCTestCase {
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         let startsSession = scenario.hasPrefix("route-identity-") ||
             ["moving", "paused", "connecting", "failed", "map-pins", "route-search-replacement",
-             "route-search-coverage", "route-camera", "route-directions-step", "route-directions-demo"].contains(scenario)
+             "route-search-coverage", "route-camera", "route-directions-step", "route-directions-demo", "route-stop-loss"].contains(scenario)
         // A new simulator can present the notification prompt before XCTest
         // obtains its first snapshot of the validation app.
         if startsSession || prepareHold {
@@ -4692,6 +4694,30 @@ final class ElsepinFlowUITests: XCTestCase {
 
     private enum DriveRestorePlan: String { case street, legs }
 
+    func testContinuousSpeedEditsHoldWhilePausedAndAdvanceAfterResume() throws {
+        launch("paused", narrow: false, cellular: false, speedResetScope: true, restorePlan: .legs, liveSpeedSweep: true)
+        let sweep = app.buttons["validation.speedSweep"]
+        XCTAssertTrue(sweep.waitForExistence(timeout: 10))
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: sweep)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 10), .completed)
+        let original = try speedSnapshot()
+        capture("continuous-speed-paused")
+        sweep.tap()
+        let done = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value != 'ready' AND value != 'running'"), object: sweep)
+        XCTAssertEqual(XCTWaiter.wait(for: [done], timeout: 25), .completed)
+        let result = try XCTUnwrap(sweep.value as? String)
+        let advances = try XCTUnwrap(Int(result), result)
+        print("ELSEPIN_SPEED_SWEEP acknowledged_advances=\(advances)")
+        XCTAssertGreaterThanOrEqual(advances, 2, "Repeated speed edits stalled route writes")
+        var expected = original
+        expected.manual = 57
+        expected.effectiveSpeeds = [57, 57]
+        XCTAssertEqual(try speedSnapshot(), expected)
+        XCTAssertEqual(app.buttons["session.pause"].label, "Pause")
+        capture("continuous-speed-moving")
+        confirmStop()
+    }
+
     // Verify the trip controls together, independently of the marker editor,
     // mapped limit, camera and settings tests. Use a real drag on the map.
     func testDriveSpeedPauseRestoreAndStop() throws {
@@ -6048,6 +6074,62 @@ final class ElsepinFlowUITests: XCTestCase {
         XCTAssertTrue(film.waitForExistence(timeout: 6))
         XCTAssertTrue(film.waitForNonExistence(timeout: 22))
         capture("cellular-session-stopped-" + activeStatus)
+    }
+
+    func testStopConfirmationSurvivesConnectionLoss() {
+        launch("route-stop-loss", narrow: false, cellular: false)
+        let following = app.staticTexts["Following route"]
+        let stop = app.buttons["session.stop"]
+        let confirmation = app.alerts["session.stopConfirmation"]
+        let retry = app.buttons["Retry connection"]
+        let pause = app.buttons["session.pause"]
+
+        func interruptWithStopOpen() {
+            XCTAssertTrue(following.waitForExistence(timeout: 10))
+            XCTAssertTrue(stop.isHittable)
+            stop.tap()
+            XCTAssertTrue(confirmation.waitForExistence(timeout: 5))
+            // The modal hides the map from accessibility. Require the real
+            // evidence check to drop the session before testing either choice.
+            let dropped = XCTDarwinNotificationExpectation(
+                notificationName: "com.n3mostudio.elsepin.validation.route-expired")
+            let expire = CFNotificationName(rawValue: "com.n3mostudio.elsepin.validation.expire-route" as CFString)
+            CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), expire, nil, nil, true)
+            XCTAssertEqual(XCTWaiter.wait(for: [dropped], timeout: 5), .completed)
+            XCTAssertTrue(confirmation.exists)
+            checkStopAlertLayout(confirmation)
+        }
+
+        interruptWithStopOpen()
+        capture("stop-still-open-on-connection-loss")
+        confirmation.buttons["Cancel"].tap()
+        XCTAssertTrue(confirmation.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(retry.waitForExistence(timeout: 5))
+        XCTAssertEqual(app.buttons["map.connectionStatus"].label, "Connection lost")
+        XCTAssertTrue(stop.isHittable && retry.isHittable)
+        XCTAssertFalse(pause.exists)
+        capture("stop-cancel-retains-disconnected-trip")
+
+        retry.tap()
+        let review = app.alerts["Reconnect here?"]
+        XCTAssertTrue(review.waitForExistence(timeout: 5))
+        review.buttons["Send location"].tap()
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(
+            format: "exists == true AND enabled == true AND label == 'Resume'"), object: pause)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 15), .completed)
+        XCTAssertFalse(confirmation.exists || retry.exists)
+        XCTAssertFalse(following.exists)
+        pause.tap()
+
+        interruptWithStopOpen()
+        acceptStopConfirmation(waitForFilm: true)
+        let accepted = app.buttons.matching(NSPredicate(
+            format: "identifier == %@ AND label == %@", "map.connectionStatus", "Clear request accepted"))
+        XCTAssertTrue(accepted.firstMatch.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["map.whereTo"].waitForExistence(timeout: 10))
+        XCTAssertFalse(stop.exists || retry.exists || pause.exists)
+        XCTAssertFalse(app.buttons["map.retryClear"].exists)
+        capture("stop-cleared-after-connection-loss")
     }
 
     func testCellularStopConfirmationDoesNotFollowReplacementRoute() {
