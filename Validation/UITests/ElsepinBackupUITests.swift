@@ -693,6 +693,28 @@ final class ElsepinBackupUITests: XCTestCase {
         capture("files-backup-review")
     }
 
+    func testSystemFileExporterReplacementControl() {
+        app = XCUIApplication()
+        app.launchArguments = ["--elsepin-ui-test"]
+        app.launchEnvironment["ELSEPIN_TEST_SCENARIO"] = "files-control"
+        app.launch()
+        let save = app.buttons["Save sample"]
+        XCTAssertTrue(save.waitForExistence(timeout: 20))
+        prepareFilesProvider(returningTo: save)
+        var destination: LocalFilesPath?
+        for i in 1...2 {
+            save.tap()
+            let folder = openLocalRoundTripStorage(savedAt: destination)
+            if let destination { XCTAssertEqual(folder, destination) }
+            destination = folder
+            capture("control-save-\(i)")
+            saveToLocalFiles(expectReplacement: i == 2)
+            XCTAssertTrue(app.staticTexts["Saved sample \(i)"].waitForExistence(timeout: 15))
+            XCTAssertFalse(app.navigationBars["FullDocumentManagerViewControllerNavigationBar"].exists)
+            capture("control-return-\(i)")
+        }
+    }
+
     func testReplaceBackupReopensTheNewSettings() throws {
         app = XCUIApplication()
         app.launchArguments = ["--elsepin-ui-test"]

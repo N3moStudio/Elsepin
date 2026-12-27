@@ -5,6 +5,7 @@ import Combine
 import CoreFoundation
 import SwiftUI
 import MapKit
+import UniformTypeIdentifiers
 import Network
 import UIKit
 
@@ -621,10 +622,43 @@ enum ValidationFixture {
     }
 }
 
+// Simulator-only control. No Elsepin backup, session, library or presentation code.
+private struct FilesControl: View {
+    private struct Document: FileDocument {
+        static var readableContentTypes: [UTType] { [.json] }
+        let data: Data
+        init(_ revision: Int) { data = Data("[\(revision)]".utf8) }
+        init(configuration: ReadConfiguration) throws { data = configuration.file.regularFileContents ?? Data() }
+        func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
+            FileWrapper(regularFileWithContents: data)
+        }
+    }
+
+    @State private var revision = 1
+    @State private var showing = false
+    @State private var status = "Ready"
+    var body: some View {
+        VStack {
+            Text(verbatim: status)
+            Button("Save sample") { showing = true }
+        }
+        .fileExporter(isPresented: $showing, document: Document(revision),
+                      contentType: .json, defaultFilename: "Files-Control.json") { result in
+            switch result {
+            case .success:
+                status = "Saved sample \(revision)"
+                revision += 1
+            case .failure(let error): status = error.localizedDescription
+            }
+        }
+    }
+}
+
 @main struct ValidationApp: App {
     @StateObject private var useRestriction = WelcomeUseRestriction()
 
     init() {
+        if ValidationFixture.scenario == "files-control" { return }
         ValidationFixture.prepare()
         if ProcessInfo.processInfo.arguments.contains("--seed-legacy-welcome-lock") {
             do { try WelcomeUseRestriction.seedLegacyLockForValidation() }
@@ -633,7 +667,8 @@ enum ValidationFixture {
     }
     var body: some Scene {
         WindowGroup {
-            if ValidationFixture.readRoutesAfterRelaunch {
+            if ValidationFixture.scenario == "files-control" { FilesControl() }
+            else if ValidationFixture.readRoutesAfterRelaunch {
                 Text("Saved routes").accessibilityLabel(Text(verbatim: ValidationFixture.storedRoutes()))
                     .accessibilityIdentifier("validation.routeLibrarySnapshot")
             } else if ValidationFixture.readPinsAfterRelaunch {

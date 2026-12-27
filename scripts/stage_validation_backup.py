@@ -46,6 +46,7 @@ def main():
     deadline = time.monotonic() + 120 * 60
     last_error = None
     observed = None
+    previous = None
     group = None
     while time.monotonic() < deadline:
         try:
@@ -55,6 +56,17 @@ def main():
                 if device not in storage_group.parts or 'AppGroup' not in storage_group.parts:
                     raise ValueError('Files group is outside the disposable simulator')
                 group = storage_group
+            # Only report states of the two synthetic three-byte samples.
+            roots = [app / 'Documents', group / 'File Provider Storage']
+            def sample(root):
+                path = root / 'Files-Control.json'
+                if path.is_symlink() or not path.is_file():
+                    return 'absent'
+                return {b'[1]': 'first', b'[2]': 'second'}.get(path.read_bytes(), 'other')
+            current = tuple(map(sample, roots))
+            if current != previous:
+                print(f'{time.time()} Files-Control.json (app folder, local root) {current}', flush=True)
+                previous = current
             files = [(path.stat().st_mtime_ns, path.name) for path in (group / 'File Provider Storage').glob('Elsepin-Settings*.json')
                      if path.is_file() and not path.is_symlink()]
             latest = max(files, default=None)
