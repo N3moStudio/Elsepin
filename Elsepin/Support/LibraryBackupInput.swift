@@ -14,25 +14,23 @@ final class LibraryBackupInput: ObservableObject {
         isChoosingFile = true
     }
 
-    func picked(_ result: Result<[URL], Error>) {
-        // The importer clears isChoosingFile before delivering its result.
+    func picked(_ result: CopyDocumentPresenter.Result) {
+        guard isChoosingFile else { return }
+        isChoosingFile = false
         switch result {
-        case .success(let urls):
-            guard let url = urls.first else { cancelledFileSelection(); return }
-            guard let id = state.begin() else { return }
+        case .file(let url):
             let access = BackupFileAccess(url)
+            guard let id = state.begin() else { return }
             let coordinatedRead = ImportFileReadCoordinator()
             prepare(id, onCancel: { coordinatedRead.cancel() }) {
                 defer { withExtendedLifetime(access) {} }
                 return try BackupImportReader.file(access.url, using: coordinatedRead)
             }
-        case .failure(let error):
-            state.notice(error.localizedDescription)
+        case .unavailable:
+            state.notice("Files couldn’t provide this backup. Download it to On My iPhone and choose it again.")
+        case .cancelled:
+            state.notice(state.preview == nil ? "No file selected." : "No file selected. Your previous preview is unchanged.")
         }
-    }
-
-    func cancelledFileSelection() {
-        state.notice(state.preview == nil ? "No file selected." : "No file selected. Your previous preview is unchanged.")
     }
 
     func paste(_ provider: NSItemProvider) {
@@ -132,5 +130,14 @@ private final class BackupFileAccess: @unchecked Sendable {
     let url: URL
     private let scoped: Bool
     init(_ url: URL) { self.url = url; scoped = url.startAccessingSecurityScopedResource() }
-    deinit { if scoped { url.stopAccessingSecurityScopedResource() } }
+    deinit {
+        if scoped { url.stopAccessingSecurityScopedResource() }
+        // Only discard a temporary picker copy inside this app's sandbox.
+        // Never remove a provider URL or a file in the user's Documents.
+        let temp = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().path
+        if url.isFileURL, url.resolvingSymlinksInPath().path.hasPrefix(temp + "/"),
+           (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true {
+            try? FileManager.default.removeItem(at: url)
+        }
+    }
 }

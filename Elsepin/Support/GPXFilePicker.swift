@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import UniformTypeIdentifiers
 
 /// Files can close before its delegate receives the Inbox copy. Keep the
 /// delegate in the editor, independent of the lifetime of the Files sheet.
@@ -15,7 +16,7 @@ struct GPXFilePicker: ViewModifier {
 
     func body(content: Content) -> some View {
         content.background {
-            GPXDocumentPresenter(requested: presented) { result in
+            CopyDocumentPresenter(requested: presented, types: ImportFileTypes.gpxImport) { result in
                 presented = false
                 switch result {
                 case .file(let url): onPick(url)
@@ -33,14 +34,16 @@ struct GPXFilePicker: ViewModifier {
     }
 }
 
-private struct GPXDocumentPresenter: UIViewControllerRepresentable {
+struct CopyDocumentPresenter: UIViewControllerRepresentable {
     enum Result { case file(URL), unavailable, cancelled }
     let requested: Bool
+    let types: [UTType]
     let completion: (Result) -> Void
 
     func makeUIViewController(context: Context) -> Host { Host() }
 
     func updateUIViewController(_ host: Host, context: Context) {
+        host.types = types
         host.completion = requested ? completion : nil
         host.showIfRequested()
     }
@@ -50,6 +53,7 @@ private struct GPXDocumentPresenter: UIViewControllerRepresentable {
     }
 
     final class Host: UIViewController, UIDocumentPickerDelegate, UIAdaptivePresentationControllerDelegate {
+        var types: [UTType] = []
         var completion: ((Result) -> Void)?
         private var picker: UIDocumentPickerViewController?
         private var finishing = false
@@ -61,7 +65,7 @@ private struct GPXDocumentPresenter: UIViewControllerRepresentable {
 
         func showIfRequested() {
             guard completion != nil, picker == nil, viewIfLoaded?.window != nil else { return }
-            let files = UIDocumentPickerViewController(forOpeningContentTypes: ImportFileTypes.gpxImport, asCopy: true)
+            let files = UIDocumentPickerViewController(forOpeningContentTypes: types, asCopy: true)
             files.delegate = self
             files.shouldShowFileExtensions = true
             files.presentationController?.delegate = self

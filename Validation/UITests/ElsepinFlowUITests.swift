@@ -142,7 +142,7 @@ final class ElsepinFlowUITests: XCTestCase {
         if extendedUndo { app.launchArguments += ["-locus.teleportUndoSeconds", "30"] }
         if missingPairing { app.launchArguments.append("--missing-pairing-fixture") }
         if simpleDrive { app.launchArguments.append("--tour-simple") }
-        if readRoutePoints || previewDirection != nil { app.launchArguments.append("--read-route-points") }
+        if readRoutePoints { app.launchArguments.append("--read-route-points") }
         if let previewDirection { app.launchEnvironment["ELSEPIN_PREVIEW_DIRECTION"] = previewDirection }
         if routeBrowserFixture { app.launchArguments.append("--route-browser-fixture") }
         if guidedCapture { app.launchArguments.append("--guided-capture") }
@@ -5168,6 +5168,28 @@ final class ElsepinFlowUITests: XCTestCase {
         return control
     }
 
+    // The prepared route uses native MapKit markers. Read their rendered
+    // frames in the same window coordinates as the search bar and tray.
+    // MapKit can include the same annotation twice in one AX tree. Distinct
+    // frames for either label are ambiguous, even if one happens to fit.
+    private func previewMarkerFrames() -> (origin: CGRect, destination: CGRect)? {
+        guard let snapshot = try? app.snapshot() else { return nil }
+        var pending: [any XCUIElementSnapshot] = [snapshot]
+        var frames: [String: CGRect] = [:]
+        while let node = pending.popLast() {
+            pending.append(contentsOf: node.children)
+            guard node.elementType == .other, node.identifier != "VKPointFeature",
+                  node.label == "Route start" || node.label == "Riverside Park" else { continue }
+            let frame = node.frame
+            guard !frame.isEmpty, !frame.isInfinite, frame.minX.isFinite, frame.minY.isFinite,
+                  frame.maxX.isFinite, frame.maxY.isFinite else { return nil }
+            if let prior = frames[node.label], prior != frame { return nil }
+            frames[node.label] = frame
+        }
+        guard let start = frames["Route start"], let end = frames["Riverside Park"] else { return nil }
+        return (start, end)
+    }
+
     private func openSimpleDrivePreview(direction: String) -> XCUIElement {
         launch("route-pace-steady", narrow: false, cellular: false, simpleDrive: true,
                previewDirection: direction)
@@ -5192,24 +5214,24 @@ final class ElsepinFlowUITests: XCTestCase {
         let bottom = tray.frame.minY - 24
         let safe = CGRect(x: bounds.minX + 22, y: top, width: bounds.width - 44, height: bottom - top)
         XCTAssertGreaterThan(bottom, top)
-        let projection = app.staticTexts["validation.routeHoldPoints"]
-        XCTAssertTrue(projection.waitForExistence(timeout: 10))
+        let markers = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            self.previewMarkerFrames() != nil
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [markers], timeout: 10), .completed, "Both route markers must appear")
         let settled = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            let points = projection.label.split(separator: ";").compactMap { item -> CGPoint? in
-                let xy = item.split(separator: ",").compactMap { Double($0) }
-                guard xy.count == 2 else { return nil }
-                return CGPoint(x: xy[0], y: xy[1])
-            }
-            guard points.count == 2, points.allSatisfy({ safe.contains($0) }) else { return false }
+            guard let pair = self.previewMarkerFrames(),
+                  safe.contains(pair.origin), safe.contains(pair.destination) else { return false }
+            // Require the entire markers inside the original margins and
+            // the original directional span even between their nearest edges.
+            print("PREVIEW_FIT direction=\(direction) safe=\(safe) start=\(pair.origin) end=\(pair.destination)")
             switch direction {
-            case "north": return points[0].y - points[1].y > safe.height * 0.5
-            case "south": return points[1].y - points[0].y > safe.height * 0.5
-            case "east": return points[1].x - points[0].x > safe.width * 0.5
+            case "north": return pair.origin.minY - pair.destination.maxY > safe.height * 0.5
+            case "south": return pair.destination.minY - pair.origin.maxY > safe.height * 0.5
+            case "east": return pair.destination.minX - pair.origin.maxX > safe.width * 0.5
             default: return false
             }
         }, object: nil)
         XCTAssertEqual(XCTWaiter.wait(for: [settled], timeout: 10), .completed)
-        print("PREVIEW_FIT direction=\(direction) safe=\(safe) projected=\(projection.label)")
         XCTAssertFalse(app.buttons["session.stop"].exists)
         XCTAssertTrue(start.isHittable && start.isEnabled)
         return start

@@ -180,10 +180,13 @@ struct LibraryBackupView: View {
             case .failure(let error): message = error.localizedDescription
             }
         }
-        .fileImporter(isPresented: $input.isChoosingFile, allowedContentTypes: ImportFileTypes.backupImport,
-            allowsMultipleSelection: false, onCompletion: input.picked,
-            onCancellation: input.cancelledFileSelection)
-        .fileDialogBrowserOptions(.displayFileExtensions)
+        .background {
+            // Some providers display the exported file but cannot resolve an
+            // in-place bookmark. Request a copy and keep the delegate until delivery.
+            CopyDocumentPresenter(requested: input.isChoosingFile, types: ImportFileTypes.backupImport,
+                                  completion: input.picked)
+                .frame(width: 0, height: 0)
+        }
         .sheet(isPresented: $showingJSONSite) {
             BackupJSONBrowser()
         }

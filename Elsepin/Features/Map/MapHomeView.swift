@@ -539,23 +539,18 @@ struct MapHomeView: View {
     private var validationRouteID: UUID? {
         guard visualUpdatesEnabled, !planner.isPresented,
               ProcessInfo.processInfo.arguments.contains("--read-route-points") else { return nil }
-        if ValidationFixture.routePaceSteady, session.journey == nil { return displayedRoute?.id }
         if ValidationFixture.scenario == "paused", session.routePaused { return session.activeRoute?.id }
         return nil
     }
 
     private func sampleValidationRoute(_ proxy: MapProxy) {
-        guard let id = validationRouteID, let route = displayedRoute, route.id == id, !mapFrame.isEmpty else {
+        guard let id = validationRouteID, let route = displayedRoute, route.id == id,
+              let journey = session.journey, !mapFrame.isEmpty else {
             if !validationRouteHoldPoints.isEmpty { validationRouteHoldPoints = [] }
             return
         }
-        let coordinates: [CLLocationCoordinate2D]
-        if let journey = session.journey {
-            coordinates = [80.0, 60.0, 100.0].map { offset in
-                route.track.point(at: journey.travelledMetres + offset).coordinate
-            }
-        } else {
-            coordinates = [route.origin.coordinate, route.destination.coordinate]
+        let coordinates = [80.0, 60.0, 100.0].map { offset in
+            route.track.point(at: journey.travelledMetres + offset).coordinate
         }
         // Match the map's gesture space and the joystick probe. XCTest uses window coordinates.
         let points = coordinates.compactMap { coordinate -> CGPoint? in
