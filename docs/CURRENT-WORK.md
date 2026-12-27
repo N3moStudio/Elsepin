@@ -1,12 +1,16 @@
 # Current work
 
-## Build 165 · Paused route handoff
+## Build 165 · Paused routes and consecutive trips
 
-Ending a paused route or leaving the active scene could leave the connection monitor asleep until the last confirmation expired. It now checks the original schedule as soon as the paused writer finishes. Stop, invalidation and the existing expiry deadline still take priority. No settings or screens were added. Removed two unused views and retained the shared pin colors.
+**22 focused checks** on iPhone 17 Pro Max across the 164 and 165 revisions and the reverted Files experiment. Latest results per scenario were 20 first try · 1 on retry · 1 failed. Of the original 18, all 15 in scope have passed across revisions. Two needed a retry. The first attempts timed out finding Hold location and add stop at the 50-route limit and reading the auto-stop value. On retry, the edit kept all 50 trips and the two-hour deadline survived a check-in change. The two widget checks and live cycling are outside this pass.
 
-An explicit Start next route tap during a held-location refresh now waits for that one write to finish. The same departure checks run again before travel. Stop, Cancel and leaving the active scene revoke the pending manual start.
+When a paused route ends, the connection monitor now wakes as soon as the paused location update finishes. It keeps the original deadlines. One tap on **Start next route** now waits for an update already in progress and rechecks the trip, point and connection before moving. Stop, Cancel and leaving the app revoke the pending manual departure. No new settings or setup. Ultra Compact stays in place.
 
-The local portable suite passed 1,020 checks, including the handoff and cancellation regressions. All 187 Python checks passed. Native confirmation and Files replacement checks are pending. The simulator cannot validate the physical connection.
+**Use a fresh filename in Files.** Settings → Import & export → Export backup → Export settings & library worked with a new file. Reopening reached Review import. Choosing Replace on an existing filename left Files open without a success message. Keep the earlier backup and confirm the new one opens before removing anything.
+
+**Speed.** [All four checks](https://github.com/N3moStudio/Elsepin/actions/runs/52079907142) passed first try on iOS 26.5. A manual 15 mph setting held across both driving legs through Pause. A drag to 90 mph survived reopening. Restore street speeds brought mapped limits back. Without mapped limits, Restore leg speeds brought back 42 and 51 mph. Use usual speed reset Walk from 4 to 3 mph. The separate current-leg reset changed 42 to the 31 mph preset and kept the next leg at 51. No extra setting was added.
+
+The [private build](https://github.com/N3moStudio/Elsepin/actions/runs/52073109185) is 2.7.9 (165). All 1,040 macOS Swift tests passed. The application sources on the [review branch](https://github.com/N3moStudio/Elsepin/tree/review/drive-traffic-and-route-ui) match the package. The IPA needs signing. Its private Stop film and experimental phone-only VPN extension are absent. No release or app merge. See the [design guide](ELSEPIN-STYLE.md), [native results](../qa/NATIVE-RESULTS.md) and [change ledger](CHANGE-LEDGER.md). The earlier sections below record what was known at the time.
 
 ## Build 164 · Connection and focused checks
 
