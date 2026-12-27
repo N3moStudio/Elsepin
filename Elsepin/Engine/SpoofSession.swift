@@ -142,6 +142,7 @@ final class SpoofSession: ObservableObject {
         }
     }
     #if ELSEPIN_UI_TESTING && targetEnvironment(simulator)
+    var validationSessionIsForeground: Bool { appActive }
     private(set) var validationFirstWait: (foreground: Bool, seconds: TimeInterval)?
     #endif
     private var waitRevision = 0 {

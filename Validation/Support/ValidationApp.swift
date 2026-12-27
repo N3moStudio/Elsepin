@@ -102,6 +102,9 @@ enum ValidationFixture {
     static var routePausedStop: Bool { scenario == "route-paused-stop" }
     static var routeLoop: Bool { scenario == "route-pace-loop" }
     static var routeChain: Bool { scenario == "route-pace-next" }
+    static var tracksSessionScene: Bool {
+        routePaceDwell || routeChain || scenario == "moving" || scenario == "paused"
+    }
     static var routeSeekResult: String? { ProcessInfo.processInfo.environment["ELSEPIN_TEST_SEEK_RESULT"] }
     static var tightTurns: Bool { scenario == "route-tight-turns" }
     static var tightTurnSpeed: Double {
@@ -1034,7 +1037,7 @@ private struct ValidationHost: View {
                     Button("Start validation session") { runSession = true }
                         .accessibilityIdentifier("validation.start")
                         .accessibilityValue(permissionStage)
-                        .disabled(!permissionsReady)
+                        .disabled(!permissionsReady || (ValidationFixture.tracksSessionScene && scenePhase != .active))
                         .frame(minHeight: 44)
                 }
                 }.font(.system(size: 9, weight: .bold))
@@ -1070,10 +1073,10 @@ private struct ValidationHost: View {
             .background(PrivacyWindowAnchor(controller: privacy).frame(width: 0, height: 0))
             .onChange(of: scenePhase, initial: true) { _, phase in
                 privacy.sceneChanged(phase)
-                // A session created during launch may still think it is in the
-                // background. Use the same scene events as ElsepinApp for the
-                // timed stops, without triggering automatic route recovery.
-                guard ValidationFixture.routePaceDwell || ValidationFixture.routeChain else { return }
+                // The session can be created before the app becomes active.
+                // Mirror ElsepinApp, including the transition back from a
+                // permission sheet, without triggering automatic recovery.
+                guard ValidationFixture.tracksSessionScene else { return }
                 switch phase {
                 case .active:
                     guard !reset.isResetting, !DevModeController.shared.switching else { return }
@@ -1157,6 +1160,10 @@ private struct ValidationHost: View {
             }
             .task(id: runSession) {
                 guard runSession else { return }
+                if ValidationFixture.tracksSessionScene {
+                    precondition(scenePhase == .active && session.validationSessionIsForeground,
+                                 "The validation route must start in the active scene")
+                }
                     if MovingSeekBaseline.enabled {
                         movingSeekReport = await MovingSeekBaseline.run(session: session, pairing: pairing)
                         return

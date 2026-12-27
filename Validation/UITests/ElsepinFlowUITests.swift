@@ -4337,10 +4337,17 @@ final class ElsepinFlowUITests: XCTestCase {
         let moving = (button: usagePicker.buttons["While moving"], caption: "Route or joystick marker", phase: "marker_moving")
         let initial = initiallyMoving ? moving : stopped
         let alternate = initiallyMoving ? stopped : moving
-        XCTAssertTrue(initial.button.waitForExistence(timeout: 5))
-        XCTAssertTrue(initial.button.isSelected)
-        let preview = app.descendants(matching: .any)["map.iconPreview"].firstMatch
-        XCTAssertTrue(preview.exists)
+        // Inspect the initial selection and preview together, just like
+        // the state after each tap. Several serial queries while travelling
+        // can leave each assertion looking at a different map update.
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            guard let state = self.markerSnapshot(target: initiallyMoving ? "moving" : "held"),
+                  state.hasUniqueSelection, state.previewCount == 1 else { return false }
+            return initiallyMoving ? state.previewMoving && !state.previewHeld
+                                   : state.previewHeld && !state.previewMoving
+        }, object: initial.button)
+        let initialResult = await XCTWaiter.fulfillment(of: [ready], timeout: 5)
+        XCTAssertEqual(initialResult, .completed, "Expected one selected segment and its matching preview")
 
         for usage in [alternate, initial] {
             // XCTest can hit the native segment directly. Its container is an

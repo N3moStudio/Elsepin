@@ -78,8 +78,11 @@ def watch():
         if session_in_progress(text):
             with (evidence / "session-timing.txt").open("a") as stream:
                 print(f"host_interval_s={gap:.2f} xctest_silence_s={quiet:.2f}", file=stream)
-            if quiet < 8:
-                continue
+            # Treat this clock as independent only when the loop performs
+            # no process sampling. A blocked sample contaminated the next
+            # host interval on a busy simulator. Keep stack sampling for
+            # the separate route-opening check below.
+            continue
         elif quiet < 15 or not opening(text):
             continue
         rows = subprocess.check_output(["ps", "-axww", "-o", "pid=,comm="], text=True)
