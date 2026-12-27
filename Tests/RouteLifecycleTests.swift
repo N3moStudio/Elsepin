@@ -60,6 +60,28 @@ final class RouteLifecycleTests: XCTestCase {
         XCTAssertTrue(progress.completed.contains(stops[0].id))
     }
 
+    func testPausedRouteNewStopEditedToPassThroughCompletesOnlyOnArrival() throws {
+        let stop = try LiveRouteStopInsertion.make(name: "", metres: 550, waitSeconds: 60,
+            length: 1000, travelled: 100, pendingMetres: nil, existingCount: 0).get()
+        var progress = RouteStopProgress()
+        XCTAssertEqual(stop.name, "Stop 1")
+        XCTAssertEqual(progress.nextMovementBoundary(in: [stop]), stop)
+        XCTAssertEqual(progress.remainingWait(in: [stop]), 60)
+
+        let edited = try LiveRouteStopInsertion.changingWait(in: [stop], id: stop.id, seconds: 0,
+            progress: progress, travelled: 100, pendingMetres: nil).get()
+        var expected = stop
+        expected.waitSeconds = 0
+        XCTAssertEqual(edited, [expected])
+        XCTAssertEqual(progress.remainingWait(in: edited), 0)
+        XCTAssertNil(progress.nextMovementBoundary(in: edited))
+        progress.passThroughStops(in: edited, through: 100)
+        XCTAssertTrue(progress.completed.isEmpty)
+        progress.passThroughStops(in: edited, through: 550)
+        XCTAssertEqual(progress.completed, [stop.id])
+        XCTAssertNil(progress.currentID)
+    }
+
     func testUpcomingWaitRejectsStaleEditsAndInFlightCommands() {
         let stop = RouteStop(name: "Coffee", metres: 300, waitSeconds: 60)
         func edit(_ current: Double, _ pending: Double? = nil, seconds: Double = 30,

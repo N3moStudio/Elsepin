@@ -7954,6 +7954,7 @@ extension ElsepinFlowUITests {
         let ahead = routeControl(app.buttons["Add stop ahead"])
         XCTAssertLessThan(ahead.frame.maxY, app.buttons["End route"].frame.minY)
         captureLayout("live-add-ahead-button", app.screenshot())
+        XCTAssertTrue(ahead.isEnabled, "A connected paused route must allow a stop ahead")
         ahead.tap()
         let add = app.navigationBars["Add stop ahead"]
         XCTAssertTrue(add.waitForExistence(timeout: 10))
@@ -7961,18 +7962,26 @@ extension ElsepinFlowUITests {
         let position = app.sliders["Stop position along route"]
         XCTAssertTrue(position.isHittable && position.isEnabled)
         XCTAssertTrue(app.buttons["Choose pause on full-screen map"].isHittable)
+        XCTAssertTrue(app.staticTexts["Wait: 1 min"].exists)
         captureLayout("live-add-ahead", app.screenshot())
         add.buttons["Add"].tap()
         XCTAssertTrue(trip.waitForExistence(timeout: 10))
-        let wait = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Wait at Stop '")).firstMatch
-        routeControl(wait).tap()
+        // The new row is above Add stop ahead. A pushed editor can return
+        // to the same scroll offset, with that row just outside the list.
+        let wait = routeControl(app.buttons["Wait at Stop 1, 1 min"], towardTopWhenMissing: true)
+        XCTAssertTrue(wait.isEnabled)
+        XCTAssertTrue(app.buttons["Continue route"].isEnabled, "Adding a stop must leave travel paused")
+        captureLayout("live-added-stop-paused", app.screenshot())
+        wait.tap()
         let editor = app.navigationBars["Wait at stop"]
         XCTAssertTrue(editor.waitForExistence(timeout: 8))
         app.buttons["Pass through without waiting"].tap()
         editor.buttons["Done"].tap()
-        let changed = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Wait at Stop ' AND label ENDSWITH 'Pass through'")).firstMatch
+        let changed = app.buttons["Wait at Stop 1, Pass through"]
         XCTAssertTrue(changed.waitForExistence(timeout: 8))
         _ = routeControl(changed)
+        XCTAssertFalse(wait.exists, "Changing the wait should replace the one-minute value")
+        XCTAssertTrue(app.buttons["Continue route"].isEnabled, "Changing a wait must leave travel paused")
         captureLayout("live-wait-updated", app.screenshot())
         trip.buttons["Done"].tap()
         XCTAssertTrue(resume.waitForExistence(timeout: 8))

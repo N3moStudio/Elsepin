@@ -516,8 +516,10 @@ struct MapHomeView: View {
                 routeSelectionChanged(value, proxy: proxy)
             }
 #if ELSEPIN_UI_TESTING
-            .onChange(of: visualUpdatesEnabled && session.journey == nil && displayedRoute != nil) { _, _ in
+            .onChange(of: visualUpdatesEnabled && session.journey == nil && !planner.isPresented
+                      ? displayedRoute?.id : nil, initial: true) { _, _ in
                 // The camera can settle while the planner still covers the map.
+                // Sample again on dismissal even if the route was already present.
                 if ValidationFixture.routePaceSteady { samplePreparedEndpoints(proxy) }
             }
             .overlay(alignment: .topLeading) {
@@ -539,8 +541,10 @@ struct MapHomeView: View {
                     ValidationSeekViewportEvidence(probe: validationSeekViewport, accepted: RoutePoint(accepted))
                         .padding(.top, 210).allowsHitTesting(false)
                 } else if !validationRouteHoldPoints.isEmpty {
-                    // Report geometry only. The test touches the actual MapKit line.
+                    // Keep the measurement inside the accessible viewport, clear
+                    // of the status bar. The coordinates still come from MapKit.
                     Text(verbatim: validationRouteHoldPoints.map { "\($0.x),\($0.y)" }.joined(separator: ";"))
+                        .font(.caption).padding(.top, 210)
                         .foregroundStyle(.clear)
                         .accessibilityIdentifier("validation.routeHoldPoints")
                         .allowsHitTesting(false)

@@ -131,6 +131,7 @@ final class SpoofSession: ObservableObject {
         didSet {
             routeSpeedSamples.reset()
             stopInterval = nil
+            if pendingSeek != nil { closePausedRefresh() }
             if pendingSeek == nil, let write = displacedWrite {
                 // Cancelled or failed seek: display the last point the phone actually accepted.
                 displacedWrite = nil
@@ -171,7 +172,11 @@ final class SpoofSession: ObservableObject {
     @Published private(set) var routeActive = false
     @Published private(set) var routePaused = false {
         didSet {
-            if routePaused != oldValue { routeSpeedSamples.reset(); routeControls.signal() }
+            if routePaused != oldValue {
+                if !routePaused { closePausedRefresh() }
+                routeSpeedSamples.reset()
+                routeControls.signal()
+            }
             if routePaused { clearRouteMarkerPresentation() }
         }
     }
@@ -192,7 +197,7 @@ final class SpoofSession: ObservableObject {
     @Published private(set) var isBusy = false
     @Published private(set) var joystickActive = false
     private(set) var lastConfirmedAt: Date? {
-        get { locationEvidence.confirmedAt }
+        get { pausedRefresh?.confirmed ?? locationEvidence.confirmedAt }
         set {
             // The app-wide status reads in seconds. Movement, persistence and
             // diagnostics still consume each individual acknowledgement.
@@ -251,7 +256,7 @@ final class SpoofSession: ObservableObject {
     let activity = SessionActivityController.shared
     private var sessionID = UUID()
     private var epoch = 0 {
-        didSet { forgetTeleports() }
+        didSet { closePausedRefresh(); pausedRefreshID = nil; forgetTeleports() }
     }
     private var lastOrdinaryTeleport: RoutePoint?
     private var undoExpiry: Task<Void, Never>?
@@ -1314,9 +1319,7 @@ final class SpoofSession: ObservableObject {
                     resetMovementClock()
                     if motionSpeed != 0 { motionSpeed = 0 }
                     if journey?.state != .paused { journey?.state = .paused; publishActivity(force: true) }
-                    // Keep-alive writes use routeConnection, so they don't
-                    // wake a paused route. Resume/seek/cancellation do.
-                    await routeControls.wait(after: controlRevision)
+                    await waitWhilePaused(after: controlRevision, pairing: pairing)
                     guard !Task.isCancelled, ticket == epoch, workerID == routeWorkerID else { return }
                     resetMovementClock()
                     continue
@@ -1828,6 +1831,7 @@ final class SpoofSession: ObservableObject {
         discardRecovery()
         cancelReroute()
         if let routeTask {
+            closePausedRefresh()
             routeStopping = true
             routePaused = true
             journey?.state = .stopping
@@ -2092,13 +2096,14 @@ final class SpoofSession: ObservableObject {
         if isBusy { isBusy = false }
         switch result {
         case .success(let acceptedAt):
+            let confirmedAt = SessionLifetime.confirmationDate(at: acceptedAt)
             locationMayRemainBeforeAttempt = true
             if reopenedWithoutConnection { reopenedWithoutConnection = false }
             let changed = status != .active
             if let confirmedName { sessionSpotName = confirmedName }
             let displacedMetres = pendingSeek != nil && trace == nil ? pendingRouteTarget : nil
             if simulated?.latitude != coordinate.latitude || simulated?.longitude != coordinate.longitude {
-                LastAcceptedLocation(point: RoutePoint(coordinate), acceptedAt: Date()).save(in: AppDataWorkspace.defaults)
+                LastAcceptedLocation(point: RoutePoint(coordinate), acceptedAt: confirmedAt).save(in: AppDataWorkspace.defaults)
                 if let displacedMetres {
                     displacedWrite = (coordinate, displacedMetres)
                 } else {
@@ -2107,7 +2112,7 @@ final class SpoofSession: ObservableObject {
                 }
             } else if trace != nil {
                 displacedWrite = nil
-                LastAcceptedLocation(point: RoutePoint(coordinate), acceptedAt: Date()).save(in: AppDataWorkspace.defaults)
+                LastAcceptedLocation(point: RoutePoint(coordinate), acceptedAt: confirmedAt).save(in: AppDataWorkspace.defaults)
             }
             // A keep-alive must not move the pin the user is currently choosing.
             if markRecent {
@@ -2115,7 +2120,6 @@ final class SpoofSession: ObservableObject {
                 pushRecent(coordinate)
             }
             if reliability.running { reliability.confirmed(configuration: reliabilityConfiguration) }
-            let confirmedAt = Date()
             lastConfirmedAt = confirmedAt
             verification.confirmed(coordinate, at: confirmedAt)
             if changed { status = .active }
@@ -2244,6 +2248,85 @@ final class SpoofSession: ObservableObject {
 
     private weak var activePairingStore: PairingStore?
 
+    private var pausedRefreshID: UUID?
+    private var reportedRefreshAttempts = 0
+    private var pausedRefresh: SessionLifetime.PausedRefresh? {
+        pausedRefreshID.flatMap { SessionLifetime.shared.pausedRefresh($0) }
+    }
+
+    private func closePausedRefresh() {
+        if let id = pausedRefreshID { SessionLifetime.shared.closeRefresh(id) }
+    }
+
+    // Map and menu presentation can occupy the main thread for longer than
+    // the evidence window. Only a settled, foreground Pause may hand its
+    // immutable point to the writer. A seek or Resume joins it before moving.
+    private func waitWhilePaused(after revision: UInt64, pairing: PairingStore) async {
+        let gate = SessionLifetime.shared
+        let interval = connectionCheckInterval
+        guard appActive, !routeStopping, !stopInFlight, !sendInFlight, !isBusy,
+              sessionRequested, pendingSeek == nil, !Task.isCancelled, let point = simulated,
+              let confirmed = lastConfirmedAt,
+              let id = gate.pauseWrites(writeToken, confirmed: confirmed,
+                  next: lastAttemptAt.addingTimeInterval(interval), seconds: preferences.connectionCheckSeconds) else {
+            await routeControls.wait(after: revision)
+            return
+        }
+        pausedRefreshID = id
+        reportedRefreshAttempts = 0
+        let endpoint = TunnelConfig.targetIP
+        let path = pairing.pairingPath
+        let latitude = point.latitude, longitude = point.longitude
+        let notify: @Sendable () -> Void = { [weak self] in
+            Task { @MainActor [weak self] in
+                guard let self, self.pausedRefreshID == id else { return }
+                self.checkEvidence()
+            }
+        }
+        let refresh = Task.detached(priority: .userInitiated) {
+            while !Task.isCancelled, let state = gate.pausedRefresh(id), !state.closing {
+                let delay = state.next.timeIntervalSinceNow
+                if delay > 0 {
+                    do { try await Task.sleep(for: .seconds(delay)) } catch { return }
+                    continue // Recheck the due date after an early wake or clock change.
+                }
+                guard !Task.isCancelled else { return }
+                guard gate.startRefresh(id) else {
+                    if state.next > Date() { continue }
+                    notify()
+                    return
+                }
+                let result = await LocationEngine.set(latitude: latitude, longitude: longitude, pairingPath: path,
+                    deviceIP: endpoint, writeToken: id, checkInterval: interval)
+                let accepted: Bool
+                switch result {
+                case .success(let uptime):
+                    accepted = gate.finishRefresh(id, acceptedAt: SessionLifetime.confirmationDate(at: uptime))
+                case .failure(.notActive):
+                    accepted = gate.finishRefresh(id, acceptedAt: nil, invalidated: true)
+                case .failure:
+                    accepted = gate.finishRefresh(id, acceptedAt: nil)
+                }
+                notify()
+                if !accepted { return }
+            }
+        }
+        // Slider samples also signal routeControls. A speed edit does not
+        // change the held point and must not starve a due acknowledgement.
+        var observed = revision
+        repeat {
+            await routeControls.wait(after: observed)
+            observed = routeControls.revision
+        } while !Task.isCancelled && gate.pausedRefresh(id)?.closing == false
+        gate.closeRefresh(id)
+        refresh.cancel()
+        await refresh.value
+        guard pausedRefreshID == id else { return }
+        checkEvidence()
+        gate.releaseRefresh(id)
+        if pausedRefreshID == id { pausedRefreshID = nil }
+    }
+
     private func startMonitor(pairing: PairingStore) {
         guard !terminating else { return }
         activePairingStore = pairing
@@ -2278,7 +2361,7 @@ final class SpoofSession: ObservableObject {
     }
 
     private var shouldRefreshHeldLocation: Bool {
-        RouteRefreshPolicy.shouldSend(workerActive: routeTask != nil, paused: routePaused,
+        pausedRefreshID == nil && RouteRefreshPolicy.shouldSend(workerActive: routeTask != nil, paused: routePaused,
                                       waitingAtStop: stopProgress.currentID != nil, hasPendingSeek: pendingSeek != nil,
                                       phase: effectivePhase)
     }
@@ -2290,7 +2373,7 @@ final class SpoofSession: ObservableObject {
             fast: sendInFlight || stopInFlight || (routeActive && !routePaused),
             refreshAt: refreshing ? lastAttemptAt.addingTimeInterval(connectionCheckInterval) : nil,
             evidenceAt: status == .active ? lastConfirmedAt?.addingTimeInterval(connectionEvidenceLifetime) : nil,
-            operationAt: operationStartedAt?.addingTimeInterval(SessionTiming.operationDeadline),
+            operationAt: (operationStartedAt ?? pausedRefresh?.started)?.addingTimeInterval(SessionTiming.operationDeadline),
             helperAt: [RemoteFindMyController.shared.nextWakeDate, CompanionClient.shared.nextWakeDate].compactMap { $0 }.min(), interval: connectionCheckInterval)
     }
 
@@ -2298,16 +2381,31 @@ final class SpoofSession: ObservableObject {
         guard !terminating, hasSession else { return }
         reliability.observe(configuration: reliabilityConfiguration)
         updatePowerState()
-        let timedOut = operationStartedAt.map { Date().timeIntervalSince($0) >= SessionTiming.operationDeadline } == true
+        let refresh = pausedRefresh
+        let timedOut = (operationStartedAt ?? refresh?.started).map { Date().timeIntervalSince($0) >= SessionTiming.operationDeadline } == true
         let stale = status == .active && !SessionTiming.isFresh(lastConfirmedAt, lifetime: connectionEvidenceLifetime)
-        if openingDeadline == nil, (timedOut || stale), sessionRequested, !status.isDropped {
+        // Several refreshes may run before the UI handles their notifications.
+        if let refresh, refresh.attempts > reportedRefreshAttempts {
+            diagnosticWriteCount += refresh.attempts - reportedRefreshAttempts
+            reportedRefreshAttempts = refresh.attempts
+        }
+        if let refresh, refresh.confirmed > (locationEvidence.confirmedAt ?? .distantPast),
+           !stale, !timedOut, !refresh.failed, let point = simulated {
+            lastAttemptAt = refresh.next.addingTimeInterval(-refresh.interval)
+            lastConfirmedAt = refresh.confirmed
+            verification.sending(at: lastAttemptAt)
+            verification.confirmed(point, at: refresh.confirmed)
+            if reliability.running { reliability.confirmed(configuration: reliabilityConfiguration) }
+            publishActivity(force: false)
+        }
+        if openingDeadline == nil, (timedOut || stale || refresh?.failed == true), sessionRequested, !status.isDropped {
             SessionLifetime.shared.revokeWrites(writeToken)
             #if ELSEPIN_UI_TESTING && targetEnvironment(simulator)
             // Elapsed seconds only. Distinguish an overdue monitor from a pending write
             // without recording a place, route, query or device identifier.
             let now = Date()
             let age = lastConfirmedAt.map { now.timeIntervalSince($0) } ?? -1
-            let pending = operationStartedAt.map { now.timeIntervalSince($0) } ?? -1
+            let pending = (operationStartedAt ?? refresh?.started).map { now.timeIntervalSince($0) } ?? -1
             let late = nextEvidenceCheck.map { max(0, ProcessInfo.processInfo.systemUptime - $0) } ?? -1
             Logger(subsystem: "ElsepinValidation", category: "Session").error(
                 "EVIDENCE_DROP confirmation_s=\(age, privacy: .public) pending_s=\(pending, privacy: .public) late_s=\(late, privacy: .public)")
@@ -2317,7 +2415,7 @@ final class SpoofSession: ObservableObject {
             sendInFlight = false
             isBusy = false
             operationStartedAt = nil
-            cancelRoute(clearJourney: false)
+            cancelRoute(clearJourney: routeStopping)
             stopJoystick()
             monitorTask?.cancel()
             monitorTask = nil
@@ -2365,6 +2463,7 @@ final class SpoofSession: ObservableObject {
         stopRecoveryMonitor()
         stopInterval?.foreground = false
         appActive = false
+        closePausedRefresh()
         routeControls.signal()
         reliability.setAppActive(false, configuration: reliabilityConfiguration)
         updateLocationTracking()
@@ -2417,6 +2516,8 @@ final class SpoofSession: ObservableObject {
     private var connectionEvidenceLifetime: TimeInterval { SessionTiming.evidenceLifetime(checkSeconds: preferences.connectionCheckSeconds) }
 
     func connectionCheckIntervalChanged() {
+        closePausedRefresh()
+        routeControls.signal()
         // Wake promptly when a shorter interval is selected, without overlapping writes.
         monitorTask?.cancel(); monitorTask = nil
         if let pairing = activePairingStore, sessionRequested { startMonitor(pairing: pairing) }

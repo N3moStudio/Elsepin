@@ -15,6 +15,98 @@ final class SessionLifetimeTests: XCTestCase {
         defaults.removePersistentDomain(forName: suite)
     }
 
+    func testMainThreadDelayDoesNotRenewConnectionEvidence() {
+        let now = Date()
+        let confirmation = SessionLifetime.confirmationDate(at: 100, now: now, uptime: 118)
+        XCTAssertEqual(confirmation, now.addingTimeInterval(-18))
+        XCTAssertFalse(SessionTiming.isFresh(confirmation, now: now, lifetime: SessionTiming.evidenceLifetime(checkSeconds: 10)))
+    }
+
+    func testPausedRefreshOwnsOneWriterAndRenewsOnlyWithRealAcknowledgements() throws {
+        let gate = SessionLifetime(defaults: defaults)
+        let token = gate.beginWrites()
+        XCTAssertTrue(gate.admitWrite(token))
+        let now = Date()
+        let id = try XCTUnwrap(gate.pauseWrites(token, confirmed: now, next: now, seconds: 10))
+        XCTAssertNil(gate.pauseWrites(token, confirmed: now, next: now, seconds: 10))
+        XCTAssertFalse(gate.admitWrite(token))
+        XCTAssertFalse(gate.admitWrite(id))
+        XCTAssertTrue(gate.startRefresh(id))
+        XCTAssertFalse(gate.startRefresh(id))
+        XCTAssertTrue(gate.acceptsWrite(id))
+        XCTAssertTrue(gate.admitWrite(id))
+        XCTAssertFalse(gate.admitWrite(id))
+        let accepted = Date()
+        XCTAssertTrue(gate.finishRefresh(id, acceptedAt: accepted))
+        let state = try XCTUnwrap(gate.pausedRefresh(id))
+        XCTAssertEqual(state.confirmed, accepted)
+        XCTAssertEqual(state.attempts, 1)
+        XCTAssertGreaterThanOrEqual(state.next.timeIntervalSince(now), 10)
+        XCTAssertFalse(gate.startRefresh(id, now: state.next.addingTimeInterval(-0.01)))
+        XCTAssertTrue(gate.startRefresh(id, now: state.next))
+        XCTAssertEqual(gate.pausedRefresh(id)?.attempts, 2)
+        XCTAssertFalse(gate.finishRefresh(id, acceptedAt: state.next), "No native admission")
+        XCTAssertEqual(gate.pausedRefresh(id)?.confirmed, accepted)
+        XCTAssertEqual(gate.pausedRefresh(id)?.failed, true)
+    }
+
+    func testPauseEndsBeforeQueuedRefreshAndCannotReviveOnResumeOrSeek() throws {
+        let gate = SessionLifetime(defaults: defaults)
+        let token = gate.beginWrites()
+        let id = try XCTUnwrap(gate.pauseWrites(token, confirmed: Date(), next: Date(), seconds: 10))
+        XCTAssertTrue(gate.startRefresh(id))
+        gate.closeRefresh(id)
+        XCTAssertFalse(gate.admitWrite(id))
+        gate.releaseRefresh(id)
+        XCTAssertFalse(gate.admitWrite(token), "Join outstanding work first")
+        XCTAssertFalse(gate.finishRefresh(id, acceptedAt: nil, invalidated: true))
+        XCTAssertEqual(gate.pausedRefresh(id)?.failed, false)
+        gate.releaseRefresh(id)
+        XCTAssertTrue(gate.admitWrite(token))
+        XCTAssertFalse(gate.admitWrite(id))
+    }
+
+    func testPausedRefreshRejectsExpiredEvidenceAndLateOrFailedReplies() throws {
+        let gate = SessionLifetime(defaults: defaults)
+        let token = gate.beginWrites()
+        let now = Date()
+        XCTAssertNil(gate.pauseWrites(token, confirmed: now.addingTimeInterval(-17), next: now, seconds: 10))
+        let id = try XCTUnwrap(gate.pauseWrites(token, confirmed: now, next: now, seconds: 10))
+        XCTAssertFalse(gate.startRefresh(id, now: now.addingTimeInterval(17)))
+        XCTAssertTrue(gate.startRefresh(id))
+        XCTAssertTrue(gate.admitWrite(id))
+        let start = try XCTUnwrap(gate.pausedRefresh(id)?.started)
+        XCTAssertFalse(gate.finishRefresh(id, acceptedAt: start.addingTimeInterval(SessionTiming.operationDeadline)))
+        XCTAssertEqual(gate.pausedRefresh(id)?.failed, true)
+        XCTAssertFalse(gate.startRefresh(id))
+        gate.releaseRefresh(id)
+        let replacement = try XCTUnwrap(gate.pauseWrites(token, confirmed: now, next: now, seconds: 10))
+        XCTAssertTrue(gate.startRefresh(replacement))
+        XCTAssertTrue(gate.admitWrite(replacement))
+        gate.closeRefresh(replacement)
+        XCTAssertFalse(gate.finishRefresh(replacement, acceptedAt: nil))
+        XCTAssertEqual(gate.pausedRefresh(replacement)?.failed, true, "An admitted failure cannot become cancellation")
+    }
+
+    func testPausedWriterCannotOutliveStopReplacementTerminationOrAutoStop() throws {
+        for end in 0..<5 {
+            let gate = SessionLifetime(defaults: defaults)
+            let token = gate.beginWrites()
+            let id = try XCTUnwrap(gate.pauseWrites(token, confirmed: Date(), next: Date(), seconds: 10))
+            XCTAssertTrue(gate.startRefresh(id))
+            switch end {
+            case 0: gate.requestStop()
+            case 1: _ = gate.beginWrites()
+            case 2: _ = gate.beginTermination()
+            case 3: gate.updateAutoStop(.distantPast, for: token)
+            default: gate.revokeWrites(token)
+            }
+            XCTAssertFalse(gate.acceptsWrite(id))
+            XCTAssertFalse(gate.admitWrite(id))
+            XCTAssertFalse(gate.finishRefresh(id, acceptedAt: Date()))
+        }
+    }
+
     func testSessionSafetyDefaultsAndLegacyIntervals() {
         XCTAssertEqual(SessionSafety.autoStopOptions, [0, 60, 120, 180, 240, 300])
         XCTAssertEqual(SessionSafety.checkInOptions, [30, 60, 120, 180, 240, 300])

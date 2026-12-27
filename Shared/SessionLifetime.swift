@@ -18,6 +18,7 @@ final class SessionLifetime: @unchecked Sendable {
     private var terminating = false
     private var writeToken: UUID?
     private var clearToken: UUID?
+    private var paused: PausedRefresh?
     private var firstWriteDeadline: TimeInterval?
     private var autoStopDeadline: Date?
     private var evidence: Evidence
@@ -86,6 +87,7 @@ final class SessionLifetime: @unchecked Sendable {
         let token = lock.withLock {
             let token = UUID()
             clearToken = nil
+            paused = nil
             firstWriteDeadline = deadline
             autoStopDeadline = autoStop
             writeToken = token
@@ -106,23 +108,107 @@ final class SessionLifetime: @unchecked Sendable {
     // authorize a late command by delaying its auto-stop task.
     private var beforeAutoStop: Bool { autoStopDeadline.map { Date() < $0 } ?? true }
 
-    func acceptsWrite(_ token: UUID) -> Bool {
+    // A busy UI may resume seconds after the serial writer accepted a point.
+    // Delivering the callback must never reset the evidence clock.
+    static func confirmationDate(at acceptedUptime: TimeInterval, now: Date = Date(),
+                                 uptime: TimeInterval = ProcessInfo.processInfo.systemUptime) -> Date {
+        now.addingTimeInterval(-max(0, uptime - acceptedUptime))
+    }
+
+    // A foreground pause can span slow map or menu presentation. Delegate the
+    // existing writer slot to one stationary refresh loop. Never give this loop
+    // the parent token, so queued writes cannot follow a seek or Resume.
+    struct PausedRefresh: Sendable {
+        let id = UUID()
+        let interval: TimeInterval
+        let lifetime: TimeInterval
+        var confirmed: Date
+        var next: Date
+        var started: Date?
+        var attempts = 0
+        var admitted = false
+        var closing = false
+        var failed = false
+
+        func fresh(at now: Date) -> Bool {
+            SessionTiming.isFresh(confirmed, now: now, lifetime: lifetime) &&
+                (started.map { SessionTiming.isFresh($0, now: now, lifetime: SessionTiming.operationDeadline) } ?? true)
+        }
+    }
+
+    func pauseWrites(_ token: UUID, confirmed: Date, next: Date, seconds: Int) -> UUID? {
         lock.lock(); defer { lock.unlock() }
-        return !terminating && writeToken == token && beforeAutoStop && (firstWriteDeadline.map { ProcessInfo.processInfo.systemUptime < $0 } ?? true)
+        guard !terminating, beforeAutoStop, writeToken == token, firstWriteDeadline == nil, paused == nil else { return nil }
+        let refresh = PausedRefresh(interval: TimeInterval(SessionTiming.checkSeconds(seconds)),
+            lifetime: SessionTiming.evidenceLifetime(checkSeconds: seconds), confirmed: confirmed, next: next)
+        guard refresh.fresh(at: Date()) else { return nil }
+        paused = refresh
+        return refresh.id
+    }
+
+    func pausedRefresh(_ id: UUID) -> PausedRefresh? {
+        lock.withLock { paused?.id == id ? paused : nil }
+    }
+
+    func startRefresh(_ id: UUID, now: Date = Date()) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        guard !terminating, beforeAutoStop, let state = paused, state.id == id,
+              !state.closing, !state.failed, state.started == nil, now >= state.next, state.fresh(at: now) else { return false }
+        paused?.started = now
+        paused?.attempts += 1
+        return true
+    }
+
+    // Count only a timely acknowledgement of a write actually admitted by
+    // the native queue. A late response cannot revive an expired session.
+    func finishRefresh(_ id: UUID, acceptedAt: Date?, invalidated: Bool = false) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        guard let state = paused, state.id == id, let started = state.started else { return false }
+        paused?.started = nil
+        paused?.admitted = false
+        guard !terminating, beforeAutoStop, state.admitted, let acceptedAt, state.fresh(at: acceptedAt) else {
+            paused?.failed = state.admitted || !state.closing || !invalidated
+            return false
+        }
+        paused?.confirmed = acceptedAt
+        paused?.next = started.addingTimeInterval(state.interval)
+        return true
+    }
+
+    func closeRefresh(_ id: UUID) {
+        lock.withLock { if paused?.id == id { paused?.closing = true } }
+    }
+
+    // The route worker joins the refresh before releasing its writer slot.
+    func releaseRefresh(_ id: UUID) {
+        lock.withLock { if paused?.id == id, paused?.started == nil { paused = nil } }
+    }
+
+    private func acceptsWriteLocked(_ token: UUID) -> Bool {
+        guard !terminating, beforeAutoStop else { return false }
+        if let state = paused {
+            return token == state.id && !state.closing && !state.failed && !state.admitted &&
+                state.started != nil && state.fresh(at: Date())
+        }
+        return writeToken == token && (firstWriteDeadline.map { ProcessInfo.processInfo.systemUptime < $0 } ?? true)
+    }
+
+    func acceptsWrite(_ token: UUID) -> Bool {
+        lock.withLock { acceptsWriteLocked(token) }
     }
 
     // Called on the serialized writer immediately before the native set.
     func admitWrite(_ token: UUID) -> Bool {
         lock.lock(); defer { lock.unlock() }
-        guard !terminating, writeToken == token, beforeAutoStop,
-              firstWriteDeadline.map({ ProcessInfo.processInfo.systemUptime < $0 }) ?? true else { return false }
+        guard acceptsWriteLocked(token) else { return false }
+        paused?.admitted = true
         firstWriteDeadline = nil
         return true
     }
 
     func revokeWrites(_ token: UUID) {
         lock.lock(); defer { lock.unlock() }
-        if writeToken == token { writeToken = nil }
+        if writeToken == token { writeToken = nil; paused = nil }
     }
 
     func acceptsClear(_ token: UUID) -> Bool {
@@ -133,6 +219,7 @@ final class SessionLifetime: @unchecked Sendable {
     @discardableResult func requestStop() -> UUID {
         let token = lock.withLock {
             writeToken = nil
+            paused = nil
             let token = UUID()
             clearToken = token
             evidence.stopPending = true
@@ -180,6 +267,7 @@ final class SessionLifetime: @unchecked Sendable {
         lock.lock(); defer { lock.unlock() }
         guard !terminating else { return false }
         terminating = true
+        paused = nil
         return true
     }
 }
