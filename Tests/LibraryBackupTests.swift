@@ -7,24 +7,6 @@ final class LibraryBackupTests: XCTestCase {
             preferences: BackupPreferences(usualSpeeds: ["eBike": 20], glassPanel: true, appearance: "dark", smoothMovement: false,
                 preferWalkingPaths: true, shortcuts: [.joystick, .speed, .pause]))
     }
-    func testStagingReusedNameIsolatedUntilFilesFinishes() throws {
-        let name = "Elsepin-Library.json"
-        let data = try fixture().encoded()
-        var first: StagedBackup? = try StagedBackup(data: data, filename: name)
-        let firstURL = try XCTUnwrap(first?.url)
-        var changed = fixture()
-        changed.preferences?.usualSpeeds["walk"] = 4.5
-        let second = try StagedBackup(data: changed.encoded(), filename: name)
-        XCTAssertEqual(firstURL.lastPathComponent, name)
-        XCTAssertEqual(second.url.lastPathComponent, name)
-        XCTAssertNotEqual(firstURL, second.url)
-        XCTAssertEqual(try Data(contentsOf: firstURL), data)
-        first = nil
-        XCTAssertFalse(FileManager.default.fileExists(atPath: firstURL.deletingLastPathComponent().path))
-        XCTAssertEqual(try BackupImportReader.file(second.url).backup.preferences, changed.preferences)
-        XCTAssertThrowsError(try StagedBackup(data: data, filename: "../escape.json"))
-    }
-
     func testRoundTripPreservesLibraryAndPreferences() throws {
         let backup = fixture()
         let restored = try LibraryBackup.decode(backup.encoded())

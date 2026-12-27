@@ -1,9 +1,5 @@
 # Elsepin Change Ledger
 
-## Build 166 · Files replacement experiment
-
-The iOS 26.5 Files picker stopped after Replace on both attempts in the [same-name check](https://github.com/N3moStudio/Elsepin/actions/runs/52072426627). The picker never confirmed completion. Build 165 remains the private candidate. For this check only, share the existing native copy presenter with backup export and give each export a separate protected temporary source file. Filename, format, settings and confirmation stay the same. The local backup suite passed 66 checks. The native result will determine whether to keep this change.
-
 ## Build 165 · Paused route handoff
 
 Ending a paused route or leaving the active scene could leave the connection monitor asleep until the last confirmation expired. It now checks the original schedule as soon as the paused writer finishes. Stop, invalidation and the existing expiry deadline still take priority. No settings or screens were added. Removed two unused views and retained the shared pin colors.

@@ -227,28 +227,3 @@ enum LibraryMerge {
         return result
     }
 }
-
-/// Keep the source separate from the destination chosen in Files. Two exports
-/// with the same public name must never overwrite each other's working copy.
-final class StagedBackup: Sendable {
-    let url: URL
-    private let directory: URL
-
-    init(data: Data, filename: String) throws {
-        guard !filename.isEmpty, !filename.contains("/"), filename != ".", filename != ".." else {
-            throw CocoaError(.fileWriteInvalidFileName)
-        }
-        let files = FileManager.default
-        directory = files.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
-        url = directory.appendingPathComponent(filename)
-        try files.createDirectory(at: directory, withIntermediateDirectories: false)
-        do {
-            try data.write(to: url, options: [.atomic, .completeFileProtection])
-        } catch {
-            try? files.removeItem(at: directory)
-            throw error
-        }
-    }
-
-    deinit { try? FileManager.default.removeItem(at: directory) }
-}

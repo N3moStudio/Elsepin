@@ -6,18 +6,20 @@ struct LibraryBackupView: View {
     @EnvironmentObject private var session: SpoofSession
     @EnvironmentObject private var library: TripLibrary
     @StateObject private var input = LibraryBackupInput()
-    @State private var staged: StagedBackup?
+    @State private var document = LibraryBackupDocument()
+    @State private var exporting = false
     @State private var confirmExport = false
     @State private var reviewing = false
     @State private var selection = BackupImportSelection()
     @State private var exportScope = BackupExportScope.everything
     @State private var includeWidgets = false
     @State private var preparingExport: BackupExportScope?
+    @State private var exportName = "Elsepin-Routes-Areas.json"
     @State private var message: String?
     @State private var showingJSONSite = false
 
     private var inputUnavailable: Bool {
-        input.state.isLoading || input.isChoosingFile || preparingExport != nil || staged != nil || confirmExport || showingJSONSite
+        input.state.isLoading || input.isChoosingFile || preparingExport != nil || exporting || confirmExport || showingJSONSite
     }
 
     var body: some View {
@@ -172,17 +174,18 @@ struct LibraryBackupView: View {
                 }, selection: $selection).id(preview.id)
             }
         }
-        .background {
-            CopyDocumentPresenter(request: fileRequest) { result in
-                guard staged != nil else { input.picked(result); return }
-                staged = nil
-                switch result {
-                case .file: message = "Backup exported."
-                case .unavailable: message = "Files couldn’t save this backup."
-                case .cancelled: break
-                }
+        .fileExporter(isPresented: $exporting, document: document, contentType: .json, defaultFilename: exportName) { result in
+            switch result {
+            case .success: message = "Backup exported."
+            case .failure(let error): message = error.localizedDescription
             }
-            .frame(width: 0, height: 0)
+        }
+        .background {
+            // Some providers display the exported file but cannot resolve an
+            // in-place bookmark. Request a copy and keep the delegate until delivery.
+            CopyDocumentPresenter(requested: input.isChoosingFile, types: ImportFileTypes.backupImport,
+                                  completion: input.picked)
+                .frame(width: 0, height: 0)
         }
         .sheet(isPresented: $showingJSONSite) {
             BackupJSONBrowser()
@@ -198,11 +201,6 @@ struct LibraryBackupView: View {
             preparingExport = nil
             if !input.isChoosingFile { input.cancelPreparation() }
         }
-    }
-
-    private var fileRequest: CopyDocumentPresenter.Request? {
-        if let staged { return .export(staged) }
-        return input.isChoosingFile ? .open(ImportFileTypes.backupImport) : nil
     }
 
     private func reviewLoadedPreview() {
@@ -235,14 +233,13 @@ struct LibraryBackupView: View {
             }
             if categories.contains(.trips) { backup.trips = try await library.tripsForBackup() }
             let exportBackup = backup
-            let filename = scope.filename
-            let worker = Task.detached(priority: .userInitiated) {
-                try StagedBackup(data: exportBackup.encoded(), filename: filename)
-            }
-            let file = try await worker.value
+            let worker = Task.detached(priority: .userInitiated) { try exportBackup.encoded() }
+            let data = try await worker.value
             try Task.checkCancellation()
             guard AppDataWorkspace.shared.context.generation == workspace else { throw BackupError.exportWorkspaceChanged }
-            staged = file
+            document = LibraryBackupDocument(data: data)
+            exportName = scope.filename
+            exporting = true
         } catch {
             guard !Task.isCancelled else { return }
             message = error.localizedDescription
@@ -267,4 +264,12 @@ private enum BackupExportScope: String, CaseIterable, Identifiable {
     var filename: String {
         switch self { case .settings: return "Elsepin-Settings.json"; case .library: return "Elsepin-Routes-Areas.json"; case .everything: return "Elsepin-Library.json" }
     }
+}
+
+private struct LibraryBackupDocument: FileDocument {
+    static var readableContentTypes: [UTType] { [.json] }
+    var data = Data()
+    init(data: Data = Data()) { self.data = data }
+    init(configuration: ReadConfiguration) throws { data = configuration.file.regularFileContents ?? Data() }
+    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper { FileWrapper(regularFileWithContents: data) }
 }

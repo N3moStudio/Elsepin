@@ -16,7 +16,7 @@ struct GPXFilePicker: ViewModifier {
 
     func body(content: Content) -> some View {
         content.background {
-            CopyDocumentPresenter(request: presented ? .open(ImportFileTypes.gpxImport) : nil) { result in
+            CopyDocumentPresenter(requested: presented, types: ImportFileTypes.gpxImport) { result in
                 presented = false
                 switch result {
                 case .file(let url): onPick(url)
@@ -36,15 +36,15 @@ struct GPXFilePicker: ViewModifier {
 
 struct CopyDocumentPresenter: UIViewControllerRepresentable {
     enum Result { case file(URL), unavailable, cancelled }
-    enum Request { case open([UTType]), export(StagedBackup) }
-    let request: Request?
+    let requested: Bool
+    let types: [UTType]
     let completion: (Result) -> Void
 
     func makeUIViewController(context: Context) -> Host { Host() }
 
     func updateUIViewController(_ host: Host, context: Context) {
-        host.request = request
-        host.completion = request == nil ? nil : completion
+        host.types = types
+        host.completion = requested ? completion : nil
         host.showIfRequested()
     }
 
@@ -53,7 +53,7 @@ struct CopyDocumentPresenter: UIViewControllerRepresentable {
     }
 
     final class Host: UIViewController, UIDocumentPickerDelegate, UIAdaptivePresentationControllerDelegate {
-        var request: Request?
+        var types: [UTType] = []
         var completion: ((Result) -> Void)?
         private var picker: UIDocumentPickerViewController?
         private var finishing = false
@@ -64,16 +64,10 @@ struct CopyDocumentPresenter: UIViewControllerRepresentable {
         }
 
         func showIfRequested() {
-            guard let request, picker == nil, viewIfLoaded?.window != nil else { return }
-            let files: UIDocumentPickerViewController
-            switch request {
-            case .open(let types):
-                files = UIDocumentPickerViewController(forOpeningContentTypes: types, asCopy: true)
-                files.shouldShowFileExtensions = true
-            case .export(let backup):
-                files = UIDocumentPickerViewController(forExporting: [backup.url], asCopy: true)
-            }
+            guard completion != nil, picker == nil, viewIfLoaded?.window != nil else { return }
+            let files = UIDocumentPickerViewController(forOpeningContentTypes: types, asCopy: true)
             files.delegate = self
+            files.shouldShowFileExtensions = true
             files.presentationController?.delegate = self
             picker = files
             present(files, animated: true)
@@ -117,7 +111,6 @@ struct CopyDocumentPresenter: UIViewControllerRepresentable {
             picker?.delegate = nil
             picker?.presentationController?.delegate = nil
             picker = nil
-            request = nil
             completion = nil
             finishing = false
         }
