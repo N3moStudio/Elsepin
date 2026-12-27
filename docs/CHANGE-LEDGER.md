@@ -2,9 +2,19 @@
 
 ## Build 166 · Local backup replacement
 
-Settings → Import & export → Export backup. If the default filename in On My iPhone → Elsepin already holds a matching backup, Elsepin offers Replace, Save a Copy or Cancel. Replace checks the current file against the one reviewed, writes atomically and verifies the bytes. New exports and copies still use Files. This does not change the system Replace action in other folders or providers.
+**Settings → Import & export → Export backup.** When a matching backup already uses the default filename in On My iPhone → Elsepin, choose Replace, Save a Copy or Cancel. Replace checks that the file has not changed, writes atomically and verifies the saved bytes. New files and copies still use Files. For other folders, custom names and cloud providers, use a fresh filename and check it opens before discarding an older backup.
 
-The local suite passed 1,024 Swift and 187 Python tests. Focused simulator checks are pending. Build 165 remains the private test package.
+**[iPhone 17 Pro Max · iOS 26.5 simulator](https://github.com/N3moStudio/Elsepin/actions/runs/52151065054)** at `5d93b33`. Two of three checks passed first try. Replace reopened the same filename with all 33 settings matching and no duplicate. Exporting and reopening a new backup from Settings also passed. The third check timed out waiting for the initial save message before reaching Cancel or Save a Copy. The message is visible in the failure captures. On retry both actions preserved the original byte for byte and the numbered copy contained the changed settings.
+
+**Why the path changed.** The [original export](https://github.com/N3moStudio/Elsepin/actions/runs/52072426627) stalled at the system Replace prompt. A [standalone control](https://github.com/N3moStudio/Elsepin/actions/runs/52081405850) also encountered trouble in Files. The separate copy experiment at `612a7e6` was reverted before packaging. Elsepin now handles replacement inside its own folder for a regular file with matching backup categories. It checks the destination and workspace again before writing. Other destinations still use the system picker.
+
+**Test evidence.** The first save and the 15-second success check are unchanged. The local test checks the filename, folder explanation and three tappable buttons before choosing Replace. It changes the presets and appearance between exports, reopens the same file through Files, checks that no settings can be selected, compares the decoded settings on disk and verifies changed bytes without a second file. For a provider-owned destination the test retains the system Replace confirmation.
+
+**Retry.** The first Cancel and copy attempt logged a simulator accessibility error while checking for “Backup exported.” The failure screenshots show the message. The exact timing cause remains open. On retry Cancel left no copy and no success message. Save a Copy proposed `Elsepin-Library 2.json` and wrote the edited settings. Reviewed all 46 available screenshots. One additional image on the first attempt was unavailable. No timeout or pass criterion was relaxed.
+
+**Core review across revisions.** The latest result for each of 248 core simulator checks was a pass, with 232 on the first attempt and 16 on retry. Only the three backup checks above ran on this revision. The earlier failures for live cycling and the Home Screen widget remain outside this scope.
+
+**[Private test build 2.7.9 (166)](https://github.com/N3moStudio/Elsepin/actions/runs/52149196616)** at `e69954a` uses the same app sources as the [review branch](https://github.com/N3moStudio/Elsepin/tree/review/drive-traffic-and-route-ui). Only the build workflow differs. All 1,044 macOS Swift tests passed. The local suite passed 1,024 Swift tests and 187 Python tests. The IPA requires signing and omits the private Stop film and experimental phone-only VPN extension. Physical device and third-party file provider behavior remain unverified. No public release or app merge.
 
 ## Build 165 · Paused routes and consecutive trips
 
