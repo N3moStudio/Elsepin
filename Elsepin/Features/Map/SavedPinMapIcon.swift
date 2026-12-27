@@ -1,5 +1,18 @@
 import SwiftUI
 
+extension SavedPlaceTint {
+    var swatch: Color {
+        switch self {
+        case .mint: return ElsepinTheme.accent
+        case .blue: return .blue
+        case .purple: return .purple
+        case .pink: return .pink
+        case .orange: return .orange
+        case .red: return .red
+        }
+    }
+}
+
 /// The symbol remains centered on its coordinate; revealing the label never
 /// shifts the pin. Tapping selects a preview; only Teleport sends a location.
 struct SavedPinMapIcon: View {

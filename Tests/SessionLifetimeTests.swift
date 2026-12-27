@@ -66,6 +66,46 @@ final class SessionLifetimeTests: XCTestCase {
         XCTAssertFalse(gate.admitWrite(id))
     }
 
+    @MainActor
+    func testPausedMonitorCannotTakeAnOutstandingWriteOrResumeAfterStop() async throws {
+        let gate = SessionLifetime(defaults: defaults)
+        let token = gate.beginWrites()
+        let schedule = SessionMonitorSchedule()
+        let id = try XCTUnwrap(gate.pauseWrites(token, confirmed: Date(), next: Date(), seconds: 10))
+        schedule.pausedRefreshID = id
+        XCTAssertTrue(gate.startRefresh(id))
+        XCTAssertTrue(gate.admitWrite(id))
+        gate.closeRefresh(id)
+        schedule.releasePausedRefresh(id, in: gate)
+        XCTAssertEqual(schedule.pausedRefreshID, id)
+        XCTAssertFalse(gate.acceptsWrite(token))
+
+        let sleeping = expectation(description: "Monitor waits during a paused write")
+        let monitor = Task { @MainActor in
+            sleeping.fulfill()
+            try await schedule.wait(for: 10)
+        }
+        await fulfillment(of: [sleeping], timeout: 2)
+        let clear = gate.requestStop()
+        schedule.pausedRefreshID = nil
+        monitor.cancel()
+        XCTAssertFalse(gate.finishRefresh(id, acceptedAt: Date()))
+        schedule.releasePausedRefresh(id, in: gate)
+        do {
+            try await monitor.value
+            XCTFail("A cancelled monitor cannot dispatch a refresh")
+        } catch is CancellationError {}
+        XCTAssertFalse(gate.acceptsWrite(token))
+        XCTAssertTrue(gate.acceptsClear(clear))
+
+        let replacement = gate.beginWrites()
+        let next = try XCTUnwrap(gate.pauseWrites(replacement, confirmed: Date(), next: Date(), seconds: 10))
+        schedule.pausedRefreshID = next
+        schedule.releasePausedRefresh(id, in: gate)
+        XCTAssertEqual(schedule.pausedRefreshID, next)
+        XCTAssertFalse(gate.acceptsWrite(replacement))
+    }
+
     func testPausedRefreshRejectsExpiredEvidenceAndLateOrFailedReplies() throws {
         let gate = SessionLifetime(defaults: defaults)
         let token = gate.beginWrites()

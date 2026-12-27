@@ -97,13 +97,14 @@ enum ValidationFixture {
     static var drawnRoute: Bool { scenario == "drawn-route" }
     static var routeReconnect: Bool { scenario == "route-reconnect" }
     static var routePace: Bool { scenario == "route-pace" || routePaceSteady || routePaceDwell || routeChain || routeLoop }
-    static var routePaceSteady: Bool { scenario == "route-pace-steady" }
+    static var routePaceSteady: Bool { scenario == "route-pace-steady" || routeHeld }
+    static var routeHeld: Bool { scenario == "route-pace-held" }
     static var routePaceDwell: Bool { scenario == "route-pace-dwell" || routePausedStop }
     static var routePausedStop: Bool { scenario == "route-paused-stop" }
     static var routeLoop: Bool { scenario == "route-pace-loop" }
     static var routeChain: Bool { scenario == "route-pace-next" }
     static var tracksSessionScene: Bool {
-        routePaceDwell || routeChain || scenario == "moving" || scenario == "paused"
+        routePaceDwell || routeChain || routeHeld || scenario == "moving" || scenario == "paused"
     }
     static var routeSeekResult: String? { ProcessInfo.processInfo.environment["ELSEPIN_TEST_SEEK_RESULT"] }
     static var tightTurns: Bool { scenario == "route-tight-turns" }

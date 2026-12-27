@@ -5851,8 +5851,8 @@ final class ElsepinFlowUITests: XCTestCase {
         XCTAssertTrue(trip.waitForExistence(timeout: 8), "Deleting a summary must preserve the saved route.")
     }
 
-    func testEndingSavedRouteReleasesLibraryDelete() {
-        launch("route-pace", narrow: false, cellular: false)
+    private func startSavedDrive(_ scenario: String) {
+        launch(scenario, narrow: false, cellular: false)
         openLibrary()
         let trip = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Test straight drive")).firstMatch
         XCTAssertTrue(trip.waitForExistence(timeout: 10))
@@ -5862,7 +5862,9 @@ final class ElsepinFlowUITests: XCTestCase {
         let start = app.buttons["Start route"]
         XCTAssertTrue(start.waitForExistence(timeout: 10))
         start.tap()
+    }
 
+    private func endRouteAndHold() {
         let routeMenu = app.buttons["Route controls and shortcuts"]
         XCTAssertTrue(routeMenu.waitForExistence(timeout: 10))
         routeMenu.tap()
@@ -5871,6 +5873,39 @@ final class ElsepinFlowUITests: XCTestCase {
         endRoute.tap()
         XCTAssertTrue(routeMenu.waitForNonExistence(timeout: 10))
         XCTAssertTrue(app.buttons["session.stop"].exists)
+    }
+
+    func testEndingPausedRouteKeepsConfirmingTheSamePoint() throws {
+        startSavedDrive("route-pace-held")
+        waitForPlaybackAction("Pause").tap()
+        _ = waitForPlaybackAction("Resume")
+        // Allow the paused worker to confirm the held point before handing
+        // responsibility back to the session monitor.
+        observePlayback(for: 6)
+        let paused = try readPlaybackTrace()
+        let point = try XCTUnwrap(paused.last)
+        captureLayout("paused-before-end", app.screenshot())
+        endRouteAndHold()
+        let holding = app.staticTexts["Holding location"]
+        XCTAssertTrue(holding.waitForExistence(timeout: 10))
+        let ended = ProcessInfo.processInfo.systemUptime
+        observePlayback(for: 18)
+        let writes = try readPlaybackTrace(attachmentName: "paused-to-held-confirmations")
+        let held = writes.filter { $0.startedAt > ended }
+        XCTAssertGreaterThanOrEqual(held.count, 2)
+        XCTAssertTrue(writes.dropFirst(paused.count).allSatisfy { point.distance(to: $0) < 0.01 })
+        let last = try XCTUnwrap(held.last)
+        XCTAssertGreaterThan(last.confirmedAt - ended, 12)
+        XCTAssertTrue(holding.exists)
+        XCTAssertFalse(app.buttons["session.pause"].exists)
+        captureLayout("still-holding-after-end", app.screenshot())
+        confirmStop()
+        XCTAssertTrue(app.buttons["session.stop"].waitForNonExistence(timeout: 10))
+    }
+
+    func testEndingSavedRouteReleasesLibraryDelete() {
+        startSavedDrive("route-pace")
+        endRouteAndHold()
 
         openLibrary()
         let options = app.buttons["Options for Test straight drive"]

@@ -257,7 +257,7 @@ final class SpoofSession: ObservableObject {
     let activity = SessionActivityController.shared
     private var sessionID = UUID()
     private var epoch = 0 {
-        didSet { closePausedRefresh(); pausedRefreshID = nil; forgetTeleports() }
+        didSet { closePausedRefresh(); monitorSchedule.pausedRefreshID = nil; forgetTeleports() }
     }
     private var lastOrdinaryTeleport: RoutePoint?
     private var undoExpiry: Task<Void, Never>?
@@ -327,6 +327,7 @@ final class SpoofSession: ObservableObject {
     private var warnedUnverified = false
     private var warnedFailure = false
     private var monitorTask: Task<Void, Never>?
+    private let monitorSchedule = SessionMonitorSchedule()
     private var joystickTask: Task<Void, Never>?
     private var joystickContext: (pairing: PairingStore, ticket: Int)?
     private var routeTask: Task<Void, Never>?
@@ -2249,14 +2250,13 @@ final class SpoofSession: ObservableObject {
 
     private weak var activePairingStore: PairingStore?
 
-    private var pausedRefreshID: UUID?
     private var reportedRefreshAttempts = 0
     private var pausedRefresh: SessionLifetime.PausedRefresh? {
-        pausedRefreshID.flatMap { SessionLifetime.shared.pausedRefresh($0) }
+        monitorSchedule.pausedRefreshID.flatMap { SessionLifetime.shared.pausedRefresh($0) }
     }
 
     private func closePausedRefresh() {
-        if let id = pausedRefreshID { SessionLifetime.shared.closeRefresh(id) }
+        if let id = monitorSchedule.pausedRefreshID { SessionLifetime.shared.closeRefresh(id) }
     }
 
     // Map and menu presentation can occupy the main thread for longer than
@@ -2273,14 +2273,14 @@ final class SpoofSession: ObservableObject {
             await routeControls.wait(after: revision)
             return
         }
-        pausedRefreshID = id
+        monitorSchedule.pausedRefreshID = id
         reportedRefreshAttempts = 0
         let endpoint = TunnelConfig.targetIP
         let path = pairing.pairingPath
         let latitude = point.latitude, longitude = point.longitude
         let notify: @Sendable () -> Void = { [weak self] in
             Task { @MainActor [weak self] in
-                guard let self, self.pausedRefreshID == id else { return }
+                guard let self, self.monitorSchedule.pausedRefreshID == id else { return }
                 self.checkEvidence()
             }
         }
@@ -2322,10 +2322,11 @@ final class SpoofSession: ObservableObject {
         gate.closeRefresh(id)
         refresh.cancel()
         await refresh.value
-        guard pausedRefreshID == id else { return }
+        guard monitorSchedule.pausedRefreshID == id else { return }
         checkEvidence()
-        gate.releaseRefresh(id)
-        if pausedRefreshID == id { pausedRefreshID = nil }
+        // End Route cancels this worker but keeps the location held. Stop or
+        // an evidence failure invalidates the ID instead, leaving no handoff.
+        monitorSchedule.releasePausedRefresh(id, in: gate)
     }
 
     private func startMonitor(pairing: PairingStore) {
@@ -2338,7 +2339,7 @@ final class SpoofSession: ObservableObject {
                 #if ELSEPIN_UI_TESTING && targetEnvironment(simulator)
                 self?.nextEvidenceCheck = ProcessInfo.processInfo.systemUptime + delay
                 #endif
-                do { try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000)) } catch { return }
+                do { try await self?.monitorSchedule.wait(for: delay) } catch { return }
                 guard let self else { return }
                 checkEvidence()
                 RemoteFindMyController.shared.tick()
@@ -2362,7 +2363,7 @@ final class SpoofSession: ObservableObject {
     }
 
     private var shouldRefreshHeldLocation: Bool {
-        pausedRefreshID == nil && RouteRefreshPolicy.shouldSend(workerActive: routeTask != nil, paused: routePaused,
+        monitorSchedule.pausedRefreshID == nil && RouteRefreshPolicy.shouldSend(workerActive: routeTask != nil, paused: routePaused,
                                       waitingAtStop: stopProgress.currentID != nil, hasPendingSeek: pendingSeek != nil,
                                       phase: effectivePhase)
     }

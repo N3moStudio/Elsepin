@@ -1,5 +1,11 @@
 # Elsepin Change Ledger
 
+## Build 165 · Paused route handoff
+
+Ending a paused route or leaving the active scene could leave the connection monitor asleep until the last confirmation expired. It now checks the original schedule as soon as the paused writer finishes. Stop, invalidation and the existing expiry deadline still take priority. No settings or screens were added. Removed two unused views and retained the shared pin colors.
+
+The local portable suite passed 1,020 checks, including the handoff and cancellation regressions. All 187 Python checks passed. Native confirmation and Files replacement checks are pending. The simulator cannot validate the physical connection.
+
 ## Build 164 · Connection and focused checks
 
 **12 of 13 passed across build 164 revisions.** Nine passed in the first group of runs. The other four needed investigation. The initial marker setup timed out before travel began. The first moving attempt exposed a missing simulator lifecycle event. Only the four blocked flows were rechecked.

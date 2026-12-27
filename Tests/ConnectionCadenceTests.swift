@@ -24,6 +24,57 @@ final class ConnectionCadenceTests: XCTestCase {
             operationAt: nil, helperAt: nil, interval: 10), 10)
     }
 
+    @MainActor
+    func testInactiveAndEndRouteWakeMonitorBeforePausedEvidenceExpires() async throws {
+        let suite = "ConnectionCadenceTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        for endRoute in [false, true] {
+            let gate = SessionLifetime(defaults: defaults)
+            let token = gate.beginWrites()
+            let schedule = SessionMonitorSchedule()
+            let confirmed = Date()
+            let seconds = SessionTiming.defaultCheckSeconds
+            let due = confirmed.addingTimeInterval(TimeInterval(seconds))
+            let expiry = confirmed.addingTimeInterval(SessionTiming.evidenceLifetime(checkSeconds: seconds))
+            let id = try XCTUnwrap(gate.pauseWrites(token, confirmed: confirmed, next: due, seconds: seconds))
+            schedule.pausedRefreshID = id
+
+            func delay(at elapsed: TimeInterval) -> TimeInterval {
+                let held = RouteRefreshPolicy.shouldSend(workerActive: !endRoute, paused: !endRoute,
+                    waitingAtStop: false, hasPendingSeek: false, phase: .active)
+                return SessionTiming.monitorDelay(now: confirmed.addingTimeInterval(elapsed), fast: false,
+                    refreshAt: schedule.pausedRefreshID == nil && held ? due : nil, evidenceAt: expiry,
+                    operationAt: nil, helperAt: nil, interval: TimeInterval(seconds))
+            }
+            // At t8 the paused writer owns t10, so the monitor sleeps to t17.
+            let original = delay(at: 8)
+            XCTAssertEqual(original, 9)
+            let sleeping = expectation(description: "Monitor waits for expiry")
+            let woke = expectation(description: "Writer release interrupts the wait")
+            let monitor = Task { @MainActor in
+                sleeping.fulfill()
+                do { try await schedule.wait(for: original) } catch { return }
+                woke.fulfill()
+            }
+            defer { monitor.cancel() }
+            await fulfillment(of: [sleeping], timeout: 2)
+            gate.closeRefresh(id)
+            XCTAssertFalse(gate.acceptsWrite(token))
+            let worker = Task { @MainActor in
+                XCTAssertEqual(Task.isCancelled, endRoute)
+                schedule.releasePausedRefresh(id, in: gate)
+            }
+            if endRoute { worker.cancel() }
+            await worker.value
+            await fulfillment(of: [woke], timeout: 2)
+            XCTAssertNil(schedule.pausedRefreshID)
+            XCTAssertTrue(gate.acceptsWrite(token))
+            XCTAssertEqual(delay(at: 9), 1)
+            XCTAssertEqual(delay(at: 11), 0.01)
+        }
+    }
+
     func testLiveActivityExpiresWithoutAppUpdatesForEveryCadence() throws {
         for seconds in [3, 10, 15] {
             let lifetime = SessionTiming.evidenceLifetime(checkSeconds: seconds)

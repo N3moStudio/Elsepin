@@ -71,6 +71,31 @@ enum SessionPhase: String, Codable, Hashable {
     }
 }
 
+/// While the paused writer owns the point, the monitor can sleep past the
+/// next refresh. Once that writer has joined, reconsider the original due date.
+@MainActor
+final class SessionMonitorSchedule {
+    var pausedRefreshID: UUID?
+    private let released = RouteWakeSignal()
+
+    func wait(for delay: TimeInterval) async throws {
+        if pausedRefreshID == nil {
+            try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+        } else {
+            await released.wait(after: released.revision, timeout: delay)
+        }
+        try Task.checkCancellation()
+    }
+
+    func releasePausedRefresh(_ id: UUID, in gate: SessionLifetime) {
+        guard pausedRefreshID == id, let refresh = gate.pausedRefresh(id),
+              refresh.closing, refresh.started == nil else { return }
+        gate.releaseRefresh(id)
+        pausedRefreshID = nil
+        released.signal()
+    }
+}
+
 enum SessionTiming {
     static let refreshInterval: TimeInterval = 5
     static let evidenceLifetime: TimeInterval = 12

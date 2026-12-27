@@ -241,12 +241,16 @@ final class ElsepinBackupUITests: XCTestCase {
         }
         return ProcessInfo.processInfo.systemUptime - (startedAt ?? ProcessInfo.processInfo.systemUptime)
     }
-    private func saveToLocalFiles() {
+    private func saveToLocalFiles(expectReplacement: Bool = false) {
         let export = app.navigationBars.buttons["Export"].firstMatch
         if export.exists { export.tap() }
         else { app.navigationBars.buttons["Save"].tap() }
         let replace = app.buttons["Replace"].firstMatch
-        if replace.waitForExistence(timeout: 2) { replace.tap() }
+        if expectReplacement {
+            XCTAssertTrue(replace.waitForExistence(timeout: 10), "Files must offer to replace the first export")
+            capture("files-replace-confirmation")
+            replace.tap()
+        } else if replace.waitForExistence(timeout: 2) { replace.tap() }
     }
 
     @discardableResult
@@ -687,6 +691,52 @@ final class ElsepinBackupUITests: XCTestCase {
         XCTAssertEqual(app.staticTexts["backup.review.summary"].label, "No changes selected")
         XCTAssertFalse(visible(app.buttons["backup.review.apply"]).isEnabled)
         capture("files-backup-review")
+    }
+
+    func testReplaceBackupReopensTheNewSettings() throws {
+        app = XCUIApplication()
+        app.launchArguments = ["--elsepin-ui-test"]
+        app.launchEnvironment["ELSEPIN_TEST_SCENARIO"] = "backup-settings"
+        app.launch()
+        XCTAssertTrue(app.buttons["Read settings and export"].waitForExistence(timeout: 20))
+        prepareFilesProvider()
+        let initial = try settings(snapshot())
+        let open = app.buttons["Import and export"]
+        let picker = app.navigationBars["FullDocumentManagerViewControllerNavigationBar"]
+        func export(over previous: LocalFilesPath? = nil) -> LocalFilesPath {
+            open.tap()
+            visible(app.buttons["Export backup"]).tap()
+            app.buttons["Export settings & library"].tap()
+            let folder = openLocalRoundTripStorage(savedAt: previous)
+            if let previous { XCTAssertEqual(folder, previous) }
+            saveToLocalFiles(expectReplacement: previous != nil)
+            XCTAssertTrue(app.staticTexts["Backup exported."].waitForExistence(timeout: 15))
+            XCTAssertFalse(picker.exists)
+            return folder
+        }
+        let folder = export()
+        app.buttons["Close backup test"].tap()
+        app.buttons["Change disposable settings"].tap()
+        let changed = try settings(snapshot())
+        XCTAssertFalse(NSDictionary(dictionary: initial).isEqual(to: changed))
+        _ = export(over: folder)
+        visible(app.buttons["Choose backup file"]).tap()
+        XCTAssertEqual(openLocalRoundTripStorage(savedAt: folder), folder)
+        let review = app.navigationBars["Review import"]
+        _ = selectVisibleFile(named: "Elsepin-Library.json", captureName: "files-replaced-backup", until: review)
+        XCTAssertTrue(review.exists)
+        XCTAssertEqual(app.staticTexts["backup.review.summary"].label, "No changes selected")
+        // Unchecked settings alone cannot distinguish a stale copy. If Files
+        // returned the original, at least the two presets could be selected.
+        expandSettings()
+        let selectAll = app.buttons["Select all settings"]
+        XCTAssertTrue(selectAll.waitForExistence(timeout: 5))
+        XCTAssertFalse(selectAll.isEnabled, "Reopened the earlier settings after Replace")
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Already the same'")).firstMatch.exists)
+        capture("files-replaced-backup-review")
+        visible(app.buttons["Cancel import"]).tap()
+        app.buttons["Close backup test"].tap()
+        XCTAssertTrue(NSDictionary(dictionary: try settings(snapshot())).isEqual(to: changed))
     }
 
     func testExportCancelAndRepeatedTapsPresentOneConfirmation() {
