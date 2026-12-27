@@ -1,5 +1,17 @@
 # Current work
 
+## Build 165 · Paused routes and consecutive trips
+
+**22 focused checks** on iPhone 17 Pro Max across the 164 and 165 revisions and the reverted Files experiment. Latest results per scenario were 20 first try · 1 on retry · 1 failed. Of the original 18, all 15 in scope have passed across revisions. Two needed a retry. The first attempts timed out finding Hold location and add stop at the 50-route limit and reading the auto-stop value. On retry, the edit kept all 50 trips and the two-hour deadline survived a check-in change. The two widget checks and live cycling are outside this pass.
+
+When a paused route ends, the connection monitor now wakes as soon as the paused location update finishes. It keeps the original deadlines. One tap on **Start next route** now waits for an update already in progress and rechecks the trip, point and connection before moving. Stop, Cancel and leaving the app revoke the pending manual departure. No new settings or setup. Ultra Compact stays in place.
+
+**Use a fresh filename in Files.** Settings → Import & export → Export backup → Export settings & library worked with a new file. Reopening reached Review import. Choosing Replace on an existing filename left Files open without a success message. Keep the earlier backup and confirm the new one opens before removing anything.
+
+**Speed.** [All four checks](https://github.com/N3moStudio/Elsepin/actions/runs/52079907142) passed first try on iOS 26.5. A manual 15 mph setting held across both driving legs through Pause. A drag to 90 mph survived reopening. Restore street speeds brought mapped limits back. Without mapped limits, Restore leg speeds brought back 42 and 51 mph. Use usual speed reset Walk from 4 to 3 mph. The separate current-leg reset changed 42 to the 31 mph preset and kept the next leg at 51. No extra setting was added.
+
+The [private build](https://github.com/N3moStudio/Elsepin/actions/runs/52073109185) is 2.7.9 (165). All 1,040 macOS Swift tests passed. The application sources on the [review branch](https://github.com/N3moStudio/Elsepin/tree/review/drive-traffic-and-route-ui) match the package. The IPA needs signing. Its private Stop film and experimental phone-only VPN extension are absent. No release or app merge. See the [design guide](https://github.com/N3moStudio/Elsepin/blob/review/drive-traffic-and-route-ui/docs/ELSEPIN-STYLE.md), [native results](https://github.com/N3moStudio/Elsepin/blob/review/drive-traffic-and-route-ui/qa/NATIVE-RESULTS.md) and [change ledger](https://github.com/N3moStudio/Elsepin/blob/review/drive-traffic-and-route-ui/docs/CHANGE-LEDGER.md). The earlier sections below record what was known at the time.
+
 ## Build 164 · Connection and focused checks
 
 **12 of 13 passed across build 164 revisions.** Nine passed in the first group of runs. The other four needed investigation. The initial marker setup timed out before travel began. The first moving attempt exposed a missing simulator lifecycle event. Only the four blocked flows were rechecked.
