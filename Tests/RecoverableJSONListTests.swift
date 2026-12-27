@@ -9,7 +9,11 @@ final class RecoverableJSONListTests: XCTestCase {
 
     private final class InMemoryStore: PersistedDataStore {
         var values: [String: Any] = [:]
-        func data(forKey defaultName: String) -> Data? { values[defaultName] as? Data }
+        var reads = 0
+        func data(forKey defaultName: String) -> Data? {
+            reads += 1
+            return values[defaultName] as? Data
+        }
         func set(_ value: Any?, forKey defaultName: String) { values[defaultName] = value }
         func removeObject(forKey defaultName: String) { values.removeValue(forKey: defaultName) }
     }
@@ -17,6 +21,36 @@ final class RecoverableJSONListTests: XCTestCase {
     private func loaded(_ result: RecoverableJSONList<Record>.LoadResult) -> [Record]? {
         guard case .loaded(let values) = result else { return nil }
         return values
+    }
+
+    func testRecentRefreshReadsOnceAndPrunesOnlyWhenNeeded() throws {
+        let store = InMemoryStore()
+        let list = RecoverableJSONList<Record>(key: "recent", store: store)
+        let records = [Record(id: 1, name: "First"), Record(id: 2, name: "Second")]
+        store.set(try JSONEncoder().encode(records), forKey: list.key)
+        XCTAssertEqual(list.applyingRetention(to: nil) { $0 }, records)
+        XCTAssertEqual(store.reads, 1)
+        XCTAssertEqual(list.applyingRetention(to: nil) { Array($0.prefix(1)) }, [records[0]])
+        XCTAssertEqual(loaded(list.load()), [records[0]])
+        XCTAssertTrue(list.applyingRetention(to: nil) { _ in [] }.isEmpty)
+        if case .missing = list.load() {} else { XCTFail("Expired history must be removed") }
+    }
+
+    func testRecentRefreshKeepsUnreadableDataUntilAnExplicitEdit() {
+        let store = InMemoryStore()
+        let list = RecoverableJSONList<Record>(key: "recent", store: store)
+        let original = Data("damaged".utf8)
+        store.set(original, forKey: list.key)
+        XCTAssertTrue(list.applyingRetention(to: nil) { _ in XCTFail("No valid list"); return [] }.isEmpty)
+        XCTAssertEqual(store.data(forKey: list.key), original)
+        XCTAssertEqual(list.recoveryCopies, [original])
+        let edit = [Record(id: 1, name: "New place")]
+        XCTAssertEqual(list.applyingRetention(to: edit) { $0 }, edit)
+        XCTAssertEqual(loaded(list.load()), edit)
+        XCTAssertEqual(list.recoveryCopies, [original])
+        XCTAssertTrue(list.applyingRetention(to: []) { $0 }.isEmpty)
+        XCTAssertNil(store.data(forKey: list.key))
+        XCTAssertEqual(list.recoveryCopies, [original])
     }
 
     func testMissingValidAndEmptyDataAreDistinct() throws {

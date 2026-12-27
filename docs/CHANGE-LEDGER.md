@@ -1,5 +1,15 @@
 # Elsepin Change Ledger
 
+## Build 168 · Map, joystick, recent places and search
+
+**Everyday use.** One accessibility direction tap on the joystick could stop before the first movement. A tap now requests one step using the same heading and speed as steering. Stop and a new touch cancel a pending step. The map checks the selected symbol once for all visible saved pins. Recent places read their history once during a refresh. Settings search prepares its fixed labels once. The place picker keeps the first 20 matching pins in order and the Library hint.
+
+**Joystick.** The accessibility button used to cancel the movement worker just as it woke up. On a local Linux scheduling reproduction that missed 27 of 32 isolated commands. This identifies a race but does not establish a failure rate on iPhone. The session now owns the step, checks its connection, pairing, travel mode and speed before sending, and invalidates older completions. Normal steering keeps the same gesture and clock. A local harness using the session logic and a simulated receiver accepted all 40 valid taps and passed ten invalidations, a busy receiver, a replacement direction and a steering takeover. The simulator test uses the real direction buttons in a visible test fixture, so VoiceOver delivery is a separate phone check.
+
+**Local comparison with 6d8211d.** All 120 recent-place cases agreed on visible history, stored entries and recovery copies, including disabled history, expiry, deletion and unreadable input. Reloading 20 places took 0.186 ms versus 0.564 ms with an isolated defaults suite. All 2,927 Settings searches returned the same matches and order. Across 224 prefixes, median total lookup time dropped from 75.9 ms to 8.7 ms. All 800 saved-place query and 3,856 proximity checks agreed. On 180 saved pins the broad query took 0.069 ms versus 0.567 ms. A miss still searches the whole list. The selected-symbol check with 180 visible pins and no match took 0.007 ms versus 0.489 ms when evaluating every annotation. Measurements use optimized Linux Swift and exclude actual MapKit rendering, device storage and network time.
+
+**Validation pending.** Check the new direction tap, continuous steering, saved-pin holds, search results and history on the iPhone 17 Pro Max simulator. Physical device confirmation is still required.
+
 ## Build 167 · Route performance, GPX and Welcome
 
 **Map and planner.** Speed edits reuse the current route’s turns, while changes to traffic, speed and stops still recalculate the arrival estimate. Rust skips branches outside the distance being searched. Files now formats GPX coordinates on demand. The compact controls and the behavior of manual speed, Reset, pause and Stop are unchanged.

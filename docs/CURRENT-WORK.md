@@ -1,5 +1,11 @@
 # Current work
 
+## Build 168 · Map, joystick, recent places and search
+
+**Everyday use.** One accessibility direction tap on the joystick could stop before the first movement. A tap now requests one step using the same heading and speed as steering. Stop and a new touch cancel a pending step. The map checks the selected symbol once for all visible saved pins. Recent places read their history once during a refresh. Settings search prepares its fixed labels once. The place picker keeps the first 20 matching pins in order and the Library hint.
+
+**Validation pending.** Check the new direction tap, continuous steering, saved-pin holds, search results and history on the iPhone 17 Pro Max simulator. Physical device confirmation is still required.
+
 ## Build 167 · Route performance, GPX and Welcome
 
 **Map and planner.** Speed edits reuse the current route’s turns, while changes to traffic, speed and stops still recalculate the arrival estimate. Rust skips branches outside the distance being searched. Files now formats GPX coordinates on demand. The compact controls and the behavior of manual speed, Reset, pause and Stop are unchanged.

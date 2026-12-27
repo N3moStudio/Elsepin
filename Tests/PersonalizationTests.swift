@@ -94,6 +94,17 @@ final class PersonalizationTests: XCTestCase {
         XCTAssertTrue(SettingsDestination.results(for: "no such preference").isEmpty)
     }
 
+    func testSettingsSearchKeepsDirectoryOrderAsTheQueryChanges() {
+        for item in SettingsDestination.allCases {
+            XCTAssertTrue(SettingsDestination.results(for: item.title).contains(item), item.title)
+        }
+        XCTAssertEqual(SettingsDestination.results(for: "WÍDG"), [.widgets, .backup])
+        XCTAssertEqual(SettingsDestination.results(for: "wídg \t\n rép"), [.widgets])
+        XCTAssertTrue(SettingsDestination.results(for: "idgets").isEmpty)
+        XCTAssertTrue(SettingsDestination.results(for: "\t\n").isEmpty)
+        XCTAssertEqual(SettingsDestination.results(for: "widg"), [.widgets, .backup])
+    }
+
     func testGroupedSettingsKeepTheirDirectSearchResults() {
         XCTAssertEqual(SettingsDestination.results(for: "auto-stop"), [.sessionSafety])
         XCTAssertEqual(SettingsDestination.results(for: "check-in"), [.sessionSafety])

@@ -82,17 +82,27 @@ enum SettingsDestination: String, CaseIterable, Identifiable {
         case .backup: return "back up backup backups restore files transfer data export import settings routes areas places widgets layouts review select gpx pairing helper"
         }
     }
+    // Only fixed titles and aliases use this directory. Search text stays local to each call.
+    private static let directory = allCases.map { (item: $0, words: words($0.title + " " + $0.aliases)) }
+
     static func results(for query: String) -> [Self] {
-        allCases.filter { matches(query, in: $0.title + " " + $0.aliases) }
+        let terms = words(query)
+        guard !terms.isEmpty else { return [] }
+        return directory.compactMap { matches(terms, in: $0.words) ? $0.item : nil }
     }
+
     static func matches(_ query: String, in labels: String) -> Bool {
-        let terms = normalized(query).split(whereSeparator: { $0.isWhitespace })
-        guard !terms.isEmpty else { return false }
-        let words = normalized(labels).split(whereSeparator: \.isWhitespace)
-        return terms.allSatisfy { term in words.contains { $0.hasPrefix(term) } }
+        let terms = words(query)
+        return !terms.isEmpty && matches(terms, in: words(labels))
     }
-    private static func normalized(_ text: String) -> String {
+
+    private static func matches(_ terms: [Substring], in words: [Substring]) -> Bool {
+        terms.allSatisfy { term in words.contains { $0.hasPrefix(term) } }
+    }
+
+    private static func words(_ text: String) -> [Substring] {
         text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "en_US_POSIX"))
+            .split(whereSeparator: \.isWhitespace)
     }
 }
 

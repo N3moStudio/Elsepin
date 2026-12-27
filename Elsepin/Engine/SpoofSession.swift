@@ -322,6 +322,7 @@ final class SpoofSession: ObservableObject {
     private var monitorTask: Task<Void, Never>?
     private let monitorSchedule = SessionMonitorSchedule()
     private var joystickTask: Task<Void, Never>?
+    private var joystickNudging = false
     private var joystickContext: (pairing: PairingStore, ticket: Int)?
     private var routeTask: Task<Void, Never>?
     private let routeControls = RouteWakeSignal()
@@ -1055,11 +1056,9 @@ final class SpoofSession: ObservableObject {
         // Reuse the confirmed session. No teleport, initial write, or route
         // cancellation is allowed just because the joystick was opened.
         forgetTeleports()
-        joystickVector = .zero
+        cancelJoystickInput()
         joystickSpeedOverride = nil
         joystickActive = true
-        joystickTask?.cancel()
-        joystickTask = nil
         joystickContext = (pairing, epoch)
         return nil
     }
@@ -1069,30 +1068,62 @@ final class SpoofSession: ObservableObject {
         joystickMapHeading = heading.truncatingRemainder(dividingBy: 360)
     }
 
-    func updateJoystick(vector: CGVector) {
-        guard joystickActive else { return }
-        guard vector.dx.isFinite, vector.dy.isFinite else { updateJoystick(vector: .zero); return }
-        if hypot(vector.dx, vector.dy) > 0.08 && hypot(joystickVector.dx, joystickVector.dy) <= 0.08 {
-            joystickGestureID += 1
+    private func cancelJoystickInput() {
+        joystickTask?.cancel()
+        joystickTask = nil
+        joystickNudging = false
+        joystickVector = .zero
+    }
+
+    func updateJoystick(vector: CGVector, nudgeEnded: (() -> Void)? = nil) {
+        // A new direction or touch supersedes an uncommitted accessibility step.
+        if joystickNudging { cancelJoystickInput() }
+        guard joystickActive, let context = joystickContext,
+              vector.dx.isFinite, vector.dy.isFinite, hypot(vector.dx, vector.dy) > 0.08 else {
+            cancelJoystickInput()
+            nudgeEnded?()
+            return
         }
-        joystickVector = vector
-        if hypot(vector.dx, vector.dy) > 0.08 {
-            guard joystickTask == nil, let context = joystickContext else { return }
-            let startedAt = ProcessInfo.processInfo.systemUptime
-            joystickTask = Task(priority: .userInitiated) { [weak self] in
-                await self?.runJoystick(pairing: context.pairing, ticket: context.ticket, startedAt: startedAt)
+        if let nudgeEnded {
+            // Never queue a step behind another command or resume it after a reconnect.
+            guard joystickTask == nil, context.ticket == epoch, isSpoofing, !isBusy,
+                  !sendInFlight, context.pairing.hasPairingFile else {
+                nudgeEnded()
+                return
             }
-        } else {
-            joystickTask?.cancel()
-            joystickTask = nil
+            let revision = routeConnection.revision, pairingID = context.pairing.revision
+            let mode = travelMode, cruise = cruiseSpeed(for: mode)
+            joystickGestureID += 1
+            joystickNudging = true
+            joystickTask = Task(priority: .userInitiated) { [weak self] in
+                defer {
+                    if !Task.isCancelled { self?.joystickNudging = false; self?.joystickTask = nil }
+                    nudgeEnded()
+                }
+                let interval = MovementPlaybackClock.joystickInterval
+                do { try await Task.sleep(for: .seconds(interval)) } catch { return }
+                guard let self, !Task.isCancelled, joystickActive, context.ticket == epoch,
+                      isSpoofing, !isBusy, !sendInFlight, routeConnection.revision == revision,
+                      context.pairing.hasPairingFile, context.pairing.revision == pairingID,
+                      travelMode == mode, cruiseSpeed(for: mode) == cruise else { return }
+                _ = await sendJoystickStep(vector, cruise: cruise, elapsed: interval,
+                                           pairing: context.pairing, ticket: context.ticket)
+            }
+            return
+        }
+        if joystickVector == .zero { joystickGestureID += 1 }
+        joystickVector = vector
+        guard joystickTask == nil else { return }
+        let startedAt = ProcessInfo.processInfo.systemUptime
+        joystickTask = Task(priority: .userInitiated) { [weak self] in
+            await self?.runJoystick(pairing: context.pairing, ticket: context.ticket, startedAt: startedAt)
         }
     }
+
     func stopJoystick() {
         joystickActive = false
         joystickSpeedOverride = nil
-        joystickVector = .zero
-        joystickTask?.cancel()
-        joystickTask = nil
+        cancelJoystickInput()
         joystickContext = nil
     }
 
@@ -2144,16 +2175,8 @@ final class SpoofSession: ObservableObject {
                 clock.reset(now: ProcessInfo.processInfo.systemUptime)
                 continue
             }
-            let magnitude = hypot(joystickVector.dx, joystickVector.dy)
-            guard magnitude > 0.08, let current = simulated else { return }
-            let elapsed = clock.advance(now: ProcessInfo.processInfo.systemUptime)
-            let metres = cruise * min(1.0, magnitude) * elapsed
-            // Re-read the heading so a held stick follows the camera as it turns.
-            let direction = MapJoystickProjection.vector(right: Double(joystickVector.dx),
-                down: Double(joystickVector.dy), heading: joystickMapHeading)
-            let coordinate = offset(coordinate: current, eastMeters: direction.east / magnitude * metres,
-                                    northMeters: direction.north / magnitude * metres)
-            let result = await apply(coordinate, pairing: pairing, markRecent: false, ticket: ticket)
+            let result = await sendJoystickStep(joystickVector, cruise: cruise,
+                elapsed: clock.advance(now: ProcessInfo.processInfo.systemUptime), pairing: pairing, ticket: ticket)
             if result == .busy {
                 clock.reset(now: ProcessInfo.processInfo.systemUptime)
                 continue
@@ -2163,6 +2186,19 @@ final class SpoofSession: ObservableObject {
             // Count real elapsed travel while keeping the clock's stall guard.
             clock.confirm(now: acceptedAt)
         }
+    }
+
+    private func sendJoystickStep(_ vector: CGVector, cruise: Double, elapsed: Double,
+                                  pairing: PairingStore, ticket: Int) async -> CommandResult {
+        let magnitude = hypot(vector.dx, vector.dy)
+        guard magnitude > 0.08, let current = simulated else { return .invalidated }
+        let metres = cruise * min(1.0, magnitude) * elapsed
+        // Re-read the heading so movement follows the camera as it turns.
+        let direction = MapJoystickProjection.vector(right: Double(vector.dx),
+            down: Double(vector.dy), heading: joystickMapHeading)
+        let coordinate = offset(coordinate: current, eastMeters: direction.east / magnitude * metres,
+                                northMeters: direction.north / magnitude * metres)
+        return await apply(coordinate, pairing: pairing, markRecent: false, ticket: ticket)
     }
 
     private weak var activePairingStore: PairingStore?

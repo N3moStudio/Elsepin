@@ -378,12 +378,22 @@ struct RoutePlaceSearchSheet: View {
         if !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { searchAll() }
     }
 
+    private func savedPinMatches(for search: SavedNameSearch.Query) -> (places: [SavedPlace], hasMore: Bool) {
+        var places: [SavedPlace] = []
+        for pin in session.savedPins where search.matches(fields: [pin.displayName, pin.address ?? ""]) {
+            // The next match only controls the Library hint.
+            if places.count == 20 { return (places, true) }
+            places.append(pin)
+        }
+        return (places, false)
+    }
+
     @ViewBuilder private var savedMatches: some View {
         let search = SavedNameSearch.Query(query)
-        let places = session.savedPins.filter { search.matches(fields: [$0.displayName, $0.address ?? ""]) }
-        if !places.isEmpty {
+        let matches = savedPinMatches(for: search)
+        if !matches.places.isEmpty {
             Section("Saved pins") {
-                ForEach(places.prefix(20)) { place in
+                ForEach(matches.places) { place in
                     Button { openLibraryPlace(place) } label: {
                         HStack(spacing: 10) {
                             placeRow(place.displayName, subtitle: place.address ?? "", kind: "Pin")
@@ -392,7 +402,7 @@ struct RoutePlaceSearchSheet: View {
                     }
                     .contextMenu { savedPlaceActions(place) }
                 }
-                if places.count > 20 { Text("Find more pins in Library.").elsepinSupportingText() }
+                if matches.hasMore { Text("Find more pins in Library.").elsepinSupportingText() }
             }
         }
         if onChooseTrip != nil, !library.isReady {
@@ -659,8 +669,11 @@ struct RoutePlaceSearchSheet: View {
         let pins = session.savedPins
         let matches = pins.isEmpty ? page.results : page.results.map { result in
             let coordinate = result.place.coordinate
-            guard let pin = pins.first(where: {
-                RoutePoint($0.coordinate).distance(to: RoutePoint(coordinate)) <= 5 && !PlaceLabel.isCoordinate($0.name)
+            let point = RoutePoint(coordinate)
+            guard let pin = pins.first(where: { pin in
+                let candidate = RoutePoint(pin.coordinate)
+                return candidate.couldBeWithin(5, of: point)
+                    && candidate.distance(to: point) <= 5 && !PlaceLabel.isCoordinate(pin.name)
             }) else { return result }
             var named = result
             named.place = RoutePlace(name: pin.name, coordinate: coordinate)

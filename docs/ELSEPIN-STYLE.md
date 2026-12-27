@@ -1,6 +1,6 @@
 # Elsepin · Design and decisions
 
-**N3mo Studio · 27 December 2026 · iPhone review 2.7.9 (167)**
+**N3mo Studio · 27 December 2026 · iPhone review 2.7.9 (168)**
 
 > Start here in a new chat. Preserve Elsepin’s existing SwiftUI components, native type and compact spacing. Make the next useful action obvious. Carry out the current request only. Keep suggestions marked Held separate from requested work.
 
@@ -274,7 +274,7 @@ Start in mph, offer km/h. The quick minus and plus buttons change by one display
 
 ### Moving, speed and road limits
 
-- **Map → Joystick.** Keep the expanded tray compact too. At normal phone widths with the default shortcut, put mode and speed above Stop, Joystick and collapse. The full 92 pt steering pad sits beside both rows. When collapsed, the 82 pt pad sits beside the single row so the whole control area shrinks. Keep controls at least 44 pt high. Fall back to the stacked controls when text or extra actions need room. Keep Minimize UI separate.
+- **Map → Joystick.** Keep the expanded tray compact too. At normal phone widths with the default shortcut, put mode and speed above Stop, Joystick and collapse. The full 92 pt steering pad sits beside both rows. When collapsed, the 82 pt pad sits beside the single row so the whole control area shrinks. Keep controls at least 44 pt high. Fall back to the stacked controls when text or extra actions need room. Keep Minimize UI separate. A direction button requests one 250 ms step. Stop, a new touch or a new direction cancels an unsent step. Never replay it after reconnecting.
 - **Map → route preview.** In the minimized tray put Close on the left and a shorter Start route on the right. Return from an overview to the current simulated position.
 - **Route preview.** In both layouts the name and distance share one target at least 44 pt high. Hide the map caption for a long name but keep the finish flag and the full accessible title. The paused map keeps Stop legible against place names.
 - **Your route.** Keep scrolling names clear of the playback buttons. During travel put End route on the left and a wider Pause route on the right. Ask before ending the trip to edit a leg. Cancel keeps travel going. Keep the active itinerary free of speed controls.

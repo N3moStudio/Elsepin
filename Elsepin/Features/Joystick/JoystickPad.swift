@@ -3,12 +3,11 @@ import SwiftUI
 struct JoystickPad: View {
     var radius: CGFloat = 52
     var inputEnabled = true
-    var onChange: (CGVector) -> Void
+    var onChange: (CGVector, (() -> Void)?) -> Void
 
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
-    @State private var nudgeTask: Task<Void, Never>?
     @State private var dragOffset: CGSize = .zero
     @State private var input = JoystickInput()
     @GestureState private var touchActive = false
@@ -19,6 +18,17 @@ struct JoystickPad: View {
     private var displayRadius: CGFloat { radius.isFinite && radius > 0 ? radius : 52 }
 
     var body: some View {
+#if ELSEPIN_UI_TESTING
+        // XCTest taps screen coordinates. Mount the actual accessibility
+        // buttons visibly in the isolated nudge check, away from the drag pad.
+        if ValidationFixture.scenario == "joystick-presets" { directionButtons }
+        else { pad }
+#else
+        pad
+#endif
+    }
+
+    private var pad: some View {
         ZStack {
             Color.clear
                 .frame(width: displayRadius * 2 + 28, height: displayRadius * 2 + 28)
@@ -44,7 +54,6 @@ struct JoystickPad: View {
                 .onChanged { value in
                     guard available else { stopMovement(); return }
                     guard input.updateTouch() else { return }
-                    nudgeTask?.cancel(); nudgeTask = nil
                     let center = radius + 14
                     let vector = JoystickInput.vector(x: Double(value.location.x - center),
                                                       y: Double(value.location.y - center), radius: Double(radius))
@@ -52,7 +61,7 @@ struct JoystickPad: View {
                     withTransaction(transaction) {
                         dragOffset = CGSize(width: CGFloat(vector.x) * radius, height: CGFloat(vector.y) * radius)
                     }
-                    onChange(CGVector(dx: CGFloat(vector.x), dy: CGFloat(vector.y)))
+                    onChange(CGVector(dx: CGFloat(vector.x), dy: CGFloat(vector.y)), nil)
                 }
                 .onEnded { _ in
                     guard input.finishTouch() else { return }
@@ -62,17 +71,7 @@ struct JoystickPad: View {
         .allowsHitTesting(available)
         .accessibilityLabel("Movement joystick")
         .accessibilityHint("Each direction moves one short step on the map.")
-        .accessibilityRepresentation {
-            VStack {
-                directionButton("Move up on map", vector: CGVector(dx: 0, dy: -1))
-                HStack {
-                    directionButton("Move left on map", vector: CGVector(dx: -1, dy: 0))
-                    Button("Stop movement") { stopMovement(force: true) }
-                    directionButton("Move right on map", vector: CGVector(dx: 1, dy: 0))
-                }
-                directionButton("Move down on map", vector: CGVector(dx: 0, dy: 1))
-            }.disabled(!available)
-        }
+        .accessibilityRepresentation { directionButtons }
 #if ELSEPIN_UI_TESTING
         .background {
             if ValidationFixture.joystickViewport || ValidationFixture.scenario == "held-location" {
@@ -93,17 +92,24 @@ struct JoystickPad: View {
         .onChange(of: reduceMotion) { _, _ in stopMovement() }
     }
 
+    private var directionButtons: some View {
+        VStack {
+            directionButton("Move up on map", vector: CGVector(dx: 0, dy: -1))
+            HStack {
+                directionButton("Move left on map", vector: CGVector(dx: -1, dy: 0))
+                Button("Stop movement") { stopMovement(force: true) }
+                directionButton("Move right on map", vector: CGVector(dx: 1, dy: 0))
+            }
+            directionButton("Move down on map", vector: CGVector(dx: 0, dy: 1))
+        }.disabled(!available)
+    }
+
     private func directionButton(_ title: String, vector: CGVector) -> some View {
         Button(title) {
             guard available, let id = input.beginNudge() else { return }
-            nudgeTask?.cancel()
-            onChange(vector)
-            nudgeTask = Task { @MainActor in
-                do { try await Task.sleep(nanoseconds: 250_000_000) } catch { return }
-                guard !Task.isCancelled, input.finishNudge(id) else { return }
-                onChange(.zero)
-                nudgeTask = nil
-            }
+            // Only the session times the step. An older completion must
+            // never send zero over a newer touch or direction.
+            onChange(vector, { _ = input.finishNudge(id) })
         }.frame(minWidth: 44, minHeight: 44)
     }
     private func stopMovement(force: Bool = false) {
@@ -114,9 +120,8 @@ struct JoystickPad: View {
     }
 
     private func finishMovement(animated: Bool, notify: Bool = true) {
-        nudgeTask?.cancel(); nudgeTask = nil
         // Stop the movement timer now, independently of the thumb's visual return.
-        if notify { onChange(.zero) }
+        if notify { onChange(.zero, nil) }
         var transaction = Transaction(animation: animated && !reduceMotion
             ? .spring(response: 0.25, dampingFraction: 1) : nil)
         transaction.disablesAnimations = !animated || reduceMotion

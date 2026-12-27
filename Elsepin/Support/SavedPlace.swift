@@ -35,36 +35,28 @@ struct SavedPlace: Identifiable, Codable, Equatable {
     }
 
     static func loadRecents(retention: RecentHistoryRetention, saveEnabled: Bool, now: Date = Date()) -> [SavedPlace] {
-        guard saveEnabled else {
-            AppDataWorkspace.defaults.removeObject(forKey: "locus.recents")
-            discardRecovery(key: "locus.recents")
-            return []
-        }
-        // Do not turn an unreadable archive into an empty one and delete it.
-        // The original is preserved under locus.recents.recovery.
-        switch archive("locus.recents").load() {
-        case .missing: return []
-        case .loaded(let places):
-            return saveRecents(places, retention: retention, saveEnabled: saveEnabled, now: now)
-        case .unreadable: return []
-        }
+        updateRecents(nil, retention: retention, saveEnabled: saveEnabled, now: now)
     }
 
     @discardableResult
     static func saveRecents(_ places: [SavedPlace], retention: RecentHistoryRetention, saveEnabled: Bool, now: Date = Date()) -> [SavedPlace] {
+        updateRecents(places, retention: retention, saveEnabled: saveEnabled, now: now)
+    }
+
+    private static func updateRecents(_ replacement: [SavedPlace]?, retention: RecentHistoryRetention,
+                                      saveEnabled: Bool, now: Date) -> [SavedPlace] {
+        let defaults = AppDataWorkspace.defaults
+        let list = RecoverableJSONList<SavedPlace>(key: "locus.recents", store: defaults)
         guard saveEnabled else {
-            AppDataWorkspace.defaults.removeObject(forKey: "locus.recents")
-            discardRecovery(key: "locus.recents")
+            defaults.removeObject(forKey: list.key)
+            list.discardRecovery()
             return []
         }
-        _ = archive("locus.recents").load() // Preserve unreadable originals before retention can remove the live key.
-        let kept = Array(places.filter {
-            $0.latitude.isFinite && $0.longitude.isFinite && (-90...90).contains($0.latitude)
-                && (-180...180).contains($0.longitude) && retention.keeps(visitedAt: $0.visitedAt, now: now)
-        }.prefix(20))
-        if kept.isEmpty { AppDataWorkspace.defaults.removeObject(forKey: "locus.recents") }
-        else if kept != load(key: "locus.recents") { save(kept, key: "locus.recents") }
-        return kept
+        return list.applyingRetention(to: replacement) { places in
+            Array(places.lazy.filter {
+                $0.coordinate.isValidForRecovery && retention.keeps(visitedAt: $0.visitedAt, now: now)
+            }.prefix(20))
+        }
     }
 
     static func hasRecovery(key: String) -> Bool {

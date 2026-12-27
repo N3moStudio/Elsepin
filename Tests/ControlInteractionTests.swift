@@ -173,6 +173,18 @@ final class ControlInteractionTests: XCTestCase {
         XCTAssertTrue(input.finishNudge(second))
     }
 
+    func testCancelledNudgeCompletionCannotReleaseReplacementAfterInterruption() throws {
+        var input = JoystickInput()
+        let cancelled = try XCTUnwrap(input.beginNudge())
+        input.interrupt(gestureActive: false)
+        let replacement = try XCTUnwrap(input.beginNudge())
+        // The previous writer can finish after the pad becomes active again.
+        XCTAssertFalse(input.finishNudge(cancelled))
+        XCTAssertTrue(input.hasMovement)
+        XCTAssertTrue(input.finishNudge(replacement))
+        XCTAssertFalse(input.hasMovement)
+    }
+
     func testIdleHiddenPadDoesNotOwnVisiblePadsMovement() {
         var hidden = JoystickInput(), visible = JoystickInput()
         XCTAssertTrue(visible.updateTouch())

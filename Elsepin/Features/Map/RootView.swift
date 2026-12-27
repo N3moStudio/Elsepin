@@ -656,14 +656,14 @@ struct BottomControlsView: View {
     }
 
     private var compactJoystickPad: some View {
-        JoystickPad(radius: 27, inputEnabled: joystickInputEnabled) { session.updateJoystick(vector: $0) }
+        JoystickPad(radius: 27, inputEnabled: joystickInputEnabled, onChange: session.updateJoystick)
 #if ELSEPIN_UI_TESTING
             .modifier(ValidationJoystickTrayProbe(point: session.simulated.map { RoutePoint($0) }))
 #endif
     }
 
     private var expandedJoystickPad: some View {
-        JoystickPad(radius: 32, inputEnabled: joystickInputEnabled) { session.updateJoystick(vector: $0) }
+        JoystickPad(radius: 32, inputEnabled: joystickInputEnabled, onChange: session.updateJoystick)
             .transition(.identity)
     }
 
@@ -728,7 +728,7 @@ struct BottomControlsView: View {
                         Label("Close joystick", systemImage: "gamecontroller")
                     }.buttonStyle(ElsepinActionStyle(kind: .secondary, compact: true))
                     Spacer(minLength: 0)
-                    JoystickPad(radius: 27, inputEnabled: joystickInputEnabled) { session.updateJoystick(vector: $0) }
+                    JoystickPad(radius: 27, inputEnabled: joystickInputEnabled, onChange: session.updateJoystick)
                 }
                 if session.hasSession { stopSpoofing }
             }
@@ -1051,7 +1051,7 @@ struct BottomControlsView: View {
                         Label("Close joystick", systemImage: "gamecontroller")
                     }.buttonStyle(ElsepinActionStyle(kind: .secondary, compact: true, overMap: true))
                     Spacer()
-                    JoystickPad(radius: 27, inputEnabled: joystickInputEnabled) { session.updateJoystick(vector: $0) }
+                    JoystickPad(radius: 27, inputEnabled: joystickInputEnabled, onChange: session.updateJoystick)
                 }
             }
             primaryActions

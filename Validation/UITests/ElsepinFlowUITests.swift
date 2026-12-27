@@ -128,7 +128,7 @@ final class ElsepinFlowUITests: XCTestCase {
     private func launch(_ scenario: String, large: Bool = false, dark: Bool = false, fallback: Bool = false,
                         narrow: Bool = true, cellular: Bool? = nil, failClear: Bool = false,
                         traceSpeed: Bool = false, speedResetScope: Bool = false, restorePlan: DriveRestorePlan? = nil,
-                        freshCellular: Bool = false, joystickViewport: Bool = false,
+                        freshCellular: Bool = false, joystickViewport: Bool = false, joystickNudge: Bool = false,
                         guidedCapture: Bool = false, welcomePairing: Bool = false, retainedLibraryItem: Bool = false,
                         resetWelcomeInstallationLock: Bool = false, seedLegacyWelcomeLock: Bool = false, routeBrowserFixture: Bool = false,
                         simpleDrive: Bool = false, missingPairing: Bool = false, extendedUndo: Bool = false, pairingUIFixture: Bool = false,
@@ -160,6 +160,7 @@ final class ElsepinFlowUITests: XCTestCase {
         if let restorePlan { app.launchArguments.append("--speed-restore-\(restorePlan.rawValue)") }
         if freshCellular { app.launchArguments.append("--fresh-cellular") }
         if joystickViewport { app.launchArguments.append("--joystick-viewport") }
+        if joystickNudge { app.launchArguments.append("--joystick-nudge") }
         if retainedLibraryItem { app.launchArguments.append("--retained-library-item") }
         app.launchEnvironment["ELSEPIN_TEST_SCENARIO"] = scenario
         if let diagnosticJourney, ["marker_paged", "marker_active", "marker_idle"].contains(diagnosticJourney) {
@@ -347,6 +348,20 @@ final class ElsepinFlowUITests: XCTestCase {
         capture("reset-review-keep-setup")
         app.buttons["Cancel"].tap()
         XCTAssertTrue(app.navigationBars["Wipe everything"].waitForExistence(timeout: 5))
+    }
+
+    func testJoystickDirectionMovesExactlyOneStep() throws {
+        launch("joystick-presets", narrow: false, joystickNudge: true)
+        let up = app.buttons["Move up on map"]
+        XCTAssertTrue(up.waitForExistence(timeout: 10))
+        up.tap()
+        let result = app.staticTexts["Joystick nudge measured"]
+        XCTAssertTrue(result.waitForExistence(timeout: 8), app.debugDescription)
+        let fields = try XCTUnwrap(result.value as? String).split(separator: ",")
+        guard fields.count == 3 else { return XCTFail("Malformed nudge measurement") }
+        XCTAssertEqual(fields[0], "1", "A direction tap must issue exactly one movement")
+        XCTAssertEqual(fields[1], "true", "Up on a 90° map must move east")
+        XCTAssertEqual(try XCTUnwrap(Double(fields[2])), 3 * 0.44704 * 0.25, accuracy: 0.001)
     }
 
     func testJoystickUsesUsualSpeedsBetweenEditsAndRestarts() throws {

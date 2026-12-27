@@ -61,6 +61,22 @@ struct RecoverableJSONList<Element: Codable> {
         return .unreadable
     }
 
+    /// Read once when refreshing recent places. A replacement is an explicit
+    /// edit, while an unreadable list on a refresh must stay recoverable.
+    func applyingRetention(to replacement: [Element]?, keeping: ([Element]) -> [Element]) -> [Element] where Element: Equatable {
+        let existing: [Element]
+        switch load() {
+        case .loaded(let values): existing = values
+        case .missing, .unreadable:
+            guard replacement != nil else { return [] }
+            existing = []
+        }
+        let kept = keeping(replacement ?? existing)
+        if kept.isEmpty { store.removeObject(forKey: key) }
+        else if kept != existing { save(kept) }
+        return kept
+    }
+
     @discardableResult
     func save(_ values: [Element]) -> Bool {
         guard let data = try? encoder.encode(values) else { return false }

@@ -29,10 +29,14 @@ struct ValidationJoystickPresets: View {
     @EnvironmentObject private var session: SpoofSession
     @EnvironmentObject private var pairing: PairingStore
     @State private var status = "Checking joystick speeds"
-    @State private var measurementJSON = ""
+    @State private var measurementValue = ""
+    @State private var showsDirections = false
 
     var body: some View {
-        Text(status).accessibilityValue(measurementJSON).task {
+        VStack {
+            if showsDirections { JoystickPad(onChange: session.updateJoystick) }
+            Text(status).accessibilityValue(measurementValue)
+        }.task {
             session.changeTravelMode(.walk)
             session.setSpeedMPH(2, for: .walk)
             session.setUsualSpeedMPH(4, for: .walk)
@@ -43,6 +47,10 @@ struct ValidationJoystickPresets: View {
             guard session.startJoystick(pairing: pairing) == nil,
                   session.speedMPH(for: .walk) == 4 else { return }
             session.setSpeedMPH(3, for: .walk)
+            if ProcessInfo.processInfo.arguments.contains("--joystick-nudge") {
+                await measureNudge()
+                return
+            }
             guard session.speedMPH(for: .walk) == 3, session.usualSpeedMPH(for: .walk) == 4 else { return }
             guard let walking = await measure(speed: 3, tolerance: 0.15, heading: 90,
                 stick: CGVector(dx: 0, dy: -1), direction: .east) else { return }
@@ -73,9 +81,36 @@ struct ValidationJoystickPresets: View {
                 status = "Joystick measurement encoding failed"
                 return
             }
-            measurementJSON = String(decoding: data, as: UTF8.self)
+            measurementValue = String(decoding: data, as: UTF8.self)
             status = "Joystick presets passed"
         }
+    }
+
+    private func measureNudge() async {
+        session.updateJoystickMapHeading(90)
+        guard let origin = LocationEngine.confirmedPlaybackWrites().last else { return }
+        status = "Waiting for direction"
+        showsDirections = true
+        // Ignore stationary refreshes both before and after the movement.
+        func movements() -> [LocationEngine.PlaybackWrite] {
+            let writes = LocationEngine.confirmedPlaybackWrites()
+            return zip(writes, writes.dropFirst()).compactMap { previous, current in
+                previous.latitude != current.latitude || previous.longitude != current.longitude ? current : nil
+            }
+        }
+        for _ in 0..<200 {
+            if !movements().isEmpty { break }
+            do { try await Task.sleep(for: .milliseconds(100)) } catch { return }
+        }
+        // Observe three more ordinary intervals to catch a repeating joystick.
+        do { try await Task.sleep(for: .milliseconds(750)) } catch { return }
+        let writes = movements()
+        guard let first = writes.first else { status = "No step accepted"; return }
+        let start = RoutePoint(latitude: origin.latitude, longitude: origin.longitude)
+        let end = RoutePoint(latitude: first.latitude, longitude: first.longitude)
+        let east = end.longitude > start.longitude && abs(end.latitude - start.latitude) < 1e-9
+        measurementValue = "\(writes.count),\(east),\(start.distance(to: end))"
+        status = "Joystick nudge measured"
     }
 
     private func measure(speed: Double, tolerance: Double, heading: Double, stick: CGVector,

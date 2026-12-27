@@ -257,6 +257,8 @@ struct MapHomeView: View {
         }
         if visualUpdatesEnabled, session.simulated == nil { UserAnnotation() }
         if preferences.showSavedPinsOnMap, !planner.isDrawing {
+            // Check the selected pin once. Each annotation still gets its own recognizer.
+            let savedAdjustment = pinAdjustmentGesture(onSavedSymbol: true)
             ForEach(displayedSavedPins) { pin in
                 Annotation("", coordinate: pin.coordinate, anchor: .center) {
                     SavedPinMapIcon(pin: pin, selected: selectedSavedPin == pin.id,
@@ -289,7 +291,7 @@ struct MapHomeView: View {
                             pinEditor = PinDraft(place: pin, center: pin.coordinate, selectedCoordinate: pin.coordinate)
                         }
                     }
-                    .gesture(pinAdjustmentGesture(onSavedSymbol: true))
+                    .gesture(savedAdjustment)
                 }.annotationTitles(.hidden)
             }
         }
