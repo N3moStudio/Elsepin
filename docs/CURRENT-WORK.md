@@ -1,8 +1,16 @@
 # Current work
 
-## Build 164 · Focused follow-up
+## Build 164 · Connection and focused checks
 
-The [review branch](https://github.com/N3moStudio/Elsepin/tree/review/drive-traffic-and-route-ui) isolates live marker updates from the Appearance list. The connection timeout and route safety checks stay in place. Only failed and interrupted non-widget simulator cases are selected for verification. Build 163 remains the private phone package.
+**12 of 13 passed across build 164 revisions.** Nine passed in the first group of runs. The other four needed investigation. The initial marker setup timed out before travel began. The first moving attempt exposed a missing simulator lifecycle event. Only the four blocked flows were rechecked.
+
+[Moving marker](https://github.com/N3moStudio/Elsepin/actions/runs/52067618681) on `46c8b4d` failed. No connection drop was logged. Both marker segments responded. The recorded tap hit the center of SUV, yet Automatic stayed selected. The cause remains uncertain. The run ended before map return, Pause, Resume and Stop. Frame 3 missing. [The final test change](https://github.com/N3moStudio/Elsepin/commit/f7da658) measures the tile before sending one tap and records whether the action ran. It has local checks only.
+
+[The fast slider check](https://github.com/N3moStudio/Elsepin/actions/runs/52061729679) stayed connected in both directions. Reopening showed 6 mph and then 1 mph. The original connection timeout remains in place. The exact cause of the earlier slider interruption remains uncertain.
+
+[Both route checks and local Files review](https://github.com/N3moStudio/Elsepin/actions/runs/52066793193) passed on iOS 26.5. North, south and east previews fit. Speed on a road without a mapped limit went from 30 to 31 mph. The backup picker requested a copy and reached Review import. Replacing an existing file, the 26.2 provider failure and external providers still need verification.
+
+The [review branch](https://github.com/N3moStudio/Elsepin/tree/review/drive-traffic-and-route-ui) has the changes. The private phone package is still build 163. No release or app merge. Keep Ultra Compact and the existing Settings choices. See [native results](../qa/NATIVE-RESULTS.md) and the [change ledger](CHANGE-LEDGER.md).
 
 ## Build 163 · Paused trips and Settings
 

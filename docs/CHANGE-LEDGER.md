@@ -1,9 +1,26 @@
 # Elsepin Change Ledger
 
-## Build 164 · Focused follow-up
+## Build 164 · Connection and focused checks
 
-- Keep route observations in the marker destination. Target the native segment by its label, record elapsed time during stalls and use a direct screen capture for rapid speed edits. Preserve the movement and connection evidence checks.
-- In validation, sample the actual map projection after layout and on Pause. Use the system file picker’s same local folder on both visits. Require the original metrics, permission callback, selection, content and timing checks.
+**12 of 13 passed across build 164 revisions.** Nine passed in the first group of runs. The other four needed investigation. The initial marker setup timed out before travel began. The first moving attempt exposed a missing simulator lifecycle event. Only the four blocked flows were rechecked.
+
+[Moving marker](https://github.com/N3moStudio/Elsepin/actions/runs/52067618681) on `46c8b4d` failed. No connection drop was logged. Both marker segments responded. The recorded tap hit the center of SUV, yet Automatic stayed selected. The cause remains uncertain. The run ended before map return, Pause, Resume and Stop. Frame 3 missing. [The final test change](https://github.com/N3moStudio/Elsepin/commit/f7da658) measures the tile before sending one tap and records whether the action ran. It has local checks only.
+
+**First pass**. [Movement and startup](https://github.com/N3moStudio/Elsepin/actions/runs/52061729679), [map](https://github.com/N3moStudio/Elsepin/actions/runs/52061752272) and [Settings](https://github.com/N3moStudio/Elsepin/actions/runs/52063101985) covered 11 previously failed checks and two interrupted ones. Nine passed immediately. The two-way speed sweep held at 6 and 1 mph after reopening. Simple location, launch, jump hint dismissal, the dark speed menu, saving a pin along a route, recent history, diagnostic notes and Arrive by reminders passed. The test clock for startup includes automation overhead.
+
+**Connection**. [Isolate live updates](https://github.com/N3moStudio/Elsepin/commit/75b0b80) so movement no longer refreshes the entire Appearance list. The first marker attempt timed out querying Start before it could launch the session. [After correcting Start](https://github.com/N3moStudio/Elsepin/actions/runs/52065598796), XCTest stalled while reading the initial marker selection. The last acknowledgement was 24.51 seconds old. No write was pending. The monitor ran 23.60 seconds late, before any segment or SUV tap. A host timer included a blocked sampling call, so its 63.12-second interval cannot establish how long the Mac stalled.
+
+The validation app skipped scene changes for the moving and paused scenarios. Its session reported that it was in the background. [Forward real scene changes](https://github.com/N3moStudio/Elsepin/commit/46c8b4d), require foreground at start, check the selected segment and matching preview in one snapshot and time the host separately from process sampling. A local Swift replay using a simulated transport held a paused point through 13.9 and 57.96 seconds of UI blockage. A missing response still expires. The moving route cannot use a stationary refresh.
+
+**Map**. Eight recorded accessibility trees confirmed the north and south markers fit with 422.1 points between the nearest edges. Two preview tests stalled because an auxiliary coordinate label never appeared. [Read the actual MapKit markers](https://github.com/N3moStudio/Elsepin/commit/0c4e350), require the whole of each marker within the original margins and measure the original minimum span between their nearest edges.
+
+**Backup**. In Settings → Import & export, iOS 26.2 displayed the exported 2 KB file. Twice the file provider failed to resolve its bookmark with error −1005. The next export stalled inside the system Replace sheet. The backup picker now asks Files for a copy using the same presenter as GPX. The reader still checks regular files, size, format and current request. A local filesystem check with simulated security scope verified that cleanup kept the original and removed the temporary file.
+
+**Recheck**. [All three checks](https://github.com/N3moStudio/Elsepin/actions/runs/52066793193) passed without retries on iOS 26.5. The measured gaps were 422.1 points north and south, and 283 east. Discard returned to the idle map. A road with no mapped limit accepted 31 mph from 30 mph. Map tiles finished loading after the first driving capture. Files cancellation, export and reopening the actual file in On My iPhone → Elsepin all worked. An identical backup showed No changes selected with import disabled. This covered review only. The 26.2 provider, replacing an existing export and cloud providers remain unverified.
+
+**SUV tap remains open**. XCTest spent 13.54 seconds between requesting and synthesizing the tap. In two earlier successful journeys this took 0.20 and 0.15 seconds. The input record and both accessibility trees put the tap at the center of an 80 × 81 point button. The preview and selection still showed Automatic. The runner restarted with zero additional tests. Slow automation is plausible. The recording does not establish whether SwiftUI received the touch. The final test code checks for one enabled, unselected, fully visible tile, taps its measured center once and preserves the existing selected-state, preview, map and session assertions. The test app logs action delivery and immediate readback. Swift syntax checks, 11 marker probe tests and a geometry check against saved event records passed locally. No further simulator run after the focused inspection.
+
+Reviewed all 233 available screenshots in the focused runs. 9 images listed in the manifests were missing. The launch measurement had no screenshots. Use an iPhone 17 Pro Max simulator with standard text. No widgets, physical pairing or phone location restoration were tested.
 
 ## Build 163 · Paused trips and Settings
 
