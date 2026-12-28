@@ -333,10 +333,15 @@ enum ValidationFixture {
         }
         if scenario == "backup-settings" {
             let manager = FileManager.default
-            let observation = ValidationBackupHarness.observedExportURL
-            if manager.fileExists(atPath: observation.path) {
-                do { try manager.removeItem(at: observation) }
-                catch { preconditionFailure("Could not clear the old export observation: \(error)") }
+            // A retry must open Files again, even if the previous attempt
+            // saved in this disposable app's folder before it failed.
+            precondition(Bundle.main.bundleIdentifier == "com.n3mostudio.elsepin.validation")
+            for file in [ValidationBackupHarness.observedExportURL,
+                         URL.documentsDirectory.appendingPathComponent("Elsepin-Settings.json"),
+                         URL.documentsDirectory.appendingPathComponent("Malformed-Validation-Backup.json")]
+                where manager.fileExists(atPath: file.path) {
+                do { try manager.removeItem(at: file) }
+                catch { preconditionFailure("Could not clear the disposable settings export: \(error)") }
             }
             do { try ValidationBackupHarness.prepareMalformedBackup() }
             catch { preconditionFailure("Could not stage malformed backup: \(error)") }

@@ -32,6 +32,7 @@ struct ValidationBackupHarness: View {
 
     private struct ObservedExport: Decodable {
         let filename: String
+        let folder: String
         let text: String
     }
 
@@ -83,6 +84,7 @@ struct ValidationBackupHarness: View {
                 result["export"] = try JSONSerialization.jsonObject(with: data)
                 result["valid"] = backup.isValid
                 result["file"] = export.filename
+                result["folder"] = export.folder
             }
             snapshot = String(decoding: try JSONSerialization.data(withJSONObject: result, options: [.sortedKeys]), as: UTF8.self)
         } catch { snapshot = "ERROR: \(error.localizedDescription)" }

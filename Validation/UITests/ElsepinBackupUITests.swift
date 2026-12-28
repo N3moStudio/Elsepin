@@ -25,10 +25,9 @@ final class ElsepinBackupUITests: XCTestCase {
         XCTFail("Unreachable import/export control: \(element)"); return element
     }
 
-    private enum LocalFilesPath: Equatable { case root, appFolder }
+    private enum LocalFilesPath: String { case root, appFolder }
 
-    @discardableResult
-    private func openLocalFilesStorage(acceptAppFolder: Bool = false) -> LocalFilesPath {
+    private func openLocalFilesStorage(acceptAppFolder: Bool) -> LocalFilesPath {
         // DocumentManager loads out of process. Wait for its navigation before
         // querying locations or choosing the provider root as the destination.
         let started = ProcessInfo.processInfo.systemUptime
@@ -189,12 +188,12 @@ final class ElsepinBackupUITests: XCTestCase {
         filesNavigationPhase(.localRootReady, surface: surface, started: started)
         return .root
     }
-    private func openImport(named filename: String) {
+    private func openImport(named filename: String, in folder: LocalFilesPath) {
         app.buttons["Import and export"].tap()
         app.buttons["Choose backup file"].tap()
-        selectFile(named: filename, captureName: "33b-original-settings-file", until: app.navigationBars["Review import"])
+        selectFile(named: filename, in: folder, captureName: "33b-original-settings-file", until: app.navigationBars["Review import"])
     }
-    private func selectFile(named filename: String, in folder: LocalFilesPath = .root,
+    private func selectFile(named filename: String, in folder: LocalFilesPath,
                             captureName: String, until result: XCUIElement) {
         XCTAssertEqual(openLocalRoundTripStorage(savedAt: folder), folder)
         _ = selectVisibleFile(named: filename, captureName: captureName, until: result)
@@ -254,16 +253,14 @@ final class ElsepinBackupUITests: XCTestCase {
         } else if replace.waitForExistence(timeout: 2) { replace.tap() }
     }
 
-    @discardableResult
-    private func exportValidationFixture(named filename: String, allowProviderExtension: Bool = false,
-                                         requiredFolder: LocalFilesPath? = nil) -> (name: String, folder: LocalFilesPath) {
+    private func exportValidationFixture(named filename: String, allowProviderExtension: Bool = false)
+        -> (name: String, folder: LocalFilesPath) {
         let item = app.buttons["validation.exportFixture.\(filename)"]
         XCTAssertTrue(item.waitForExistence(timeout: 10), "Missing export fixture \(filename)")
         item.tap()
         // Files can start inside On My iPhone → Elsepin. Record the verified
         // destination of each fixture and require that exact folder on import.
-        let folder = openLocalRoundTripStorage(savedAt: requiredFolder)
-        if let requiredFolder { XCTAssertEqual(folder, requiredFolder) }
+        let folder = openLocalRoundTripStorage()
         saveToLocalFiles()
         let status = app.staticTexts["validation.fixtureExportStatus"]
         if !status.waitForExistence(timeout: 20) { capture("fixture-export-\(filename)-failure") }
@@ -1014,9 +1011,9 @@ final class ElsepinBackupUITests: XCTestCase {
         app.launch()
         XCTAssertTrue(app.buttons["Read settings and export"].waitForExistence(timeout: 20))
         prepareFilesProvider()
-        let malformedFilename = "Malformed-Validation-Backup.json"
-        exportValidationFixture(named: malformedFilename, requiredFolder: .root)
+        let malformed = exportValidationFixture(named: "Malformed-Validation-Backup.json")
         let baseline = try snapshot()
+        XCTAssertNil(baseline["export"], "An earlier settings export must not satisfy this run")
         XCTAssertEqual(baseline["readableTripCount"] as? Int, 1)
         XCTAssertEqual(baseline["pinCount"] as? Int, 1)
         let original = try settings(baseline)
@@ -1026,7 +1023,8 @@ final class ElsepinBackupUITests: XCTestCase {
         app.buttons["Export backup"].tap()
         app.buttons["Export settings"].tap()
         capture("32-native-settings-export-picker")
-        openLocalFilesStorage()
+        // Files may restore a different local folder for the real export.
+        let settingsFolder = openLocalRoundTripStorage()
         capture("33-local-export-destination")
         saveToLocalFiles()
         XCTAssertTrue(app.staticTexts["Backup exported."].waitForExistence(timeout: 10))
@@ -1037,6 +1035,8 @@ final class ElsepinBackupUITests: XCTestCase {
             exported = try snapshot()
         }
         XCTAssertEqual(exported["valid"] as? Bool, true)
+        XCTAssertEqual(exported["folder"] as? String, settingsFolder.rawValue,
+                       "The observed settings file must come from the folder selected in Files")
         let backup = try XCTUnwrap(exported["export"] as? [String: Any])
         XCTAssertEqual(backup["categories"] as? [String], ["settings"])
         XCTAssertEqual((backup["trips"] as? [Any])?.count, 0)
@@ -1048,7 +1048,7 @@ final class ElsepinBackupUITests: XCTestCase {
         app.buttons["Change disposable settings"].tap()
         let changed = try settings(snapshot())
         XCTAssertFalse(NSDictionary(dictionary: original).isEqual(to: changed))
-        openImport(named: filename)
+        openImport(named: filename, in: settingsFolder)
         XCTAssertEqual(app.staticTexts["backup.review.summary"].label, "No changes selected")
         XCTAssertTrue(app.buttons["Settings · Keep current"].exists)
         XCTAssertFalse(visible(app.buttons["backup.review.apply"]).isEnabled, "Settings must start unchecked")
@@ -1076,7 +1076,7 @@ final class ElsepinBackupUITests: XCTestCase {
         chooseFile.tap()
         let invalidBackup = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@",
             "This isn't a complete Elsepin backup.")).firstMatch
-        selectFile(named: malformedFilename, captureName: "34a-malformed-json-in-files", until: invalidBackup)
+        selectFile(named: malformed.name, in: malformed.folder, captureName: "34a-malformed-json-in-files", until: invalidBackup)
         XCTAssertFalse(review.exists)
         XCTAssertTrue(chooseFile.isEnabled)
         capture("34b-malformed-json-rejected")
@@ -1086,7 +1086,7 @@ final class ElsepinBackupUITests: XCTestCase {
         review.buttons["BackButton"].tap()
         XCTAssertTrue(chooseFile.waitForExistence(timeout: 5))
         chooseFile.tap()
-        selectFile(named: filename, captureName: "34c-valid-json-retry-in-files", until: review)
+        selectFile(named: filename, in: settingsFolder, captureName: "34c-valid-json-retry-in-files", until: review)
         XCTAssertFalse(visible(app.buttons["backup.review.apply"]).isEnabled)
         visible(app.buttons["Cancel import"]).tap()
         app.buttons["Close backup test"].tap()
@@ -1096,7 +1096,7 @@ final class ElsepinBackupUITests: XCTestCase {
         XCTAssertEqual(afterCancel["tripCount"] as? Int, baseline["tripCount"] as? Int)
         XCTAssertEqual(afterCancel["pinCount"] as? Int, baseline["pinCount"] as? Int)
 
-        openImport(named: filename)
+        openImport(named: filename, in: settingsFolder)
         expandSettings()
         visible(app.buttons["Select all settings"]).tap()
         let drive = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Drive preset'")).firstMatch
@@ -1125,7 +1125,7 @@ final class ElsepinBackupUITests: XCTestCase {
         XCTAssertEqual(partialAfterRelaunch["pinCount"] as? Int, baseline["pinCount"] as? Int)
         capture("35a-selective-settings-after-relaunch")
 
-        openImport(named: filename)
+        openImport(named: filename, in: settingsFolder)
         expandSettings()
         XCTAssertEqual(visible(drive).value as? String, "Not selected")
         visible(app.buttons["Select all settings"]).tap()
@@ -1142,7 +1142,7 @@ final class ElsepinBackupUITests: XCTestCase {
         XCTAssertTrue(NSDictionary(dictionary: try settings(reopened)).isEqual(to: original), "Restored settings did not persist through relaunch")
         XCTAssertEqual(reopened["tripCount"] as? Int, baseline["tripCount"] as? Int)
         XCTAssertEqual(reopened["pinCount"] as? Int, baseline["pinCount"] as? Int)
-        openImport(named: filename)
+        openImport(named: filename, in: settingsFolder)
         XCTAssertFalse(visible(app.buttons["backup.review.apply"]).isEnabled, "Reimport should have no settings left to change")
         expandSettings()
         let selectAll = app.buttons["Select all settings"]

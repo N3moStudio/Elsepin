@@ -237,20 +237,29 @@ final class SettingsSearchUITests: XCTestCase {
         let matched = predicate.evaluate(with: element)
         let remaining = deadline - ProcessInfo.processInfo.systemUptime
         guard remaining >= 0 else {
+            capture("settings-control-timeout")
             return XCTFail("Timed out reading \(element) for \(predicate)", file: file, line: line)
         }
         if matched { return }
         let wait = XCTNSPredicateExpectation(predicate: predicate, object: element)
-        XCTAssertEqual(XCTWaiter.wait(for: [wait], timeout: remaining), .completed,
+        let result = XCTWaiter.wait(for: [wait], timeout: remaining)
+        if result != .completed { capture("settings-control-timeout") }
+        XCTAssertEqual(result, .completed,
                        "\(element) must satisfy \(predicate)", file: file, line: line)
     }
 
-    private func ready(_ element: XCUIElement) {
-        checkSettingsControl(element, matches: NSPredicate(format: "exists == true AND hittable == true AND enabled == true"))
+    private func ready(_ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
+        // A successful snapshot resolves the element and reads its enabled
+        // state in one query. Hit testing still needs the live element.
+        let actionable = NSPredicate { _, _ in
+            guard let snapshot = try? element.snapshot(), snapshot.isEnabled else { return false }
+            return element.isHittable
+        }
+        checkSettingsControl(element, matches: actionable, file: file, line: line)
     }
 
-    private func tap(_ element: XCUIElement) {
-        ready(element)
+    private func tap(_ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
+        ready(element, file: file, line: line)
         element.tap()
     }
 

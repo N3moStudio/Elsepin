@@ -131,15 +131,17 @@ After correcting those, simulator logs specifically reported
 a valid 830-byte exported JSON existing in Documents. The iOS 27 history Back
 button also returns to Recents, not necessarily the parent folder.
 
-The fixture now matches Settings' pushed navigation. For file import validation,
-`scripts/stage_validation_backup.py` copies the actual UI-exported JSON unchanged
-into the disposable simulator's general Files storage, verifies its bytes, and
-writes an internal receipt. It does not manufacture a backup, inject an import
-result, or bypass the native picker, review, confirmation or persistence. The
-test uses Browse / On My iPhone to select that file, like a downloaded backup.
-Only the validation app and owned simulator are accessed; the simulator is
-deleted afterward. Paste validation reads the same real export onto the
-disposable clipboard and taps the production Paste button.
+On the build 170 review branch the fixture uses Settings’ pushed navigation.
+Files can open at On My iPhone or in its Elsepin folder. The test checks the
+title and parent for the app folder, tracks each export separately and requires
+the same folder and filename on import. The observer reads the original file
+in place and records the folder, filename and text in the disposable app’s cache.
+Only files written after this attempt began qualify. The test rejects an old
+receipt before export and checks the folder and settings after Save. Relaunch
+preserves the receipt so Paste can use the same bytes. All file choices, review,
+confirmation and persistence checks still go through the native UI.
+
+Earlier runs used the provider root for the import.
 
 Run `43809800873` failed before import because its simulator setup could not
 resolve Files' shared storage. Run `43812196014` initialized Files first and
