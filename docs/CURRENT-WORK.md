@@ -4,7 +4,11 @@
 
 **Changes.** Wait at stop uses the margin above the wheels to leave room below Apply to all. The moving joystick caption starts below the badge. The Location marker selector stays above the scrolling icon choices at standard text sizes. During a route jump the expanded card shows the status once with an inline spinner. The native Minimize UI switch, Mode & speed, route deadlines and location safety rules are unchanged.
 
-**Recheck pending.** Only the 13 outstanding simulator checks from the 167–171 review are in scope. A failure in a test runner, an interrupted session or a missing screenshot does not establish an app defect.
+**iPhone 17 Pro Max.** Rechecked only the 13 previous failures. 10 first try · 1 on retry · 2 failed. Reviewed all 271 available screenshots. The manifests list 5 additional frames without images. The latest results for the 106 scenarios across builds 167–172 are 94 first try · 10 on retry · 2 failed. Earlier results still apply to the other 93 scenarios. See [native results](../qa/NATIVE-RESULTS.md) for the attempt history.
+
+**Still open.** [Minimized steering and panning during a jump](https://github.com/N3moStudio/Elsepin/actions/runs/52365919328) failed twice. The joystick session disconnected, and the app stalled opening Settings on retry. The simulated jump waited past the last confirmation in both attempts. Neither result establishes a phone cause. Check the brief caption overlap when opening the joystick and first zoom tile loading. [Turning off traffic](https://github.com/N3moStudio/Elsepin/actions/runs/52351418182) worked on retry and stayed off after reopening. The first menu delay is unexplained.
+
+[Private build 172](https://github.com/N3moStudio/Elsepin/actions/runs/52351369573) uses the app and tests at `a29be23` on `review/drive-traffic-and-route-ui`. Only the two workflows differ on `pickup/iphone-172` at `cad22ea`, for packaging and the 13 selected checks. Verified the generated project, app, both extensions, assets and checksum. The IPA requires signing. It omits the private Stop film and experimental local VPN extension. Phone pairing and real location restoration still need hardware. No release or app merge.
 
 ## Build 171 · Wait at stop
 
