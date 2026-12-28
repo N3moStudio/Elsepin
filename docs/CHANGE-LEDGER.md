@@ -2,11 +2,13 @@
 
 ## Build 173 · Joystick and route jump
 
-**Map → Joystick → Settings.** The compact menu now returns before the tab selection changes. That switch uses one unanimated transaction. The idle pad skips redundant resets and the map stops measuring hidden bounds. The real steering gesture, compact layout and connection safeguards are unchanged.
+[Both tests passed first try](https://github.com/N3moStudio/Elsepin/actions/runs/52402548919) on the iPhone 17 Pro Max simulator with iOS 26.5. Only the two [build 172 failures](https://github.com/N3moStudio/Elsepin/actions/runs/52365919328) ran. Reviewed all 14 screenshots. The latest results across builds 167–173 for these 106 checks are 96 first try, 10 on retry and zero failures. The other 104 results come from earlier builds.
 
-**Pan during a route jump.** The simulator records a settled user pan while the write is still pending, then releases the response immediately. The test checks the live and settled camera centers against the recorded pan after acknowledgement. This change affects validation only.
+**Joystick.** Opening Settings previously stalled the main thread and the connection monitor ran 212 seconds late. The tab switch now runs after the menu action returns, without a second animation. A stationary pad skips idle state writes, and hidden map geometry no longer triggers viewport measurements. Settings reported Location update sent. XCTest took 3.89 seconds for the tap to return and 5.23 seconds through the status check. Both are simulator timings including automation. Follow stayed enabled and steering worked after a 32-metre pan in each tray size. Stop returned to the idle map. The earlier run was on Intel and this one used Apple silicon. No stack trace isolated the original blocking call. Check responsiveness on a phone.
 
-**Recheck pending.** Only the two failed map scenarios from build 172 are in scope.
+**Pan during a jump.** The test previously withheld acknowledgement while waiting for repeated accessibility queries. The last position confirmation expired first. The simulated receiver now waits for the real user pan to settle before releasing the held write, with the same app deadlines. The pending status appeared once. While the pan was pending, the camera was 177 metres from the start and the last accepted position was 5 metres from the start. After acknowledgement the accepted position was 1,529 metres from the start. Both live and settled camera readings remained within 25 metres of the pan, with reported displacement rounding to zero. Zoom held at 1,050 metres. The paused route offered Undo, Resume and Stop. The test verified Undo availability without tapping it.
+
+**[Private build 173](https://github.com/N3moStudio/Elsepin/actions/runs/52402526393).** App and test sources at `17930d5` on `review/drive-traffic-and-route-ui` match `6aeeac5` on `pickup/iphone-173`. Only packaging and test selection workflows differ. Verified the generated project, app and extensions, assets and SHA-256 after delivery. Signing is required. The private Stop film and experimental local VPN extension are omitted. No phone verification, release or app merge.
 
 ## Build 172 · Focused recheck
 

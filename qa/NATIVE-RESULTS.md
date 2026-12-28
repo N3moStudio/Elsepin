@@ -4,13 +4,23 @@ See the [current work](../docs/CURRENT-WORK.md) and [change ledger](../docs/CHAN
 
 | Scope | Cases | Latest result for each |
 | --- | ---: | --- |
-| Original issues across revisions | 18 | 13 first try · 1 on retry · 4 failed |
-| Broader review across revisions | 276 | 253 first try · 20 on retry · 3 failed |
-| iPhone 17 Pro Max subset | 276 | 253 first try · 20 on retry · 3 failed |
+| Original issues across revisions | 18 | 15 first try · 1 on retry · 2 failed |
+| Broader review across revisions | 276 | 255 first try · 20 on retry · 1 failed |
+| iPhone 17 Pro Max subset | 276 | 255 first try · 20 on retry · 1 failed |
 
 The groups overlap. Counts use the most recent run requested for each test and keep automatic retries separate. A later change can affect a test that passed on earlier code. Native results here are from simulators with disposable data.
 
-Reviewed **10,088 of 10,088 available screenshots**. The run manifests list 187 more without image files. Trip timing, Home Screen My widget, the initial build 167 playback check and the build 169 consecutive route check also lack all screenshots. For missing device summaries, the requested phone and preserved simulator inventory identify the expected runtime. Directly mounted examples account for 48 frames and prove appearance only. Navigation logging observed 63 of 64 tracked locations in source. This measure excludes some sheets, menus and system screens.
+Reviewed **10,102 of 10,102 available screenshots**. The run manifests list 187 more without image files. Trip timing, Home Screen My widget, the initial build 167 playback check and the build 169 consecutive route check also lack all screenshots. For missing device summaries, the requested phone and preserved simulator inventory identify the expected runtime. Directly mounted examples account for 48 frames and prove appearance only. Navigation logging observed 63 of 64 tracked locations in source. This measure excludes some sheets, menus and system screens.
+
+## Build 173 · Joystick and route jump
+
+[Both tests passed first try](https://github.com/N3moStudio/Elsepin/actions/runs/52402548919) on the iPhone 17 Pro Max simulator with iOS 26.5. Only the two [build 172 failures](https://github.com/N3moStudio/Elsepin/actions/runs/52365919328) ran. Reviewed all 14 screenshots. The latest results across builds 167–173 for these 106 checks are 96 first try, 10 on retry and zero failures. The other 104 results come from earlier builds.
+
+**Joystick.** Opening Settings previously stalled the main thread and the connection monitor ran 212 seconds late. The tab switch now runs after the menu action returns, without a second animation. A stationary pad skips idle state writes, and hidden map geometry no longer triggers viewport measurements. Settings reported Location update sent. XCTest took 3.89 seconds for the tap to return and 5.23 seconds through the status check. Both are simulator timings including automation. Follow stayed enabled and steering worked after a 32-metre pan in each tray size. Stop returned to the idle map. The earlier run was on Intel and this one used Apple silicon. No stack trace isolated the original blocking call. Check responsiveness on a phone.
+
+**Pan during a jump.** The test previously withheld acknowledgement while waiting for repeated accessibility queries. The last position confirmation expired first. The simulated receiver now waits for the real user pan to settle before releasing the held write, with the same app deadlines. The pending status appeared once. While the pan was pending, the camera was 177 metres from the start and the last accepted position was 5 metres from the start. After acknowledgement the accepted position was 1,529 metres from the start. Both live and settled camera readings remained within 25 metres of the pan, with reported displacement rounding to zero. Zoom held at 1,050 metres. The paused route offered Undo, Resume and Stop. The test verified Undo availability without tapping it.
+
+**[Private build 173](https://github.com/N3moStudio/Elsepin/actions/runs/52402526393).** App and test sources at `17930d5` on `review/drive-traffic-and-route-ui` match `6aeeac5` on `pickup/iphone-173`. Only packaging and test selection workflows differ. Verified the generated project, app and extensions, assets and SHA-256 after delivery. Signing is required. The private Stop film and experimental local VPN extension are omitted. No phone verification, release or app merge.
 
 ## Build 172 · Only the 13 previous failures
 
@@ -304,7 +314,6 @@ Reviewed all 233 available screenshots in the focused runs. 9 images listed in t
 ## Checks to follow up
 
 Keep first attempts and retries separate. See the corresponding run for the exact failure. Earlier red runs are retained below.
-- **[172 · Map and joystick · failed → failed](https://github.com/N3moStudio/Elsepin/actions/runs/52365919328)** `testCloseJoystickCameraFollowsDiagonalSteeringAfterPanInBothTrayStates`
 - **[Stop correction and map controls · failed → passed](https://github.com/N3moStudio/Elsepin/actions/runs/52005046487)** `testRouteSearchSavesUnsavedRouteAsOneNewTrip`
 - **[Places and route search · failed → passed](https://github.com/N3moStudio/Elsepin/actions/runs/52180547201)** `testRouteSearchSeparatesAddStopFromSavePin`
 - **[Quick tour & warnings · failed → passed](https://github.com/N3moStudio/Elsepin/actions/runs/51955368442)** `testAdvancedTour`
@@ -319,7 +328,6 @@ Keep first attempts and retries separate. See the corresponding run for the exac
 - **[Terms & setup · failed → passed](https://github.com/N3moStudio/Elsepin/actions/runs/51933359240)** `testLegalRowsOpenSafariAndReturnToWelcome`
 - **[Home Screen · failed → passed](https://github.com/N3moStudio/Elsepin/actions/runs/51933383587)** `testWidgetFromHomeScreenGallery`
 - **[Route jumps and tight turns · failed → passed](https://github.com/N3moStudio/Elsepin/actions/runs/52188947090)** `testBackwardJumpRefreshesChangedLeadAndRevealsEarlierPoint`
-- **[172 · Map and joystick · failed → failed](https://github.com/N3moStudio/Elsepin/actions/runs/52365919328)** `testNewMapPanWinsOverAcknowledgedJump`
 - **[Settings file and history recheck · failed → passed](https://github.com/N3moStudio/Elsepin/actions/runs/52203091743)** `testSettingsExportFileSelectiveImportAndRelaunch`
 - **[Movement and handoff on iOS 26 · failed → passed](https://github.com/N3moStudio/Elsepin/actions/runs/52031774009)** `testReviewAndJumpBeforeUpcomingTurn`
 - **[Stop and reconnect · failed → passed](https://github.com/N3moStudio/Elsepin/actions/runs/52188866667)** `testDoctorShowsLastAcceptedUpdateOnRelaunch`
@@ -334,7 +342,7 @@ The speed sweep is case 4. Reset and the two ways to restore a drive are separat
 
 | # | Action | Attempts | Simulator |
 |---:|---|---|---|
-| 1 | Joystick follow | [failed → failed](https://github.com/N3moStudio/Elsepin/actions/runs/52365919328) | iPhone 17 Pro Max 26.5 |
+| 1 | Joystick follow | [passed](https://github.com/N3moStudio/Elsepin/actions/runs/52402548919) | iPhone 17 Pro Max 26.5 |
 | 2 | Save a pin with keyboard open | [passed](https://github.com/N3moStudio/Elsepin/actions/runs/52216964635) | iPhone 17 Pro Max 26.5 |
 | 3 | Library still loading | [passed](https://github.com/N3moStudio/Elsepin/actions/runs/52216964635) | iPhone 17 Pro Max 26.5 |
 | 4 | Fast speed sweeps | [passed](https://github.com/N3moStudio/Elsepin/actions/runs/52177133103) | iPhone 17 Pro Max 26.5 |
@@ -349,7 +357,7 @@ The speed sweep is case 4. Reset and the two ways to restore a drive are separat
 | 13 | Keep search results still | [passed](https://github.com/N3moStudio/Elsepin/actions/runs/52216964635) | iPhone 17 Pro Max 26.5 |
 | 14 | Search text size | [passed](https://github.com/N3moStudio/Elsepin/actions/runs/52216964635) | iPhone 17 Pro Max 26.5 |
 | 15 | Saved shortcuts widget | [failed → passed](https://github.com/N3moStudio/Elsepin/actions/runs/51933383587) | iPhone 17 Pro Max 26.5 |
-| 16 | Pan during a route jump | [failed → failed](https://github.com/N3moStudio/Elsepin/actions/runs/52365919328) | iPhone 17 Pro Max 26.5 |
+| 16 | Pan during a route jump | [passed](https://github.com/N3moStudio/Elsepin/actions/runs/52402548919) | iPhone 17 Pro Max 26.5 |
 | 17 | Check-in and auto-stop | [passed](https://github.com/N3moStudio/Elsepin/actions/runs/52216964635) | iPhone 17 Pro Max 26.5 |
 | 18 | Unconfirmed clear | [passed](https://github.com/N3moStudio/Elsepin/actions/runs/52216964635) | iPhone 17 Pro Max 26.5 |
 
@@ -501,6 +509,7 @@ A repeat after a change has its own row. The image total includes available pict
 | [172 · Pause, marker and Minimize UI](https://github.com/N3moStudio/Elsepin/actions/runs/52351465813) | cad22ea | 17 Pro Max · 26.5 | 3 | 0 | 0 | 0 | 15 / 15 | 0 |
 | [172 · GPX files](https://github.com/N3moStudio/Elsepin/actions/runs/52351483527) | cad22ea | 17 Pro Max · 26.5 | 2 | 0 | 0 | 0 | 10 / 10 | 0 |
 | [172 · Map and joystick](https://github.com/N3moStudio/Elsepin/actions/runs/52365919328) | cad22ea | 17 Pro Max · 26.5 | 2 | 0 | 2 | 0 | 189 / 189 | 4 |
+| [173 · Joystick and route jump](https://github.com/N3moStudio/Elsepin/actions/runs/52402548919) | 6aeeac5 | 17 Pro Max · 26.5 | 2 | 0 | 0 | 0 | 14 / 14 | 0 |
 
 ## Runner availability
 
