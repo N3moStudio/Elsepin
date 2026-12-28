@@ -217,6 +217,18 @@ struct RootView: View {
         withAnimation(.easeOut(duration: 0.15)) { self.notice = nil }
     }
 
+    // Return from the compact menu action before changing the tab that owns
+    // it. A second animation would resize the map and its gesture surfaces
+    // as UIKit dismisses the menu and restores the full tab bar.
+    private func leaveJoystickMap(for tab: RootTab) {
+        DispatchQueue.main.async {
+            guard selectedTab == .map, privacy.canOpenContent, !planner.isDrawing else { return }
+            var transition = Transaction(animation: nil)
+            transition.disablesAnimations = true
+            withTransaction(transition) { selectedTab = tab }
+        }
+    }
+
     // Keep the tab tree small enough for Debug/simulator type checking. These
     // callbacks still act on the same RootView-owned planner and library.
     private var tabs: some View {
@@ -229,8 +241,8 @@ struct RootView: View {
                     .safeAreaInset(edge: .bottom, spacing: 0) {
                         if session.joystickActive && !planner.isDrawing {
                             Menu {
-                                Button("Library", systemImage: "square.stack.fill") { selectedTab = .library }
-                                Button("Settings", systemImage: "gearshape.fill") { selectedTab = .settings }
+                                Button("Library", systemImage: "square.stack.fill") { leaveJoystickMap(for: .library) }
+                                Button("Settings", systemImage: "gearshape.fill") { leaveJoystickMap(for: .settings) }
                             } label: {
                                 Image(systemName: "map.fill").frame(width: 48, height: 44)
                                     .elsepinGlass(.mapControl, in: Capsule())
@@ -370,7 +382,11 @@ private struct MapTabContent: View {
                             controlsEnabled: isVisible,
                             availableWidth: max(0, geometry.size.width - 32),
                             availableHeight: max(0, geometry.size.height - toolsHeight - 38))
-                            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { trayFrame = $0 }
+                            .onGeometryChange(for: CGRect?.self) { [isVisible] geometry in
+                                isVisible ? geometry.frame(in: .global) : nil
+                            } action: { frame in
+                                if let frame, trayFrame != frame { trayFrame = frame }
+                            }
                     }
                     .padding(.horizontal, 16)
                     // Preserve the map attribution/legal strip below the tray.

@@ -1,5 +1,13 @@
 # Elsepin Change Ledger
 
+## Build 173 · Joystick and route jump
+
+**Map → Joystick → Settings.** The compact menu now returns before the tab selection changes. That switch uses one unanimated transaction. The idle pad skips redundant resets and the map stops measuring hidden bounds. The real steering gesture, compact layout and connection safeguards are unchanged.
+
+**Pan during a route jump.** The simulator records a settled user pan while the write is still pending, then releases the response immediately. The test checks the live and settled camera centers against the recorded pan after acknowledgement. This change affects validation only.
+
+**Recheck pending.** Only the two failed map scenarios from build 172 are in scope.
+
 ## Build 172 · Focused recheck
 
 **Changes.** Wait at stop uses the margin above the wheels to leave room below Apply to all. The moving joystick caption starts below the badge. The Location marker selector stays above the scrolling icon choices at standard text sizes. During a route jump the expanded card shows the status once with an inline spinner. The native Minimize UI switch, Mode & speed, route deadlines and location safety rules are unchanged.

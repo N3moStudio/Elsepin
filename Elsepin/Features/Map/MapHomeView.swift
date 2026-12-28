@@ -479,7 +479,13 @@ struct MapHomeView: View {
                     let offset = RoutePoint(context.camera.centerCoordinate).distance(to: RoutePoint(ValidationFixture.points[0]))
                     validationRouteCamera = "\(offset),\(context.camera.distance),\(context.camera.heading)"
                 }
-                if ValidationFixture.routeSeekResult != nil { validationSeekViewport.recordSettled(context.camera) }
+                if ValidationFixture.routeSeekResult != nil {
+                    validationSeekViewport.recordSettled(context.camera)
+                    if ValidationFixture.routeSeekResult == "accept-after-pan", position.positionedByUser,
+                       session.routeJumping, let accepted = session.simulated {
+                        validationSeekViewport.releaseAfterPan(accepted: RoutePoint(accepted))
+                    }
+                }
 #endif
                 if DeveloperLogStore.shared.enabled {
                     DeveloperLogStore.shared.record("map_viewport_settled", [
@@ -798,9 +804,18 @@ struct MapHomeView: View {
             magnifierOverlay(proxy, size: geometry.size)
             routeMarkerOverlay(proxy, size: geometry.size)
         }
-        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { mapFrame = $0 }
-        .onGeometryChange(for: CGSize.self) { $0.size } action: { size in
-            mapSize = size
+        // A hidden map needs no screen projection. Observe nil while away so
+        // returning always measures the visible viewport, even at the same size.
+        .onGeometryChange(for: CGRect?.self) { [isVisible] geometry in
+            isVisible ? geometry.frame(in: .global) : nil
+        } action: { frame in
+            if let frame, frame != mapFrame { mapFrame = frame }
+        }
+        .onGeometryChange(for: CGSize?.self) { [isVisible] geometry in
+            isVisible ? geometry.size : nil
+        } action: { size in
+            guard let size else { return }
+            if size != mapSize { mapSize = size }
             measureCurrentViewport(size: size, proxy: proxy)
         }
         .onChange(of: visualUpdatesEnabled && needsLiveProjection) { _, needed in
@@ -880,13 +895,16 @@ struct MapHomeView: View {
 
             mapTools
         }
-        .onGeometryChange(for: CGRect.self) { geo in
+        .onGeometryChange(for: CGRect?.self) { [isVisible] geo in
+            guard isVisible else { return nil }
             let frame = geo.frame(in: .global)
             let insets = geo.safeAreaInsets
             return CGRect(x: frame.minX + insets.leading, y: frame.minY + insets.top,
                 width: max(0, frame.width - insets.leading - insets.trailing),
                 height: max(0, frame.height - insets.top - insets.bottom))
-        } action: { safeMapFrame = $0 }
+        } action: { frame in
+            if let frame, frame != safeMapFrame { safeMapFrame = frame }
+        }
         .overlay(alignment: .bottom) {
             if planner.isDrawing {
                 drawingControls.padding(.horizontal, 16).padding(.bottom, 30)
@@ -1352,7 +1370,11 @@ struct MapHomeView: View {
                 Color.clear.frame(height: 0).allowsHitTesting(false).accessibilityHidden(true)
             }
         }
-        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { toolsFrame = $0 }
+        .onGeometryChange(for: CGRect?.self) { [isVisible] geometry in
+            isVisible ? geometry.frame(in: .global) : nil
+        } action: { frame in
+            if let frame, frame != toolsFrame { toolsFrame = frame }
+        }
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
             guard height.isFinite, height >= 0 else { return }
             onToolsHeightChange(hasMapOverlay ? height : 0)
@@ -1957,9 +1979,20 @@ private final class ValidationSeekViewportProbe: ObservableObject {
     @Published var latest: MapCamera?
     @Published private(set) var settled: (camera: MapCamera, revision: Int)?
 
+    @Published private(set) var pendingPan: (camera: MapCamera, revision: Int, accepted: RoutePoint)?
+
     func recordSettled(_ camera: MapCamera) {
         settled = (camera, (settled?.revision ?? 0) + 1)
         latest = camera
+    }
+
+    // Freeze the real, settled user pan before the adapter can acknowledge.
+    // XCTest may take longer than the connection deadline to read this state.
+    func releaseAfterPan(accepted: RoutePoint) {
+        let write = LocationEngine.routeSeekWrite
+        guard pendingPan == nil, write.pending, let settled else { return }
+        pendingPan = (settled.camera, settled.revision, accepted)
+        write.release()
     }
 }
 
@@ -1970,23 +2003,28 @@ private struct ValidationSeekViewportEvidence: View {
     var body: some View {
         VStack(spacing: 0) {
             if let settled = probe.settled {
-                Text(verbatim: reading(settled.camera, revision: settled.revision))
+                Text(verbatim: reading(settled.camera, revision: settled.revision, accepted: accepted))
                     .accessibilityIdentifier("validation.seekViewport")
             }
             if let latest = probe.latest {
-                Text(verbatim: reading(latest, revision: probe.settled?.revision ?? 0))
+                Text(verbatim: reading(latest, revision: probe.settled?.revision ?? 0, accepted: accepted))
                     .accessibilityIdentifier("validation.seekViewportLatest")
+            }
+            if let pan = probe.pendingPan {
+                Text(verbatim: reading(pan.camera, revision: pan.revision, accepted: pan.accepted))
+                    .accessibilityIdentifier("validation.seekViewportPendingPan")
             }
         }
         .font(.caption)
         .foregroundStyle(.clear)
     }
 
-    private func reading(_ camera: MapCamera, revision: Int) -> String {
+    private func reading(_ camera: MapCamera, revision: Int, accepted: RoutePoint) -> String {
         let origin = RoutePoint(ValidationFixture.points[0])
         let center = RoutePoint(camera.centerCoordinate)
+        let panOffset = probe.pendingPan.map { center.distance(to: RoutePoint($0.camera.centerCoordinate)) } ?? -1
         return [String(revision), String(center.distance(to: origin)), String(center.distance(to: accepted)),
-                String(camera.distance), String(accepted.distance(to: origin))].joined(separator: "|")
+                String(camera.distance), String(accepted.distance(to: origin)), String(panOffset)].joined(separator: "|")
     }
 }
 #endif

@@ -1473,22 +1473,24 @@ final class ElsepinFlowUITests: XCTestCase {
         func reading(_ step: String, matching predicate: @escaping (CameraReading) -> Bool) throws -> CameraReading {
             var sample: CameraReading?
             let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-                guard evidence.exists, let value = CameraReading(evidence.label), predicate(value) else { return false }
+                guard let state = try? evidence.snapshot(), let value = CameraReading(state.label),
+                      predicate(value) else { return false }
                 sample = value
                 return true
             }, object: nil)
             XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 8), .completed, "\(step): \(evidence.label)")
             return try XCTUnwrap(sample)
         }
-        func coordinate(at point: CGPoint) -> XCUICoordinate {
-            app.coordinate(withNormalizedOffset: .zero)
-                .withOffset(CGVector(dx: point.x - app.frame.minX, dy: point.y - app.frame.minY))
-        }
         func verifyMap(name: String, minimized: Bool) throws {
             XCTAssertTrue(close.waitForExistence(timeout: 5) && close.isHittable)
             XCTAssertTrue(pad.waitForExistence(timeout: 5))
             let bounds = pad.frame
-            XCTAssertTrue(app.frame.contains(bounds))
+            let window = app.frame
+            func coordinate(at point: CGPoint) -> XCUICoordinate {
+                app.coordinate(withNormalizedOffset: .zero)
+                    .withOffset(CGVector(dx: point.x - window.minX, dy: point.y - window.minY))
+            }
+            XCTAssertTrue(window.contains(bounds))
             XCTAssertEqual(bounds.width, minimized ? 82 : 92, accuracy: 1)
             XCTAssertEqual(bounds.height, bounds.width, accuracy: 1)
             // The minimized layout has separate joystick and Stop rows.
@@ -1521,7 +1523,7 @@ final class ElsepinFlowUITests: XCTestCase {
                     }
                 }
                 // Default Ultra compact at standard system text on a regular iPhone.
-                if app.frame.width >= 375 {
+                if window.width >= 375 {
                     XCTAssertLessThanOrEqual(trayBounds.height, 116, "Keep both rows beside the full-size pad")
                     XCTAssertEqual(mode.frame.midY, speed.frame.midY, accuracy: 2)
                     XCTAssertEqual(stop.frame.midY, shortcut.frame.midY, accuracy: 2)
@@ -1538,9 +1540,9 @@ final class ElsepinFlowUITests: XCTestCase {
             let y = (max(status.frame.maxY, close.frame.maxY) + trayBounds.minY) / 2
             // At this zoom a 100 pt drag moved the camera only 18.8 m.
             // Cross the middle of the open map, away from both tool rails.
-            let panStart = CGPoint(x: app.frame.midX - 90, y: y)
-            let panEnd = CGPoint(x: app.frame.midX + 90, y: y + 18)
-            XCTAssertTrue(app.frame.contains(panStart) && app.frame.contains(panEnd))
+            let panStart = CGPoint(x: window.midX - 90, y: y)
+            let panEnd = CGPoint(x: window.midX + 90, y: y + 18)
+            XCTAssertTrue(window.contains(panStart) && window.contains(panEnd))
             captureLayout(name + "-before-pan", app.screenshot())
             coordinate(at: panStart).press(forDuration: 0.05,
                 thenDragTo: coordinate(at: panEnd),
@@ -1565,7 +1567,7 @@ final class ElsepinFlowUITests: XCTestCase {
                 thenDragTo: coordinate(at: end),
                 withVelocity: .slow, thenHoldForDuration: 2.0)
 
-            let window = app.frame
+            XCTAssertEqual(app.frame, window, "Steering must not resize the map window")
             let clearTop = status.frame.maxY + 22
             let clearBottom = trayBounds.minY - 22
             let steered = try reading("\(name) steer") {
@@ -1608,7 +1610,15 @@ final class ElsepinFlowUITests: XCTestCase {
             XCTAssertTrue(menu.isHittable)
             menu.tap()
             guard let settings = app.routeButtonCenter("Settings", timeout: 5) else { return }
+            let started = ProcessInfo.processInfo.systemUptime
             settings.tap()
+            let idle = ProcessInfo.processInfo.systemUptime
+            let connection = app.buttons["settings.connection"]
+            XCTAssertTrue(connection.waitForExistence(timeout: 5))
+            let state = connection.label
+            print("JOYSTICK_SETTINGS tapToIdle=\(idle - started) tapToStatus=\(ProcessInfo.processInfo.systemUptime - started)")
+            XCTAssertTrue(state.contains("Location update sent"), "Lost the joystick session opening Settings: \(state)")
+            captureLayout("joystick-settings-connected", app.screenshot())
         } else {
             app.tabBars.buttons["Settings"].tap()
         }

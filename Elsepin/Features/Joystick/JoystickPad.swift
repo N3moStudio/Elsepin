@@ -114,6 +114,9 @@ struct JoystickPad: View {
     }
     private func stopMovement(force: Bool = false) {
         let hadMovement = input.hasMovement
+        // Tab and tray transitions can move an idle pad every frame. Avoid
+        // writing gesture state back into layout unless there is work to stop.
+        guard force || hadMovement || touchActive || dragOffset != .zero else { return }
         input.interrupt(gestureActive: touchActive)
         // The hidden expanded pad must not stop input owned by the compact pad.
         finishMovement(animated: false, notify: force || hadMovement)
