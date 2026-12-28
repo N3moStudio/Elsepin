@@ -362,7 +362,7 @@ struct MapHomeView: View {
         } else {
             // MapKit anchors its title to the coordinate. During a steering
             // step the badge moves independently, so move its caption with it.
-            glyph.overlay(alignment: .bottom) {
+            glyph.overlay(alignment: .top) {
                 if session.joystickActive {
                     Text(simulatedLocationTitle(for: .moving))
                         .font(.caption.weight(.semibold))
@@ -370,7 +370,7 @@ struct MapHomeView: View {
                         .lineLimit(1).fixedSize()
                         .shadow(color: Color(uiColor: .systemBackground), radius: 1)
                         .shadow(color: Color(uiColor: .systemBackground), radius: 1)
-                        .alignmentGuide(.bottom) { $0[.top] - 6 }
+                        .offset(y: LocationMarkerBadge.diameter + 6)
                         .allowsHitTesting(false).accessibilityHidden(true)
                 }
             }

@@ -1607,8 +1607,7 @@ final class ElsepinFlowUITests: XCTestCase {
             let menu = app.buttons["Map, switch tab"]
             XCTAssertTrue(menu.isHittable)
             menu.tap()
-            let settings = app.buttons["Settings"]
-            XCTAssertTrue(settings.waitForExistence(timeout: 5) && settings.isHittable)
+            guard let settings = app.routeButtonCenter("Settings", timeout: 5) else { return }
             settings.tap()
         } else {
             app.tabBars.buttons["Settings"].tap()
@@ -1742,11 +1741,14 @@ final class ElsepinFlowUITests: XCTestCase {
         requestCamera("near")
         let count = app.staticTexts["validation.pinCount"]
         func expectPins(_ shown: Bool) {
-            let expectation = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-                guard let number = Int(count.label) else { return false }
+            let deadline = ProcessInfo.processInfo.systemUptime + 8
+            let sample = routeControlReadback(timeout: 8, read: { count.label }, until: { value in
+                guard let number = Int(value) else { return false }
                 return shown ? number > 0 : number == 0
-            }, object: nil)
-            XCTAssertEqual(XCTWaiter.wait(for: [expectation], timeout: 8), .completed)
+            })
+            XCTAssertLessThanOrEqual(ProcessInfo.processInfo.systemUptime, deadline, "Last pin count: \(sample)")
+            guard let number = Int(sample) else { return XCTFail("Invalid pin count: \(sample)") }
+            XCTAssertTrue(shown ? number > 0 : number == 0, "Last pin count: \(sample)")
         }
         func value(_ id: String) -> Int { Int(app.staticTexts[id].label) ?? -1 }
         expectPins(true)
@@ -4429,10 +4431,11 @@ final class ElsepinFlowUITests: XCTestCase {
         let targetSelected: Bool
         let otherSelected: Bool
         let previewCount: Int
+        let visibleBelowTitle: Bool
         let previewHeld: Bool
         let previewMoving: Bool
         var hasUniqueSelection: Bool {
-            pickerCount == 1 && targetCount == 1 && otherCount == 1 && targetSelected && !otherSelected
+            pickerCount == 1 && targetCount == 1 && otherCount == 1 && targetSelected && !otherSelected && visibleBelowTitle
         }
     }
 
@@ -4460,9 +4463,14 @@ final class ElsepinFlowUITests: XCTestCase {
         let others = buttons.filter { $0.label == otherLabel }
         let previews = elements.filter { $0.identifier == "map.iconPreview" }
         let caption = previews.first?.label ?? ""
+        let title = elements.first { $0.elementType == .navigationBar && $0.identifier == "Location marker" }
+        let visible = pickers.first.map { picker in
+            !picker.frame.isEmpty && snapshot.frame.contains(picker.frame)
+                && picker.frame.minY >= (title?.frame.maxY ?? .infinity)
+        } ?? false
         return MarkerSnapshotState(pickerCount: pickers.count, targetCount: targets.count,
             otherCount: others.count, targetSelected: targets.first?.isSelected == true,
-            otherSelected: others.first?.isSelected == true, previewCount: previews.count,
+            otherSelected: others.first?.isSelected == true, previewCount: previews.count, visibleBelowTitle: visible,
             previewHeld: caption.contains("Held location marker"),
             previewMoving: caption.contains("Route or joystick marker"))
     }
@@ -4704,15 +4712,13 @@ final class ElsepinFlowUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 10), .completed)
         let original = try speedSnapshot()
         capture("continuous-speed-paused")
-        // Polling the moving map makes XCTest capture a full debug hierarchy
-        // for each pending value. Wait for the terminal update, then read it.
-        let done = XCTDarwinNotificationExpectation(
-            notificationName: "com.n3mostudio.elsepin.validation.sweep-finished")
+        // The fixture retains the result. Read just that value, even if the
+        // sweep finishes while XCTest is waiting for the tap to return.
         sweep.tap()
         let deadline = ProcessInfo.processInfo.systemUptime + 25
-        XCTAssertEqual(XCTWaiter.wait(for: [done], timeout: 25), .completed)
-        let result = try XCTUnwrap(sweep.value as? String)
-        XCTAssertLessThanOrEqual(ProcessInfo.processInfo.systemUptime, deadline)
+        let result = routeControlReadback(timeout: 25, read: { sweep.value as? String ?? "" },
+                                          until: { !["", "ready", "running"].contains($0) })
+        XCTAssertLessThanOrEqual(ProcessInfo.processInfo.systemUptime, deadline, "Last sweep report: \(result)")
         XCTAssertFalse(["ready", "running"].contains(result))
         let advances = try XCTUnwrap(Int(result), result)
         print("ELSEPIN_SPEED_SWEEP acknowledged_advances=\(advances)")
@@ -5800,12 +5806,17 @@ final class ElsepinFlowUITests: XCTestCase {
         XCTAssertTrue(cancel.isHittable)
         XCTAssertFalse(app.buttons["Start next route"].exists)
         captureLayout("\(name)-05-countdown", app.screenshot())
-        let held = try readPlaybackTrace(attachmentName: "\(name)-before-cancel")
-        let turn = try checkHeldAtRiverside(held, after: beforeStart)
+        // The adapter retains every confirmation on the same monotonic clock.
+        // Keep trace collection out of the 15-second window for the real tap.
+        let beforeCancel = ProcessInfo.processInfo.systemUptime
         cancel.tap()
         XCTAssertTrue(countdown.waitForNonExistence(timeout: 5))
         XCTAssertTrue(cancel.waitForNonExistence(timeout: 5))
-        XCTAssertLessThan(ProcessInfo.processInfo.systemUptime - turn.confirmedAt, 15,
+        let dismissedAt = ProcessInfo.processInfo.systemUptime
+        let trace = try readPlaybackTrace(attachmentName: "\(name)-through-cancel")
+        let held = Array(trace.prefix { $0.confirmedAt <= beforeCancel })
+        let turn = try checkHeldAtRiverside(held, after: beforeStart)
+        XCTAssertLessThan(dismissedAt - turn.confirmedAt, 15,
                           "Cancel must take effect before the countdown could expire")
         captureLayout("\(name)-06-cancelled", app.screenshot())
 
@@ -5950,8 +5961,9 @@ final class ElsepinFlowUITests: XCTestCase {
 
     func testEndingPausedRouteKeepsConfirmingTheSamePoint() throws {
         startSavedDrive("route-pace-held")
-        waitForPlaybackAction("Pause").tap()
-        _ = waitForPlaybackAction("Resume")
+        guard let pause = app.routeButtonCenter("Pause", identifier: "session.pause", timeout: 10) else { return }
+        pause.tap()
+        guard app.routeButtonCenter("Resume", identifier: "session.pause", timeout: 10) != nil else { return }
         // Allow the paused worker to confirm the held point before handing
         // responsibility back to the session monitor.
         observePlayback(for: 12)
@@ -6344,16 +6356,37 @@ final class ElsepinFlowUITests: XCTestCase {
         follow.tap()
         waitForCamera("Follow the previously held location") { offset, _, _ in offset > 1_000_000 }
         startRoute.tap()
-        waitForCamera("Center on the route before its first write") { offset, _, _ in offset < 250 }
+        // Capture every pre-acceptance property in a single accessibility
+        // snapshot. Serial calls can outlive the real 12-second write limit.
         let location = app.staticTexts["validation.routeCameraLocation"]
-        XCTAssertEqual(location.label, "Previous location held")
-        let initialCamera = cameraValues(camera.label)
+        var initial: [String: String] = [:]
+        let deadline = ProcessInfo.processInfo.systemUptime + 12
+        let reading = routeControlReadback(timeout: 12, read: {
+            guard let snapshot = try? self.app.snapshot() else { return "" }
+            var stack: [any XCUIElementSnapshot] = [snapshot]
+            initial.removeAll(keepingCapacity: true)
+            while let node = stack.popLast() {
+                stack.append(contentsOf: node.children)
+                if node.identifier.hasPrefix("validation.routeCamera") ||
+                    node.identifier == "map.follow" || node.identifier == "map.orientationFeedback" {
+                    initial[node.identifier] = node.label
+                }
+            }
+            return initial["validation.routeCamera"] ?? ""
+        }, until: { value in
+            let values = cameraValues(value)
+            return values.count == 3 && values[0] < 250
+        })
+        XCTAssertLessThanOrEqual(ProcessInfo.processInfo.systemUptime, deadline)
+        let initialCamera = cameraValues(reading)
         guard initialCamera.count == 3 else { return XCTFail("Incomplete camera report") }
+        XCTAssertLessThan(initialCamera[0], 250, "Center on the route before its first write")
+        XCTAssertEqual(initial["validation.routeCameraLocation"], "Previous location held")
         let detailDistance = initialCamera[1]
         XCTAssertTrue(northAligned(initialCamera[2]), "Route starts north-up: \(initialCamera[2])")
-        XCTAssertFalse(feedback.exists, "Starting a route should not announce an explicit orientation change")
-        XCTAssertEqual(feedbackHistory.label, "No orientation feedback")
-        XCTAssertEqual(follow.label, "Face direction of travel")
+        XCTAssertNil(initial["map.orientationFeedback"], "Starting a route should not announce an explicit orientation change")
+        XCTAssertEqual(initial["validation.routeCameraFeedback"], "No orientation feedback")
+        XCTAssertEqual(initial["map.follow"], "Face direction of travel")
 
         let releaseWrite = app.buttons["validation.releaseRouteCameraWrite"]
         XCTAssertTrue(releaseWrite.waitForExistence(timeout: 5))
@@ -7750,9 +7783,8 @@ extension ElsepinFlowUITests {
         XCTAssertTrue(control.isHittable && control.isEnabled)
         if control.value as? String != value {
             XCTAssertEqual(control.value as? String, enabled ? "0" : "1")
-            // While a route is moving, resolving the nested switch repeatedly
-            // during a press can take seconds. Use one short press at the
-            // measured thumb. A synthetic tap here sometimes left it unchanged.
+            // Resolve the switch once. On a native switch drag the thumb
+            // to the other end. A stationary press can end without toggling.
             let bounds = app.frame
             let frame = control.frame
             guard !frame.isEmpty, bounds.contains(frame) else {
@@ -7762,9 +7794,15 @@ extension ElsepinFlowUITests {
             // Some runtimes expose only the full row, with the switch at its trailing edge.
             let fraction: CGFloat = frame.width > 100 ? 0.9 : (enabled ? 0.25 : 0.75)
             let x = frame.minX + fraction * frame.width
-            app.coordinate(withNormalizedOffset: .zero)
-                .withOffset(CGVector(dx: x - bounds.minX, dy: frame.midY - bounds.minY))
-                .press(forDuration: 0.15)
+            let origin = app.coordinate(withNormalizedOffset: .zero)
+            let thumb = origin.withOffset(CGVector(dx: x - bounds.minX, dy: frame.midY - bounds.minY))
+            if frame.width > 100 {
+                thumb.tap()
+            } else {
+                let opposite = origin.withOffset(CGVector(dx: frame.maxX - fraction * frame.width - bounds.minX,
+                                                          dy: frame.midY - bounds.minY))
+                thumb.press(forDuration: 0.1, thenDragTo: opposite)
+            }
             // Read immediately. Waiting for XCTest's first poll before querying a
             // rebuilding list can spend the entire budget on a single snapshot.
             let deadline = ProcessInfo.processInfo.systemUptime + 6

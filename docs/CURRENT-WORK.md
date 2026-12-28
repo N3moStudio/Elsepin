@@ -1,5 +1,11 @@
 # Current work
 
+## Build 172 · Focused recheck
+
+**Changes.** Wait at stop uses the margin above the wheels to leave room below Apply to all. The moving joystick caption starts below the badge. The Location marker selector stays above the scrolling icon choices at standard text sizes. During a route jump the expanded card shows the status once with an inline spinner. The native Minimize UI switch, Mode & speed, route deadlines and location safety rules are unchanged.
+
+**Recheck pending.** Only the 13 outstanding simulator checks from the 167–171 review are in scope. A failure in a test runner, an interrupted session or a missing screenshot does not establish an app defect.
+
 ## Build 171 · Wait at stop
 
 **Plan a route → Wait at stop.** With several stops, the name and duration share one line when they fit. Apply to all sits below the presets in the same group. The sheet keeps its existing heights, the three time wheels and the presets. Done still changes one stop. Cancel leaves the draft untouched.

@@ -67,9 +67,14 @@ final class ElsepinRouteSeekUITests: XCTestCase {
         let predicate = NSPredicate { _, _ in
             guard let screen = try? application.snapshot() else { return false }
             var nodes: [any XCUIElementSnapshot] = [screen]
+            var jumpLabels = 0
             settled = nil
             current = nil
             while let node = nodes.popLast() {
+                if checkpoint == .panned, node.label == "Moving to selected point…",
+                   node.elementType == .staticText || node.elementType == .progressIndicator {
+                    jumpLabels += 1
+                }
                 if node.elementType == .staticText {
                     switch node.identifier {
                     case "validation.seekViewport": settled = CameraReading(node.label)
@@ -77,19 +82,26 @@ final class ElsepinRouteSeekUITests: XCTestCase {
                     default: break
                     }
                 }
-                if settled != nil && current != nil { break }
+                if checkpoint != .panned && settled != nil && current != nil { break }
                 nodes.append(contentsOf: node.children)
             }
-            guard let settled else { return false }
-            return condition(settled)
+            guard let settled, condition(settled) else { return false }
+            if checkpoint == .panned {
+                XCTAssertEqual(jumpLabels, 1, "Announce the pending jump exactly once")
+            }
+            return true
         }
-        let reading = XCTNSPredicateExpectation(predicate: predicate, object: application)
-        let result = XCTWaiter.wait(for: [reading], timeout: 10)
-        let passed = result == .completed
+        // Read immediately after the gesture. Waiting on a predicate first
+        // spends time with the synthetic write held and the real timer running.
+        let deadline = ProcessInfo.processInfo.systemUptime + 10
+        let observation = routeControlReadback(timeout: 10, read: {
+            predicate.evaluate(with: application) ? "settled" : "moving"
+        }, until: { $0 == "settled" })
+        let passed = observation == "settled" && ProcessInfo.processInfo.systemUptime <= deadline
         let message = "ELSEPIN_UI_SEEK_CAMERA checkpoint=\(checkpoint.rawValue) outcome=\(passed ? "pass" : "fail")"
             + " settled=\(settled?.diagnostic ?? "unavailable") latest=\(current?.diagnostic ?? "unavailable")"
         FileHandle.standardError.write(Data((message + "\n").utf8))
-        XCTAssertEqual(result, .completed, message)
+        XCTAssertTrue(passed, message)
         return try XCTUnwrap(settled, message)
     }
 
@@ -127,9 +139,13 @@ final class ElsepinRouteSeekUITests: XCTestCase {
         XCTAssertEqual(confirm.label, "Jump before arrival")
         confirm.tap()
         let release = app.buttons["validation.releaseRouteSeekWrite"]
-        let pending = XCTNSPredicateExpectation(predicate: ready, object: release)
-        XCTAssertEqual(XCTWaiter.wait(for: [pending], timeout: 10), .completed,
-                       "The jump must remain pending with a reachable release button after review closes")
+        let deadline = ProcessInfo.processInfo.systemUptime + 10
+        let pending = routeControlReadback(timeout: 10, read: {
+            guard let state = try? release.snapshot(), state.isEnabled, release.isHittable else { return "waiting" }
+            return "pending"
+        }, until: { $0 == "pending" })
+        XCTAssertTrue(pending == "pending" && ProcessInfo.processInfo.systemUptime <= deadline,
+                      "The jump must remain pending with a reachable release button after review closes")
         return release
     }
 
@@ -239,8 +255,14 @@ final class ElsepinRouteSeekUITests: XCTestCase {
         let browsed = try waitForCamera(.panned) { $0.revision > start.revision && abs($0.startOffset - start.startOffset) > 50
             && abs($0.acceptedStartOffset - start.acceptedStartOffset) < 25 }
         XCTAssertTrue(release.isHittable, "The jump must still be pending after the manual pan")
-        capture("seek-02-panned-while-pending")
+        let pannedFrame = app.screenshot()
         release.tap()
+        // Save the pre-release frame without spending the write's remaining
+        // lifetime encoding and attaching the screenshot.
+        let frame = XCTAttachment(screenshot: pannedFrame)
+        frame.name = "seek-02-panned-while-pending"
+        frame.lifetime = .keepAlways
+        add(frame)
         XCTAssertTrue(app.buttons["Undo last route jump"].waitForExistence(timeout: 10))
         _ = try waitForCamera(.panPreserved) { $0.acceptedStartOffset > 700 && $0.acceptedOffset > 400
             && abs($0.startOffset - browsed.startOffset) < 25 && abs($0.zoom - browsed.zoom) < 50 }

@@ -125,6 +125,8 @@ struct StopDurationSheet: View {
                 }
             }
             .elsepinSettingsScreen().navigationTitle("Wait at stop").navigationBarTitleDisplayMode(.inline)
+            // Multi-stop drafts show the name inline. Use the spare header space for Apply to all.
+            .contentMargins(.top, stopCount > 1 ? 8 : nil, for: .scrollContent)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { save(all: false) } }

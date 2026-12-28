@@ -105,7 +105,7 @@ enum ValidationFixture {
     static var routeChainOverlap: Bool { scenario == "route-pace-next-overlap" }
     static var routeChain: Bool { scenario == "route-pace-next" || routeChainOverlap }
     static var tracksSessionScene: Bool {
-        routePaceDwell || routeChain || routePaceSteady || joystickViewport
+        routePaceDwell || routeChain || routePaceSteady || joystickViewport || routeSeekResult != nil
             || ["moving", "paused", "route-search-coverage", "route-stop-loss",
                 "map-pins", "route-camera"].contains(scenario)
     }
@@ -960,11 +960,6 @@ private struct ValidationHost: View {
                     .frame(minHeight: 44)
                     .accessibilityIdentifier("validation.speedSweep")
                     .accessibilityValue(speedSweepReport)
-                    .onChange(of: speedSweepReport) { _, report in
-                        guard report != "ready", report != "running" else { return }
-                        let done = CFNotificationName(rawValue: "com.n3mostudio.elsepin.validation.sweep-finished" as CFString)
-                        CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), done, nil, nil, true)
-                    }
                     .disabled(speedSweepReport != "ready" || session.journey?.state != .paused)
                 }
                 if ValidationSpeedSliderTrace.enabled {

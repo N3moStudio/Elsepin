@@ -20,13 +20,31 @@ struct MarkerAppearanceSettings: View {
     }
 
     var body: some View {
+        Group {
+            if textSize.isAccessibilitySize {
+                choices
+            } else {
+                // Keep both segments below the navigation bar even if the
+                // scrolling form opens with the wrong content offset.
+                VStack(spacing: 0) {
+                    MarkerUsageSegments(selection: $usage)
+                        .frame(maxWidth: .infinity)
+                        .padding(.horizontal, 16)
+                        .padding(.top, 8)
+                    choices
+                }
+            }
+        }
+        .elsepinSettingsScreen()
+        .navigationTitle("Location marker")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private var choices: some View {
         Form {
             Section {
                 if textSize.isAccessibilitySize {
                     usagePicker.pickerStyle(.menu)
-                } else {
-                    MarkerUsageSegments(selection: $usage)
-                        .frame(maxWidth: .infinity)
                 }
                 HStack(spacing: 14) {
                     LocationMarkerBadge(icon: selection.icon(travelMode: mode), style: preferences.visualStyle)
@@ -41,15 +59,10 @@ struct MarkerAppearanceSettings: View {
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("map.iconPreview")
                 icons
-            } header: {
-                Text("Location marker")
             } footer: {
                 Text("Automatic uses the icon for your travel mode.")
             }.elsepinSettingsRows()
         }
-        .elsepinSettingsScreen()
-        .navigationTitle("Location marker")
-        .navigationBarTitleDisplayMode(.inline)
     }
 
     private var usagePicker: some View {

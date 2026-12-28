@@ -53,8 +53,14 @@ enum ValidationNativeGPX {
         }
     }
 
+    // Files keeps exported documents across simulator launches. Isolate the
+    // Library check from earlier runs without changing the track it imports.
+    private static let smallFilename = ProcessInfo.processInfo.environment["ELSEPIN_GPX_LIBRARY_RUN"]
+        .flatMap { UUID(uuidString: $0) }
+        .map { "QA-\($0.uuidString.prefix(8)).gpx" } ?? "QA-GPX-small.gpx"
+
     static let samples = [
-        Sample(filename: "QA-GPX-small.gpx", name: "QA small", pointCount: 64, latitude: 40.770),
+        Sample(filename: smallFilename, name: "QA small", pointCount: 64, latitude: 40.770),
         Sample(filename: "QA-GPX-medium.bin", name: "QA medium", pointCount: 4_096, latitude: 40.790),
         Sample(filename: "QA-GPX-large.gpx", name: "QA large", pointCount: 90_000, latitude: 40.810)
     ]

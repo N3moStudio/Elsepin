@@ -17,8 +17,10 @@ final class ElsepinBackupUITests: XCTestCase {
     }
     private func visible(_ element: XCUIElement) -> XCUIElement {
         for _ in 0..<12 {
-            if element.exists && element.isHittable && element.frame.minY >= 145 && element.frame.maxY <= app.frame.maxY - 50 { return element }
-            let above = element.exists && element.frame.minY < 145
+            // One frame per scroll step keeps both edges from the same layout.
+            let frame = element.exists ? element.frame : nil
+            if let frame, frame.minY >= 145, frame.maxY <= app.frame.maxY - 50, element.isHittable { return element }
+            let above = frame.map { $0.minY < 145 } ?? false
             app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: above ? 0.35 : 0.77))
                 .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: above ? 0.77 : 0.35)))
         }
@@ -206,7 +208,8 @@ final class ElsepinBackupUITests: XCTestCase {
             stem, "\(stem),")).firstMatch
     }
 
-    private func selectVisibleFile(named filename: String, captureName: String, until result: XCUIElement) -> TimeInterval {
+    private func selectVisibleFile(named filename: String, captureName: String, until result: XCUIElement,
+                                   resultOrOpen: XCUIElement? = nil) -> TimeInterval {
         let file = filesItem(named: filename)
         capture(captureName)
         XCTAssertTrue(file.waitForExistence(timeout: 20), "\(filename) is missing from Files")
@@ -224,10 +227,12 @@ final class ElsepinBackupUITests: XCTestCase {
             // Some Files builds deliver the selection immediately. Others first
             // select the row and add an asynchronously enabled Open button.
             let next = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-                result.exists || (open.exists && open.isEnabled)
+                if let resultOrOpen { return resultOrOpen.exists }
+                return result.exists || (open.exists && open.isEnabled)
             }, object: nil)
             guard XCTWaiter.wait(for: [next], timeout: 25) == .completed else { return false }
             if result.exists { return true }
+            guard open.exists && open.isEnabled else { return false }
             open.tap()
             return result.waitForExistence(timeout: 25)
         }
@@ -293,8 +298,9 @@ final class ElsepinBackupUITests: XCTestCase {
     }
 
     func testDownloadedGPXOpensFromLibraryWithoutStarting() {
-        launchNativeGPX("home-solid-gpx-malformed")
-        let file = exportValidationFixture(named: "QA-GPX-small.gpx")
+        let run = UUID()
+        launchNativeGPX("home-solid-gpx-malformed", libraryRun: run)
+        let file = exportValidationFixture(named: "QA-\(run.uuidString.prefix(8)).gpx")
         app.tabBars.buttons["Library"].tap()
         let routes = app.buttons["library.category.routes"]
         XCTAssertTrue(routes.waitForExistence(timeout: 10))
@@ -312,8 +318,10 @@ final class ElsepinBackupUITests: XCTestCase {
         XCTAssertTrue(choose.isHittable)
         choose.tap()
         let apply = app.buttons["gpx.apply"]
-        selectFile(named: file.name, in: file.folder, captureName: "library-gpx-files", until: apply)
+        XCTAssertEqual(openLocalRoundTripStorage(savedAt: file.folder), file.folder)
+        _ = selectGPXForReview(named: file.name, captureName: "library-gpx-files")
         XCTAssertTrue(app.staticTexts["64 points"].exists)
+        XCTAssertTrue(apply.isEnabled)
         XCTAssertFalse(gpxPlanner.exists)
         apply.tap()
         XCTAssertTrue(gpxPlanner.waitForExistence(timeout: 10))
@@ -410,10 +418,20 @@ final class ElsepinBackupUITests: XCTestCase {
 
     private var gpxPlanner: XCUIElement { app.navigationBars["Plan a route"] }
 
-    private func launchNativeGPX(_ scenario: String) {
+    private func selectGPXForReview(named filename: String, captureName: String) -> TimeInterval {
+        // A Files lookup can take seconds. Watch both possible next buttons
+        // in one query, then require the exact review control before returning.
+        let next = app.buttons.matching(NSPredicate(
+            format: "enabled == true AND (identifier == 'gpx.apply' OR label == 'Open')")).firstMatch
+        return selectVisibleFile(named: filename, captureName: captureName, until: app.buttons["gpx.apply"],
+                                 resultOrOpen: next)
+    }
+
+    private func launchNativeGPX(_ scenario: String, libraryRun: UUID? = nil) {
         app = XCUIApplication()
         app.launchArguments = ["--elsepin-ui-test"]
         app.launchEnvironment["ELSEPIN_TEST_SCENARIO"] = scenario
+        app.launchEnvironment["ELSEPIN_GPX_LIBRARY_RUN"] = libraryRun?.uuidString
         app.launch()
         let libraryTab = app.tabBars.buttons["Library"]
         XCTAssertTrue(libraryTab.waitForExistence(timeout: 20))
@@ -421,10 +439,11 @@ final class ElsepinBackupUITests: XCTestCase {
     }
 
     private func openGPXLibraryRoute(named name: String, subtitle: String? = nil) {
-        app.tabBars.buttons["Library"].tap()
+        let library = app.tabBars.buttons["Library"]
+        if !library.isSelected { library.tap() }
         let routes = app.buttons["Routes"]
         XCTAssertTrue(routes.waitForExistence(timeout: 10))
-        routes.tap()
+        if !routes.isSelected { routes.tap() }
         let rowLabel = subtitle.map { NSPredicate(format: "label BEGINSWITH %@ AND label CONTAINS %@", name, $0) }
             ?? NSPredicate(format: "label BEGINSWITH %@", name)
         let row = app.buttons.matching(rowLabel).firstMatch
@@ -590,8 +609,7 @@ final class ElsepinBackupUITests: XCTestCase {
                 openGPXLibraryRoute(named: "Test botanical garden walking route")
                 openGPXImportPicker(in: file.folder)
                 let apply = app.buttons["gpx.apply"]
-                let reviewTime = selectVisibleFile(named: sample.filename,
-                    captureName: "\(sample.filename)-files", until: apply)
+                let reviewTime = selectGPXForReview(named: file.name, captureName: "\(sample.filename)-files")
                 XCTAssertTrue(app.staticTexts["\(sample.points.formatted()) points"].exists)
                 XCTAssertTrue(apply.isEnabled)
                 capture("\(sample.filename)-review")
@@ -599,7 +617,10 @@ final class ElsepinBackupUITests: XCTestCase {
                 XCTAssertTrue(app.navigationBars["Import GPX"].waitForNonExistence(timeout: 15))
                 XCTAssertTrue(gpxPlanner.exists)
                 let saveRoute = app.buttons["Save route"]
-                for _ in 0..<5 where !saveRoute.exists { app.swipeDown() }
+                for _ in 0..<5 {
+                    if saveRoute.exists { break }
+                    app.swipeDown()
+                }
                 visible(saveRoute).tap()
                 let save = app.alerts["Save trip"]
                 XCTAssertTrue(save.waitForExistence(timeout: 10))

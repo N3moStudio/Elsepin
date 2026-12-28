@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(XCTest) && os(iOS)
+import XCTest
+#endif
 
 /// A failed XCTest predicate snapshots the entire moving map. That can exhaust
 /// the wait before the next reading. Poll the requested property only and use
@@ -13,3 +16,43 @@ func routeControlReadback(timeout: TimeInterval, read: () -> String,
     }
     return sample
 }
+
+#if canImport(XCTest) && os(iOS)
+extension XCUIApplication {
+    /// During a map transition XCTest can return empty frames for the entire
+    /// window. Require one consistent on-screen row before testing hittability.
+    func routeButtonCenter(_ label: String, identifier: String? = nil, timeout: TimeInterval,
+                           file: StaticString = #filePath, line: UInt = #line) -> XCUICoordinate? {
+        let match = identifier.map { NSPredicate(format: "label == %@ AND identifier == %@", label, $0) }
+            ?? NSPredicate(format: "label == %@", label)
+        let button = buttons.matching(match).firstMatch
+        let deadline = ProcessInfo.processInfo.systemUptime + timeout
+        var center: XCUICoordinate?
+        let result = routeControlReadback(timeout: timeout, read: {
+            guard let app = try? self.snapshot(), !app.frame.isEmpty, !app.frame.isInfinite else {
+                return "invalid window"
+            }
+            var nodes: [any XCUIElementSnapshot] = [app]
+            var row: CGRect?
+            while let node = nodes.popLast() {
+                nodes.append(contentsOf: node.children)
+                guard node.elementType == .button, node.label == label,
+                      identifier == nil || node.identifier == identifier else { continue }
+                guard row == nil, node.isEnabled, !node.frame.isEmpty, !node.frame.isInfinite,
+                      app.frame.contains(node.frame) else { return "ambiguous, disabled or outside window" }
+                row = node.frame
+            }
+            guard let row else { return "missing" }
+            guard button.isHittable else { return "not hittable" }
+            center = self.coordinate(withNormalizedOffset: .zero)
+                .withOffset(CGVector(dx: row.midX - app.frame.minX, dy: row.midY - app.frame.minY))
+            return "ready"
+        }, until: { $0 == "ready" })
+        guard let center, ProcessInfo.processInfo.systemUptime <= deadline else {
+            XCTFail("\(label) button missed the \(timeout)s deadline. Last state was \(result)", file: file, line: line)
+            return nil
+        }
+        return center
+    }
+}
+#endif

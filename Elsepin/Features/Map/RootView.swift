@@ -853,9 +853,9 @@ struct BottomControlsView: View {
             VStack(alignment: .leading, spacing: typeSize.isAccessibilitySize ? 8 : 10) {
                 if typeSize.isAccessibilitySize {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(status)
-                            .font(.caption.weight(.semibold))
-                            .accessibilityIdentifier("route.activeStatus")
+                        HStack(spacing: 6) {
+                            routeStatus(status)
+                        }.font(.caption.weight(.semibold))
                         Text(compactJourneyControls ? "\(remaining) left" : "\(remaining) remaining")
                             .font(compactJourneyControls ? .caption2 : .caption)
                             .monospacedDigit()
@@ -895,6 +895,13 @@ struct BottomControlsView: View {
         }
     }
 
+    @ViewBuilder private func routeStatus(_ status: String) -> some View {
+        if session.routeJumping {
+            ProgressView().controlSize(.mini).accessibilityHidden(true)
+        }
+        Text(status).accessibilityIdentifier("route.activeStatus")
+    }
+
     private func journeyDetails(route: PlannedRoute, trip: JourneyProgress, status: String, remaining: String, showTarget: Bool) -> some View {
         // Keep the summary passive. Route details is in the actions menu.
         let simple = preferences.mapInterface.isSimple
@@ -917,8 +924,7 @@ struct BottomControlsView: View {
                         }
                         if !typeSize.isAccessibilitySize {
                             HStack(spacing: 6) {
-                                Text(status).lineLimit(1).truncationMode(.tail)
-                                    .accessibilityIdentifier("route.activeStatus")
+                                routeStatus(status).lineLimit(1).truncationMode(.tail)
                                 if interrupted || (routeDetailsCollapsed && !simple) { Text("· \(remaining)").monospacedDigit() }
                             }
                             .font(showsDestination ? .caption : .subheadline.weight(.semibold))
@@ -994,9 +1000,6 @@ struct BottomControlsView: View {
                 RouteExtrasControls(showStopSummary: trip.state != .waiting || session.effectivePhase != .active)
             }
             ArrivalControls()
-            if session.routeJumping {
-                ProgressView("Moving to selected point…").font(.caption)
-            }
             if session.pinIsPreview, let point = session.pin {
                 Text(session.suggestedFavoriteName(for: point)).font(.caption).lineLimit(typeSize.isAccessibilitySize ? nil : 2)
                 teleportPin

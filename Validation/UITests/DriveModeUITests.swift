@@ -128,10 +128,11 @@ final class DriveModeUITests: XCTestCase {
         XCTAssertFalse(app.buttons["route.gapSpeed"].exists)
         XCTAssertFalse(app.buttons["route.targetSpeed"].exists)
         menu.tap()
-        let movement = app.buttons["Mode & speed"].firstMatch
-        XCTAssertTrue(movement.waitForExistence(timeout: 6))
+        // UIKit can replace the menu row's identifier with "speedometer".
+        // Resolve its visible label and frame together before the single tap.
+        guard let movement = app.routeButtonCenter("Mode & speed", timeout: 6) else { return }
         capture("active-route-menu")
-        tapVisibleDriveAction(movement)
+        movement.tap()
         XCTAssertTrue(app.navigationBars["Mode & speed"].waitForExistence(timeout: 6))
         XCTAssertFalse(app.buttons["More options"].exists)
     }

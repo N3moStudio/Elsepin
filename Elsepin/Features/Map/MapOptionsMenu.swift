@@ -30,6 +30,7 @@ struct MapOptionsMenu: View {
 }
 
 struct LocationMarkerBadge: View {
+    static let diameter: CGFloat = 38
     let icon: String
     let style: ElsepinVisualStyle
     var isLastKnown = false
@@ -38,7 +39,7 @@ struct LocationMarkerBadge: View {
         Image(systemName: icon)
             .font(.headline)
             .foregroundStyle(isLastKnown ? Color.white : ElsepinPalette.color(.onAccent, style: style))
-            .frame(width: 38, height: 38)
+            .frame(width: Self.diameter, height: Self.diameter)
             .background(isLastKnown ? Color(uiColor: .darkGray) : ElsepinPalette.color(.accent, style: style), in: Circle())
             .overlay(Circle().stroke(.white, lineWidth: 3))
             .shadow(radius: 3)
