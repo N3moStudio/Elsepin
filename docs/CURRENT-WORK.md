@@ -1,5 +1,11 @@
 # Current work
 
+## Build 171 · Wait at stop
+
+**Plan a route → Wait at stop.** With several stops, the name and duration share one line when they fit. Apply to all sits below the presets in the same group. The sheet keeps its existing heights, the three time wheels and the presets. Done still changes one stop. Cancel leaves the draft untouched.
+
+**Validation pending.** Recheck Wait at stop and continuous speed changes on the iPhone 17 Pro Max simulator.
+
 ## Build 170 · Map labels and saved pins
 
 **Map.** The default saved pin has a contrasting center so the route line cannot fill its pin shape. When steering, the location caption now moves with the marker. The controls, pin touch targets and movement speed are unchanged.

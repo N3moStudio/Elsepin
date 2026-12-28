@@ -3,6 +3,7 @@ import SwiftUI
 /// Native time wheels keep seconds precise without making people convert hours.
 struct StopDurationControl: View {
     @Binding var seconds: Double
+    var stopName: String? = nil
     @Environment(\.dynamicTypeSize) private var typeSize
     private func selection(_ component: StopDuration.Component) -> Binding<Int> {
         Binding(get: { StopDuration.value(component, in: seconds) }, set: {
@@ -20,10 +21,29 @@ struct StopDurationControl: View {
         .accessibilityHint(component == .hours ? "Up to 24 hours" : "Choose hours below 24 to adjust")
     }
 
+    private var duration: some View {
+        Text(seconds == 0 ? "No wait" : StopDuration.label(seconds))
+            .font(.headline).monospacedDigit()
+            .accessibilityLabel(seconds == 0 ? "No wait" : "Wait: \(StopDuration.label(seconds))")
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(seconds == 0 ? "No wait" : StopDuration.label(seconds)).font(.headline).monospacedDigit()
-                .accessibilityLabel(seconds == 0 ? "No wait" : "Wait: \(StopDuration.label(seconds))")
+            if let stopName {
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .firstTextBaseline) {
+                        Text(stopName).font(.headline).fixedSize()
+                        Spacer(minLength: 12)
+                        duration.fixedSize()
+                    }
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(stopName).font(.headline)
+                        duration
+                    }
+                }
+            } else {
+                duration
+            }
             if typeSize.isAccessibilitySize {
                 ForEach(StopDuration.Component.allCases, id: \.self) { component in
                     picker(component).pickerStyle(.menu).frame(minHeight: 44)
@@ -82,20 +102,26 @@ struct StopDurationSheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section { StopDurationControl(seconds: $seconds) } header: { Text(name) }
-                    .elsepinSettingsRows()
-                if let saveError {
-                    Text(saveError).font(.footnote).foregroundStyle(ElsepinTheme.statusWarn)
-                }
-                if stopCount > 1 {
-                    Section {
-                        Button("Apply to all \(stopCount) stops") {
-                            save(all: true)
-                        }.frame(minHeight: 44)
-                    } footer: {
+                Section {
+                    StopDurationControl(seconds: $seconds, stopName: stopCount > 1 ? name : nil)
+                    if stopCount > 1 {
+                        Button { save(all: true) } label: {
+                            Text("Apply to all \(stopCount) stops")
+                                .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+                                .contentShape(Rectangle())
+                        }
+                        .listRowInsets(EdgeInsets(top: 4, leading: 20, bottom: 4, trailing: 20))
+                    }
+                } header: {
+                    if stopCount <= 1 { Text(name) }
+                } footer: {
+                    if stopCount > 1 {
                         let duration = StopDuration.formatted(seconds)
                         Text("Sets every stop’s wait in this draft to \(duration).")
-                    }.elsepinSettingsRows()
+                    }
+                }.elsepinSettingsRows()
+                if let saveError {
+                    Text(saveError).font(.footnote).foregroundStyle(ElsepinTheme.statusWarn)
                 }
             }
             .elsepinSettingsScreen().navigationTitle("Wait at stop").navigationBarTitleDisplayMode(.inline)

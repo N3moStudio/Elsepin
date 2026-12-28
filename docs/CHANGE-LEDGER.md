@@ -1,5 +1,13 @@
 # Elsepin Change Ledger
 
+## Build 171 · Wait at stop
+
+**Plan a route → Wait at stop.** With several stops, the name and duration share one line when they fit. Apply to all sits below the presets in the same group. The sheet keeps its existing heights, the three time wheels and the presets. Done still changes one stop. Cancel leaves the draft untouched.
+
+**Evidence.** In [the seconds check](https://github.com/N3moStudio/Elsepin/actions/runs/52188876952), the Apply to all row registered a touch while its label was below the sheet edge. The new test requires its entire frame and a minimum 44 pt touch height before scrolling or expanding. It still checks Cancel, a single edit, both saved waits, stop order and geometry. The continuous speed test waits for a simulator notification when the report changes, reads the result within the original 25 seconds and checks the full drive state. No production speed changes in this revision.
+
+**Validation pending.** Recheck Wait at stop and continuous speed changes on the iPhone 17 Pro Max simulator.
+
 ## Build 170 · Map labels and saved pins
 
 **Map.** The default saved pin has a contrasting center so the route line cannot fill its pin shape. When steering, the location caption now moves with the marker. The controls, pin touch targets and movement speed are unchanged.

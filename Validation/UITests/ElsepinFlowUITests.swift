@@ -4704,10 +4704,16 @@ final class ElsepinFlowUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 10), .completed)
         let original = try speedSnapshot()
         capture("continuous-speed-paused")
+        // Polling the moving map makes XCTest capture a full debug hierarchy
+        // for each pending value. Wait for the terminal update, then read it.
+        let done = XCTDarwinNotificationExpectation(
+            notificationName: "com.n3mostudio.elsepin.validation.sweep-finished")
         sweep.tap()
-        let done = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value != 'ready' AND value != 'running'"), object: sweep)
+        let deadline = ProcessInfo.processInfo.systemUptime + 25
         XCTAssertEqual(XCTWaiter.wait(for: [done], timeout: 25), .completed)
         let result = try XCTUnwrap(sweep.value as? String)
+        XCTAssertLessThanOrEqual(ProcessInfo.processInfo.systemUptime, deadline)
+        XCTAssertFalse(["ready", "running"].contains(result))
         let advances = try XCTUnwrap(Int(result), result)
         print("ELSEPIN_SPEED_SWEEP acknowledged_advances=\(advances)")
         XCTAssertGreaterThanOrEqual(advances, 2, "Repeated speed edits stalled route writes")

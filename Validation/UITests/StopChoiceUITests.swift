@@ -137,14 +137,16 @@ final class StopChoiceUITests: XCTestCase {
         XCTAssertTrue(routeButton("Wait at Test cafe, 1 min 37 sec").isHittable)
         chooseSeconds(at: "Test pond", from: "30 sec", to: 43, expected: "43 sec")
         let apply = app.buttons["Apply to all 2 stops"]
-        if !apply.exists || !apply.isHittable {
-            // Expand the sheet from its title, leaving the three wheels alone.
-            let title = editor.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-            title.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15)))
-        }
         XCTAssertTrue(apply.waitForExistence(timeout: 5))
-        XCTAssertTrue(apply.isHittable && apply.isEnabled)
         capture("stop-choice-05-before-apply-all")
+        // Even a blank sliver of a clipped row can count as hittable.
+        // Require the full control before any scroll or sheet expansion.
+        let frame = apply.frame
+        XCTAssertTrue(apply.isHittable && apply.isEnabled)
+        XCTAssertGreaterThanOrEqual(frame.height, 44)
+        XCTAssertGreaterThanOrEqual(frame.minY, editor.frame.maxY)
+        XCTAssertLessThanOrEqual(frame.maxY, app.frame.maxY - 34)
+        XCTAssertTrue(app.frame.contains(frame))
         apply.tap()
         XCTAssertTrue(editor.waitForNonExistence(timeout: 5))
         XCTAssertTrue(routeButton("Wait at Test pond, 43 sec").isHittable)
