@@ -131,15 +131,20 @@ final class DriveModeUITests: XCTestCase {
         let movement = app.buttons["Mode & speed"].firstMatch
         XCTAssertTrue(movement.waitForExistence(timeout: 6))
         capture("active-route-menu")
-        // The map continues animating behind the menu. A second AX lookup
-        // while tapping can try to scroll the visible menu and lose its hit point.
-        let window = app.frame
-        let row = movement.frame
-        XCTAssertTrue(movement.isEnabled && !row.isEmpty && window.contains(row))
-        app.coordinate(withNormalizedOffset: .zero)
-            .withOffset(CGVector(dx: row.midX - window.minX, dy: row.midY - window.minY)).tap()
+        tapVisibleDriveAction(movement)
         XCTAssertTrue(app.navigationBars["Mode & speed"].waitForExistence(timeout: 6))
         XCTAssertFalse(app.buttons["More options"].exists)
+    }
+
+    // Avoid resolving the control again during a tap while the map moves.
+    private func tapVisibleDriveAction(_ button: XCUIElement) {
+        let window = app.frame
+        let row = button.frame
+        guard button.isHittable, button.isEnabled, !row.isEmpty, window.contains(row) else {
+            return XCTFail("Drive action is not fully visible and enabled: \(button)")
+        }
+        app.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: row.midX - window.minX, dy: row.midY - window.minY)).tap()
     }
 
     func testTurnOffTrafficDuringDrive() {
@@ -157,7 +162,7 @@ final class DriveModeUITests: XCTestCase {
         XCTAssertTrue(off.waitForExistence(timeout: 8))
         if !off.isHittable { app.swipeUp() }
         capture("traffic-03-active")
-        off.tap()
+        tapVisibleDriveAction(off)
         XCTAssertTrue(off.waitForNonExistence(timeout: 6))
         XCTAssertTrue(app.staticTexts["movement.targetSpeed"].exists)
         app.navigationBars["Mode & speed"].buttons["Done"].tap()
