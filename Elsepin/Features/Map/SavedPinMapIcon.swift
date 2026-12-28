@@ -11,6 +11,14 @@ extension SavedPlaceTint {
         case .red: return .red
         }
     }
+
+    fileprivate var pinInk: Color {
+        switch self {
+        case .mint: return ElsepinTheme.onAccent
+        case .blue, .purple: return Color(uiColor: .systemBackground)
+        case .pink, .orange, .red: return .black
+        }
+    }
 }
 
 /// The symbol remains centered on its coordinate; revealing the label never
@@ -29,7 +37,12 @@ struct SavedPinMapIcon: View {
         Button(action: onTap) {
             Group {
                 if let emoji = pin.emoji, PinAppearance.isSingleEmoji(emoji) { Text(emoji) }
-                else { Image(systemName: pin.symbol == .pin ? "mappin.circle.fill" : pin.symbol.rawValue) }
+                else if pin.symbol == .pin {
+                    // Color the pin itself so a route line can't fill its cutout.
+                    Image(systemName: "mappin.circle.fill")
+                        .symbolRenderingMode(.palette)
+                        .foregroundStyle(pin.tint.pinInk, pin.tint.swatch)
+                } else { Image(systemName: pin.symbol.rawValue) }
             }
                 .font(.system(size: pinSize, weight: .medium, design: .rounded))
                 .foregroundStyle(pin.tint.swatch)

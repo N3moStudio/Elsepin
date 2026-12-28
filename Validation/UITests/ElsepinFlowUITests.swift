@@ -1576,8 +1576,10 @@ final class ElsepinFlowUITests: XCTestCase {
             }
             XCTAssertEqual(steered.zoom, panned.zoom, accuracy: 15)
             XCTAssertEqual(steered.heading, panned.heading, accuracy: 2)
-            let markerWithLabel = CGRect(x: steered.marker.x - 48, y: steered.marker.y - 30,
-                                         width: 96, height: 60)
+            // Standard text spans about 113 pt and ends 41 pt below the
+            // marker. Include the full caption when checking both tray sizes.
+            let markerWithLabel = CGRect(x: steered.marker.x - 60, y: steered.marker.y - 30,
+                                         width: 120, height: 74)
             XCTAssertFalse(markerWithLabel.intersects(trayBounds), "Tray covers the marker")
             for control in [status, app.buttons["map.follow"], app.buttons["Map options"], tray,
                             app.buttons["Map, switch tab"], app.tabBars.firstMatch]

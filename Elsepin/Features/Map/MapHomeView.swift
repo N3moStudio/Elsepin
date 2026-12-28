@@ -349,6 +349,7 @@ struct MapHomeView: View {
                         .accessibilityIdentifier("map.lastKnownLocationMarker")
                 }
             }
+            .annotationTitles(marker == .moving && session.joystickActive ? .hidden : .automatic)
         }
     }
 
@@ -359,7 +360,21 @@ struct MapHomeView: View {
                 generation: session.commandGeneration, anchor: RoutePoint(coordinate), proxy: proxy,
                 enabled: routeMarkerPresentationEnabled, updates: session.routeMarkerPresentation))
         } else {
-            glyph.modifier(JoystickMarkerInterpolation(offsets: joystickMarkerOffsets))
+            // MapKit anchors its title to the coordinate. During a steering
+            // step the badge moves independently, so move its caption with it.
+            glyph.overlay(alignment: .bottom) {
+                if session.joystickActive {
+                    Text(simulatedLocationTitle(for: .moving))
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1).fixedSize()
+                        .shadow(color: Color(uiColor: .systemBackground), radius: 1)
+                        .shadow(color: Color(uiColor: .systemBackground), radius: 1)
+                        .alignmentGuide(.bottom) { $0[.top] - 6 }
+                        .allowsHitTesting(false).accessibilityHidden(true)
+                }
+            }
+            .modifier(JoystickMarkerInterpolation(offsets: joystickMarkerOffsets))
         }
     }
 

@@ -1,5 +1,13 @@
 # Elsepin Change Ledger
 
+## Build 170 · Map labels and saved pins
+
+**Map.** The default saved pin has a contrasting center so the route line cannot fill its pin shape. When steering, the location caption now moves with the marker. The controls, pin touch targets and movement speed are unchanged.
+
+**Screenshot findings.** The [rotated map](https://github.com/N3moStudio/Elsepin/actions/runs/52179255515) showed a dark route through the center of a dark saved pin. The [joystick sequence](https://github.com/N3moStudio/Elsepin/actions/runs/52179244464) showed the car and its title about 143 pt out of alignment in one frame. That frame cannot establish how long the gap lasted. Only joystick steering now draws its caption inside the moving annotation. The overlap assertion includes the full standard-size caption. Map pin and route camera fixtures also require the active scene, matching the app.
+
+**Validation pending.** Check the saved pin over a rotated route, both joystick tray sizes and the camera on the Pro Max simulator.
+
 ## Build 169 · Stop and live speed edits
 
 **Map → Stop.** If the connection drops with the confirmation open, the choice stays available for that trip. Cancel keeps the interrupted trip. Confirm requests a clear. Starting a new command dismisses the old prompt. A failed clear still requires a retry.

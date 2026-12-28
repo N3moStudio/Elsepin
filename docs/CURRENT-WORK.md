@@ -1,5 +1,11 @@
 # Current work
 
+## Build 170 · Map labels and saved pins
+
+**Map.** The default saved pin has a contrasting center so the route line cannot fill its pin shape. When steering, the location caption now moves with the marker. The controls, pin touch targets and movement speed are unchanged.
+
+**Validation pending.** Check the saved pin over a rotated route, both joystick tray sizes and the camera on the Pro Max simulator.
+
 ## Build 169 · Stop and live speed edits
 
 **Map → Stop.** If the connection drops with the confirmation open, the choice stays available for that trip. Cancel keeps the interrupted trip. Confirm requests a clear. Starting a new command dismisses the old prompt. A failed clear still requires a retry.

@@ -106,7 +106,8 @@ enum ValidationFixture {
     static var routeChain: Bool { scenario == "route-pace-next" || routeChainOverlap }
     static var tracksSessionScene: Bool {
         routePaceDwell || routeChain || routeHeld || joystickViewport
-            || scenario == "moving" || scenario == "paused" || scenario == "route-search-coverage" || scenario == "route-stop-loss"
+            || ["moving", "paused", "route-search-coverage", "route-stop-loss",
+                "map-pins", "route-camera"].contains(scenario)
     }
     static var routeSeekResult: String? { ProcessInfo.processInfo.environment["ELSEPIN_TEST_SEEK_RESULT"] }
     static var tightTurns: Bool { scenario == "route-tight-turns" }
