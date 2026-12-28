@@ -143,13 +143,25 @@ final class ElsepinPerformanceUITests: XCTestCase {
         let sampleRequests = app.staticTexts["validation.mapZoom.sampleRequests"]
         func waitFor(_ label: XCUIElement, phase: String, check: String,
                      expected: ClosedRange<Int>, timeout: TimeInterval = 30) {
-            func read() -> Int? { label.exists ? Int(label.label) : nil }
-            let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-                read().map { expected.contains($0) } == true
-            }, object: nil)
-            let passed = XCTWaiter.wait(for: [ready], timeout: timeout) == .completed
+            // Resolve existence and the numeric value in one accessibility
+            // snapshot. A late diagnostic read must never satisfy this check.
+            let deadline = ProcessInfo.processInfo.systemUptime + timeout
+            var observed: Int?
+            func matches() -> Bool {
+                observed = (try? label.snapshot()).flatMap { Int($0.label) }
+                return observed.map(expected.contains) == true &&
+                    ProcessInfo.processInfo.systemUptime <= deadline
+            }
+            var passed = matches()
+            if !passed {
+                let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in matches() }, object: nil)
+                let remaining = deadline - ProcessInfo.processInfo.systemUptime
+                if remaining > 0 {
+                    passed = XCTWaiter.wait(for: [ready], timeout: remaining) == .completed
+                }
+            }
             reportZoomCheck(workload: workload, phase: phase, check: check,
-                            expected: expected, observed: read(), passed: passed)
+                            expected: expected, observed: observed, passed: passed)
             XCTAssertTrue(passed, "Map zoom \(workload) / \(phase) / \(check)")
         }
         func requireHittable(_ button: XCUIElement, phase: String, check: String) {

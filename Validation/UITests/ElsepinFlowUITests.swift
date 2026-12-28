@@ -7745,7 +7745,8 @@ extension ElsepinFlowUITests {
         if control.value as? String != value {
             XCTAssertEqual(control.value as? String, enabled ? "0" : "1")
             // While a route is moving, resolving the nested switch repeatedly
-            // during a press can take seconds. Tap once at its measured thumb.
+            // during a press can take seconds. Use one short press at the
+            // measured thumb. A synthetic tap here sometimes left it unchanged.
             let bounds = app.frame
             let frame = control.frame
             guard !frame.isEmpty, bounds.contains(frame) else {
@@ -7756,7 +7757,8 @@ extension ElsepinFlowUITests {
             let fraction: CGFloat = frame.width > 100 ? 0.9 : (enabled ? 0.25 : 0.75)
             let x = frame.minX + fraction * frame.width
             app.coordinate(withNormalizedOffset: .zero)
-                .withOffset(CGVector(dx: x - bounds.minX, dy: frame.midY - bounds.minY)).tap()
+                .withOffset(CGVector(dx: x - bounds.minX, dy: frame.midY - bounds.minY))
+                .press(forDuration: 0.15)
             // Read immediately. Waiting for XCTest's first poll before querying a
             // rebuilding list can spend the entire budget on a single snapshot.
             let deadline = ProcessInfo.processInfo.systemUptime + 6
