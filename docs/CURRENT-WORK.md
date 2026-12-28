@@ -4,13 +4,19 @@
 
 **Plan a route → Wait at stop.** With several stops, the name and duration share one line when they fit. Apply to all sits below the presets in the same group. The sheet keeps its existing heights, the three time wheels and the presets. Done still changes one stop. Cancel leaves the draft untouched.
 
-**Validation pending.** Recheck Wait at stop and continuous speed changes on the iPhone 17 Pro Max simulator.
+**[Private phone test · 2.7.9 (171)](https://github.com/N3moStudio/Elsepin/actions/runs/52216954765).** The package matches the app at `2bbf6bd`. Verified the app, both extensions, generated project, assets and checksum after delivery. All 1,052 macOS Swift tests passed. The IPA needs signing and omits the private Stop film and experimental phone-only VPN. Check real pairing, Stop and location restoration on a phone. No release or app merge.
+
+**[Stop duration and live speed](https://github.com/N3moStudio/Elsepin/actions/runs/52216987722).** Both checks failed twice. Cancel and a single saved wait worked. Apply to all was legible but ended 14.4 points above the screen edge, short of the required 34. The test stopped before tapping. During rapid changes the two runs recorded 21 and 23 advances at a final target of 57 mph. The completion signal timed out. The 25-second bound, final plan comparison and Stop in this sequence remain open.
+
+**Simulator review across builds 167–171.** The latest results for 106 distinct checks on iPhone 17 Pro Max were 84 first try · 9 on retry · 13 failed. Reviewed 2,054 available screenshots. The manifests listed 53 more without images. The first playback run and the consecutive route run also lack all screenshots. See [native results](../qa/NATIVE-RESULTS.md) for each attempt and the remaining gaps.
+
+**Original issues across revisions.** Of the 15 in scope, 11 first try · 0 on retry · 4 failed. The six additional checks for speed, camera and files had 4 first try · 1 on retry · 1 failed. The four original checks still open are joystick steering after minimizing, Minimize UI, the narrow Pause flow and panning during a route jump. Live cycling and the two Home Screen widget checks are outside this pass.
 
 ## Build 170 · Map labels and saved pins
 
 **Map.** The default saved pin has a contrasting center so the route line cannot fill its pin shape. When steering, the location caption now moves with the marker. The controls, pin touch targets and movement speed are unchanged.
 
-**Validation pending.** Check the saved pin over a rotated route, both joystick tray sizes and the camera on the Pro Max simulator.
+**Map review.** [The saved pin remained clear](https://github.com/N3moStudio/Elsepin/actions/runs/52216939825) on the rotated route. The simulated connection dropped during a pinch and replaced Pause with Reconnect. The separate camera test held its first write past the safety deadline. [Minimize UI remains open](https://github.com/N3moStudio/Elsepin/actions/runs/52209113439) after a stalled return to Map and a missed press. Check the first large zoom for delayed map detail. [Expanded steering](https://github.com/N3moStudio/Elsepin/actions/runs/52216964635) followed a pan. The caption moved with the badge but crossed its bottom edge. Minimized steering remains unverified.
 
 ## Build 169 · Stop and live speed edits
 
@@ -18,13 +24,13 @@
 
 **Mode & speed.** Repeated speed changes during travel used to restart the movement timer. The next update now uses the latest speed and the existing timer. Pause, jump, lost connection and Stop still take precedence. No new controls or settings.
 
-**Validation pending.** Check the moving and paused speed sweep, connection loss with Stop open, cancellation, replacement, reconnect and explicit clear.
+**Interruption and travel.** [Stop stayed actionable](https://github.com/N3moStudio/Elsepin/actions/runs/52188866667) through a simulated disconnect. Cancel kept the trip, reconnect returned paused, Confirm requested a clear and a new trip dismissed the old prompt. [Adding a stop while paused](https://github.com/N3moStudio/Elsepin/actions/runs/52197768394) and resuming a saved trip paused both passed. The narrow marker selector and held-point confirmations remain open. [Five consecutive trip checks passed](https://github.com/N3moStudio/Elsepin/actions/runs/52188895726), one on retry. The test could not verify cancellation before the 15-second deadline.
 
 ## Build 168 · Map, joystick, recent places and search
 
 **Everyday use.** One accessibility direction tap on the joystick could stop before the first movement. A tap now requests one step using the same heading and speed as steering. Stop and a new touch cancel a pending step. The map checks the selected symbol once for all visible saved pins. Recent places read their history once during a refresh. Settings search prepares its fixed labels once. The place picker keeps the first 20 matching pins in order and the Library hint.
 
-**Validation pending.** Check the new direction tap, continuous steering, saved-pin holds, search results and history on the iPhone 17 Pro Max simulator. Physical device confirmation is still required.
+**Simulator.** [Search](https://github.com/N3moStudio/Elsepin/actions/runs/52179276420), [saved-pin holds](https://github.com/N3moStudio/Elsepin/actions/runs/52179287370) and [route planning](https://github.com/N3moStudio/Elsepin/actions/runs/52180521495) passed first try. [Joystick direction](https://github.com/N3moStudio/Elsepin/actions/runs/52179244464) moved one step on retry. [Recents and selective restore](https://github.com/N3moStudio/Elsepin/actions/runs/52203091743) both passed on retry on build 170. [Two GPX checks remain open](https://github.com/N3moStudio/Elsepin/actions/runs/52186682855). Library import stalled in Files on retry and the largest saved trip did not finish its disk and history checks.
 
 ## Build 167 · Route performance, GPX and Welcome
 
@@ -32,7 +38,7 @@
 
 The [review branch](https://github.com/N3moStudio/Elsepin/tree/review/drive-traffic-and-route-ui) keeps setup visible while finishing or choosing Set up later. The comparison now fades into the safety notice using the existing 0.18 s transition. Question navigation keeps its 0.34 s push and interactive Back. Reduce Motion is honored throughout. No app-level Low Power Mode check was found on the question pages. The effect of iOS power saving on frame rate remains unverified.
 
-**Validation pending.** Check the production build, iPhone 17 Pro Max simulator flows and screenshots. Low Power Mode, Reduce Motion, live pairing and restoration still need a phone. No change to signing or widget access.
+**Welcome and movement.** [Six first-run checks](https://github.com/N3moStudio/Elsepin/actions/runs/52177114296) passed first try, including partial Back, Finish and Set up later. [The native slider and reset](https://github.com/N3moStudio/Elsepin/actions/runs/52177133103) passed in both directions. Manual changes held across the drive, and both restore actions brought back the plan. The longer drive passed on retry after a delayed Stop. Verify Low Power Mode and Reduce Motion on a phone. Signing and widget access are unchanged.
 
 ## Build 166 · Local backup replacement
 
