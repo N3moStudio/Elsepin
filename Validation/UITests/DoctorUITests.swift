@@ -479,8 +479,9 @@ final class DoctorUITests: XCTestCase {
             let match = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", value), object: element)
             XCTAssertEqual(XCTWaiter.wait(for: [match], timeout: 8), .completed)
         }
-        func relaunch() {
-            launch("home-local-vpn-no-url", flags: ["--bookmark-recovery"], guided: false)
+        func relaunch(deferred: Bool = false) {
+            let flags = ["--bookmark-recovery"] + (deferred ? ["--defer-bookmark-library"] : [])
+            launch("home-local-vpn-no-url", flags: flags, guided: false)
             ready(review)
             ready(bookmark)
             XCTAssertTrue(interrupted.exists)
@@ -510,6 +511,26 @@ final class DoctorUITests: XCTestCase {
         expectValue(banner, expected)
         expectValue(bookmark, "Favorited")
         capture("bookmark-03-reopened")
+
+        // Retain the link but clear the favorite. A no-op can't pass the next
+        // check. The Library read is held until the save dialog is requested.
+        bookmark.tap()
+        expectValue(bookmark, "Not favorited")
+        XCTAssertFalse(save.exists)
+        app.terminate()
+        relaunch(deferred: true)
+        expectValue(banner, expected)
+        expectValue(bookmark, "Not favorited")
+        bookmark.tap()
+        ready(save, checkSize: false)
+        capture("bookmark-03b-save-during-load")
+        save.tap()
+        expectValue(bookmark, "Favorited")
+        expectValue(banner, expected)
+        XCTAssertTrue(interrupted.exists)
+        XCTAssertFalse(pause.exists)
+        capture("bookmark-03c-same-route")
+        // Resume below rereads both files and requires the original ID once.
         review.tap()
         XCTAssertTrue(app.navigationBars["Trip recovery"].waitForExistence(timeout: 8))
         let resume = app.buttons["recovery.resume"]

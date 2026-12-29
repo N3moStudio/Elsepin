@@ -263,7 +263,7 @@ Start in mph, offer km/h. The quick minus and plus buttons change by one display
 
 **Saved routes.** On an edit conflict show “Saved routes changed. Your edit hasn’t been saved.” and the existing load retry. If a write may already have succeeded, say only “Saved routes changed.” Preserve the draft, including any unsaved path edits, while retrying. Save again only after the user chooses to.
 
-**Interrupted routes.** If you save the route before Resume, keep that Library entry selected after Resume or relaunch. A bookmark never starts a trip or refreshes a saved position.
+**Interrupted routes.** If you save the route before Resume, keep that Library entry selected after Resume or relaunch. A bookmark never starts a trip or refreshes a saved position. If the Library finishes loading while the Save dialog is open, keep the existing trip. Save & Favorite can turn a favorite on, never off.
 
 **Short reports.** Keep disconnect details inside the existing event list. Use fixed descriptions. A late check alone cannot identify the cause of a disconnect. State whether the update is pending or its deadline passed. The app may have processed a timely reply late.
 

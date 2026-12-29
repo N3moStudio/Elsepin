@@ -60,6 +60,9 @@ enum ValidationFixture {
     static var bookmarkRecovery: Bool {
         enabled && scenario == "home-local-vpn-no-url" && ProcessInfo.processInfo.arguments.contains("--bookmark-recovery")
     }
+    static var deferredBookmark: Bool {
+        bookmarkRecovery && ProcessInfo.processInfo.arguments.contains("--defer-bookmark-library")
+    }
     @MainActor private(set) static var seededRouteID: UUID?
     static var readRoutesAfterRelaunch: Bool {
         routeIdentityScenario && ProcessInfo.processInfo.arguments.contains("--read-saved-routes")
@@ -1081,7 +1084,7 @@ private struct ValidationHost: View {
             else if readyTrace.enabled {
                 ValidationWorkspaceRoot(shortcut: $shortcut, details: $details)
             }
-            else if ValidationFixture.scenario == "home-library-loading" {
+            else if ValidationFixture.scenario == "home-library-loading" || ValidationFixture.deferredBookmark {
                 ValidationDeferredLibraryRoot(incomingShortcut: $shortcut, incomingSessionDetails: $details)
             }
             else if ValidationFixture.scenario == "home-simple-preview" {

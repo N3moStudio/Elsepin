@@ -18,7 +18,7 @@ A saved route edit now checks the file version before writing. On conflict, relo
 
 Interrupted trips now load on a background queue before the map opens. Recovery reuses validated route bounds and still checks the position, deadline and connection requirements.
 
-A bookmark saved on the interrupted map now stays linked to the same Library route through Resume and relaunch. The save does not authorize movement or refresh the recovery time.
+A bookmark saved on the interrupted map now stays linked to the same Library route through Resume and relaunch. The save does not authorize movement or refresh the recovery time. If the Library loads while the Save dialog is open, confirming keeps the original entry.
 
 Speed edits on a steady trip can reuse the route’s sharp turns. The saved library reads both supported formats in a single parse. Switching Dev Mode leaves the load to the new root.
 
