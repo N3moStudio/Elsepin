@@ -601,7 +601,12 @@ enum ValidationFixture {
                 SavedPlace(name: name, latitude: points[index].latitude, longitude: points[index].longitude, favorite: true)
             }
             SavedPlace.save(pins, key: "locus.favorites")
-            let route = makeRoute(points, start: "Oak Terrace", end: "Cedar Point")
+            // A successful Home Screen tap must be distinguishable from a
+            // plain launch, or from selecting any of the three saved places.
+            let home = scenario == "widget-home-screen"
+            var path = points
+            if home { path[0].latitude -= 0.002 }
+            let route = makeRoute(path, start: home ? "River Landing" : "Oak Terrace", end: "Cedar Point")
             let library = TripLibrary()
             guard library.save(route: route, name: "Riverside Walk", mode: .walk, speed: 3, smooth: false, favorite: true),
                   let saved = library.trips.first else { preconditionFailure("Widget fixtures need a saved route") }
@@ -1416,6 +1421,7 @@ private struct ValidationHost: View {
                     session.selectPin(destination)
                 } else if !sessionScenario && !session.reopenedWithoutConnection && !ValidationFixture.firstLaunch && !ValidationFixture.routeReconnect
                             && !ValidationFixture.routePace && !ValidationFixture.scenario.hasPrefix("home-")
+                            && ValidationFixture.scenario != "widget-home-screen"
                             && !ProcessInfo.processInfo.arguments.contains("--start-spotlight") {
                     session.selectPin(ValidationFixture.points[0], name: "Test garden entrance")
                 }

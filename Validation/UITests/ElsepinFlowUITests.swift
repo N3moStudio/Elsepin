@@ -2982,6 +2982,11 @@ final class ElsepinFlowUITests: XCTestCase {
         let custom = selection == .custom
         let installed = app.staticTexts.matching(NSPredicate(format: "label == %@", "Installed · " + kind))
         let before = installed.count
+        if selection == .location {
+            XCTAssertEqual(before, 0, "The location handoff requires a clean simulator")
+            XCTAssertFalse(app.buttons["simple.route"].exists)
+            XCTAssertFalse(app.staticTexts["River Landing"].exists)
+        }
         func registrationDetails() -> String {
             guard registration.exists else { return "missing" }
             return registration.value as? String ?? "unavailable"
@@ -2991,6 +2996,7 @@ final class ElsepinFlowUITests: XCTestCase {
             let registered = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
                 registration.exists && registration.label == "Shared widget data ready" && installed.count == before + 1
                     && (stage != "Weekend" || registrationDetails().contains("/preset-matched"))
+                    && (selection != .location || registrationDetails().contains("/small-location"))
             }, object: nil)
             let result = XCTWaiter.wait(for: [registered], timeout: 20)
             // Log before asserting, since this suite stops on its first failure.
@@ -3025,14 +3031,13 @@ final class ElsepinFlowUITests: XCTestCase {
             spring.swipeLeft()
         }
         snapshot("home-widget-01-home")
-        guard let icon = visibleIcon() else { return XCTFail("Missing Elsepin icon") }
+        guard visibleIcon() != nil else { return XCTFail("Missing Elsepin icon") }
         let widgets = spring.icons.matching(NSPredicate(format: "label == 'Elsepin' AND value == 'Widget'"))
         let homeCount = widgets.count
-        icon.press(forDuration: 1.0)
-        let edit = control("Edit Home Screen")
-        _ = edit.waitForExistence(timeout: 6)
-        snapshot("home-widget-02-menu")
-        if edit.exists && edit.isHittable { edit.tap() }
+        // On the disposable simulator, long-press the blank wallpaper below
+        // the two icon rows. This enters editing without an icon context menu.
+        spring.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.55)).press(forDuration: 1.4)
+        snapshot("home-widget-02-wallpaper")
         let editor = control("Edit")
         guard editor.waitForExistence(timeout: 7) else {
             snapshot("home-widget-03-edit-missing")
@@ -3160,7 +3165,7 @@ final class ElsepinFlowUITests: XCTestCase {
                 widget.tap()
                 XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10))
                 XCTAssertTrue(app.buttons["simple.route"].waitForExistence(timeout: 10))
-                XCTAssertTrue(app.staticTexts["Oak Terrace"].waitForExistence(timeout: 6))
+                XCTAssertTrue(app.staticTexts["River Landing"].waitForExistence(timeout: 6))
                 XCTAssertFalse(app.buttons["session.stop"].exists)
                 capture("location-system-07-preview")
                 verifyRegistration("Route start")
