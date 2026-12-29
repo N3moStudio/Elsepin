@@ -4876,35 +4876,48 @@ final class ElsepinFlowUITests: XCTestCase {
         captureLayout("map-icons-moving-suv", app.screenshot())
         closeMarkerUsagePicker()
         let marker = app.descendants(matching: .any)["map.movingLocationMarker"].firstMatch
-        // Keep each wait on a single annotation snapshot. Check existence,
-        // label and SUV value together within the same five-second deadline.
-        func suvMarker(_ label: String) -> XCTNSPredicateExpectation {
-            XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-                guard let state = try? marker.snapshot() else { return false }
-                return state.identifier == "map.movingLocationMarker"
-                    && state.label == label && state.value as? String == "SUV"
-            }, object: nil)
+        // Ask AX for all three fields together on entry. Waiting for the
+        // predicate waiter's first poll consumed a second of this budget.
+        func suvMarker(_ label: String) async -> Bool {
+            let start = ProcessInfo.processInfo.systemUptime
+            let match = app.descendants(matching: .any).matching(NSPredicate(
+                format: "identifier == %@ AND label == %@ AND value == %@",
+                "map.movingLocationMarker", label, "SUV")).firstMatch
+            var reads = 0
+            repeat {
+                reads += 1
+                let found = match.exists
+                let elapsed = ProcessInfo.processInfo.systemUptime - start
+                print("SUV_MARKER read=\(reads) matched=\(found) elapsed_s=\(elapsed)")
+                if elapsed > 5 { return false }
+                if found { return true }
+                do { try await Task.sleep(for: .milliseconds(100)) } catch { return false }
+            } while ProcessInfo.processInfo.systemUptime - start < 5
+            return false
         }
-        let moving = suvMarker("Moving location marker")
-        let movingResult = await XCTWaiter.fulfillment(of: [moving], timeout: 5)
-        XCTAssertEqual(movingResult, .completed, "Expected the active map annotation after choosing SUV")
+        guard await suvMarker("Moving location marker") else {
+            return XCTFail("Expected the active map annotation within five seconds after choosing SUV")
+        }
         XCTAssertEqual(marker.value as? String, "SUV")
         XCTAssertEqual(marker.label, "Moving location marker")
         XCTAssertEqual(app.buttons["session.stop"].label, "Stop spoofing")
         capture("01-moving-narrow-light")
         app.buttons["session.pause"].tap()
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier == 'session.pause' AND label CONTAINS 'Resume'")).firstMatch.waitForExistence(timeout: 10))
-        let pausedMarker = suvMarker("Paused route location marker")
-        let pausedResult = await XCTWaiter.fulfillment(of: [pausedMarker], timeout: 5)
-        XCTAssertEqual(pausedResult, .completed)
+        guard await suvMarker("Paused route location marker") else {
+            return XCTFail("Expected the paused SUV annotation within five seconds")
+        }
         XCTAssertEqual(marker.value as? String, "SUV")
+        XCTAssertEqual(marker.label, "Paused route location marker")
         XCTAssertEqual(app.buttons["session.stop"].label, "Stop spoofing")
         capture("02-paused-narrow-light")
         app.buttons["session.pause"].tap()
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier == 'session.pause' AND label CONTAINS 'Pause'")).firstMatch.waitForExistence(timeout: 10))
-        let resumed = suvMarker("Moving location marker")
-        let resumedResult = await XCTWaiter.fulfillment(of: [resumed], timeout: 5)
-        XCTAssertEqual(resumedResult, .completed)
+        guard await suvMarker("Moving location marker") else {
+            return XCTFail("Expected the resumed SUV annotation within five seconds")
+        }
+        XCTAssertEqual(marker.value as? String, "SUV")
+        XCTAssertEqual(marker.label, "Moving location marker")
         captureLayout("map-icons-resumed-suv", app.screenshot())
         confirmStop()
         XCTAssertTrue(app.buttons["map.whereTo"].waitForExistence(timeout: 10))

@@ -2,6 +2,8 @@
 
 ## Build 174 · Import, route and connection checks
 
+**Bookmark and SUV validation.** [The Intel comparison](https://github.com/N3moStudio/Elsepin/actions/runs/52443480488) reported a 43.999999999999986 pt bookmark height and an SUV only after the five-second observation ended. Read the same window frame for containment and a bottom edge at least 44 points below its top. The SUV check queries the identifier, label and value together immediately and rejects late replies. Recheck label and value at all three states. Neither change alters the app or extends a deadline.
+
 **Settings → Import & export and Library → Recently Deleted.** An older valid area name can exceed the current editor limit. Prepare merged areas, including geometry and conflicts, before writing any imported routes. Check the source workspace and area list again when committing. An unsuccessful trip save leaves areas untouched. This does not make two independent stores crash-atomic.
 
 **Interrupted trips.** Load a pending checkpoint on the existing serial queue at launch. Keep the launch background in place until recovery is decided. Hold incoming files until the map can accept them. Stop, discard, a new session, workspace changes, a replaced file or withdrawn consent invalidate a pending result. Count neither the time away nor the read as travel. Library and recovery reads accept short chunks and check file versions and size limits.

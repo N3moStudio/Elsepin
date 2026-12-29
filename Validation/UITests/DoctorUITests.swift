@@ -28,8 +28,12 @@ final class DoctorUITests: XCTestCase {
             object: button)
         XCTAssertEqual(XCTWaiter.wait(for: [available], timeout: timeout), .completed)
         if checkSize {
-            XCTAssertTrue(app.frame.contains(button.frame))
-            XCTAssertGreaterThanOrEqual(button.frame.height, 44)
+            let frame = button.frame
+            XCTAssertTrue(app.frame.contains(frame))
+            XCTAssertFalse(frame.isEmpty)
+            // AX can subtract fractional window coordinates to produce a
+            // height two ULPs below 44. Check the edges in window space.
+            XCTAssertGreaterThanOrEqual(frame.maxY, frame.minY + 44, "Target frame \(frame)")
         }
     }
 
