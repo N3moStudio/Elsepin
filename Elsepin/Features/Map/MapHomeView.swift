@@ -385,6 +385,7 @@ struct MapHomeView: View {
             glyph.modifier(RouteMarkerInterpolation(track: route.track, routeID: route.id,
                 generation: session.commandGeneration, anchor: RoutePoint(coordinate), proxy: proxy,
                 enabled: routeMarkerPresentationEnabled, updates: session.routeMarkerPresentation))
+                .background(RouteMarkerPriority())
         } else {
             glyph
         }
@@ -2542,6 +2543,45 @@ private struct RouteMapPressGesture: UIGestureRecognizerRepresentable {
             super.reset()
             sourceMap = nil
             lastPoint = nil
+        }
+    }
+}
+
+/// A saved pin just south of the route can otherwise paint over the car.
+/// Rank one annotation on attachment, without measuring every pin on each tick.
+private struct RouteMarkerPriority: UIViewRepresentable {
+    func makeUIView(context: Context) -> Anchor {
+        let anchor = Anchor()
+        anchor.isUserInteractionEnabled = false
+        return anchor
+    }
+
+    func updateUIView(_ view: Anchor, context: Context) {}
+    static func dismantleUIView(_ view: Anchor, coordinator: ()) { view.restore() }
+
+    final class Anchor: UIView {
+        private weak var host: MKAnnotationView?
+        private var previous = MKAnnotationViewZPriority.defaultUnselected
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            restore()
+            guard window != nil else { return }
+            var ancestor = superview
+            while let view = ancestor {
+                if let annotation = view as? MKAnnotationView {
+                    host = annotation
+                    previous = annotation.zPriority
+                    annotation.zPriority = .max
+                    break
+                }
+                ancestor = view.superview
+            }
+        }
+
+        func restore() {
+            if let host, host.zPriority == .max { host.zPriority = previous }
+            host = nil
         }
     }
 }

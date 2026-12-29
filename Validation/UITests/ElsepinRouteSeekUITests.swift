@@ -487,6 +487,16 @@ final class ElsepinRouteSeekUITests: XCTestCase {
             screenshot.name = captureName + "-map"
             screenshot.lifetime = .keepAlways
             add(screenshot)
+            // A projected point alone cannot prove that MapKit kept the
+            // route badge. Reuse this observation and inspect the image for
+            // overlap with the saved garden pin at wide zoom.
+            if fixture.zoom == "wide" {
+                let badges = captured.filter { $0.identifier == "map.movingLocationMarker" }
+                XCTAssertEqual(badges.count, 1, captureName)
+                let badge = try XCTUnwrap(badges.first)
+                XCTAssertFalse(badge.frame.isEmpty, captureName)
+                XCTAssertTrue(screen.frame.contains(badge.frame), captureName)
+            }
             let read = app.buttons["validation.readPlaybackTrace"]
             let value = app.staticTexts["validation.playbackTrace"]
             XCTAssertTrue(read.waitForExistence(timeout: 10))
