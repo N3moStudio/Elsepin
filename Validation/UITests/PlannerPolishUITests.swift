@@ -29,11 +29,21 @@ final class PlannerPolishUITests: XCTestCase {
         app.buttons["Open saved route"].tap()
     }
 
+    // AX subtracts screen coordinates. A 44 pt row at fractional y can
+    // come back as 43.999999999999886. Normalize only one coordinate ULP.
+    private func checkTarget(_ frame: CGRect, file: StaticString = #filePath, line: UInt = #line) {
+        let error = max(frame.minY.ulp, frame.maxY.ulp)
+        let height = abs(frame.height - 44) <= error ? 44 : frame.height
+        XCTAssertGreaterThanOrEqual(height, 44, "\(frame)", file: file, line: line)
+    }
+
     private func checkGap(_ above: XCUIElement, _ below: XCUIElement) {
         XCTAssertTrue(above.exists && below.exists)
-        XCTAssertGreaterThanOrEqual(above.frame.height, 44)
-        XCTAssertGreaterThanOrEqual(below.frame.height, 44)
-        let gap = below.frame.minY - above.frame.maxY
+        let first = above.frame
+        let second = below.frame
+        checkTarget(first)
+        checkTarget(second)
+        let gap = second.minY - first.maxY
         print("DRAFT_GAP \(above.label) to \(below.label) = \(gap)")
         XCTAssertEqual(gap, 8, accuracy: 1)
     }
@@ -49,13 +59,22 @@ final class PlannerPolishUITests: XCTestCase {
         let list = app.collectionViews.containing(.button, identifier: "route.reorder").firstMatch
         XCTAssertTrue(list.waitForExistence(timeout: 5))
         XCTAssertEqual(list.frame.width, 320, accuracy: 1)
+        let reorder = app.buttons["route.reorder"]
+        checkTarget(reorder.frame)
+        XCTAssertGreaterThanOrEqual(reorder.frame.width, 44)
+        let focus = app.buttons["planner.cycleStops"].frame
+        let preview = app.buttons["Preview without changing location"].frame
+        checkTarget(focus)
+        checkTarget(preview)
+        XCTAssertTrue(list.frame.contains(focus) && list.frame.contains(preview))
+        XCTAssertLessThan(focus.maxX, preview.minX)
         func reveal(_ label: String) -> XCUIElement {
             let button = app.buttons[label]
             for _ in 0..<8 {
                 let top = planner.frame.maxY
                 if button.exists, button.frame.minY >= top, button.frame.maxY < footer.frame.minY,
                    button.isHittable {
-                    XCTAssertGreaterThanOrEqual(button.frame.height, 44)
+                    checkTarget(button.frame)
                     return button
                 }
                 let above = button.exists && button.frame.minY < top
@@ -134,21 +153,24 @@ final class PlannerPolishUITests: XCTestCase {
         app.navigationBars["Route preview"].buttons["Done"].tap()
         let reorder = app.buttons["route.reorder"]
         XCTAssertTrue(reorder.waitForExistence(timeout: 6))
+        checkTarget(reorder.frame)
+        XCTAssertTrue(reorder.isHittable)
         reorder.tap()
         let apply = app.buttons["route.order.apply"]
         XCTAssertTrue(apply.waitForExistence(timeout: 5))
         XCTAssertFalse(apply.isEnabled)
         capture("planner-02-before")
-        // The two movable rows live in their own List. Drag the first native
-        // reorder handle below the second row without moving either endpoint.
-        let first = app.cells.element(boundBy: 0)
-        let second = app.cells.element(boundBy: 1)
+        // The presenting list can still contribute cells. Both native grips
+        // identify the movable rows on the sheet, even with a map behind it.
+        let first = app.buttons["Reorder 1"]
+        let second = app.buttons["Reorder 2"]
         XCTAssertTrue(second.waitForExistence(timeout: 5))
-        let handle = first.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Reorder'")).firstMatch
-        let dragOrigin = handle.exists ? handle.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)) :
-            first.coordinate(withNormalizedOffset: CGVector(dx: 0.94, dy: 0.5))
-        dragOrigin.press(forDuration: 0.65, thenDragTo: second.coordinate(withNormalizedOffset: CGVector(dx: 0.94, dy: 0.83)),
-                    withVelocity: .slow, thenHoldForDuration: 0.35)
+        XCTAssertTrue(first.exists && first.isHittable && second.isHittable)
+        XCTAssertLessThan(first.frame.maxY, second.frame.minY)
+        let dragOrigin = first.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        let destination = second.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.92))
+        dragOrigin.press(forDuration: 0.65, thenDragTo: destination,
+                         withVelocity: .slow, thenHoldForDuration: 0.35)
         let enabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: apply)
         XCTAssertEqual(XCTWaiter.wait(for: [enabled], timeout: 6), .completed)
         capture("planner-03-reordered")

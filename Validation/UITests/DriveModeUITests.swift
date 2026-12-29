@@ -128,6 +128,8 @@ final class DriveModeUITests: XCTestCase {
         XCTAssertTrue(menu.waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["route.gapSpeed"].exists)
         XCTAssertFalse(app.buttons["route.targetSpeed"].exists)
+        let sheet = app.navigationBars["Mode & speed"]
+        XCTAssertFalse(sheet.exists)
         // Reading every map annotation can cost more than the whole menu
         // deadline. The overlay uses the same window. Ask XCTest for exactly
         // one matching button even when UIKit uses "speedometer" as its ID.
@@ -157,7 +159,6 @@ final class DriveModeUITests: XCTestCase {
             guard button.label == "Mode & speed", button.isEnabled, !frame.isEmpty,
                   !frame.isInfinite, window.contains(frame) else { return "disabled or outside window" }
             guard ProcessInfo.processInfo.systemUptime < deadline else { return "late snapshot" }
-            guard action.isHittable else { return "not hittable" }
             row = frame
             return "ready"
         }, until: { $0 == "ready" })
@@ -170,8 +171,12 @@ final class DriveModeUITests: XCTestCase {
         let movement = app.coordinate(withNormalizedOffset: .zero)
             .withOffset(CGVector(dx: row.midX - window.minX, dy: row.midY - window.minY))
         capture("active-route-menu")
+        // A second AX hit-point lookup can invalidate a visible menu row
+        // while the map moves. Require one actual hit on the measured center
+        // to present the previously absent sheet and its speed control.
         movement.tap()
-        XCTAssertTrue(app.navigationBars["Mode & speed"].waitForExistence(timeout: 6))
+        XCTAssertTrue(sheet.waitForExistence(timeout: 6))
+        XCTAssertTrue(app.staticTexts["movement.targetSpeed"].exists)
         XCTAssertFalse(app.buttons["More options"].exists)
     }
 

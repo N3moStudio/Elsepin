@@ -562,11 +562,14 @@ struct RoutePlannerSheet: View {
                 Text("Stops")
                 Spacer()
                 if !hasJourney, route != nil, (4...10).contains(places.count) {
-                    Button("Reorder") { showStopOrder = true }
-                        .font(.subheadline.weight(.semibold)).foregroundStyle(ElsepinTheme.accent)
-                        .frame(minHeight: 44)
-                        .accessibilityLabel("Reorder stops")
-                        .accessibilityIdentifier("route.reorder")
+                    Button { showStopOrder = true } label: {
+                        Text("Reorder")
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .font(.subheadline.weight(.semibold)).foregroundStyle(ElsepinTheme.accent)
+                    .accessibilityLabel("Reorder stops")
+                    .accessibilityIdentifier("route.reorder")
                 }
             }
         }
@@ -894,20 +897,24 @@ struct RoutePlannerSheet: View {
     private func routePreview(_ route: PlannedRoute?) -> some View {
         let heading = Text(route == nil ? "Map" : "Route preview")
             .font(.subheadline.weight(.semibold)).accessibilityAddTraits(.isHeader)
+        // Measure the full captions before choosing a row. Let the controls
+        // move below the heading before either title breaks mid-word.
+        let controls = HStack(spacing: 8) { previewControls(route) }
+            .fixedSize(horizontal: true, vertical: false)
         return Section {
             // Keep both controls outside the map. GPX tracks can finish in any corner.
             ViewThatFits(in: .horizontal) {
                 if !typeSize.isAccessibilitySize {
                     HStack(spacing: 8) {
-                        heading
+                        heading.fixedSize(horizontal: true, vertical: false)
                         Spacer(minLength: 0)
-                        previewControls(route)
+                        controls
                     }
                 }
                 VStack(alignment: .leading, spacing: 6) {
                     heading
                     ViewThatFits(in: .horizontal) {
-                        HStack(spacing: 8) { previewControls(route) }
+                        controls
                         VStack(alignment: .leading, spacing: 6) { previewControls(route) }
                     }
                 }
