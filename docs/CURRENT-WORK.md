@@ -1,5 +1,11 @@
 # Current work
 
+## Build 174 · Review in progress
+
+On `review/drive-traffic-and-route-ui`, a mixed backup now checks the selected areas before saving routes. Undo after a paused jump keeps new wait edits. Disabling traffic during a regular stop accounts for the active part of the wait once. Connection Doctor keeps showing Checking during the delay before its second attempt.
+
+Reviewed the affected Swift rules with synthetic data. Native checks and device behavior are separate. See [the change ledger](CHANGE-LEDGER.md) for scope and remaining checks. Build 173 is the last packaged revision.
+
 ## Build 173 · Joystick and route jump
 
 [Both tests passed first try](https://github.com/N3moStudio/Elsepin/actions/runs/52402548919) on the iPhone 17 Pro Max simulator with iOS 26.5. Only the two [build 172 failures](https://github.com/N3moStudio/Elsepin/actions/runs/52365919328) ran. Reviewed all 14 screenshots. The latest results across builds 167–173 for these 106 checks are 96 first try, 10 on retry and zero failures. The other 104 results come from earlier builds.

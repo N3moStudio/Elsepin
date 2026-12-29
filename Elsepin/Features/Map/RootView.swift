@@ -221,11 +221,20 @@ struct RootView: View {
     // it. A second animation would resize the map and its gesture surfaces
     // as UIKit dismisses the menu and restores the full tab bar.
     private func leaveJoystickMap(for tab: RootTab) {
+        #if ELSEPIN_UI_TESTING && targetEnvironment(simulator)
+        let trace = tab == .settings ? ValidationJoystickSettingsTrace.begin(session: session) : nil
+        #endif
         DispatchQueue.main.async {
             guard selectedTab == .map, privacy.canOpenContent, !planner.isDrawing else { return }
+            #if ELSEPIN_UI_TESTING && targetEnvironment(simulator)
+            trace?.willSetTab()
+            #endif
             var transition = Transaction(animation: nil)
             transition.disablesAnimations = true
             withTransaction(transition) { selectedTab = tab }
+            #if ELSEPIN_UI_TESTING && targetEnvironment(simulator)
+            trace?.didSetTab()
+            #endif
         }
     }
 

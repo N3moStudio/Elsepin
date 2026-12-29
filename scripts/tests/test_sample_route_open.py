@@ -1,8 +1,19 @@
 import unittest
-from scripts.sample_route_open import main_thread, opening, session_in_progress, validation_pid
+from scripts.sample_route_open import main_thread, opening, opening_joystick_settings, session_in_progress, validation_pid
 
 
 class RouteOpenTests(unittest.TestCase):
+    def test_joystick_only_between_settings_request_and_status(self):
+        name = "testCloseJoystickCameraFollowsDiagonalSteeringAfterPanInBothTrayStates"
+        header = f"Test Case '-[Suite {name}]' started.\n"
+        self.assertFalse(opening_joystick_settings(header))
+        requested = header + "JOYSTICK_SETTINGS_REQUEST\nTap Settings\n"
+        self.assertTrue(opening_joystick_settings(requested))
+        self.assertFalse(opening_joystick_settings(requested.replace(name, name + "Elsewhere")))
+        for ending in ["JOYSTICK_SETTINGS tapToIdle=3.1 tapToStatus=5.1", "Tear Down",
+                       "error: -[Suite failed]", "Test Case '-[Suite testElse]' started.", header]:
+            self.assertFalse(opening_joystick_settings(requested + ending))
+
     def test_only_active_drive_after_tapping_details(self):
         log = """Test Case '-[Suite testLiveDriveRestoresLegSpeedsAfterManualChanges]' started (Iteration 1 of 2).
         Find the "Route details" Button

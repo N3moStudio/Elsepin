@@ -1,6 +1,8 @@
 # Elsepin · Design and decisions
 
-**N3mo Studio · 28 December 2026 · iPhone review 2.7.9 (173)**
+**N3mo Studio · 29 December 2026 · Review source 2.7.9 (174)**
+
+**Build 174.** Keep the compact controls, palette, mode and speed layout and existing wait controls. In Settings → Connection Doctor, the one-second delay is still Checking. Retrying begins when the second check starts. Only then can a cancelled check report that it retried. In Import & export and Recently Deleted, keep valid stored area names unchanged. New and renamed areas still use the editor limit.
 
 > Start here in a new chat. Preserve Elsepin’s existing SwiftUI components, native type and compact spacing. Make the next useful action obvious. Carry out the current request only. Keep suggestions marked Held separate from requested work.
 

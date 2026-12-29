@@ -389,6 +389,95 @@ final class LibraryBackupTests: XCTestCase {
         XCTAssertEqual(secondPass.areas?.first?.name, legacy)
     }
 
+    private func legacyArea(_ count: Int, longitude: Double = 0) -> NamedArea {
+        NamedArea(name: String(repeating: "🏡", count: count), points: [
+            RoutePoint(latitude: 0, longitude: longitude), RoutePoint(latitude: 0, longitude: longitude + 1),
+            RoutePoint(latitude: 1, longitude: longitude)], favorite: true)
+    }
+
+    func testMixedBackupPersistsLegacyAreasAlongsideTripAndReopensWithoutDuplicates() throws {
+        try withExportFolder { folder in
+            let suite = UUID().uuidString
+            let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+            defer { defaults.removePersistentDomain(forName: suite) }
+            let workspace = AppDataWorkspace(personal: defaults, directory: folder)
+            let generation = workspace.context.generation
+            let file = workspace.context.file("Trips.json")
+            var gate = TripLibraryLoadGate(workspaceGeneration: generation, file: file)
+            let request = try XCTUnwrap(gate.begin(currentWorkspace: generation))
+            XCTAssertTrue(gate.finish(request, succeeded: true, currentWorkspace: generation))
+            let expected = [legacyArea(31), legacyArea(120, longitude: 2)]
+            var backup = fixture()
+            backup.places = []
+            backup.areas = expected
+            let source = try LibraryBackup.decode(backup.encoded())
+            var context = BackupImportContext(preferences: try XCTUnwrap(source.preferences), places: [], trips: [], areas: [])
+            let review = BackupImportReview(backup: source, current: context)
+            let plan = try review.plan(review.defaultSelection)
+            XCTAssertTrue(try plan.mergeTripsAndAreas(localAreas: [], workspace: workspace.context, mergeTrips: { trips in
+                XCTAssertNil(defaults.data(forKey: "locus.namedAreas"))
+                let merged = try LibraryMerge.trips(local: [], incoming: trips)
+                try gate.persist(TripLibraryDocument(trips: merged), currentWorkspace: generation)
+                return true
+            }, restoreAreas: { $0.commit(replacing: [], in: workspace) }))
+
+            context.trips = try XCTUnwrap(TripLibraryDocument.read(from: file)).trips
+            let reopened = try XCTUnwrap(UserDefaults(suiteName: suite))
+            let data = try XCTUnwrap(reopened.data(forKey: "locus.namedAreas"))
+            context.areas = try JSONDecoder().decode([NamedArea].self, from: data)
+            XCTAssertEqual(context.areas, expected)
+            XCTAssertEqual(context.trips, source.trips)
+            let retry = BackupImportReview(backup: source, current: context)
+            XCTAssertEqual(try retry.plan(review.defaultSelection).count, 0)
+            XCTAssertFalse(NameLimit.area.acceptsSave(expected[0].name, replacing: nil))
+            XCTAssertFalse(NameLimit.area.acceptsSave(expected[0].name, replacing: expected[1].name))
+        }
+    }
+
+    func testAreaValidationPrecedesTripWritesAndFailedTripLeavesAreasAlone() throws {
+        let context = AppDataWorkspace.shared.context
+        let area = legacyArea(31)
+        var plan = BackupImportPlan(places: [], trips: [fixtureTrip()], areas: [], preferences: nil, settingKeys: [])
+        var malformed = area
+        malformed.points.removeLast()
+        for areas in [[legacyArea(121)], [area, legacyArea(120)], [area, area], [malformed]] {
+            plan.areas = areas
+            XCTAssertThrowsError(try plan.mergeTripsAndAreas(localAreas: [], workspace: context, mergeTrips: { _ in
+                XCTFail("An invalid area must block every trip write")
+                return true
+            }, restoreAreas: { _ in XCTFail("Invalid areas reached storage"); return true }))
+        }
+        plan.areas = [area]
+        XCTAssertFalse(try plan.mergeTripsAndAreas(localAreas: [], workspace: context, mergeTrips: { _ in false },
+            restoreAreas: { _ in XCTFail("The trip write failed"); return true }))
+    }
+
+    func testDeletedAreaRestoresStoredNameAndRejectsChangedLibraryOrWorkspace() throws {
+        try withExportFolder { folder in
+            let suite = UUID().uuidString
+            let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+            defer { defaults.removePersistentDomain(forName: suite) }
+            let workspace = AppDataWorkspace(personal: defaults, directory: folder, suitePrefix: suite)
+            let item = DeletedLibraryItem(payload: .area(legacyArea(120)))
+            XCTAssertTrue(item.isRetained(at: Date()))
+            guard case .area(let area) = item.payload else { return XCTFail("Expected an area") }
+            let restore = try PreparedAreaRestore(local: [], incoming: [area], workspace: workspace.context)
+            XCTAssertFalse(restore.commit(replacing: [legacyArea(30)], in: workspace))
+            XCTAssertNil(defaults.data(forKey: "locus.namedAreas"))
+            try workspace.activateDemo { _ in }
+            defer { workspace.deactivateDemo() }
+            XCTAssertFalse(restore.commit(replacing: [], in: workspace))
+            XCTAssertNil(defaults.data(forKey: "locus.namedAreas"))
+            let demo = workspace.context
+            XCTAssertNil(demo.defaults.data(forKey: "locus.namedAreas"))
+            let active = try PreparedAreaRestore(local: [], incoming: [area], workspace: demo)
+            XCTAssertTrue(active.commit(replacing: [], in: workspace))
+            let data = try XCTUnwrap(demo.defaults.data(forKey: "locus.namedAreas"))
+            XCTAssertEqual(try JSONDecoder().decode([NamedArea].self, from: data), [area])
+            XCTAssertNil(defaults.data(forKey: "locus.namedAreas"))
+        }
+    }
+
     private func displayFixture() -> BackupDisplayPreferences {
         BackupDisplayPreferences(liveActivities: true, hideLocation: false, hideIslandLocation: false,
             lockScreenProgress: true, islandProgress: true, islandTimer: true,

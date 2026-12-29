@@ -311,6 +311,24 @@ enum ValidationFixture {
         // already installed on the Home Screen.
         if scenario == "widget-home-screen", ProcessInfo.processInfo.arguments.contains("--preserve-widget-test-data") { return }
         if scenario == "backup-settings", ProcessInfo.processInfo.arguments.contains("--preserve-backup-test-data") { return }
+        if scenario == "home-backup-legacy-area" {
+            // Keep the same source identities on relaunch. Only the real import
+            // and Recently Deleted actions may write these items to the library.
+            let boundary = points.map { RoutePoint($0) }
+            let area = NamedArea(id: UUID(uuidString: "F0400000-0000-4000-8000-000000000001")!,
+                                 name: "Riverside Gardens and East Gate", points: boundary)
+            let date = Date(timeIntervalSince1970: 1_700_000_000)
+            let trip = SavedTrip(id: UUID(uuidString: "F0400000-0000-4000-8000-000000000002")!,
+                                 name: "Orchard path", mode: .walk, speedMPH: 3, smoothMovement: false,
+                                 originName: "South lawn", destinationName: "East gate", points: boundary,
+                                 source: .drawn, instructions: [], stops: [], calculatedAt: date, savedAt: date)
+            let backup = LibraryBackup(createdAt: date, places: [], trips: [trip], preferences: nil, areas: [area])
+                .selecting([.places, .trips])
+            precondition(area.name.count == 31 && backup.isValid)
+            do { UIPasteboard.general.string = try String(decoding: backup.encoded(), as: UTF8.self) }
+            catch { preconditionFailure("Could not prepare the mixed backup: \(error)") }
+            if ProcessInfo.processInfo.arguments.contains("--preserve-backup-test-data") { return }
+        }
         if let files = nativeGPXFiles {
             if ProcessInfo.processInfo.arguments.contains("--preserve-gpx-test-data") { return }
             do { try ValidationNativeGPX.prepare(files) }
@@ -1089,6 +1107,9 @@ private struct ValidationHost: View {
                 if ValidationFixture.routeChainOverlap || (ValidationFixture.scenario == "route-directions-step"
                     && ValidationFixture.routeSeekResult != nil && session.routeJumping) {
                     ValidationRouteSeekRelease()
+                }
+                if ValidationFixture.scenario == "route-directions-step", ValidationUndoEvidence.enabled {
+                    ValidationUndoEvidence(session: session)
                 }
                 if MovingSeekBaseline.enabled {
                     Text(movingSeekReport == "pending" ? "pending" : "complete")

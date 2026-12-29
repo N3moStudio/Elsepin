@@ -283,6 +283,8 @@ final class SetupConnectionModel: ObservableObject {
                     guard sameConfiguration() else { self.lifecycle.invalidate(.configurationChanged); return }
                     if let problem = prerequisite() { self.lifecycle.invalidate(problem); return }
                 }
+                // A cancellation or configuration change during the delay can prevent a retry.
+                if attempt == 1 { self.didRetry = true }
                 let nativeIssue = await LocationEngine.checkConnection(pairingPath: path,
                     configuration: candidate, cancellation: token)
                 guard stillCurrent() else { return }
@@ -302,7 +304,6 @@ final class SetupConnectionModel: ObservableObject {
                     sameConfiguration: matching, prerequisite: problem) else { break }
                 // Share the original deadline and cancellation token. A dismissed
                 // screen or changed session can never schedule another handshake.
-                self.didRetry = true
                 do { try await Task.sleep(for: .seconds(1)) } catch { return }
             }
             self.lifecycle.finish(id, issue: resultIssue, now: Date())

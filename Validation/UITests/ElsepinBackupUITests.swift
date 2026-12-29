@@ -920,6 +920,93 @@ final class ElsepinBackupUITests: XCTestCase {
         XCTAssertFalse(app.buttons["Options for Incoming duplicate pin"].exists)
     }
 
+    func testMixedBackupPersistsRouteAndLegacyAreaThroughRecentlyDeleted() {
+        app = XCUIApplication()
+        app.launchArguments = ["--elsepin-ui-test", "--short-sample"]
+        app.launchEnvironment["ELSEPIN_TEST_SCENARIO"] = "home-backup-legacy-area"
+        let area = "Riverside Gardens and East Gate"
+        let summary = app.staticTexts["backup.review.summary"]
+        let apply = app.buttons["backup.review.apply"]
+        let options = app.buttons["Options for " + area]
+        let deleted = app.buttons["library.recentlyDeleted"]
+
+        func reviewBackup() {
+            let settings = app.tabBars.buttons["Settings"]
+            XCTAssertTrue(settings.waitForExistence(timeout: 20))
+            settings.tap()
+            visible(app.buttons["Import & export"]).tap()
+            let paste = app.buttons["backup.paste"]
+            XCTAssertTrue(paste.waitForExistence(timeout: 10))
+            paste.tap()
+            XCTAssertTrue(summary.waitForExistence(timeout: 10))
+        }
+        func openAreas() {
+            let library = app.tabBars.buttons["Library"]
+            XCTAssertTrue(library.waitForExistence(timeout: 20))
+            library.tap()
+            let routes = app.buttons["library.category.routes"]
+            XCTAssertTrue(routes.waitForExistence(timeout: 10))
+            routes.tap()
+            XCTAssertTrue(app.buttons["Options for Orchard path"].waitForExistence(timeout: 10))
+            XCTAssertTrue(app.buttons["Options for Riverside Walk"].exists, "The original route must survive import")
+            app.buttons["library.category.areas"].tap()
+            XCTAssertTrue(options.waitForExistence(timeout: 10), "The full 31-character area name must survive")
+            XCTAssertFalse(deleted.exists)
+        }
+
+        app.launch()
+        reviewBackup()
+        XCTAssertEqual(summary.label, "1 route · 1 area")
+        let areas = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Named areas'")).firstMatch
+        areas.tap()
+        let selected = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", area)).firstMatch
+        XCTAssertTrue(selected.waitForExistence(timeout: 5))
+        XCTAssertEqual(selected.value as? String, "Selected for import")
+        capture("mixed-backup-01-selected")
+        visible(apply).tap()
+        XCTAssertTrue(importConfirmation.waitForExistence(timeout: 5))
+        importConfirmation.tap()
+        XCTAssertTrue(app.staticTexts["Import complete. 1 route · 1 area."].waitForExistence(timeout: 10))
+        capture("mixed-backup-02-complete")
+
+        app.terminate()
+        app.launchArguments.append("--preserve-backup-test-data")
+        app.launch()
+        reviewBackup()
+        XCTAssertEqual(summary.label, "No changes selected", "Both source IDs must have persisted")
+        XCTAssertFalse(visible(apply).isEnabled)
+        capture("mixed-backup-03-reopened")
+        visible(app.buttons["Cancel import"]).tap()
+        XCTAssertTrue(app.navigationBars["Import & export"].waitForExistence(timeout: 5))
+        openAreas()
+        capture("mixed-backup-04-library")
+        options.tap()
+        let delete = app.buttons["Delete area"].firstMatch
+        XCTAssertTrue(delete.waitForExistence(timeout: 5))
+        delete.tap()
+        let confirm = app.alerts["Delete area?"].buttons["Delete area"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        confirm.tap()
+        XCTAssertTrue(app.staticTexts["No areas"].waitForExistence(timeout: 5))
+        XCTAssertTrue(deleted.waitForExistence(timeout: 5))
+        deleted.tap()
+        let select = app.buttons["recentlyDeleted.select"]
+        XCTAssertTrue(select.waitForExistence(timeout: 5))
+        select.tap()
+        let item = app.buttons["recentlyDeleted.row." + area]
+        XCTAssertTrue(item.waitForExistence(timeout: 5))
+        item.tap()
+        XCTAssertTrue(item.isSelected)
+        capture("mixed-backup-05-recently-deleted")
+        app.buttons["recentlyDeleted.restoreSelected"].tap()
+        XCTAssertTrue(app.staticTexts["Nothing recently deleted"].waitForExistence(timeout: 5))
+
+        app.terminate()
+        app.launch()
+        openAreas()
+        capture("mixed-backup-06-restored-after-relaunch")
+    }
+
     func testSelectiveWidgetImportLeavesUncheckedPinEmpty() throws {
         app = XCUIApplication()
         app.launchArguments = ["--elsepin-ui-test"]

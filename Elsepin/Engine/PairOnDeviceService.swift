@@ -120,11 +120,7 @@ final class PairOnDeviceService: ObservableObject {
         requestNotificationPermission()
         beginKeepAlive(for: box)
 
-        _ = pairingStore.pairingURL
-        try? FileManager.default.createDirectory(
-            at: pairingStore.pairingURL.deletingLastPathComponent(),
-            withIntermediateDirectories: true
-        )
+        try? PairingFileImport.prepareDirectory(box.stagedURL.deletingLastPathComponent())
 
         // The worker never writes the live pairing. Only the current attempt
         // may validate and install its staged result on the main actor.
@@ -432,8 +428,8 @@ final class PairOnDeviceService: ObservableObject {
 
         defer { rp_pairing_file_free(outFile) }
 
-        let parent = (outputPath as NSString).deletingLastPathComponent
-        try? FileManager.default.createDirectory(atPath: parent, withIntermediateDirectories: true)
+        let staged = URL(fileURLWithPath: outputPath)
+        try? PairingFileImport.prepareDirectory(staged.deletingLastPathComponent())
 
         let writeError = outputPath.withCString { path in
             rp_pairing_file_write(outFile, path)
@@ -453,6 +449,7 @@ final class PairOnDeviceService: ObservableObject {
         }
 
         try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: outputPath)
+        try? PairingFileImport.excludeFromBackup(staged)
         DispatchQueue.main.async { box.owner?.handleSuccess(box) }
     }
 }

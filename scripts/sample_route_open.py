@@ -15,6 +15,17 @@ def opening(text):
                 and "Added attachment named" not in tail and "error: -" not in tail)
 
 
+def opening_joystick_settings(text):
+    case = text.rsplit("Test Case '", 1)[-1]
+    header = case.partition("\n")[0]
+    method = "testCloseJoystickCameraFollowsDiagonalSteeringAfterPanInBothTrayStates"
+    if method + "]'" not in header or "started" not in header:
+        return False
+    _, marker, tail = case.rpartition("JOYSTICK_SETTINGS_REQUEST")
+    return bool(marker and "JOYSTICK_SETTINGS tapToIdle=" not in tail
+                and "Tear Down" not in tail and "error: -" not in tail)
+
+
 def session_in_progress(text):
     # Both UI checks can spend seconds in setup. Start only once the session
     # command has been tapped and stop at failure, teardown or a different test.
@@ -83,7 +94,7 @@ def watch():
             # host interval on a busy simulator. Keep stack sampling for
             # the separate route-opening check below.
             continue
-        elif quiet < 15 or not opening(text):
+        elif quiet < 15 or not (opening(text) or opening_joystick_settings(text)):
             continue
         rows = subprocess.check_output(["ps", "-axww", "-o", "pid=,comm="], text=True)
         pid = validation_pid(os.environ["VALIDATION_SIMULATOR"], rows)
@@ -99,7 +110,8 @@ def watch():
                 result = main_thread(raw.read_text(errors="replace"))
             except (OSError, subprocess.SubprocessError):
                 result = "Sampling unavailable on this runner."
-            (evidence / f"route-open-{len(seen)}.txt").write_text(result + "\n")
+            phase = "joystick-settings" if opening_joystick_settings(text) else "route-open"
+            (evidence / f"{phase}-{len(seen)}.txt").write_text(result + "\n")
 
 
 if __name__ == "__main__":

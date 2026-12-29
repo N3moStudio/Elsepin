@@ -175,6 +175,9 @@ struct SettingsView: View {
         .accessibilityIdentifier("settings.connection")
         .listRowBackground(highlight(.connection))
         .id(SettingsDestination.connection)
+        #if ELSEPIN_UI_TESTING && targetEnvironment(simulator)
+        .onAppear { ValidationJoystickSettingsTrace.current?.connectionAppeared() }
+        #endif
     }
 
     private var replayTutorial: some View {

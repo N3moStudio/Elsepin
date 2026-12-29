@@ -1465,6 +1465,7 @@ final class ElsepinFlowUITests: XCTestCase {
         }
 
         let evidence = app.staticTexts["validation.joystickViewport"]
+        var settingsTrace = ""
         let close = app.buttons["validation.joystickCloseCamera"]
         let tray = app.descendants(matching: .any)["map.actionTray"].firstMatch
         let status = app.buttons["map.connectionStatus"]
@@ -1475,6 +1476,7 @@ final class ElsepinFlowUITests: XCTestCase {
             let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
                 guard let state = try? evidence.snapshot(), let value = CameraReading(state.label),
                       predicate(value) else { return false }
+                if let trace = state.value as? String, !trace.isEmpty { settingsTrace = trace }
                 sample = value
                 return true
             }, object: nil)
@@ -1595,6 +1597,15 @@ final class ElsepinFlowUITests: XCTestCase {
         enableMinimalFollow(joystick: true)
         try verifyMap(name: "joystick-minimized-after-diagonal-steering", minimized: true)
         confirmStop()
+
+        let times = settingsTrace.split(separator: "|").compactMap { Int($0) }
+        guard times.count == 7 else { return XCTFail("Missing joystick Settings timing evidence") }
+        print("JOYSTICK_SETTINGS_TRACE request_ms=0 queued_ms=\(times[0]) tab_ms=\(times[1]) row_ms=\(times[2]) pulse_ms=\(times[3]) next_main_ms=\(times[4]) initial_age_ms=\(times[5]) end_age_ms=\(times[6])")
+        XCTAssertTrue(times.prefix(5).allSatisfy { $0 >= 0 })
+        XCTAssertGreaterThanOrEqual(times[1], times[0])
+        XCTAssertGreaterThanOrEqual(times[2], times[0])
+        XCTAssertGreaterThanOrEqual(times[3], times[2])
+        XCTAssertGreaterThanOrEqual(times[4], times[3])
     }
 
     // Keep the selector used by the responsiveness workflow.
@@ -1610,6 +1621,7 @@ final class ElsepinFlowUITests: XCTestCase {
             XCTAssertTrue(menu.isHittable)
             menu.tap()
             guard let settings = app.routeButtonCenter("Settings", timeout: 5) else { return }
+            FileHandle.standardError.write(Data("JOYSTICK_SETTINGS_REQUEST\n".utf8))
             let started = ProcessInfo.processInfo.systemUptime
             settings.tap()
             let idle = ProcessInfo.processInfo.systemUptime

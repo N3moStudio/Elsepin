@@ -313,7 +313,7 @@ struct RecentlyDeletedView: View {
                 guard session.restoreFavorite(place) else { return session.lastError ?? "This pin couldn't be restored." }
             case .area(let area):
                 guard !session.namedAreas.contains(where: { $0.id == area.id }) else { throw RestoreError.exists }
-                guard session.replaceNamedAreas(session.namedAreas + [area]) else { return session.lastError ?? "This area couldn't be restored." }
+                guard session.restoreDeletedArea(area) else { return session.lastError ?? "This area couldn't be restored." }
             }
             return nil
         } catch { return error.localizedDescription }

@@ -242,7 +242,6 @@ struct BackupImportReviewView: View {
             }
             guard plan.count > 0 else { return }
             let places = plan.places.isEmpty ? [] : try LibraryMerge.places(local: context.places, incoming: plan.places)
-            let areas = plan.areas.isEmpty ? context.areas : try LibraryMerge.areas(local: context.areas, incoming: plan.areas)
             var saveWidgets: (() -> Void)?
             if !plan.widgets.isEmpty {
                 guard library.isReady else {
@@ -264,13 +263,8 @@ struct BackupImportReviewView: View {
                     commit()
                 }
             }
-            if !plan.trips.isEmpty {
-                guard try library.merge(plan.trips) else { message = library.error; return }
-            }
-            if !plan.areas.isEmpty, !session.replaceNamedAreas(areas) {
-                message = "Areas could not be saved. Your settings are unchanged. Any routes already added will be kept on retry."
-                return
-            }
+            guard try plan.mergeTripsAndAreas(localAreas: context.areas, workspace: AppDataWorkspace.shared.context,
+                mergeTrips: library.merge, restoreAreas: session.restoreNamedAreas) else { message = library.error; return }
             if !plan.places.isEmpty || plan.preferences != nil {
                 session.importLibraryPlaces(places, settings: plan.preferences, updatePlaces: !plan.places.isEmpty)
             }

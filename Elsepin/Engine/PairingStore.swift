@@ -45,8 +45,10 @@ final class PairingStore: ObservableObject {
     }
 
     func refresh() {
-        try? FileManager.default.createDirectory(at: directoryURL, withIntermediateDirectories: true)
+        try? PairingFileImport.prepareDirectory(directoryURL)
         hasPairingFile = FileManager.default.fileExists(atPath: pairingURL.path)
+        // Also repair the resource flags on installations made before exclusion.
+        if hasPairingFile { try? PairingFileImport.excludeFromBackup(pairingURL) }
         // A manual refresh conservatively invalidates prior connection proof
         // and any on-device result prepared against an older file revision.
         revision = UUID()

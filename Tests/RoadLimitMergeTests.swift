@@ -135,6 +135,100 @@ final class RoadLimitMergeTests: XCTestCase {
         XCTAssertEqual(store.savedCount, 0)
     }
 
+    @MainActor
+    func testLeavingDemoRemovesOnlyItsCopiesAndRejectsLatePickerResults() async throws {
+        let root = try folder()
+        let suite = "road-workspace." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let workspace = AppDataWorkspace(personal: defaults, directory: root, suitePrefix: suite)
+        defer {
+            workspace.deactivateDemo()
+            defaults.removePersistentDomain(forName: suite)
+            try? FileManager.default.removeItem(at: root)
+        }
+        let personal = RoadLimitFiles(workspace: workspace.context, directory: root)
+        let track = try route()
+        let a = try map(root, "personal-file", start: 0, end: 4000, speed: 3600)
+        let b = try map(root, "demo-file", start: 0, end: 4000, speed: 7200)
+        let personalLimits = try await personal.match(track, importing: [a])
+        XCTAssertEqual(personalLimits?.limit(at: 20), 10)
+        let downloads = root.appendingPathComponent("RoadMaps")
+        try FileManager.default.createDirectory(at: downloads, withIntermediateDirectories: true)
+        let region = try map(downloads, "region", start: 0, end: 4000, speed: 5400)
+        let original = try Data(contentsOf: b)
+        try workspace.activateDemo { _ in }
+        let demo = workspace.context
+        let stem = "Elsepin-Roads-" + (try XCTUnwrap(demo.id)).uuidString
+        let demoFiles = RoadLimitFiles(workspace: demo, directory: root)
+        let demoLimits = try await demoFiles.match(track, importing: [b])
+        XCTAssertEqual(demoLimits?.limit(at: 20), 20)
+        let legacy = try map(root, stem, start: 0, end: 4000, speed: 7200)
+
+        let blocked = try await workspace.deactivateDemoIfSafe(cacheDirectory: root) { false }
+        XCTAssertFalse(blocked)
+        XCTAssertEqual(workspace.context.id, demo.id)
+        let kept = try await demoFiles.match(track, importing: nil)
+        XCTAssertEqual(kept?.zones, demoLimits?.zones)
+
+        let switched = try await workspace.deactivateDemoIfSafe(cacheDirectory: root) { true }
+        XCTAssertTrue(switched)
+        XCTAssertFalse(workspace.isDemo)
+        // A dismissed picker may build a new store from its captured context.
+        do {
+            _ = try await RoadLimitFiles(workspace: demo, directory: root).match(track, importing: [b])
+            XCTFail("A late import must not recreate the retired demo cache")
+        } catch is CancellationError {}
+        XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent(stem).path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: legacy.path))
+        XCTAssertEqual(try Data(contentsOf: b), original)
+        XCTAssertEqual(try RoadLimitFiles.matchDownloads(track, urls: [region])?.limit(at: 20), 15)
+        let relaunched = AppDataWorkspace(personal: defaults, directory: root, suitePrefix: suite)
+        XCTAssertFalse(relaunched.isDemo)
+        let reopened = try await RoadLimitFiles(workspace: relaunched.context, directory: root).match(track, importing: nil)
+        XCTAssertEqual(reopened?.zones, personalLimits?.zones)
+    }
+
+    func testSavedMatchReclaimsOnlyAbandonedCopiesWithAValidManifest() async throws {
+        let root = try folder()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let workspace = AppDataWorkspace(personal: .standard, directory: root, key: UUID().uuidString)
+        let store = RoadLimitFiles(workspace: workspace.context, directory: root)
+        let original = try map(root, "source", start: 0, end: 4000, speed: 3600)
+        let track = try route()
+        let expected = try await store.match(track, importing: [original])
+        XCTAssertEqual(expected?.limit(at: 20), 10)
+        let cache = root.appendingPathComponent("Elsepin-Roads-personal")
+        let manifest = cache.appendingPathComponent("selected.json")
+        let saved = try Data(contentsOf: manifest)
+        let legacy = try map(root, "Elsepin-Roads-personal", start: 0, end: 4000, speed: 5400)
+        let abandoned = cache.appendingPathComponent(UUID().uuidString)
+        let unknown = cache.appendingPathComponent(UUID().uuidString)
+        let link = cache.appendingPathComponent(UUID().uuidString)
+        let files = FileManager.default
+        try files.createDirectory(at: abandoned, withIntermediateDirectories: false)
+        try files.createDirectory(at: unknown, withIntermediateDirectories: false)
+        try files.copyItem(at: original, to: abandoned.appendingPathComponent("0.elspeeds"))
+        let other = try map(unknown, "other", start: 0, end: 4000, speed: 7200)
+        try files.createSymbolicLink(at: link, withDestinationURL: unknown)
+
+        try Data("broken".utf8).write(to: manifest)
+        do {
+            _ = try await store.match(track, importing: nil)
+            XCTFail("A damaged manifest cannot identify the active selection")
+        } catch is DecodingError {}
+        XCTAssertTrue(files.fileExists(atPath: abandoned.path))
+        try saved.write(to: manifest)
+        let matched = try await store.match(track, importing: nil)
+        XCTAssertEqual(matched?.zones, expected?.zones)
+        XCTAssertFalse(files.fileExists(atPath: abandoned.path))
+        for protected in [original, legacy, link, other] {
+            XCTAssertTrue(files.fileExists(atPath: protected.path))
+        }
+        XCTAssertEqual(try Data(contentsOf: manifest), saved)
+        let reloaded = try await store.match(track, importing: nil)
+        XCTAssertEqual(reloaded?.zones, expected?.zones)
+    }
+
     func testCrossCountryDriveKeepsBothDistantRegionsWhenReopenedOffline() async throws {
         let root = try folder()
         defer { try? FileManager.default.removeItem(at: root) }
@@ -250,8 +344,14 @@ final class RoadLimitMergeTests: XCTestCase {
         let id = try XCTUnwrap(selection["id"] as? String)
         let second = cache.appendingPathComponent(id).appendingPathComponent("1.elspeeds")
         try FileManager.default.removeItem(at: second)
+        let orphan = cache.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: orphan, withIntermediateDirectories: false)
+        let copy = orphan.appendingPathComponent("0.elspeeds")
+        try FileManager.default.copyItem(at: distant, to: copy)
         let nearby = try await store.match(route(), importing: nil)
         XCTAssertEqual(first?.zones, nearby?.zones)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: copy.path),
+                      "Incomplete selections must leave other copies untouched")
         let far = try XCTUnwrap(RouteTrack([.init(latitude: 0.001, longitude: 5.0001),
                                             .init(latitude: 0.001, longitude: 5.0039)]))
         do {

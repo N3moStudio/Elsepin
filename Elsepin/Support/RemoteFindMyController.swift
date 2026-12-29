@@ -12,7 +12,7 @@ final class RemoteFindMyController: ObservableObject {
     @Published private(set) var transportState: RemoteFindMyState = .ready
     @Published private(set) var checkedAt: Date?
     @Published private(set) var checking = false
-    @Published private(set) var testingConnection = false
+    var testingConnection: Bool { connectionTest.running }
     @Published private(set) var connectionMessage: String?
     @Published private(set) var checkMessage: String?
     @Published private(set) var supportsLife360: Bool?
@@ -44,7 +44,7 @@ final class RemoteFindMyController: ObservableObject {
     private var monitoring = false
     private var retry = RemoteFindMyRetryPolicy()
     private var network: URLSession?
-    private var connectionTest: URLSession?
+    @Published private var connectionTest = HelperConnectionTest<URLSession>()
     private var ticket = UUID()
     private var began = Date()
     private var sequence = 0
@@ -119,7 +119,7 @@ final class RemoteFindMyController: ObservableObject {
             var added = key; attributes.forEach { added[$0.key] = $0.value }
             guard SecItemAdd(added as CFDictionary, nil) == errSecSuccess else { throw RemoteError.storage }
         } else if result != errSecSuccess { throw RemoteError.storage }
-        connectionTest?.invalidateAndCancel()
+        connectionTest.cancel()?.invalidateAndCancel()
         stop(); link = value; paired = true; connectionMessage = nil; supportsLife360 = nil; supportsNearby = nil
         if !value.usesManagedHTTPS { life360Enabled = false }
         enabled = true
@@ -137,23 +137,24 @@ final class RemoteFindMyController: ObservableObject {
         return try JSONEncoder().encode(value)
     }
     func testConnection() async {
-        guard let link, !testingConnection else { return }
+        guard let link else { return }
         guard link.usesManagedHTTPS else {
             connectionMessage = "Start a location session and tap Check now to test this server."
             return
         }
-        testingConnection = true; connectionMessage = "Connecting… A sleeping server can take a minute."
-        defer { testingConnection = false }
-        let client = Self.client(link, connectionTest: true)
-        connectionTest = client
-        defer { client.invalidateAndCancel(); connectionTest = nil }
+        guard let client = connectionTest.begin(Self.client(link, connectionTest: true)) else { return }
+        connectionMessage = "Connecting… A sleeping server can take a minute."
+        defer {
+            client.invalidateAndCancel()
+            connectionTest.finish(client)
+        }
         do {
             var request = URLRequest(url: URL(string: link.endpoint)!.appendingPathComponent("v1/status"))
             request.setValue("Bearer \(link.token)", forHTTPHeaderField: "Authorization")
             let (bytes, reply) = try await client.bytes(for: request)
             defer { bytes.task.cancel() }
             guard let http = reply as? HTTPURLResponse else { throw RemoteError.unavailable }
-            guard self.link == link, !Task.isCancelled else { return }
+            guard connectionTest.owns(client), self.link == link, !Task.isCancelled else { return }
             if http.statusCode == 401 {
                 connectionMessage = "Helper key not accepted. Reconnect using the key set on your server."
                 return
@@ -168,14 +169,15 @@ final class RemoteFindMyController: ObservableObject {
             let status = try JSONDecoder().decode(HelperStatus.self, from: data)
             guard status.version == 1, ["ready", "sign-in", "busy"].contains(status.status) else { throw RemoteError.invalid }
             guard status.life360.map({ ["ready", "sign-in", "busy"].contains($0) }) ?? true else { throw CloudConnectionIssue.format }
-            guard self.link == link, !Task.isCancelled else { return }
+            guard connectionTest.owns(client), self.link == link, !Task.isCancelled else { return }
             supportsLife360 = status.life360 != nil
             supportsNearby = status.nearby == true
             let apple = status.status == "ready" ? "Find My iPhone: signed in." : status.status == "busy" ? "Find My iPhone: setup in progress." : "Find My iPhone: sign in and select your iPhone."
             let life = status.life360 == "ready" ? "Life360: signed in." : status.life360 == "busy" ? "Life360: setup in progress." : status.life360 == nil ? "Update the helper for Life360 support." : "Life360: sign in and select your profile."
             connectionMessage = "Helper connected. \(apple) \(life) A connection test does not verify locations."
         } catch {
-            guard self.link == link, !Task.isCancelled, (error as NSError).code != NSURLErrorCancelled else { return }
+            guard connectionTest.owns(client), self.link == link, !Task.isCancelled,
+                  (error as NSError).code != NSURLErrorCancelled else { return }
             connectionMessage = CloudConnectionIssue.transport(error).localizedDescription
         }
     }
@@ -183,12 +185,12 @@ final class RemoteFindMyController: ObservableObject {
     @discardableResult func unpair() -> Bool {
         let result = SecItemDelete(key as CFDictionary)
         guard result == errSecSuccess || result == errSecItemNotFound else { return false }
-        connectionTest?.invalidateAndCancel(); connectionMessage = nil
+        connectionTest.cancel()?.invalidateAndCancel(); connectionMessage = nil
         enabled = false; link = nil; paired = false; supportsLife360 = nil; supportsNearby = nil
         return true
     }
     func resetPreferences() {
-        connectionTest?.invalidateAndCancel(); connectionTest = nil; testingConnection = false
+        connectionTest.cancel()?.invalidateAndCancel()
         connectionMessage = nil; enabled = false; findMyEnabled = true; life360Enabled = false; alerts = true
     }
     func refreshLifecycle() {

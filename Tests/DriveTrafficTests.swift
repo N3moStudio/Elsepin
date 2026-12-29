@@ -41,6 +41,28 @@ final class DriveTrafficTests: XCTestCase {
         XCTAssertFalse(DriveTraffic.supports(mode: .cycle, sections: [drive]))
     }
 
+    func testUndoAfterInsertionDropsRemovedTrafficWaitAndItsID() throws {
+        var traffic = plan()
+        let delay = try XCTUnwrap(traffic.delays.first)
+        let original = traffic.combined(with: [])
+        let added = RouteStop(name: "Lunch", metres: delay.metres + 40, waitSeconds: 60)
+        traffic.reserve([added])
+        let edited = traffic.combined(with: [added])
+        for completed in [false, true] {
+            var progress = RouteStopProgress()
+            progress.arrive(delay)
+            if completed { progress.finish() }
+            let undo = RouteJumpUndo(routeID: UUID(), metres: delay.metres, wasPaused: true, stops: progress,
+                playbackStops: original, expiresAt: Date(timeIntervalSince1970: 1_800_000_010))
+            progress.seek(to: 0, stops: original)
+            progress.restore(undo, in: edited)
+            XCTAssertNil(progress.currentID)
+            XCTAssertTrue(progress.completed.isEmpty)
+            XCTAssertEqual(progress.next(in: edited), added)
+            XCTAssertTrue(progress.isValid(for: edited, at: delay.metres))
+        }
+    }
+
     func testPaceIsStableBoundedAndVariesByDistance() {
         let pace = plan().pace
         let values = (0..<20).map { pace.speed(at: Double($0 * 180), cruise: 40, limit: 12) }
@@ -143,6 +165,53 @@ final class DriveTrafficTests: XCTestCase {
         preview.skipWait()
         XCTAssertTrue(preview.completedStops.contains(first.id))
         XCTAssertFalse(preview.completedStops.contains(user.id))
+    }
+
+    func testDisableTrafficDebitsOnePartialUserIntervalExactlyOnce() {
+        let user = RouteStop(name: "Coffee", metres: 50, waitSeconds: 10)
+        var progress = RouteStopProgress()
+        progress.arrive(user)
+        var interval: RouteStopProgress.WaitInterval? = (user.id, 100, 1, true)
+        progress.settleInterval(&interval, now: 100.75, canCount: true, foreground: true, removing: plan().delays)
+        XCTAssertNil(interval)
+        XCTAssertEqual(progress.currentID, user.id)
+        XCTAssertEqual(progress.remainingSeconds, 9.25)
+        progress.settleInterval(&interval, now: 101, canCount: true, foreground: true)
+        XCTAssertEqual(progress.remainingSeconds, 9.25)
+    }
+
+    func testDisableTrafficFinishesUserWaitAndDiscardsSimulatedWait() throws {
+        let delays = plan().delays
+        let user = RouteStop(name: "Coffee", metres: 50, waitSeconds: 1)
+        let simulated = try XCTUnwrap(delays.first)
+        for stop in [user, simulated] {
+            var progress = RouteStopProgress()
+            progress.arrive(stop)
+            var interval: RouteStopProgress.WaitInterval? = (stop.id, 100, 1, true)
+            progress.settleInterval(&interval, now: 101, canCount: true, foreground: true, removing: delays)
+            XCTAssertNil(interval)
+            XCTAssertNil(progress.currentID)
+            XCTAssertEqual(progress.remainingSeconds, 0)
+            XCTAssertEqual(progress.completed, stop.id == user.id ? [user.id] : [])
+        }
+    }
+
+    func testDisableTrafficIgnoresInterruptedStaleOrSuspendedInterval() {
+        let delays = plan().delays
+        let user = RouteStop(name: "Coffee", metres: 50, waitSeconds: 10)
+        var progress = RouteStopProgress()
+        progress.arrive(user)
+        for (id, canCount, foreground, elapsed) in [(user.id, false, true, 0.75),
+                                                    (UUID(), true, true, 0.75),
+                                                    (user.id, true, false, 1.5),
+                                                    (user.id, true, true, 300.0)] {
+            var interval: RouteStopProgress.WaitInterval? = (id, 100, 1, foreground)
+            progress.settleInterval(&interval, now: 100 + elapsed, canCount: canCount,
+                                    foreground: true, removing: delays)
+            XCTAssertNil(interval)
+            XCTAssertEqual(progress.currentID, user.id)
+            XCTAssertEqual(progress.remainingSeconds, 10)
+        }
     }
 
     func testLiveMotionBrakesAtWaitAndRespectsTurnAndWalkingSpeed() throws {

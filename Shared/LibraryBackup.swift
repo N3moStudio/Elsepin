@@ -275,7 +275,7 @@ struct PreparedBackupExport: Sendable {
 
 enum BackupError: LocalizedError {
     case invalid, tooLarge, capacity, exportFileChanged, exportNotVerified
-    case overlappingArea(String)
+    case overlappingArea(String), areaRestoreFailed
     case unreadableTrips, missingTrips, exportWorkspaceChanged, unreadableWidgets, widgetCapacity
     var errorDescription: String? {
         switch self {
@@ -285,12 +285,50 @@ enum BackupError: LocalizedError {
         case .tooLarge: return "This backup is too large. The limit is 32 MB."
         case .capacity: return "There isn't room for this backup. Elsepin supports 50 trips, 1,000 saved places, and 100 named areas. Nothing was imported."
         case .overlappingArea(let name): return NamedArea.overlapMessage(name) + " Uncheck the conflicting area and try again."
+        case .areaRestoreFailed: return "Areas could not be saved. Your settings are unchanged. Any routes already added will be kept on retry."
         case .unreadableTrips: return "Export stopped. Saved trips couldn’t be read. Your original file was kept. You can export Settings."
         case .missingTrips: return "Export stopped. The saved-trip file is missing. You can export Settings."
         case .unreadableWidgets: return "Saved widgets couldn’t be read. Deselect My widgets to continue."
         case .widgetCapacity: return "The selected widgets won’t fit in My widgets. Select fewer layouts and try again."
         case .exportWorkspaceChanged: return "The data workspace changed. Reopen Import & export and try again."
         }
+    }
+}
+
+extension BackupImportPlan {
+    /// Validate both selections before writing. A failed trip write leaves saved areas alone.
+    func mergeTripsAndAreas(localAreas: [NamedArea], workspace: AppDataWorkspace.Context,
+                            mergeTrips: ([SavedTrip]) throws -> Bool,
+                            restoreAreas: (PreparedAreaRestore) -> Bool) throws -> Bool {
+        let restore = areas.isEmpty ? nil : try PreparedAreaRestore(local: localAreas, incoming: areas, workspace: workspace)
+        if !trips.isEmpty, try !mergeTrips(trips) { return false }
+        if let restore, !restoreAreas(restore) { throw BackupError.areaRestoreFailed }
+        return true
+    }
+}
+
+/// Restoring a saved area keeps its stored name. Only the editor applies the
+/// shorter limit for newly typed names. Prepare the whole write before trips
+/// are persisted, so a bad outline or name cannot leave a partial import.
+struct PreparedAreaRestore {
+    let areas: [NamedArea]
+    private let original: [NamedArea]
+    private let destination: AppDataWorkspace.Context
+    private let data: Data
+
+    init(local: [NamedArea], incoming: [NamedArea], workspace: AppDataWorkspace.Context) throws {
+        guard Set(local.map(\.id)).count == local.count,
+              Set(incoming.map(\.id)).count == incoming.count else { throw BackupError.invalid }
+        areas = try LibraryMerge.areas(local: local, incoming: incoming)
+        data = try JSONEncoder().encode(areas)
+        original = local
+        destination = workspace
+    }
+
+    func commit(replacing current: [NamedArea], in workspace: AppDataWorkspace = .shared) -> Bool {
+        guard destination.generation == workspace.context.generation, original == current else { return false }
+        destination.defaults.set(data, forKey: "locus.namedAreas")
+        return true
     }
 }
 

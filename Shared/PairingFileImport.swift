@@ -3,6 +3,44 @@ import Foundation
 enum PairingFileImport {
     static let maximumBytes = 1024 * 1024
 
+    static func prepareDirectory(_ directory: URL) throws {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try excludeFromBackup(directory)
+    }
+
+    static func excludeFromBackup(_ url: URL) throws {
+        #if canImport(Darwin)
+        guard try url.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink == false else { return }
+        var item = url
+        var flags = URLResourceValues()
+        flags.isExcludedFromBackup = true
+        try item.setResourceValues(flags)
+        #endif
+    }
+
+    /// Only for an asCopy picker callback. Clipboard and Open In URLs may be originals.
+    static func withPickerCopy(_ url: URL, in temporaryDirectory: URL, read: (URL) throws -> Void) rethrows {
+        let root = temporaryDirectory.resolvingSymlinksInPath().path
+        func identity() -> (UInt64, UInt64)? {
+            guard url.isFileURL, url.resolvingSymlinksInPath().path.hasPrefix(root + "/"),
+                  let attributes = try? FileManager.default.attributesOfItem(atPath: url.path),
+                  attributes[.type] as? FileAttributeType == .typeRegular,
+                  let device = attributes[.systemNumber] as? NSNumber,
+                  let inode = attributes[.systemFileNumber] as? NSNumber else { return nil }
+            return (device.uint64Value, inode.uint64Value)
+        }
+
+        let picked = identity()
+        defer {
+            // The synchronous reader has closed, including on rejected input. Never
+            // follow a link or remove a replacement or directory at the old path.
+            if let picked, let current = identity(), picked == current {
+                _ = unlink(url.path)
+            }
+        }
+        try read(url)
+    }
+
     enum StagingSource: String, CaseIterable {
         case imported = ".pairing-"
         case onDevice = ".on-device-"
@@ -50,7 +88,7 @@ enum PairingFileImport {
         }
         let manager = FileManager.default
         let directory = destination.deletingLastPathComponent()
-        try manager.createDirectory(at: directory, withIntermediateDirectories: true)
+        try prepareDirectory(directory)
         let staged = StagingSource.imported.stagedURL(in: directory)
         defer { try? manager.removeItem(at: staged) }
         #if os(iOS)
@@ -59,6 +97,7 @@ enum PairingFileImport {
         try data.write(to: staged, options: .atomic)
         #endif
         try manager.setAttributes([.posixPermissions: 0o600], ofItemAtPath: staged.path)
+        try excludeFromBackup(staged)
         try validate(staged)
         if manager.fileExists(atPath: destination.path) {
             #if os(Linux)
@@ -73,5 +112,8 @@ enum PairingFileImport {
         } else {
             try manager.moveItem(at: staged, to: destination)
         }
+        // Refresh metadata after replacement without reporting a failed import
+        // once the validated file is already live.
+        try? excludeFromBackup(destination)
     }
 }

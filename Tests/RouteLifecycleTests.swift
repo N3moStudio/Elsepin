@@ -162,11 +162,62 @@ final class RouteLifecycleTests: XCTestCase {
     func testJumpUndoWindowIsExactlyTenSeconds() {
         let id = UUID(), now = Date(timeIntervalSince1970: 1_800_000_000)
         let undo = RouteJumpUndo(routeID: id, metres: 100, wasPaused: false,
-            stops: RouteStopProgress(), expiresAt: now.addingTimeInterval(RouteJumpUndo.duration))
+            stops: RouteStopProgress(), playbackStops: [], expiresAt: now.addingTimeInterval(RouteJumpUndo.duration))
         XCTAssertEqual(RouteJumpUndo.duration, 10)
         XCTAssertTrue(undo.isValid(routeID: id, now: now.addingTimeInterval(9.99)))
         XCTAssertFalse(undo.isValid(routeID: id, now: now.addingTimeInterval(10)))
     }
+    func testUndoBackwardJumpSkipsInsertedStopAndKeepsLaterWait() throws {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let later = RouteStop(name: "Later", metres: 900, waitSeconds: 15)
+        var progress = RouteStopProgress()
+        let undo = RouteJumpUndo(routeID: UUID(), metres: 800, wasPaused: true, stops: progress,
+            playbackStops: [later], expiresAt: now.addingTimeInterval(RouteJumpUndo.duration))
+        progress.seek(to: 200, stops: [later])
+        let added = try make(metres: 600, travelled: 200, count: 1).get()
+        let stops = try LiveRouteStopInsertion.changingWait(in: [added, later], id: added.id, seconds: 30,
+            progress: progress, travelled: 200, pendingMetres: nil).get()
+        XCTAssertEqual(progress.next(in: stops)?.id, added.id)
+        progress.restore(undo, in: stops)
+        XCTAssertEqual(progress.completed, [added.id])
+        XCTAssertEqual(progress.next(in: stops), later)
+        XCTAssertEqual(progress.remainingWait(in: stops), 15)
+        var trip = fixtureTrip()
+        trip.stops = stops
+        XCTAssertTrue(TripCheckpoint(trip: trip, metres: undo.metres, stops: progress,
+                                     confirmedAt: now, savedAt: now, arrival: .stay).isValid)
+    }
+
+    func testUndoReconcilesRepeatedWaitEditsAndPreservesColocatedStops() throws {
+        let first = RouteStop(name: "First", metres: 800, waitSeconds: 10)
+        let current = RouteStop(name: "Current", metres: 800, waitSeconds: 60)
+        var progress = RouteStopProgress()
+        progress.arrive(first)
+        progress.finish()
+        progress.arrive(current)
+        progress.tick(0.5)
+        let undo = RouteJumpUndo(routeID: UUID(), metres: 800, wasPaused: true, stops: progress,
+            playbackStops: [first, current], expiresAt: Date(timeIntervalSince1970: 1_800_000_010))
+        progress.seek(to: 200, stops: undo.playbackStops)
+        let added = try make(metres: 800, travelled: 200, count: 2).get()
+        let pass = try LiveRouteStopInsertion.changingWait(in: [first, current, added], id: current.id, seconds: 0,
+            progress: progress, travelled: 200, pendingMetres: nil).get()
+        let revised = try LiveRouteStopInsertion.changingWait(in: pass, id: current.id, seconds: 30,
+            progress: progress, travelled: 200, pendingMetres: nil).get()
+        progress.restore(undo, in: revised)
+        XCTAssertEqual(progress.currentID, current.id)
+        XCTAssertEqual(progress.completed, [first.id])
+        XCTAssertEqual(progress.remainingSeconds, 29.5)
+        XCTAssertTrue(progress.isValid(for: revised, at: 800))
+        progress.finish()
+        XCTAssertEqual(progress.next(in: revised), added)
+
+        progress.restore(undo, in: pass)
+        XCTAssertNil(progress.currentID)
+        XCTAssertEqual(progress.completed, [first.id, current.id])
+        XCTAssertEqual(progress.next(in: pass), added)
+    }
+
     func testUsualSpeedDefaultsMatchRequestedModes() {
         XCTAssertEqual(UsualSpeedRules.value(for: .walk, stored: [:]), 3)
         XCTAssertEqual(UsualSpeedRules.value(for: .run, stored: [:]), 6)

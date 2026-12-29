@@ -282,7 +282,7 @@ final class DeveloperLogObserver {
 
     func snapshot(session: SpoofSession) {
         guard DeveloperLogStore.shared.enabled else { return }
-        recordEnergy(reason: "export_or_problem")
+        // Foreground and minute snapshots must leave the energy sampling window intact.
         DeveloperLogStore.shared.record("session_snapshot", ["phase": session.effectivePhase.rawValue,
             "has_session": String(session.hasSession), "route_active": String(session.routeActive),
             "route_paused": String(session.routePaused), "busy": String(session.isBusy),

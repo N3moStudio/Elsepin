@@ -39,7 +39,13 @@ struct PairingDocumentPicker: UIViewControllerRepresentable {
                 onCancel?()
                 return
             }
-            onPick(url)
+            let temporary = FileManager.default.temporaryDirectory
+            let home = URL(fileURLWithPath: NSHomeDirectory()).resolvingSymlinksInPath()
+            guard temporary.resolvingSymlinksInPath().path.hasPrefix(home.path + "/") else {
+                onPick(url)
+                return
+            }
+            PairingFileImport.withPickerCopy(url, in: temporary, read: onPick)
         }
 
         func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {

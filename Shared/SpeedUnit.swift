@@ -29,10 +29,6 @@ enum SpeedUnit: String, Codable, CaseIterable, Identifiable {
     func formatted(mph: Double) -> String {
         "\(value(fromMPH: mph).formatted(.number.precision(.fractionLength(1)))) \(symbol)"
     }
-    func rangeLabel(for mode: TravelMode) -> String {
-        let bounds = range(for: mode)
-        return "\(bounds.lowerBound.formatted(.number.precision(.fractionLength(1))))–\(bounds.upperBound.formatted(.number.precision(.fractionLength(1)))) \(symbol)"
-    }
 }
 
 /// Keep the original grab offset. Every sample refers to the same start,

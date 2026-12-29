@@ -108,8 +108,10 @@ final class ElsepinRouteSeekUITests: XCTestCase {
             && $0.acceptedStartOffset < 150 && (700...1500).contains($0.zoom) }
     }
 
-    private func openPausedRoute(outcome: String) {
-        launch("route-directions-step", environment: ["ELSEPIN_TEST_SEEK_RESULT": outcome])
+    private func openPausedRoute(outcome: String, liveEdits: Bool = false) {
+        var environment = ["ELSEPIN_TEST_SEEK_RESULT": outcome]
+        if liveEdits { environment["ELSEPIN_TEST_UNDO_LIVE_EDITS"] = "1" }
+        launch("route-directions-step", environment: environment)
         let pause = app.buttons["session.pause"]
         XCTAssertTrue(pause.waitForExistence(timeout: 10))
         pause.tap()
@@ -204,6 +206,13 @@ final class ElsepinRouteSeekUITests: XCTestCase {
         submitDistantJump().tap()
         let later = try waitForCamera(.forward) { $0.revision > start.revision && $0.acceptedStartOffset > 700
             && $0.startOffset > 700 && $0.acceptedOffset < 80 }
+        submitEarlierJump()
+        _ = try waitForCamera(.backward) { $0.revision > later.revision
+            && later.acceptedStartOffset - $0.acceptedStartOffset > 400
+            && later.startOffset - $0.startOffset > 400 && $0.acceptedOffset < 80 && abs($0.zoom - later.zoom) < 50 }
+    }
+
+    private func submitEarlierJump() {
         let directions = app.buttons["map.routeInstruction"]
         directions.tap()
         let earlier = app.buttons["map.fullRouteInstruction"]
@@ -220,9 +229,133 @@ final class ElsepinRouteSeekUITests: XCTestCase {
             "Jump before turn"), object: confirm)
         XCTAssertEqual(XCTWaiter.wait(for: [refreshed], timeout: 5), .completed)
         confirm.tap()
-        _ = try waitForCamera(.backward) { $0.revision > later.revision
-            && later.acceptedStartOffset - $0.acceptedStartOffset > 400
-            && later.startOffset - $0.startOffset > 400 && $0.acceptedOffset < 80 && abs($0.zoom - later.zoom) < 50 }
+    }
+
+    private func capture(_ name: String) {
+        let frame = XCTAttachment(screenshot: app.screenshot())
+        frame.name = name
+        frame.lifetime = .keepAlways
+        add(frame)
+    }
+
+    private struct UndoState: Decodable {
+        struct Stop: Decodable, Equatable {
+            let id: UUID
+            let metres, waitSeconds: Double
+        }
+        let metres, markerError, mph: Double
+        let state: String
+        let paused, canUndo: Bool
+        let stops: [Stop]
+        let completed: Set<UUID>
+        let current, next: UUID?
+    }
+
+    private func undoState(_ ready: (UndoState) -> Bool) throws -> UndoState {
+        let report = app.staticTexts["validation.undoState"]
+        var sample: UndoState?
+        let last = routeControlReadback(timeout: 10, read: { report.value as? String ?? "" }, until: { value in
+            sample = try? JSONDecoder().decode(UndoState.self, from: Data(value.utf8))
+            return value.hasPrefix("Error:") || sample.map(ready) == true
+        })
+        let accepted = try XCTUnwrap(sample, last)
+        XCTAssertTrue(ready(accepted), last)
+        XCTAssertLessThanOrEqual(accepted.markerError, 0.05, "Accepted marker must agree with journey progress")
+        return accepted
+    }
+
+    private func stopAndVerifyCleared() {
+        app.buttons["session.stop"].tap()
+        let confirmation = app.alerts["session.stopConfirmation"]
+        XCTAssertTrue(confirmation.waitForExistence(timeout: 5))
+        confirmation.buttons["Stop spoofing"].tap()
+        XCTAssertTrue(confirmation.waitForNonExistence(timeout: 5))
+        let film = app.descendants(matching: .any)["session.daisies"].firstMatch
+        if film.waitForExistence(timeout: 2) { XCTAssertTrue(film.waitForNonExistence(timeout: 24)) }
+        let report = app.staticTexts["validation.undoState"]
+        let cleared = routeControlReadback(timeout: 10, read: { report.value as? String ?? "" }, until: { $0 == "Stopped" })
+        XCTAssertEqual(cleared, "Stopped", "No pending receiver write, route, Undo or simulated marker may survive Stop")
+        XCTAssertFalse(app.buttons["Undo last route jump"].exists)
+        XCTAssertFalse(app.buttons["session.pause"].exists)
+        capture("undo-stop-cleared")
+    }
+
+    func testPausedSpeedEditBackwardJumpUndoKeepsOnlyTheUpcomingWait() throws {
+        openPausedRoute(outcome: "accept-after-pan", liveEdits: true)
+        let start = try baselineCamera()
+        let initial = try undoState { $0.paused && $0.state == "paused" }
+        app.buttons["route.actions"].tap()
+        let movement = app.buttons["Mode & speed"]
+        XCTAssertTrue(movement.waitForExistence(timeout: 8))
+        movement.tap()
+        let increase = app.buttons["Increase speed"]
+        XCTAssertTrue(increase.waitForExistence(timeout: 5))
+        increase.tap()
+        capture("undo-01-speed-while-paused")
+        let sheet = app.navigationBars["Mode & speed"]
+        sheet.buttons["Done"].tap()
+        XCTAssertTrue(sheet.waitForNonExistence(timeout: 5))
+        let edited = try undoState { $0.paused && $0.state == "paused" && $0.mph == initial.mph + 1 }
+        XCTAssertEqual(edited.metres, initial.metres, accuracy: 0.001)
+
+        _ = submitDistantJump(checkPendingStatus: true)
+        // The receiver releases only after the pan settles. Check its stored
+        // pre-acknowledgement reading, even when XCTest runs slowly.
+        let area = app.coordinate(withNormalizedOffset: CGVector(dx: 0.74, dy: 0.43))
+        area.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.27, dy: 0.43)))
+        let browsed = try waitForCamera(.panned) { $0.revision > start.revision && abs($0.startOffset - start.startOffset) > 50
+            && abs($0.acceptedStartOffset - start.acceptedStartOffset) < 0.05 }
+        _ = try waitForCamera(.panPreserved) { $0.acceptedStartOffset > 700 && $0.acceptedOffset > 400
+            && abs($0.startOffset - browsed.startOffset) < 25 && abs($0.zoom - browsed.zoom) < 50
+            && (0..<25).contains($0.panOffset) }
+        let original = try undoState { $0.paused && $0.state == "paused" && $0.stops.count == 1 }
+        let later = try XCTUnwrap(original.stops.first)
+        XCTAssertGreaterThan(later.metres, original.metres)
+        XCTAssertEqual(original.next, later.id)
+        XCTAssertEqual(original.mph, edited.mph)
+
+        capture("undo-02-after-pan")
+        submitEarlierJump()
+        let backward = try undoState { $0.canUndo && $0.paused && $0.state == "paused" && $0.stops.count == 2 }
+        // Tap immediately after the one snapshot before inspecting it further.
+        app.buttons["Undo last route jump"].tap()
+        let earlier = try XCTUnwrap(backward.stops.first)
+        XCTAssertGreaterThan(original.metres - backward.metres, 400)
+        XCTAssertGreaterThan(earlier.metres, backward.metres)
+        XCTAssertLessThan(earlier.metres, original.metres)
+        XCTAssertEqual(earlier.waitSeconds, 90)
+        XCTAssertEqual(backward.next, earlier.id)
+        XCTAssertEqual(backward.stops.last, later)
+        let restored = try undoState { $0.paused && $0.state == "paused" && !$0.canUndo
+            && abs($0.metres - original.metres) < 0.001 }
+        XCTAssertEqual(restored.stops, backward.stops)
+        XCTAssertEqual(restored.completed, [earlier.id])
+        XCTAssertNil(restored.current)
+        XCTAssertEqual(restored.next, later.id)
+        XCTAssertEqual(restored.mph, edited.mph)
+        capture("undo-03-restored")
+        let resume = app.buttons["session.pause"]
+        XCTAssertEqual(resume.label, "Resume")
+        resume.tap()
+        let waiting = try undoState { $0.state == "waiting" }
+        XCTAssertFalse(waiting.paused)
+        XCTAssertEqual(waiting.current, later.id)
+        XCTAssertEqual(waiting.metres, later.metres, accuracy: 0.01)
+        XCTAssertEqual(waiting.mph, edited.mph)
+        capture("undo-04-later-wait")
+        stopAndVerifyCleared()
+    }
+
+    func testStopCancelsHeldPausedJumpWithoutRestoringTheRoute() throws {
+        openPausedRoute(outcome: "accept", liveEdits: true)
+        let original = try undoState { $0.paused && $0.state == "paused" }
+        _ = submitDistantJump(checkPendingStatus: true)
+        let pending = try undoState { $0.state == "seeking" }
+        XCTAssertTrue(pending.paused)
+        XCTAssertFalse(pending.canUndo)
+        XCTAssertEqual(original.metres, pending.metres, accuracy: 0.001)
+        // Leave the receiver blocked. Stop must cancel the held command.
+        stopAndVerifyCleared()
     }
 
     func testFailedJumpLeavesTheCameraWhereItWas() throws {
@@ -255,12 +388,6 @@ final class ElsepinRouteSeekUITests: XCTestCase {
     }
 
     func testNewMapPanWinsOverAcknowledgedJump() throws {
-        func capture(_ name: String) {
-            let frame = XCTAttachment(screenshot: app.screenshot())
-            frame.name = name
-            frame.lifetime = .keepAlways
-            add(frame)
-        }
         openPausedRoute(outcome: "accept-after-pan")
         let start = try baselineCamera()
         capture("seek-01-paused")

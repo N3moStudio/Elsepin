@@ -19,8 +19,10 @@ class NWPathMonitor {
 }
 struct DeveloperLogStore {
     static let shared = Self()
+    static var completedProbes = 0
     func record(_ key: String, _ values: [String:String]) {
         precondition(!values.values.contains("privatepairingpath"))
+        if key == "setup_probe_result" { Self.completedProbes += 1 }
     }
 }
 enum SessionPhase { case active, connecting, reconnecting, idle }
@@ -59,10 +61,12 @@ class SetupConnectionCancellation { var isCancelled = false; func cancel() { isC
 enum LocationEngine {
     static var outcomes: [SetupIssue?] = []
     static var requests: [SetupConfiguration] = []
+    @MainActor static var onStart: ((Int) -> Void)?
     @MainActor static func checkConnection(pairingPath: String, configuration: SetupConfiguration, cancellation: SetupConnectionCancellation) async -> SetupIssue? {
         precondition(configuration.provider == TunnelConfig.provider)
         precondition(!cancellation.isCancelled)
         requests.append(configuration)
+        onStart?(requests.count)
         let response = outcomes.removeFirst()
         try? await Task.sleep(for: .milliseconds(10))
         return response
@@ -97,12 +101,20 @@ enum LocationEngine {
         session.restoredRouteAwaitingConnection = interrupted
         LocationEngine.requests = []
         LocationEngine.outcomes = [issue, next]
+        DeveloperLogStore.completedProbes = 0
+        LocationEngine.onStart = { attempt in
+            precondition(model.checking && model.didRetry == (attempt == 2), "Incorrect retry state at probe start")
+        }
+        defer { LocationEngine.onStart = nil }
         model.startMonitoring(refreshPeriodically: false)
         await wait { model.wifiAvailable == wifi }
         if doctor { model.startDoctorCheck(pairing: pairing, session: session) }
         else { model.startCheck(pairing: pairing, session: session) }
         if cancel || swap || forget {
-            await wait { model.didRetry }
+            // Observe the first result independently of the UI's retry indicator.
+            await wait { DeveloperLogStore.completedProbes == 1 }
+            precondition(model.checking && !model.didRetry && LocationEngine.requests.count == 1,
+                         "Waiting to retry must not count as a second attempt")
             if cancel { model.cancelCheck() }
             if swap { TunnelConfig.provider = .clashMi }
             if forget { pairing.revision = UUID() }
@@ -111,6 +123,7 @@ enum LocationEngine {
         let name = "\(provider) \(String(describing: issue)) got \(model.lifecycle.state) \(LocationEngine.requests.count) attempts"
         print(name)
         precondition(!model.nativeCheckOutstanding && LocationEngine.requests.count == calls, name)
+        precondition(model.didRetry == (calls == 2), name)
         precondition(model.issue == expect, name)
         precondition(pairing.hasPairingFile == paired)
         precondition(model.canFinish(pairing: pairing,session: session) == (expect == nil && calls > 0), name)
@@ -139,6 +152,7 @@ enum LocationEngine {
         await run(.clashMi,issue:.clashRoute,calls:2)
         await run(.localDevVPN,issue:.tunnelUnavailable,calls:2)
         await run(.wireGuard,issue:.wireGuardRoute,cancel:true,expect:.cancelled)
+        await run(.wireGuard,issue:.serviceUnavailable,doctor:true,cancel:true,expect:.cancelled)
         await run(.wireGuard,issue:.wireGuardNoReply,swap:true,expect:.configurationChanged)
         await run(.wireGuard,issue:.wireGuardRoute,forget:true,expect:.configurationChanged)
         await run(.wireGuard, doctor: true, interrupted: true, calls: 0)

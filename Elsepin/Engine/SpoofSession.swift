@@ -156,25 +156,25 @@ final class SpoofSession: ObservableObject {
     private var waitRevision = 0 {
         didSet { stopInterval = nil; routeControls.signal() }
     }
-    private var stopInterval: (id: UUID, start: TimeInterval, scheduled: TimeInterval, foreground: Bool)?
+    private var stopInterval: RouteStopProgress.WaitInterval?
 
     // A pause can arrive partway through a one-second foreground wait. Consume
     // the active fraction once before checkpointing. Never count suspended time.
-    private func settleStopInterval() {
-        guard let pending = stopInterval else { return }
-        stopInterval = nil
-        guard !routePaused, pendingSeek == nil, effectivePhase == .active,
-              stopProgress.currentID == pending.id else { return }
-        let elapsed = ProcessInfo.processInfo.systemUptime - pending.start
+    private func settleStopInterval(removing delays: [RouteStop] = []) {
+        guard stopInterval != nil || !delays.isEmpty else { return }
+        let canCount = !routePaused && pendingSeek == nil && effectivePhase == .active
+        let now = ProcessInfo.processInfo.systemUptime
         #if ELSEPIN_UI_TESTING && targetEnvironment(simulator)
-        if elapsed > pending.scheduled + 0.25 {
+        if let pending = stopInterval, canCount, stopProgress.currentID == pending.id,
+           !delays.contains(where: { $0.id == pending.id }), now - pending.start > pending.scheduled + 0.25 {
+            let elapsed = now - pending.start
             let foreground = pending.foreground && appActive
             Logger(subsystem: "ElsepinValidation", category: "Session").error(
                 "LATE_STOP_TICK elapsed_s=\(elapsed, privacy: .public) requested_s=\(pending.scheduled, privacy: .public) foreground=\(foreground, privacy: .public)")
         }
         #endif
-        stopProgress.settleWait(elapsed: elapsed, scheduled: pending.scheduled,
-                                stayedForeground: pending.foreground && appActive)
+        stopProgress.settleInterval(&stopInterval, now: now, canCount: canCount,
+                                    foreground: appActive, removing: delays)
     }
 
     @Published private(set) var routeActive = false
@@ -1319,13 +1319,15 @@ final class SpoofSession: ObservableObject {
                     resetMovementClock()
                     motionSpeed = 0
                     waitRevision += 1
+                    let playbackStops = activeRoute?.playbackStops ?? plan.playbackStops
                     if let restore = seek.restore {
-                        stopProgress = restore.stops
+                        stopProgress.restore(restore, in: playbackStops)
                         jumpUndo = nil
                     } else {
-                        stopProgress.seek(to: target, stops: activeRoute?.playbackStops ?? plan.playbackStops)
+                        stopProgress.seek(to: target, stops: playbackStops)
                         jumpUndo = RouteJumpUndo(routeID: plan.id, metres: previousPosition, wasPaused: seek.wasPaused,
-                            stops: previousStops, expiresAt: Date().addingTimeInterval(RouteJumpUndo.duration))
+                            stops: previousStops, playbackStops: playbackStops,
+                            expiresAt: Date().addingTimeInterval(RouteJumpUndo.duration))
                     }
                     pendingSeek = nil
                     routeJumping = false
@@ -1662,11 +1664,11 @@ final class SpoofSession: ObservableObject {
 
     func disableTraffic() {
         guard canEditRouteMovement, let traffic = activeRoute?.traffic else { return }
-        if traffic.delays.contains(where: { $0.id == stopProgress.currentID }) {
-            stopInterval = nil
+        let wasWaiting = stopProgress.currentID != nil
+        settleStopInterval(removing: traffic.delays)
+        if wasWaiting && stopProgress.currentID == nil {
             journey?.state = routePaused ? .paused : .moving
         }
-        stopProgress.discardDelays(traffic.delays)
         activeRoute?.traffic = nil
         jumpUndo = nil
         waitRevision += 1
@@ -2974,11 +2976,32 @@ final class SpoofSession: ObservableObject {
         placeName(at: coordinate) ?? fallback ?? "Dropped pin"
     }
 
+    private static let invalidAreaMessage = "Use a name and at least three different corners. You can save up to 100 areas."
+
+    func restoreNamedAreas(_ restore: PreparedAreaRestore) -> Bool {
+        guard restore.commit(replacing: namedAreas) else { return false }
+        namedAreas = restore.areas
+        publishActivity(force: true)
+        return true
+    }
+
+    func restoreDeletedArea(_ area: NamedArea) -> Bool {
+        do {
+            let restore = try PreparedAreaRestore(local: namedAreas, incoming: [area], workspace: AppDataWorkspace.shared.context)
+            return restoreNamedAreas(restore)
+        } catch BackupError.overlappingArea(let name) {
+            lastError = NamedArea.overlapMessage(name)
+        } catch {
+            lastError = Self.invalidAreaMessage
+        }
+        return false
+    }
+
     @discardableResult
     func replaceNamedAreas(_ areas: [NamedArea]) -> Bool {
         guard areas.count <= 100, areas.allSatisfy(\.isValid), Set(areas.map(\.id)).count == areas.count,
               let data = try? JSONEncoder().encode(areas) else {
-            lastError = "Use a name and at least three different corners. You can save up to 100 areas."
+            lastError = Self.invalidAreaMessage
             return false
         }
         // The stored-format limit stays at 120. New and explicitly renamed areas

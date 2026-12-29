@@ -16,6 +16,8 @@ git checkout main
 ## Build 131
 
 The default branch is `main`. Run **Source checks** for repository checks.
+
+For a scoped simulator check use **Validate Elsepin (no IPA)** with `ui_focus=selected-ui` and a nonempty comma-separated list of `Class/testMethod` entries in `ui_test`. This mode runs the named UI methods once. Use `swift_test` for an optional exact Swift method. Inspect the first failure and screenshots before a recheck. Leave `validate_device` off for this narrow path. Full validation and other presets retain their existing coverage.
 For the native app, choose **Validate Elsepin (no IPA)**. To check LocalDevVPN,
 use **single** with **ElsepinFlowUITests/testDevelopmentTunnelSettingsHasOneProviderActionAndAdvancedAddress**
 and turn on the device build. Run `swift test --filter LocalVPNRouteTests` for

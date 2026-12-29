@@ -72,6 +72,20 @@ struct RouteStopProgress: Equatable, Codable {
         if remainingSeconds <= 0 { finish() }
     }
 
+    typealias WaitInterval = (id: UUID, start: TimeInterval, scheduled: TimeInterval, foreground: Bool)
+
+    /// The worker and an interrupting action share one interval. Whichever
+    /// settles it first consumes it, even when that wait is being removed.
+    mutating func settleInterval(_ interval: inout WaitInterval?, now: TimeInterval,
+                                 canCount: Bool, foreground: Bool, removing delays: [RouteStop] = []) {
+        discardDelays(delays)
+        guard let pending = interval else { return }
+        interval = nil
+        guard canCount, currentID == pending.id else { return }
+        settleWait(elapsed: now - pending.start, scheduled: pending.scheduled,
+                   stayedForeground: pending.foreground && foreground)
+    }
+
     /// A late foreground wake still completed the scheduled wait. Never
     /// credit the excess delay or count a suspension as time spent waiting.
     mutating func settleWait(elapsed: Double, scheduled: Double, stayedForeground: Bool) {
@@ -102,6 +116,30 @@ struct RouteStopProgress: Equatable, Codable {
         completed = Set(stops.filter { $0.metres < metres - 0.01 }.map(\.id))
         currentID = nil
         remainingSeconds = 0
+    }
+    /// Undo returns to the acknowledged position without undoing live route edits.
+    /// Compare the final plan with the original once, even after multiple edits.
+    mutating func restore(_ undo: RouteJumpUndo, in stops: [RouteStop]) {
+        self = undo.stops
+        guard stops != undo.playbackStops else { return }
+
+        // A live insertion can displace simulated waits. Forget their IDs too.
+        let remainingIDs = Set(stops.map(\.id))
+        discardDelays(undo.playbackStops.filter { !remainingIDs.contains($0.id) })
+        let originalIDs = Set(undo.playbackStops.map(\.id))
+        let waiting = stops.first { $0.id == currentID }
+        // Use seek's tolerance, but never interrupt a partial wait with a new
+        // stop just before it. A new stop at the same point remains pending.
+        let boundary = max(undo.metres - 0.01, waiting?.metres ?? 0)
+        for stop in stops where stop.metres < boundary && !originalIDs.contains(stop.id) {
+            completed.insert(stop.id)
+        }
+        if let waiting, let original = undo.playbackStops.first(where: { $0.id == waiting.id }),
+           original.waitSeconds != waiting.waitSeconds {
+            let elapsed = max(0, original.waitSeconds - remainingSeconds)
+            remainingSeconds = max(0, waiting.waitSeconds - elapsed)
+            if remainingSeconds == 0 { finish() }
+        }
     }
     mutating func discardDelays(_ delays: [RouteStop]) {
         for delay in delays {
@@ -196,6 +234,7 @@ struct RouteJumpUndo: Equatable {
     let metres: Double
     let wasPaused: Bool
     let stops: RouteStopProgress
+    let playbackStops: [RouteStop]
     let expiresAt: Date
 
     func isValid(routeID current: UUID?, now: Date) -> Bool {

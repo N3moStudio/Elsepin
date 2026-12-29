@@ -134,11 +134,13 @@ struct RoadLimitFiles: Sendable {
 
     private let root: URL
     private let legacy: URL
+    private let reader: Reader
     private var manifest: URL { root.appendingPathComponent("selected.json") }
 
     init(workspace: AppDataWorkspace.Context,
          directory: URL = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]) {
         let stem = "Elsepin-Roads-\(workspace.id?.uuidString ?? "personal")"
+        reader = workspace.id == nil ? Reader.shared : workspace.demoRoadReader
         root = directory.appendingPathComponent(stem, isDirectory: true)
         legacy = directory.appendingPathComponent(stem + ".elspeeds")
     }
@@ -166,6 +168,7 @@ struct RoadLimitFiles: Sendable {
     private final class Indexes {
         static let budget = 12 * 1024 * 1024
         var recent: [URL: RoadLimitMap.CheckedIndex] = [:]
+        var checkedSelection: URL?
 
         func remember(_ map: RoadLimitMap, at url: URL) {
             guard let index = map.checkedIndex(upTo: Self.budget) else { return }
@@ -178,17 +181,24 @@ struct RoadLimitFiles: Sendable {
 
     /// Serialize writers off the main actor. A canceled import from an old
     /// view cannot publish after a newer selection or delete its snapshots.
-    private actor Reader {
+    actor Reader {
         private let indexes = Indexes()
-        static let shared = Reader()
-        func match(_ store: RoadLimitFiles, track: RouteTrack, sources: [URL]?) throws -> RoadSpeedProfile? {
+        fileprivate static let shared = Reader()
+        private var retiring = false
+
+        // read() has no suspension points. Reaching this barrier means
+        // any in-flight staging and manifest writes have finished.
+        func setRetiring(_ value: Bool) { retiring = value }
+
+        fileprivate func match(_ store: RoadLimitFiles, track: RouteTrack, sources: [URL]?) throws -> RoadSpeedProfile? {
             try Task.checkCancellation()
+            guard !retiring else { throw CancellationError() }
             return try store.read(track, importing: sources, indexes: indexes)
         }
     }
 
     func match(_ track: RouteTrack, importing sources: [URL]?) async throws -> RoadSpeedProfile? {
-        try await Reader.shared.match(self, track: track, sources: sources)
+        try await reader.match(self, track: track, sources: sources)
     }
 
     /// A downloaded region is already an immutable, verified local file.
@@ -285,15 +295,49 @@ struct RoadLimitFiles: Sendable {
             try Task.checkCancellation()
             try JSONEncoder().encode(selection).write(to: manifest, options: .atomic)
             published = true
-            // Also reclaim any abandoned staging folders after an interrupted import.
-            for name in (try? files.contentsOfDirectory(atPath: root.path)) ?? [] {
-                if let id = UUID(uuidString: name), id != selection.id {
-                    try? files.removeItem(at: root.appendingPathComponent(name))
-                }
-            }
+            reclaimAbandonedCopies(keeping: selection)
             try? files.removeItem(at: legacy)
+        } else if let selection, let directory, indexes.checkedSelection != directory {
+            // A killed process skips defer. The first successful saved match
+            // can recover abandoned copies even without another import.
+            reclaimAbandonedCopies(keeping: selection)
+            indexes.checkedSelection = directory
         }
         return profile
+    }
+
+    /// Called only inside the serialized reader. Leave an ambiguous cache
+    /// alone, including symlinks, unknown contents and legacy single files.
+    private func reclaimAbandonedCopies(keeping selection: Selection) {
+        let files = FileManager.default
+        func isType(_ url: URL, _ type: FileAttributeType) -> Bool {
+            (try? files.attributesOfItem(atPath: url.path)[.type] as? FileAttributeType) == type
+        }
+        let selected = root.appendingPathComponent(selection.id.uuidString)
+        guard isType(root, .typeDirectory), isType(manifest, .typeRegular),
+              isType(selected, .typeDirectory),
+              selection.extents == nil || selection.extents?.count == selection.count,
+              let names = try? files.contentsOfDirectory(atPath: root.path) else { return }
+        let candidates = names.filter { name in
+            guard let id = UUID(uuidString: name) else { return false }
+            return id.uuidString == name && id != selection.id
+        }
+        // Spatial hints let a match skip distant files. A missing one still
+        // makes the selection too uncertain to delete any other copy.
+        guard !candidates.isEmpty, (0..<selection.count).allSatisfy({
+            isType(selected.appendingPathComponent("\($0).elspeeds"), .typeRegular)
+        }) else { return }
+        for name in candidates {
+            let folder = root.appendingPathComponent(name)
+            guard isType(folder, .typeDirectory),
+                  let copies = try? files.contentsOfDirectory(atPath: folder.path),
+                  copies.allSatisfy({ file in
+                      guard let index = Int((file as NSString).deletingPathExtension),
+                            (0..<Self.maximumFiles).contains(index), file == "\(index).elspeeds" else { return false }
+                      return isType(folder.appendingPathComponent(file), .typeRegular)
+                  }) else { continue }
+            try? files.removeItem(at: folder)
+        }
     }
 
     private static func isEstimateFile(_ url: URL) throws -> Bool {

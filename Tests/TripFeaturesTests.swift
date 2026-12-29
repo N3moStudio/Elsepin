@@ -223,9 +223,12 @@ final class TripFeaturesTests: XCTestCase {
         var progress = RouteStopProgress()
         progress.arrive(stop)
         progress.tick(0.5)
-        let undo = RouteJumpUndo(routeID: id, metres: 100, wasPaused: true, stops: progress, expiresAt: now.addingTimeInterval(15))
+        let undo = RouteJumpUndo(routeID: id, metres: 100, wasPaused: true, stops: progress,
+                                 playbackStops: [stop], expiresAt: now.addingTimeInterval(15))
         progress.seek(to: 500, stops: [stop])
         XCTAssertEqual(undo.stops.remainingSeconds, 59.5)
+        progress.restore(undo, in: [stop])
+        XCTAssertEqual(progress, undo.stops)
         XCTAssertTrue(undo.wasPaused)
         XCTAssertTrue(undo.isValid(routeID: id, now: now.addingTimeInterval(14)))
         XCTAssertFalse(undo.isValid(routeID: id, now: now.addingTimeInterval(15)))

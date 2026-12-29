@@ -1,5 +1,17 @@
 # Elsepin Change Ledger
 
+## Build 174 · Import, route and connection checks
+
+**Settings → Import & export and Library → Recently Deleted.** An older valid area name can exceed the current editor limit. Prepare merged areas, including geometry and conflicts, before writing any imported routes. Check the source workspace and area list again when committing. An unsuccessful trip save leaves areas untouched. This does not make two independent stores crash-atomic.
+
+**Map → Route details.** Undo compares the current stops with the snapshot at the acknowledged position. It keeps later edits, skips inserted waits already behind that point and preserves unspent time. Turning off traffic consumes the pending fraction of an ordinary wait once. A removed simulated delay no longer holds playback.
+
+**Setup and diagnostics.** Count a retry only when the second attempt starts. A stale helper response cannot release the next check. Routine snapshots no longer split the energy intervals. Only the validation app times the joystick menu, tab and first opportunity to draw the connection row. A long stall can trigger a filtered main thread sample.
+
+**Storage.** Exclude the app’s pairing directory and files from backup on Apple platforms. After synchronous picker reads, remove only a matching private temporary copy. Exit from Dev Mode waits for map staging before removing that workspace’s copies. A saved map match can recover abandoned temporary folders while leaving ambiguous data alone. Removed one unused speed range formatter.
+
+**Checks so far.** On Linux, 105 focused Swift tests passed in four groups, along with 40 simulated connection cases and five sampler checks. Cancelling during the retry delay failed the new assertion before the fix. A controlled observer probe reproduced the extra energy samples before the change and preserved both session snapshots and all four counters afterwards. No device pairing, power or phone responsiveness result is implied. Native results pending.
+
 ## Build 173 · Joystick and route jump
 
 [Both tests passed first try](https://github.com/N3moStudio/Elsepin/actions/runs/52402548919) on the iPhone 17 Pro Max simulator with iOS 26.5. Only the two [build 172 failures](https://github.com/N3moStudio/Elsepin/actions/runs/52365919328) ran. Reviewed all 14 screenshots. The latest results across builds 167–173 for these 106 checks are 96 first try, 10 on retry and zero failures. The other 104 results come from earlier builds.

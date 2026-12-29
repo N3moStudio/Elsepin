@@ -47,7 +47,14 @@ final class DevModeController: ObservableObject {
                     context.defaults.set(try encoder.encode(sample.backup.areas ?? []), forKey: "locus.namedAreas")
                     try RecentRouteStore.seed(sample.recentRoutes, in: context)
                 }
-            } else { AppDataWorkspace.shared.deactivateDemo() }
+            } else {
+                guard try await AppDataWorkspace.shared.deactivateDemoIfSafe(canSwitch: {
+                    canSwitch(session, reset: reset)
+                }) else {
+                    error = "Finish the current session before changing Dev Mode."
+                    return
+                }
+            }
             SessionPreferences.shared.reloadAfterReset()
             session.reloadDataWorkspace()
             RecentlyDeletedStore.shared.reloadWorkspace()

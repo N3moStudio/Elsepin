@@ -72,6 +72,55 @@ struct ValidationGestureTraceView: View {
     }
 }
 
+/// Time the real menu action independently of XCTest's wait for idleness.
+/// Read back once on the map without publishing state during the transition.
+@MainActor
+final class ValidationJoystickSettingsTrace: NSObject {
+    private(set) static var current: ValidationJoystickSettingsTrace?
+    private weak var session: SpoofSession?
+    private let start = ProcessInfo.processInfo.systemUptime
+    private var queued = -1
+    private var tab = -1
+    private var row = -1
+    private var ageAtRequest = -1
+    private(set) var report = ""
+
+    private var elapsed: Int { Int((ProcessInfo.processInfo.systemUptime - start) * 1000) }
+    private var confirmationAge: Int {
+        guard let date = session?.lastConfirmedAt else { return -1 }
+        return Int(max(0, -date.timeIntervalSinceNow) * 1000)
+    }
+
+    static func begin(session: SpoofSession) -> ValidationJoystickSettingsTrace? {
+        guard ValidationFixture.enabled, ValidationFixture.joystickViewport else { return nil }
+        let trace = ValidationJoystickSettingsTrace()
+        trace.session = session
+        trace.ageAtRequest = trace.confirmationAge
+        current = trace
+        return trace
+    }
+
+    func willSetTab() { queued = elapsed }
+    func didSetTab() { tab = elapsed }
+
+    func connectionAppeared() {
+        guard row < 0 else { return }
+        row = elapsed
+        let link = CADisplayLink(target: self, selector: #selector(firstPulse(_:)))
+        link.add(to: .main, forMode: .common)
+    }
+
+    // A refresh opportunity after row appearance, not proof of pixel delivery.
+    @objc private func firstPulse(_ link: CADisplayLink) {
+        link.invalidate()
+        let pulse = elapsed
+        DispatchQueue.main.async { [self] in
+            report = [queued, tab, row, pulse, elapsed, ageAtRequest, confirmationAge]
+                .map { String($0) }.joined(separator: "|")
+        }
+    }
+}
+
 @MainActor
 final class ValidationJoystickViewportProbe: ObservableObject {
     @Published private(set) var reading = ""
@@ -100,6 +149,7 @@ struct ValidationJoystickViewportControls: View {
             Text("Joystick camera evidence")
                 .font(.caption2)
                 .accessibilityLabel(probe.reading)
+                .accessibilityValue(Text(verbatim: ValidationJoystickSettingsTrace.current?.report ?? ""))
                 .accessibilityIdentifier("validation.joystickViewport")
         }
     }

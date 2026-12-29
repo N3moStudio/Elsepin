@@ -30,6 +30,92 @@ final class PairingFileImportTests: XCTestCase {
             XCTAssertEqual(try Data(contentsOf: url), data)
         }
     }
+
+    func testPickerCopyRemovedAfterReaderClosesOnAcceptanceAndRejection() throws {
+        let original = try destination()
+        let temporary = original.deletingLastPathComponent().appendingPathComponent("tmp")
+        let copy = temporary.appendingPathComponent("picked.plist")
+        let manager = FileManager.default
+        try manager.createDirectory(at: temporary, withIntermediateDirectories: false)
+        let data = try plist("source")
+        try data.write(to: original)
+        for rejected in [false, true] {
+            try manager.copyItem(at: original, to: copy)
+            var closed = false
+            do {
+                try PairingFileImport.withPickerCopy(copy, in: temporary) { url in
+                    let reader = try FileHandle(forReadingFrom: url)
+                    defer {
+                        XCTAssertTrue(manager.fileExists(atPath: copy.path))
+                        XCTAssertNoThrow(try reader.close())
+                        closed = true
+                    }
+                    XCTAssertEqual(try reader.readToEnd(), data)
+                    if rejected { throw PairingFileImport.Failure.invalid }
+                }
+                XCTAssertFalse(rejected)
+            } catch PairingFileImport.Failure.invalid {
+                XCTAssertTrue(rejected)
+            }
+            XCTAssertTrue(closed)
+            XCTAssertFalse(manager.fileExists(atPath: copy.path))
+            XCTAssertEqual(try Data(contentsOf: original), data)
+        }
+    }
+
+    func testPickerKeepsOriginalsLinksDirectoriesAndReplacements() throws {
+        let root = try destination().deletingLastPathComponent()
+        let temporary = root.appendingPathComponent("tmp")
+        let sibling = root.appendingPathComponent("tmp-other")
+        let original = sibling.appendingPathComponent("original.plist")
+        let link = temporary.appendingPathComponent("link.plist")
+        let escape = temporary.appendingPathComponent("escape")
+        let folder = temporary.appendingPathComponent("folder")
+        let copy = temporary.appendingPathComponent("copy.plist")
+        let data = try plist("source")
+        let manager = FileManager.default
+        try manager.createDirectory(at: folder, withIntermediateDirectories: true)
+        try manager.createDirectory(at: sibling, withIntermediateDirectories: false)
+        try data.write(to: original)
+        try data.write(to: copy)
+        try manager.createSymbolicLink(at: link, withDestinationURL: copy)
+        try manager.createSymbolicLink(at: escape, withDestinationURL: sibling)
+        for url in [original, link, folder, escape.appendingPathComponent(original.lastPathComponent)] {
+            PairingFileImport.withPickerCopy(url, in: temporary) { XCTAssertEqual($0, url) }
+            XCTAssertTrue(manager.fileExists(atPath: url.path))
+        }
+        let replacement = try plist("replacement")
+        try PairingFileImport.withPickerCopy(copy, in: temporary) {
+            try replacement.write(to: $0, options: .atomic)
+        }
+        XCTAssertEqual(try Data(contentsOf: copy), replacement)
+        XCTAssertEqual(try Data(contentsOf: original), data)
+    }
+
+    #if canImport(Darwin)
+    func testExistingPairingDirectoryStagesAndReplacementAreExcludedFromBackup() throws {
+        func excluded(_ url: URL) throws -> Bool? {
+            try URL(fileURLWithPath: url.path).resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup
+        }
+        let live = try destination()
+        let directory = live.deletingLastPathComponent()
+        let legacy = try plist("legacy")
+        try legacy.write(to: live)
+        try PairingFileImport.prepareDirectory(directory)
+        try PairingFileImport.excludeFromBackup(live)
+        XCTAssertEqual(try excluded(directory), true)
+        XCTAssertEqual(try excluded(live), true)
+        XCTAssertEqual(try Data(contentsOf: live), legacy)
+        let replacement = try plist("replacement")
+        try PairingFileImport.install(replacement, at: live) { stage in
+            XCTAssertEqual(try excluded(stage), true)
+            XCTAssertEqual(try Data(contentsOf: live), legacy)
+        }
+        XCTAssertEqual(try excluded(live), true)
+        XCTAssertEqual(try Data(contentsOf: live), replacement)
+    }
+    #endif
+
     func testMalformedArrayAndOversizeInputCannotReachVendorDecoder() throws {
         let url = try destination(), old = try plist("old")
         try old.write(to: url)

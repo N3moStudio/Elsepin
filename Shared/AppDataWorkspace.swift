@@ -11,6 +11,9 @@ final class AppDataWorkspace: @unchecked Sendable {
         let id: UUID?
         let defaults: UserDefaults
         let directory: URL
+        // A captured demo reader stays closed even if a dismissed picker
+        // delivers its URLs after the next workspace has opened.
+        let demoRoadReader = RoadLimitFiles.Reader()
         func file(_ name: String) -> URL { directory.appendingPathComponent(name) }
     }
 
@@ -62,6 +65,31 @@ final class AppDataWorkspace: @unchecked Sendable {
         // real files. Only this one routing marker changes in the personal domain.
         personal.defaults.set(id.uuidString, forKey: key)
         lock.lock(); active = candidate; lock.unlock()
+    }
+
+    /// Other workspace writes have drained. Wait out road imports and recheck
+    /// the switch before dropping the only reference to the demo cache.
+    @MainActor
+    func deactivateDemoIfSafe(
+        cacheDirectory: URL = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0],
+        canSwitch: () -> Bool
+    ) async throws -> Bool {
+        let previous = context
+        guard previous.id != nil else { return false }
+        await previous.demoRoadReader.setRetiring(true)
+        guard context.generation == previous.generation else { return false }
+        guard canSwitch() else {
+            await previous.demoRoadReader.setRetiring(false)
+            return false
+        }
+        do {
+            try RoadLimitFiles(workspace: previous, directory: cacheDirectory).clear()
+        } catch {
+            await previous.demoRoadReader.setRetiring(false)
+            throw error
+        }
+        deactivateDemo()
+        return true
     }
 
     /// Caller must drain queued writes before this. Only the generated demo
