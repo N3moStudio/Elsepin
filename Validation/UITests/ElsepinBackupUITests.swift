@@ -16,13 +16,16 @@ final class ElsepinBackupUITests: XCTestCase {
         tree.name = name + "-tree"; tree.lifetime = .keepAlways; add(tree)
     }
     private func visible(_ element: XCUIElement) -> XCUIElement {
+        // The 320 pt fixture is centered in a 440 pt window. A drag at
+        // x = 396 misses the Settings list completely in that fixture.
+        let dragX: CGFloat = app.launchArguments.contains("--narrow") ? 0.5 : 0.9
         for _ in 0..<12 {
             // One frame per scroll step keeps both edges from the same layout.
             let frame = element.exists ? element.frame : nil
             if let frame, frame.minY >= 145, frame.maxY <= app.frame.maxY - 50, element.isHittable { return element }
             let above = frame.map { $0.minY < 145 } ?? false
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: above ? 0.35 : 0.77))
-                .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: above ? 0.77 : 0.35)))
+            app.coordinate(withNormalizedOffset: CGVector(dx: dragX, dy: above ? 0.35 : 0.77))
+                .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: dragX, dy: above ? 0.77 : 0.35)))
         }
         XCTFail("Unreachable import/export control: \(element)"); return element
     }
@@ -929,8 +932,10 @@ final class ElsepinBackupUITests: XCTestCase {
         XCTAssertTrue(settings.waitForExistence(timeout: 20))
         settings.tap()
         visible(app.buttons["Import & export"]).tap()
+        XCTAssertTrue(app.navigationBars["Import & export"].waitForExistence(timeout: 5))
         let paste = app.buttons["backup.paste"]
         XCTAssertTrue(paste.waitForExistence(timeout: 10))
+        XCTAssertTrue(paste.isEnabled)
         paste.tap()
         let summary = app.staticTexts["backup.review.summary"]
         XCTAssertTrue(summary.waitForExistence(timeout: 10))

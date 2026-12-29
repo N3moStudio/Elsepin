@@ -1479,28 +1479,46 @@ final class ElsepinFlowUITests: XCTestCase {
         let moving = annotations["map.movingLocationMarker"].firstMatch
         let joystick = app.buttons["Joystick"]
         let stop = app.buttons["session.stop"]
-        let command = app.staticTexts["validation.commandGeneration"]
-        let generation = try XCTUnwrap(Int(command.label))
-        XCTAssertTrue(held.waitForExistence(timeout: 5) && held.isHittable)
-        XCTAssertFalse(moving.exists)
-        captureLayout("joystick-caption-01-held", app.screenshot())
+        // Read both markers and the command generation together. Looking
+        // up a missing annotation separately can block the live map.
+        let application = try XCTUnwrap(app)
+        func checkMarker(_ expected: String) throws -> Int {
+            let ids: Set<String> = ["map.heldLocationMarker", "map.movingLocationMarker", "map.lastKnownLocationMarker"]
+            var markers: [String] = []
+            var generation: Int?
+            let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                guard let screen = try? application.snapshot(), !screen.frame.isEmpty, !screen.frame.isInfinite else { return false }
+                var nodes: [any XCUIElementSnapshot] = [screen]
+                markers = []
+                generation = nil
+                while let node = nodes.popLast() {
+                    if ids.contains(node.identifier) { markers.append(node.identifier) }
+                    if node.identifier == "validation.commandGeneration" { generation = Int(node.label) }
+                    nodes.append(contentsOf: node.children)
+                }
+                return markers.contains(expected)
+            }, object: nil)
+            XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 5), .completed)
+            XCTAssertEqual(markers, [expected])
+            return try XCTUnwrap(generation)
+        }
+        let generation = try checkMarker("map.heldLocationMarker")
+        XCTAssertTrue(held.isHittable)
+        captureLayout("joystick-caption-01-held", XCUIScreen.main.screenshot())
 
         joystick.tap()
         // Read pixels before another accessibility query. The fading native
         // title in build 172 was visible even with a single marker in the tree.
         captureLayout("joystick-caption-02-opening", XCUIScreen.main.screenshot())
-        XCTAssertTrue(moving.waitForExistence(timeout: 5))
-        XCTAssertFalse(held.exists)
+        XCTAssertEqual(try checkMarker("map.movingLocationMarker"), generation)
         XCTAssertTrue(stop.isHittable && joystick.isHittable)
-        XCTAssertEqual(Int(command.label), generation)
-        captureLayout("joystick-caption-03-open", app.screenshot())
+        captureLayout("joystick-caption-03-open", XCUIScreen.main.screenshot())
 
         joystick.tap()
         captureLayout("joystick-caption-04-closing", XCUIScreen.main.screenshot())
-        XCTAssertTrue(held.waitForExistence(timeout: 5) && held.isHittable)
-        XCTAssertFalse(moving.exists)
-        XCTAssertEqual(Int(command.label), generation)
-        captureLayout("joystick-caption-05-held-again", app.screenshot())
+        XCTAssertEqual(try checkMarker("map.heldLocationMarker"), generation)
+        XCTAssertTrue(held.isHittable)
+        captureLayout("joystick-caption-05-held-again", XCUIScreen.main.screenshot())
         confirmStop()
         XCTAssertTrue(stop.waitForNonExistence(timeout: 10))
         XCTAssertFalse(held.exists || moving.exists)

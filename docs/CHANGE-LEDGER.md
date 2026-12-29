@@ -62,6 +62,8 @@
 
 **Road limits → Stretch speed.** Preflight matched the existing long gaps at 1,670 m each. None qualify for an estimate. The earlier queued selection was withdrawn before running. Retain the long gaps and separately check the complete suggestion and acceptance path using a 140 m gap between two 25 mph segments. The matcher and 250 m threshold are unchanged.
 
+**Dark appearance.** [The first review](https://github.com/N3moStudio/Elsepin/actions/runs/52440759821) reached neither target. The import test dragged at x = 396, outside the narrow Settings column from x = 60 to 380. Center that drag and check the navigation title and enabled Paste action. The other check showed a single held caption, then lost the session before the Joystick tap. A 12.55-second accessibility query overlapped a missed refresh with no request in flight. Check marker identity, absence of duplicates and command generation in one snapshot. Retain real taps, hit tests and the evidence deadline. Reviewed all 61 frames. Two automatic captures were unavailable.
+
 **Checks so far.** On Linux, 286 distinct focused Swift tests passed across these revisions, along with 40 simulated connection cases and five sampler checks. Cancelling during the retry delay failed the new assertion before the fix. A controlled observer probe reproduced the extra energy samples before the change and preserved both session snapshots and all four counters afterwards. No device pairing, power or phone responsiveness result is implied. Native results pending.
 
 ## Build 173 · Joystick and route jump
