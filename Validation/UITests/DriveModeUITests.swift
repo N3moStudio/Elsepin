@@ -128,10 +128,31 @@ final class DriveModeUITests: XCTestCase {
         XCTAssertTrue(menu.waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["route.gapSpeed"].exists)
         XCTAssertFalse(app.buttons["route.targetSpeed"].exists)
+        // Reading every map annotation can cost more than the whole menu
+        // deadline. The overlay uses the same window. Ask XCTest for exactly
+        // one matching button even when UIKit uses "speedometer" as its ID.
+        let window = app.frame
+        XCTAssertFalse(window.isEmpty || window.isInfinite)
         menu.tap()
-        // UIKit can replace the menu row's identifier with "speedometer".
-        // Resolve its visible label and frame together before the single tap.
-        guard let movement = app.routeButtonCenter("Mode & speed", timeout: 6) else { return }
+        let deadline = ProcessInfo.processInfo.systemUptime + 6
+        let action = app.buttons.matching(NSPredicate(format: "label == %@", "Mode & speed")).element
+        var row: CGRect?
+        let state = routeControlReadback(timeout: 6, read: {
+            guard let button = try? action.snapshot() else { return "missing or ambiguous" }
+            let frame = button.frame
+            guard button.label == "Mode & speed", button.isEnabled, !frame.isEmpty,
+                  !frame.isInfinite, window.contains(frame) else { return "disabled or outside window" }
+            guard ProcessInfo.processInfo.systemUptime < deadline else { return "late snapshot" }
+            guard action.isHittable else { return "not hittable" }
+            row = frame
+            return "ready"
+        }, until: { $0 == "ready" })
+        guard let row, ProcessInfo.processInfo.systemUptime <= deadline else {
+            capture("active-route-menu-missed")
+            return XCTFail("Mode & speed missed the six-second deadline (\(state))")
+        }
+        let movement = app.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: row.midX - window.minX, dy: row.midY - window.minY))
         capture("active-route-menu")
         movement.tap()
         XCTAssertTrue(app.navigationBars["Mode & speed"].waitForExistence(timeout: 6))
