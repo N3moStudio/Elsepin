@@ -130,24 +130,22 @@ final class DriveModeUITests: XCTestCase {
         XCTAssertFalse(app.buttons["route.targetSpeed"].exists)
         let sheet = app.navigationBars["Mode & speed"]
         XCTAssertFalse(sheet.exists)
-        // Reading every map annotation can cost more than the whole menu
-        // deadline. The overlay uses the same window. Ask XCTest for exactly
-        // one matching button even when UIKit uses "speedometer" as its ID.
+        // A predicate lookup can block while the live map changes. Read
+        // the whole window once per attempt, as in the active traffic test.
         let window = app.frame
         XCTAssertFalse(window.isEmpty || window.isInfinite)
         let start = ProcessInfo.processInfo.systemUptime
         menu.tap()
         let returned = ProcessInfo.processInfo.systemUptime
         let deadline = returned + 6
-        let action = app.buttons.matching(NSPredicate(format: "label == %@", "Mode & speed")).element
         var row: CGRect?
         var reads: [String] = []
         let state = routeControlReadback(timeout: 6, read: {
             let began = ProcessInfo.processInfo.systemUptime
             guard began < deadline else { return "deadline reached between queries" }
             defer { reads.append("finish=\(ProcessInfo.processInfo.systemUptime - returned)") }
-            let button: any XCUIElementSnapshot
-            do { button = try action.snapshot() }
+            let selection: CGRect?
+            do { selection = try app.movementMenuRow(in: window) }
             catch {
                 let failure = error as NSError
                 let reason = "\(failure.domain) code=\(failure.code)"
@@ -155,9 +153,7 @@ final class DriveModeUITests: XCTestCase {
                 return reason
             }
             reads.append("snapshot=\(ProcessInfo.processInfo.systemUptime - began)")
-            let frame = button.frame
-            guard button.label == "Mode & speed", button.isEnabled, !frame.isEmpty,
-                  !frame.isInfinite, window.contains(frame) else { return "disabled or outside window" }
+            guard let frame = selection else { return "missing, ambiguous, disabled or outside window" }
             guard ProcessInfo.processInfo.systemUptime < deadline else { return "late snapshot" }
             row = frame
             return "ready"

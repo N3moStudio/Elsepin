@@ -4624,22 +4624,6 @@ final class ElsepinFlowUITests: XCTestCase {
         XCTAssertTrue(revealLayoutElement(restoredRoute, towardTop: true).isHittable)
     }
 
-    // UIKit may replace a menu button's identifier with its SF Symbol during
-    // presentation. Read the label, enabled state and bounds from one AX tree.
-    private func movementMenuRow(in window: CGRect) -> CGRect? {
-        guard let snapshot = try? app.snapshot() else { return nil }
-        var pending: [any XCUIElementSnapshot] = [snapshot]
-        var row: CGRect?
-        while let node = pending.popLast() {
-            pending.append(contentsOf: node.children)
-            guard node.elementType == .button, node.label == "Mode & speed" else { continue }
-            guard row == nil, node.isEnabled, !node.frame.isEmpty, !node.frame.isInfinite,
-                  window.contains(node.frame) else { return nil }
-            row = node.frame
-        }
-        return row
-    }
-
     func testDemoActiveTurnInDarkAppearance() throws {
         launch("route-directions-demo", dark: true, narrow: false, guidedCapture: true)
         let instruction = app.buttons["map.routeInstruction"]
@@ -4667,7 +4651,7 @@ final class ElsepinFlowUITests: XCTestCase {
         // The native menu can expose the row before UIKit publishes a usable rectangle.
         var measuredRow: CGRect?
         let visibleRow = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            measuredRow = self.movementMenuRow(in: applicationFrame)
+            measuredRow = try? self.app.movementMenuRow(in: applicationFrame)
             return measuredRow != nil
         }, object: nil)
         XCTAssertEqual(XCTWaiter.wait(for: [visibleRow], timeout: 10), .completed)
@@ -5787,7 +5771,7 @@ final class ElsepinFlowUITests: XCTestCase {
         // Resolve the visible menu once. Asking XCTest to scroll this item
         // while the map moves behind it can lose the row's hit point.
         let window = app.frame
-        let row = try XCTUnwrap(movementMenuRow(in: window), "Expected an enabled, visible Mode & speed row")
+        let row = try XCTUnwrap(app.movementMenuRow(in: window), "Expected an enabled, visible Mode & speed row")
         XCTAssertTrue(!row.isEmpty && window.contains(row))
         app.coordinate(withNormalizedOffset: .zero)
             .withOffset(CGVector(dx: row.midX - window.minX, dy: row.midY - window.minY)).tap()
