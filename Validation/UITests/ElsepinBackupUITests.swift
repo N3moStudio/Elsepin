@@ -920,6 +920,48 @@ final class ElsepinBackupUITests: XCTestCase {
         XCTAssertFalse(app.buttons["Options for Incoming duplicate pin"].exists)
     }
 
+    func testDarkNarrowReviewGivesRoutesPinsAndAreasSeparateSelectionRows() {
+        app = XCUIApplication()
+        app.launchArguments = ["--elsepin-ui-test", "--short-sample", "--dark", "--narrow", "--include-review-pin"]
+        app.launchEnvironment["ELSEPIN_TEST_SCENARIO"] = "home-backup-legacy-area"
+        app.launch()
+        let settings = app.tabBars.buttons["Settings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 20))
+        settings.tap()
+        visible(app.buttons["Import & export"]).tap()
+        let paste = app.buttons["backup.paste"]
+        XCTAssertTrue(paste.waitForExistence(timeout: 10))
+        paste.tap()
+        let summary = app.staticTexts["backup.review.summary"]
+        XCTAssertTrue(summary.waitForExistence(timeout: 10))
+        XCTAssertEqual(summary.label, "1 pin · 1 route · 1 area")
+        for (group, title, remaining) in [("Routes", "Orchard path", "1 pin · 1 area"),
+                                          ("Pins", "New backup pin", "1 area"),
+                                          ("Named areas", "Riverside Gardens and East Gate", "No changes selected")] {
+            let heading = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", group)).firstMatch
+            XCTAssertTrue(heading.isHittable)
+            heading.tap()
+            let item = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", title)).firstMatch
+            XCTAssertTrue(item.waitForExistence(timeout: 5))
+            XCTAssertTrue(item.isHittable)
+            XCTAssertEqual(item.value as? String, "Selected for import")
+            XCTAssertGreaterThan(item.frame.width, 320 * 0.6)
+            XCTAssertGreaterThanOrEqual(item.frame.minY, heading.frame.maxY - 1)
+            capture("dark-review-" + group)
+            item.tap()
+            XCTAssertEqual(item.value as? String, "Not selected")
+            XCTAssertEqual(summary.label, remaining)
+            heading.tap()
+            XCTAssertTrue(item.waitForNonExistence(timeout: 5))
+        }
+        let apply = app.buttons["backup.review.apply"]
+        XCTAssertTrue(apply.exists)
+        XCTAssertFalse(apply.isEnabled)
+        capture("dark-review-none")
+        app.buttons["Cancel import"].tap()
+        XCTAssertTrue(app.navigationBars["Import & export"].waitForExistence(timeout: 5))
+    }
+
     func testMixedBackupPersistsRouteAndLegacyAreaThroughRecentlyDeleted() {
         app = XCUIApplication()
         app.launchArguments = ["--elsepin-ui-test", "--short-sample"]

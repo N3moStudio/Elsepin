@@ -408,7 +408,9 @@ enum ValidationFixture {
                                  name: "Orchard path", mode: .walk, speedMPH: 3, smoothMovement: false,
                                  originName: "South lawn", destinationName: "East gate", points: boundary,
                                  source: .drawn, instructions: [], stops: [], calculatedAt: date, savedAt: date)
-            let backup = LibraryBackup(createdAt: date, places: [], trips: [trip], preferences: nil, areas: [area])
+            let places = ProcessInfo.processInfo.arguments.contains("--include-review-pin")
+                ? [BackupPlace(name: "New backup pin", latitude: points[2].latitude, longitude: points[2].longitude)] : []
+            let backup = LibraryBackup(createdAt: date, places: places, trips: [trip], preferences: nil, areas: [area])
                 .selecting([.places, .trips])
             precondition(area.name.count == 31 && backup.isValid)
             do { UIPasteboard.general.string = try String(decoding: backup.encoded(), as: UTF8.self) }

@@ -1460,7 +1460,15 @@ final class ElsepinFlowUITests: XCTestCase {
     }
 
     func testHeldJoystickCaptionHandoffKeepsOneMarkerAndStop() throws {
-        launch("held-location", narrow: false, cellular: false, joystickViewport: true, prepareHold: true)
+        try checkHeldJoystickCaption(dark: false)
+    }
+
+    func testDarkHeldJoystickCaptionHandoffKeepsOneMarkerAndStop() throws {
+        try checkHeldJoystickCaption(dark: true)
+    }
+
+    private func checkHeldJoystickCaption(dark: Bool) throws {
+        launch("held-location", dark: dark, narrow: false, cellular: false, joystickViewport: true, prepareHold: true)
         let teleport = app.buttons["Teleport"]
         XCTAssertTrue(teleport.waitForExistence(timeout: 10))
         teleport.tap()
