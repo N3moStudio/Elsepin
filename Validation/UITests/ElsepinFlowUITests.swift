@@ -3068,7 +3068,10 @@ final class ElsepinFlowUITests: XCTestCase {
         snapshot("home-widget-06-detail")
         guard add.exists, add.isHittable else { return XCTFail("No Add Widget in gallery") }
         // Select the intended widget kind even if iOS reorders the gallery.
-        let saved = spring.buttons["Elsepin, " + selection.title]
+        let title = "Elsepin, " + selection.title
+        let saved = selection == .location
+            ? spring.buttons.matching(NSPredicate(format: "label == %@ AND value == %@", title, "Widget, Small")).element
+            : spring.buttons[title]
         for page in 1...7 {
             if saved.exists && saved.isHittable { break }
             let start = spring.coordinate(withNormalizedOffset: CGVector(dx: 0.77, dy: 0.58))
@@ -3080,6 +3083,12 @@ final class ElsepinFlowUITests: XCTestCase {
             snapshot("home-widget-1\(page)-choice")
         }
         guard saved.exists, saved.isHittable else { return XCTFail("\(kind) missing in the system gallery") }
+        if selection == .location {
+            // The gallery exposes the actual square. The installed icon frame
+            // also includes the app name. WidgetCenter verifies its family.
+            XCTAssertEqual(saved.frame.width, saved.frame.height, accuracy: 4, "Choose the small widget")
+            snapshot("location-system-00-small-preview")
+        }
         if custom { snapshot("my-system-01-gallery") }
         add.tap()
         let done = control("Done")
@@ -3100,7 +3109,7 @@ final class ElsepinFlowUITests: XCTestCase {
             if !loaded { snapshot("my-system-install-incomplete") }
             XCTAssertTrue(loaded, "The installed widget did not load its saved layout instructions")
         } else if selection == .location {
-            XCTAssertEqual(widget.frame.width, widget.frame.height, accuracy: 4, "Choose the small widget")
+            XCTAssertLessThan(widget.frame.width, spring.frame.width / 2)
             let prompt = widget.staticTexts["Choose a location"]
             let loaded = prompt.waitForExistence(timeout: 22)
             snapshot("location-system-01-unconfigured")
