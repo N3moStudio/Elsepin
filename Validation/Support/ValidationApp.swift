@@ -851,6 +851,11 @@ private struct ValidationRouteSeekRelease: View {
             Button { write.release() } label: {
                 Text(ValidationFixture.routeChainOverlap ? "Finish held refresh" : "Finish route jump write").frame(minHeight: 44).contentShape(Rectangle())
             }.accessibilityIdentifier("validation.releaseRouteSeekWrite")
+                .onAppear {
+                    guard ValidationFixture.routeChainOverlap, write.pending else { return }
+                    let event = CFNotificationName(rawValue: "com.n3mostudio.elsepin.validation.departure-held" as CFString)
+                    CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), event, nil, nil, true)
+                }
         }
     }
 }

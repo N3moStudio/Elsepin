@@ -6239,14 +6239,26 @@ final class ElsepinFlowUITests: XCTestCase {
         let release = app.buttons["validation.releaseRouteSeekWrite"]
         XCTAssertTrue(start.waitForExistence(timeout: 20))
         XCTAssertTrue(start.isEnabled && start.isHittable)
+        XCTAssertTrue(cancel.isEnabled && cancel.isHittable)
+        // Resolve both buttons before intercepting a refresh. Scanning the
+        // entire map for each control can cost more than the 17 s lifetime.
+        let window = app.frame, startRow = start.frame, cancelRow = cancel.frame
+        XCTAssertTrue(window.contains(startRow) && window.contains(cancelRow))
+        XCTAssertFalse(startRow.isEmpty || cancelRow.isEmpty || startRow.intersects(cancelRow))
+        let held = XCTDarwinNotificationExpectation(
+            notificationName: "com.n3mostudio.elsepin.validation.departure-held")
+        let armedAt = ProcessInfo.processInfo.systemUptime
         armDeparture(cancel: true)
-        XCTAssertTrue(release.waitForExistence(timeout: 18))
-        XCTAssertTrue(release.isHittable)
+        XCTAssertEqual(XCTWaiter.wait(for: [held], timeout: 18), .completed)
+        let appeared = ProcessInfo.processInfo.systemUptime
+        XCTAssertTrue(release.exists && release.isHittable)
+        XCTAssertLessThanOrEqual(ProcessInfo.processInfo.systemUptime - armedAt, 18)
         let requested = ProcessInfo.processInfo.systemUptime
-        start.tap()
+        tapCenter(of: startRow, in: window)
         let beforeCancel = ProcessInfo.processInfo.systemUptime
-        cancel.tap()
+        tapCenter(of: cancelRow, in: window)
         let afterCancel = ProcessInfo.processInfo.systemUptime
+        print("HELD_CANCEL check_s=\(requested - appeared) taps_s=\(afterCancel - requested)")
         XCTAssertTrue(cancel.waitForNonExistence(timeout: 5))
         XCTAssertFalse(start.exists)
         captureLayout("\(name)-05-cancelled", app.screenshot())
