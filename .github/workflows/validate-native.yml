@@ -764,6 +764,12 @@ jobs:
               "ElsepinFavoriteWidget": ("FavoriteConfiguration", {"theme"}),
               "ElsepinLibraryWidget": ("ShortcutsConfiguration", {"theme", "layout"}),
           }
+          host = json.loads((ext.parent.parent / "Metadata.appintents/extract.actionsdata").read_bytes())
+          for widget in ("ElsepinLocationWidget", "ElsepinSavedWidget"):
+              intent, names = expected[widget]
+              if {p["name"] for p in host["actions"][intent]["parameters"]} != names:
+                  raise SystemExit(f"App cannot decode {intent} with the extension's parameters")
+              print("Host", intent, sorted(names))
           # Swift can inline short kind strings as machine instructions. Inspect
           # the deployed types and the actual Edit Widget parameters instead.
           binaries = [ext / "ElsepinActivity", *ext.glob("*.debug.dylib")]
@@ -802,7 +808,7 @@ jobs:
           evidence = pathlib.Path('.build/simulator-evidence')
           with (evidence / 'simulator-errors.log').open('w') as log:
               try:
-                  subprocess.run(['xcrun', 'simctl', 'spawn', os.environ['VALIDATION_SIMULATOR'], 'log', 'show', '--last', '20m', '--style', 'compact', '--predicate', '(process == "ElsepinValidation" OR process == "SpringBoard" OR process CONTAINS[c] "fileprovider" OR process CONTAINS[c] "documentmanager") AND messageType == error'], stdout=log, stderr=log, timeout=45)
+                  subprocess.run(['xcrun', 'simctl', 'spawn', os.environ['VALIDATION_SIMULATOR'], 'log', 'show', '--last', '20m', '--style', 'compact', '--predicate', '((process == "ElsepinValidation" OR process == "SpringBoard" OR process CONTAINS[c] "fileprovider" OR process CONTAINS[c] "documentmanager") AND messageType == error) OR (subsystem == "com.n3mostudio.elsepin.validation" AND category == "LocationWidget")'], stdout=log, stderr=log, timeout=45)
               except subprocess.TimeoutExpired:
                   log.write('Simulator log collection timed out.\n')
           reports = pathlib.Path.home() / 'Library/Logs/DiagnosticReports'

@@ -2997,6 +2997,7 @@ final class ElsepinFlowUITests: XCTestCase {
                 registration.exists && registration.label == "Shared widget data ready" && installed.count == before + 1
                     && (stage != "Weekend" || registrationDetails().contains("/preset-matched"))
                     && (selection != .location || registrationDetails().contains("/small-location"))
+                    && (stage != "Route start" || registrationDetails().contains("/small-location/route-name"))
             }, object: nil)
             let result = XCTWaiter.wait(for: [registered], timeout: 20)
             // Log before asserting, since this suite stops on its first failure.
@@ -3173,7 +3174,18 @@ final class ElsepinFlowUITests: XCTestCase {
                 let name = widget.staticTexts["Riverside Walk"]
                 let loaded = name.waitForExistence(timeout: 22)
                 snapshot("location-system-06-configured")
-                XCTAssertTrue(loaded)
+                if !loaded {
+                    // Diagnose what iOS saved without reloading the tile or retrying the tap.
+                    // This observation can never turn a missed Home Screen deadline green.
+                    app.activate()
+                    _ = registration.waitForExistence(timeout: 5)
+                    let ready = XCTNSPredicateExpectation(
+                        predicate: NSPredicate(format: "label == 'Shared widget data ready'"), object: registration)
+                    _ = XCTWaiter.wait(for: [ready], timeout: 6)
+                    print("WIDGET_MISSED_TILE configurations=\(registrationDetails())")
+                    capture("location-system-missing-tile-registration")
+                }
+                XCTAssertTrue(loaded, "Home Screen missed the 22-second deadline for Riverside Walk")
                 XCTAssertFalse(selected.exists)
                 XCTAssertTrue(widget.isHittable)
                 XCTAssertEqual(widgets.count, homeCount + 1)

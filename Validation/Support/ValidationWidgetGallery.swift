@@ -108,7 +108,16 @@ struct ValidationWidgetRegistration: View {
         return installed.map { info in
             let first = installed.firstIndex { $0.id == info.id } ?? -1
             let row = "\(info.kind)/\(info.family)/#\(first)"
-            if info.kind == "ShiftLocation", info.family == .systemSmall { return row + "/small-location" }
+            if info.kind == "ShiftLocation", info.family == .systemSmall {
+                let small = row + "/small-location"
+                guard let intent = info.widgetConfigurationIntent(of: LocationWidgetConfiguration.self) else {
+                    return small + "/no-intent"
+                }
+                guard let id = intent.destination?.id else { return small + "/unset" }
+                guard let pin = library?.pinDestination(id: id) else { return small + "/unresolved" }
+                guard pin.isRoute, pin.title == "Riverside Walk" else { return small + "/other" }
+                return small + (intent.nameOnly ? "/route-name" : "/route-full")
+            }
             guard info.kind == SavedWidget.kind else { return row }
             guard let intent = info.widgetConfigurationIntent(of: SavedWidgetConfiguration.self) else {
                 return row + "/no-intent"
