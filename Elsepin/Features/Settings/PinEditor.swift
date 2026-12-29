@@ -353,6 +353,7 @@ struct PinEditor: View {
                 error = "This pin changed or was removed. Close the editor and reopen it."; return
             }
         }
+        if needsLoadedRouteNames, !library.verifyBeforeLinkedEdit() { return }
         guard session.savePin(name: draft.name, coordinate: coordinate, favorite: draft.favorite,
                               icon: draft.symbol, tint: draft.tint, replaceName: true,
                               emoji: draft.emoji, replacingID: draft.existing?.id) else {

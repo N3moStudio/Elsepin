@@ -64,7 +64,7 @@ struct SavedTripsSection: View {
     let onChoose: (SavedTrip, PlannedRoute) -> Void
     let favoritesOnly: Bool
     var onlyTrip: SavedTrip? = nil
-    @State private var editingPath: SavedTrip?
+    @Binding var editingPath: SavedTrip?
     @ObservedObject private var reminders = RouteReminderStore.shared
     @State private var reminding: SavedTrip?
     @State private var historyTrip: SavedTrip?
@@ -76,14 +76,12 @@ struct SavedTripsSection: View {
     var body: some View {
         sections
             .sheet(item: $historyTrip) { trip in TripEditHistoryView(tripID: trip.id) }
-            .sheet(item: $editingPath) { trip in
-                PathEditorSheet(title: "Edit path", points: trip.points, hasStops: !trip.stops.isEmpty || !(trip.travelSections ?? []).isEmpty) { points in
-                    library.replaceDrawnPath(trip, points: points) ? nil : library.error ?? "Couldn't save this path."
-                }
-            }
             .loggedAlert("Rename trip", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
                 TextField("Trip name", text: $name)
-                Button("Cancel", role: .cancel) { renaming = nil }
+                Button("Cancel", role: .cancel) {
+                    if let renaming { library.discardPendingName(for: renaming.id) }
+                    renaming = nil
+                }
                 Button("Save") { if let renaming { library.rename(renaming, to: name) }; renaming = nil }
                     .disabled(!NameLimit.route.acceptsSave(name, replacing: renaming?.name))
             } message: {
@@ -200,9 +198,14 @@ struct SavedTripsSection: View {
             Button(trip.isFavorite ? "Unfavorite" : "Favorite", systemImage: trip.isFavorite ? "star.slash" : "star") {
                 library.toggleFavorite(trip)
             }.tint(.orange)
-            Button("Rename", systemImage: "pencil") { renaming = trip; name = trip.name }.tint(.gray)
+            Button("Rename", systemImage: "pencil") { beginRename(trip) }.tint(.gray)
         }
     }
+    private func beginRename(_ trip: SavedTrip) {
+        name = library.pendingName(for: trip.id) ?? trip.name
+        renaming = trip
+    }
+
     private func open(_ trip: SavedTrip) {
         guard session.journey == nil, !session.isBusy else { return }
         let generation = session.commandGeneration
@@ -225,7 +228,7 @@ struct SavedTripsSection: View {
             Button("Edit path", systemImage: "point.topleft.down.to.point.bottomright.curvepath") { editingPath = trip }
                 .disabled(session.journey != nil || session.isBusy)
         }
-        Button("Rename", systemImage: "pencil") { renaming = trip; name = trip.name }
+        Button("Rename", systemImage: "pencil") { beginRename(trip) }
         Button("Edit history", systemImage: "clock.arrow.circlepath") { historyTrip = trip }
         Divider()
         Button("Delete route", systemImage: "trash", role: .destructive) { deletingTrip = trip }

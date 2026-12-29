@@ -281,7 +281,7 @@ final class RoadLimitMergeTests: XCTestCase {
         var gate = TripLibraryLoadGate(workspaceGeneration: workspace.generation, file: file)
         let load = try XCTUnwrap(gate.begin(currentWorkspace: workspace.generation))
         XCTAssertNil(try TripLibraryDocument.read(from: file))
-        XCTAssertTrue(gate.finish(load, succeeded: true, currentWorkspace: workspace.generation))
+        XCTAssertTrue(gate.finish(load, loaded: try TripFileRevision.at(file), currentWorkspace: workspace.generation))
         try gate.persist(TripLibraryDocument(trips: [trip]), currentWorkspace: workspace.generation)
         for url in [west, east] { try FileManager.default.removeItem(at: url) }
 

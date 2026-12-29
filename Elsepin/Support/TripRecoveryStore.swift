@@ -63,6 +63,10 @@ final class TripRecoveryStore: ObservableObject {
         } catch { self.error = "The saved trip checkpoint couldn't be read. Your saved library is unaffected." }
     }
 
+    func resolveLegacyLink(in trips: [SavedTrip]) {
+        checkpoint?.resolveLegacyLink(in: trips)
+    }
+
     func shouldSave(force: Bool, now: Date = Date()) -> Bool {
         guard enabled else { return false }
         if force || now.timeIntervalSince(lastWrite) >= 10 { return true }
@@ -119,7 +123,12 @@ final class TripRecoveryStore: ObservableObject {
                     if !workspace.defaults.bool(forKey: "locus.checkpointAvailable") {
                         workspace.defaults.set(true, forKey: "locus.checkpointAvailable")
                     }
-                    self.checkpoint = value
+                    // A late callback must preserve the link resolved during its write.
+                    var committed = value
+                    if value.linkedToLibrary == nil, self.checkpoint?.trip.id == value.trip.id {
+                        committed.linkedToLibrary = self.checkpoint?.linkedToLibrary
+                    }
+                    self.checkpoint = committed
                     if self.error != nil { self.error = nil }
                 }
             } catch {

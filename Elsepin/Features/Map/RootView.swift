@@ -171,6 +171,9 @@ struct RootView: View {
             openShortcutIfAllowed()
         }
         .task { await tripLibrary.loadIfNeeded() }
+        .onChange(of: tripLibrary.isReady, initial: true) { _, ready in
+            if ready { session.resolveLegacyTripLink(in: tripLibrary.trips) }
+        }
         // nil while unavailable, then one ready snapshot even for an empty library.
         .onChange(of: tripLibrary.isReady ? tripLibrary.trips : nil) { _, _ in publishWidgets() }
         .onChange(of: tripLibrary.loadState) { _, _ in openShortcutIfAllowed() }

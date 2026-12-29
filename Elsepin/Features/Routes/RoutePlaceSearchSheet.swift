@@ -150,7 +150,8 @@ struct RoutePlaceSearchSheet: View {
                                 .contextMenu {
                                     Button("Name route", systemImage: "pencil") {
                                         selectedTrip = recent.trip
-                                        tripName = library.trips.first { $0.id == recent.trip.id }?.name ?? recent.trip.destinationName
+                                        tripName = library.pendingName(for: recent.trip.id)
+                                            ?? library.trips.first { $0.id == recent.trip.id }?.name ?? recent.trip.destinationName
                                         renameTrip = true
                                     }.disabled(!library.isReady)
                                 }
@@ -259,9 +260,13 @@ struct RoutePlaceSearchSheet: View {
             .alert("Name route", isPresented: $renameTrip) {
                 TextField("Route name", text: $tripName)
                 Button("Save") {
-                    if let trip = selectedTrip, !library.saveRecent(trip, name: tripName) { error = library.error }
+                    if let trip = selectedTrip, !library.saveRecent(trip, name: tripName) {
+                        error = library.recoveringEdit ? nil : library.error
+                    }
                 }.disabled(!library.isReady || !NameLimit.route.acceptsSave(tripName, replacing: selectedTrip?.name))
-                Button("Cancel", role: .cancel) { }
+                Button("Cancel", role: .cancel) {
+                    if let selectedTrip { library.discardPendingName(for: selectedTrip.id) }
+                }
             } message: {
                 Text(NameLimit.route.blockingFeedback(tripName, replacing: selectedTrip?.name) ?? NameLimit.route.countHint(tripName) ?? "Saves to your Library.")
             }

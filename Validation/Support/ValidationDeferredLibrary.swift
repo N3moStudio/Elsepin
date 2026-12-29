@@ -58,7 +58,7 @@ private actor ValidationLibraryReadGate {
             do {
                 try await gate.wait()
                 try Task.checkCancellation()
-                return .success(try TripLibraryDocument.read(from: source))
+                return .success(try TripLibraryDocument.snapshot(from: source))
             } catch { return .failure(error) }
         })
     }
@@ -68,7 +68,39 @@ private actor ValidationLibraryReadGate {
             && UserDefaults.standard.string(forKey: "locus.widget.primary") == primaryWidget
     }
 
+    // Drive a second owner against the one disposable route only. The
+    // foreground Library keeps the old snapshot until its user taps Retry.
+    private var competingBytes: Data?
+    private func checkConflict() -> String {
+        guard library.isCurrentWorkspace, library.trips.count == 1, let row = library.trips.first else { return "wrong_seed" }
+        guard let competingBytes else {
+            guard library.isReady, row.name == "Riverside walk",
+                  (try? Data(contentsOf: source)) == original else { return "wrong_seed" }
+            let editor = TripLibrary()
+            editor.rename(row, to: "Newer walk")
+            guard editor.isReady, editor.error == nil,
+                  let bytes = try? Data(contentsOf: source), let changed = try? TripLibraryDocument.decode(bytes),
+                  changed.trips.first?.name == "Newer walk", changed.revisions.map(\.trip) == [row] else { return "seed_failed" }
+            self.competingBytes = bytes
+            return "second_owner_saved"
+        }
+        guard let bytes = try? Data(contentsOf: source) else { return "missing_file" }
+        if bytes == competingBytes {
+            if library.recoveringEdit && !library.isReady && row.name == "Riverside walk" { return "blocked_unchanged" }
+            if library.isReady && row.name == "Newer walk" { return "reloaded_unchanged" }
+        } else if library.isReady, let saved = try? TripLibraryDocument.decode(bytes),
+                  saved.trips == [row], saved.revisions.map(\.trip.name) == ["Newer walk", "Riverside walk"] {
+            return "draft_and_history_saved"
+        }
+        return "unexpected_write"
+    }
+
     func checkWriteProtection() {
+        if ValidationFixture.scenario == "home-library-loading",
+           ProcessInfo.processInfo.arguments.contains("--saved-route-conflict") {
+            protectionResult = checkConflict()
+            return
+        }
         if library.isReady {
             protectionResult = widgetsUnchanged && (try? Data(contentsOf: source)) == original
                 ? "ready_and_unchanged" : "protection_failed"

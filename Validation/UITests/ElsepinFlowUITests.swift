@@ -133,11 +133,12 @@ final class ElsepinFlowUITests: XCTestCase {
                         guidedCapture: Bool = false, welcomePairing: Bool = false, retainedLibraryItem: Bool = false,
                         resetWelcomeInstallationLock: Bool = false, seedLegacyWelcomeLock: Bool = false, routeBrowserFixture: Bool = false,
                         simpleDrive: Bool = false, missingPairing: Bool = false, extendedUndo: Bool = false, pairingUIFixture: Bool = false,
-                        prepareHold: Bool = false, starredSavedRoute: Bool = false,
+                        prepareHold: Bool = false, starredSavedRoute: Bool = false, savedRouteConflict: Bool = false,
                         previewDirection: String? = nil, readRoutePoints: Bool = false, heartbeatCase: String? = nil) {
         app = XCUIApplication()
         app.launchArguments = ["--elsepin-ui-test"]
         if starredSavedRoute { app.launchArguments.append("--starred-saved-route") }
+        if savedRouteConflict { app.launchArguments.append("--saved-route-conflict") }
         if pairingUIFixture { app.launchArguments.append("--pairing-ui-fixture") }
         if prepareHold { app.launchArguments.append("--prepare-held-session") }
         if let heartbeatCase { app.launchEnvironment["ELSEPIN_HELD_HEARTBEAT"] = heartbeatCase }
@@ -745,6 +746,29 @@ final class ElsepinFlowUITests: XCTestCase {
         print("CYCLING_CHECK " + output)
         capture("cycling-mapkit")
         XCTAssertTrue(output.contains("NY ride ") && output.contains("CA ride "), output)
+    }
+
+    func testLargeTripLibraryRenamePreservesOrderedHistory() throws {
+        app = XCUIApplication()
+        app.launchArguments = ["--elsepin-ui-test"]
+        app.launchEnvironment["ELSEPIN_TEST_SCENARIO"] = "library-rename-latency"
+        app.launch()
+        let report = app.staticTexts["validation.libraryRename"]
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(
+            format: "label BEGINSWITH 'Passed ' OR label BEGINSWITH 'Failed'"), object: report)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 45), .completed)
+        let result = report.label
+        print("LIBRARY_RENAME_TRACE \(result)")
+        guard result.hasPrefix("Passed ") else { return XCTFail(result) }
+        let fields = try JSONDecoder().decode([String: Int].self, from: Data(result.dropFirst(7).utf8))
+        XCTAssertEqual(fields["trips"], 50)
+        XCTAssertEqual(fields["versions"], 150)
+        XCTAssertEqual(fields["points"], 1_000)
+        for key in ["first", "second", "repeat"] {
+            XCTAssertGreaterThan(try XCTUnwrap(fields[key + "_bytes"]), 8_000_000)
+            XCTAssertGreaterThan(try XCTUnwrap(fields[key + "_us"]), 0)
+        }
+        XCTAssertEqual(try XCTUnwrap(fields["repeat_replaced"]), 0, "An unchanged route name replaced Trips.json")
     }
 
     func testLargeRouteGeometryIsReusedOnReopen() {
@@ -3144,6 +3168,58 @@ final class ElsepinFlowUITests: XCTestCase {
         restoreAccessibility = true
         configureAccessibility(true)
         checkNativeTabs(dark: true)
+    }
+
+    func testSavedRouteConflictKeepsDraftAndRequiresExplicitSave() throws {
+        launch("home-library-loading", narrow: false, savedRouteConflict: true)
+        app.tabBars.firstMatch.buttons["Library"].tap()
+        let routes = app.buttons["library.category.routes"]
+        XCTAssertTrue(routes.waitForExistence(timeout: 5))
+        routes.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["library.loading"].firstMatch.waitForExistence(timeout: 10))
+        app.buttons["validation.finishLibraryLoad"].tap()
+        let old = app.buttons["Options for Riverside walk"]
+        let latest = app.buttons["Options for Newer walk"]
+        XCTAssertTrue(old.waitForExistence(timeout: 10))
+
+        func probe(_ expected: String) {
+            app.buttons["validation.checkLibraryProtection"].tap()
+            let result = app.staticTexts["validation.libraryProtection"]
+            let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", expected), object: result)
+            XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 5), .completed, result.label)
+        }
+        func rename(_ options: XCUIElement) -> XCUIElement {
+            options.tap()
+            let action = app.buttons["Rename"]
+            XCTAssertTrue(action.waitForExistence(timeout: 5))
+            action.tap()
+            let field = app.alerts["Rename trip"].textFields.firstMatch
+            XCTAssertTrue(field.waitForExistence(timeout: 5))
+            return field
+        }
+        probe("second_owner_saved")
+        let field = rename(old)
+        field.tap()
+        field.typeText("829")
+        let draft = try XCTUnwrap(field.value as? String)
+        XCTAssertTrue(draft.contains("829"))
+        captureLayout("saved-route-conflict-01-draft", app.screenshot())
+        app.alerts["Rename trip"].buttons["Save"].tap()
+        XCTAssertTrue(app.staticTexts["Saved routes changed. Your edit hasn’t been saved."].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["library.add.routes"].isEnabled)
+        probe("blocked_unchanged")
+        captureLayout("saved-route-conflict-02-protected", app.screenshot())
+        app.buttons["library.retry"].tap()
+        XCTAssertTrue(latest.waitForExistence(timeout: 10))
+        probe("reloaded_unchanged")
+        captureLayout("saved-route-conflict-03-reloaded", app.screenshot())
+        XCTAssertEqual(rename(latest).value as? String, draft)
+        captureLayout("saved-route-conflict-04-recovered", app.screenshot())
+        app.alerts["Rename trip"].buttons["Save"].tap()
+        XCTAssertTrue(app.buttons["Options for " + draft].waitForExistence(timeout: 5))
+        probe("draft_and_history_saved")
+        XCTAssertFalse(app.buttons["session.stop"].exists)
+        captureLayout("saved-route-conflict-05-saved", app.screenshot())
     }
 
     func testDeferredLibraryLoadPreservesRoutesAndKeepsTabsUsable() {

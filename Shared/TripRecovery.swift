@@ -34,6 +34,24 @@ struct TripCheckpoint: Codable, Equatable {
     // Only this interrupted journey retains the exact simulated waits.
     var traffic: DriveTraffic? = nil
 
+    // Every checkpoint has a trip ID, including routes never saved to Library.
+    // Old checkpoints had no link flag. Resolve those once after the first
+    // successful load, before treating a missing row as an unsaved route.
+    var linkedToLibrary: Bool? = nil
+    var libraryID: UUID? { linkedToLibrary == false ? nil : trip.id }
+
+    // A resumed legacy route may checkpoint while the first load is pending.
+    // Keep the link unresolved until we actually have a Library snapshot.
+    mutating func captureLibraryLink(_ id: UUID?, previous: Self?) {
+        if let id, let previous, previous.trip.id == id, previous.linkedToLibrary == nil { return }
+        linkedToLibrary = id != nil
+    }
+
+    mutating func resolveLegacyLink(in trips: [SavedTrip]) {
+        guard linkedToLibrary == nil else { return }
+        linkedToLibrary = trips.contains { $0.id == trip.id }
+    }
+
     var activeDriveMPH: Double? {
         get { manualDriveMPH ?? unmappedDriveMPH }
         set {

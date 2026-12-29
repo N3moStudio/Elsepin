@@ -938,6 +938,8 @@ struct PlacesView: View {
     }
 
     @State private var category = Category.favorites
+    @State private var editingPath: SavedTrip?
+    @State private var retryingPath = false
     @AppStorage(FavoriteOrder.key, store: AppDataWorkspace.defaults) private var favoriteOrder: Data = Data()
     @State private var editingOrder = false
 
@@ -1009,6 +1011,21 @@ struct PlacesView: View {
                     guard library.isCurrentWorkspace else { return }
                     onImportGPX?(url)
                 })
+                // A sorted Favorites row may disappear while the library reloads.
+                // Keep the editor and its point undo stack above that changing list.
+                .sheet(item: $editingPath, onDismiss: { retryingPath = false }) { trip in
+                    PathEditorSheet(title: "Edit path", points: trip.points,
+                                    hasStops: !trip.stops.isEmpty || !(trip.travelSections ?? []).isEmpty,
+                                    savedPath: true) { points in
+                        // A second, explicit Save applies only to this route and
+                        // uses the reloaded labels, stops and previous version.
+                        let target = retryingPath ? library.trips.first { $0.id == trip.id && $0.source == .drawn } : trip
+                        guard let target else { return "This trip is no longer saved." }
+                        if library.replaceDrawnPath(target, points: points) { return nil }
+                        retryingPath = library.recoveringEdit
+                        return library.error ?? "Couldn't save this path."
+                    }
+                }
                 .fullScreenCover(item: $pinEditor) { draft in PinEditor(draft: draft) }
                 .fullScreenCover(item: $areaEditor) { draft in
                     NamedAreaEditor(draft: draft) { area in
@@ -1053,7 +1070,7 @@ struct PlacesView: View {
             case .routes:
                 Section {
                     if library.isReady && session.journey != nil { routeAvailability }
-                    SavedTripsSection(onChoose: onTrip, favoritesOnly: false)
+                    SavedTripsSection(onChoose: onTrip, favoritesOnly: false, editingPath: $editingPath)
                 }.elsepinSettingsRows()
             case .areas:
                 Section { NamedAreasSection(onEdit: editArea) }.elsepinSettingsRows()
@@ -1256,13 +1273,13 @@ struct PlacesView: View {
             let order = orderedIDs
             if order.isEmpty || !library.isReady {
                 ForEach(session.favorites) { pinRow($0) }
-                SavedTripsSection(onChoose: onTrip, favoritesOnly: true)
+                SavedTripsSection(onChoose: onTrip, favoritesOnly: true, editingPath: $editingPath)
                 NamedAreasSection(onEdit: editArea, favoritesOnly: true)
             } else {
                 ForEach(FavoriteOrder.applying(order, to: groupedEntries)) { entry in
                     switch entry {
                     case .pin(let pin): pinRow(pin)
-                    case .trip(let trip): SavedTripsSection(onChoose: onTrip, favoritesOnly: true, onlyTrip: trip)
+                    case .trip(let trip): SavedTripsSection(onChoose: onTrip, favoritesOnly: true, onlyTrip: trip, editingPath: $editingPath)
                     case .area(let area): NamedAreasSection(onEdit: editArea, favoritesOnly: true, onlyArea: area)
                     }
                 }

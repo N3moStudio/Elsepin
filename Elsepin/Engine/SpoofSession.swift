@@ -453,8 +453,14 @@ final class SpoofSession: ObservableObject {
 
     var restoredRouteAwaitingConnection: Bool { recoveryAvailable && journey != nil && !routeActive }
 
+    func resolveLegacyTripLink(in trips: [SavedTrip]) {
+        guard let saved = recovery.checkpoint, saved.linkedToLibrary == nil else { return }
+        recovery.resolveLegacyLink(in: trips)
+        if activeSavedTripID == saved.trip.id, recovery.checkpoint?.libraryID == nil { activeSavedTripID = nil }
+    }
+
     private func restoreTripDisplay(_ saved: TripCheckpoint, plan: PlannedRoute) {
-        activeSavedTripID = saved.trip.id
+        activeSavedTripID = saved.libraryID
         travelMode = saved.trip.mode
         setSpeedMPH(saved.trip.speedMPH, for: saved.trip.mode)
         routeSmoothMovement = saved.trip.smoothMovement
@@ -557,6 +563,7 @@ final class SpoofSession: ObservableObject {
         var checkpoint = TripCheckpoint(trip: trip, metres: progress.travelledMetres, stops: stopProgress,
                                         confirmedAt: confirmedAt, savedAt: Date(), arrival: arrivalChoice,
                                         roadLimits: route.roadLimits, traffic: route.traffic)
+        checkpoint.captureLibraryLink(activeSavedTripID, previous: recovery.checkpoint)
         checkpoint.activeDriveMPH = route.manualDriveMPH
         recovery.save(checkpoint, resumeAutomatically: routeActive && !routePaused, pauseID: pauseID, force: force)
     }

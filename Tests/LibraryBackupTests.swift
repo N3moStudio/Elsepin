@@ -405,7 +405,7 @@ final class LibraryBackupTests: XCTestCase {
             let file = workspace.context.file("Trips.json")
             var gate = TripLibraryLoadGate(workspaceGeneration: generation, file: file)
             let request = try XCTUnwrap(gate.begin(currentWorkspace: generation))
-            XCTAssertTrue(gate.finish(request, succeeded: true, currentWorkspace: generation))
+            XCTAssertTrue(gate.finish(request, loaded: try TripFileRevision.at(file), currentWorkspace: generation))
             let expected = [legacyArea(31), legacyArea(120, longitude: 2)]
             var backup = fixture()
             backup.places = []

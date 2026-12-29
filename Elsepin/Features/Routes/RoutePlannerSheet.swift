@@ -37,6 +37,7 @@ struct RoutePlannerSheet: View {
     @State private var pathStop: PathStopTarget?
     @State private var showSaveTrip = false
     @State private var tripName = ""
+    @State private var unsavedNameRoute: UUID?
     @State private var savedNoticeID: UUID?
     @State private var showPractice = false
     @State private var showStopOrder = false
@@ -351,7 +352,7 @@ struct RoutePlannerSheet: View {
             }
             .loggedAlert("Save trip", isPresented: $showSaveTrip) {
                 TextField("Trip name", text: $tripName)
-                Button("Cancel", role: .cancel) { }
+                Button("Cancel", role: .cancel) { unsavedNameRoute = nil }
                 Button("Save") {
                     let replacingID = hasJourney ? session.activeSavedTripID : planner.editingTripID
                     if let route, library.save(route: route, name: tripName,
@@ -363,9 +364,13 @@ struct RoutePlannerSheet: View {
                             if hasJourney { session.rememberSavedTrip(id, routeID: route.id) }
                             else { planner.editingTripID = id; planner.renameRoute(tripName) }
                         }
+                        unsavedNameRoute = nil
                         savedNoticeID = UUID()
+                    } else if library.recoveringEdit {
+                        savedNoticeID = nil
+                        unsavedNameRoute = route?.id
                     }
-                }.disabled(!canSaveTripName)
+                }.disabled(!canSaveTripName || library.recoveringEdit)
             } message: {
                 Text(tripNameMessage)
             }
@@ -599,7 +604,7 @@ struct RoutePlannerSheet: View {
             }.disabled(route == nil)
             if place.id == RoutePlacesEditor.startID {
                 Button("Name route", systemImage: "point.topleft.down.curvedto.point.bottomright.up") {
-                    tripName = suggestedTripName
+                    if unsavedNameRoute != route?.id { tripName = suggestedTripName }
                     showSaveTrip = true
                 }.disabled(route == nil)
             }
@@ -1150,7 +1155,7 @@ struct RoutePlannerSheet: View {
             guard library.save(route: route, name: route.name, mode: displayMode,
                 speed: displaySpeed, smooth: displaySmooth, arrival: planner.draftArrival,
                 favorite: true, replacingID: planner.editingTripID) else {
-                planner.error = library.error
+                planner.error = library.recoveringEdit ? nil : library.error
                 planner.discardPreparedRoute()
                 return
             }
@@ -1290,7 +1295,7 @@ struct RoutePlannerSheet: View {
                 LabeledContent("Road speed limits", value: roadLimitSummary(route))
             }
             Button {
-                tripName = suggestedTripName
+                if unsavedNameRoute != route.id { tripName = suggestedTripName }
                 showSaveTrip = true
             } label: {
                 Label((hasJourney ? session.activeSavedTripID : planner.editingTripID) != nil ? "Save changes" : "Save route", systemImage: "star")
@@ -1301,7 +1306,8 @@ struct RoutePlannerSheet: View {
                     .font(.caption).foregroundStyle(.secondary)
                     .id(savedNoticeID)
             }
-            if let error = library.error { Text(error).font(.caption).foregroundStyle(ElsepinTheme.statusWarn) }
+            if library.recoveringEdit { TripLibraryLoadStatus() }
+            else if let error = library.error { Text(error).font(.caption).foregroundStyle(ElsepinTheme.statusWarn) }
         } header: { Text("Summary") }
     }
 

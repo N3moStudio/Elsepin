@@ -486,7 +486,7 @@ enum ValidationFixture {
         // Zoom workloads use only their own disposable fixtures. The generic
         // map demo seed would put a pin on the empty map and replace all 180
         // benchmark pins. The active route is started after the host appears.
-        if mapZoomWorkload != nil || ValidationRecoveryTrace.seeding { return }
+        if mapZoomWorkload != nil || ValidationRecoveryTrace.seeding || scenario == "library-rename-latency" { return }
         if scenario == "deleted-selection" {
             for index in (1...40).reversed() {
                 _ = RecentlyDeletedStore.shared.keep(.place(BackupPlace(name: String(format: "Test deleted pin %02d", index),
@@ -772,6 +772,7 @@ enum ValidationFixture {
             else if ValidationFixture.scenario == "system-live-activity" { ValidationLiveActivityHarness() }
             else if ValidationFixture.scenario == "live-cycling" { ValidationCyclingHarness() }
             else if ValidationFixture.scenario == "geometry-latency" { ValidationGeometryHarness() }
+            else if ValidationFixture.scenario == "library-rename-latency" { ValidationLibraryRenameHarness() }
             else { ValidationHost().environmentObject(useRestriction) }
         }
     }

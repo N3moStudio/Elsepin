@@ -3,6 +3,8 @@ import MapKit
 
 struct PathEditorSheet: View {
     let title: String
+    let savedPath: Bool
+    @EnvironmentObject private var library: TripLibrary
     var area = false
     var hasStops = false
     var referenceAreas: [NamedArea] = []
@@ -17,7 +19,8 @@ struct PathEditorSheet: View {
     @State private var inserting = false
     @State private var error: String?
     init(title: String, points: [RoutePoint], area: Bool = false, hasStops: Bool = false, referenceAreas: [NamedArea] = [],
-         onSave: @escaping ([RoutePoint]) -> String?) {
+         savedPath: Bool = false, onSave: @escaping ([RoutePoint]) -> String?) {
+        self.savedPath = savedPath
         self.title = title; self.area = area; self.hasStops = hasStops; self.onSave = onSave
         self.referenceAreas = referenceAreas
         _history = State(initialValue: PointEditHistory(points))
@@ -73,7 +76,8 @@ struct PathEditorSheet: View {
                         .elsepinSupportingText(.footnote).padding(.horizontal)
                 }
                 if !valid { Text(area ? "The outline must have at least 3 corners and cannot cross itself." : "Use at least two different points.").font(.footnote).foregroundStyle(ElsepinTheme.statusWarn) }
-                if let error { Text(error).font(.footnote).foregroundStyle(ElsepinTheme.statusWarn).padding(.horizontal) }
+                if savedPath && !library.isReady { TripLibraryLoadStatus().padding(.horizontal) }
+                else if let error { Text(error).font(.footnote).foregroundStyle(ElsepinTheme.statusWarn).padding(.horizontal) }
             }.padding(.vertical)
             }
             .elsepinScreen().loggedNavigationTitle(title).navigationBarTitleDisplayMode(.inline)
@@ -91,7 +95,11 @@ struct PathEditorSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") { error = onSave(history.points); if error == nil { dismiss() } }.disabled(!valid)
+                    Button("Save") {
+                        if let message = onSave(history.points) {
+                            error = savedPath && !library.isReady ? nil : message
+                        } else { dismiss() }
+                    }.disabled(!valid || (savedPath && !library.isReady))
                 }
             }
         }

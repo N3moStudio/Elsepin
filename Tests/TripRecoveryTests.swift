@@ -22,6 +22,45 @@ final class TripRecoveryTests: XCTestCase {
         let restoredHistory = try JSONDecoder().decode([RecentRoute].self, from: JSONEncoder().encode(history))
         XCTAssertEqual(RecentRoute.kept(restoredHistory, retention: .forever, enabled: true, now: date), history)
     }
+    func testRecoveredTripLinksDoNotTurnUnsavedRoutesIntoDeletedTargets() throws {
+        let date = Date(timeIntervalSince1970: 1000)
+        let trip = fixtureTrip()
+        let original = TripCheckpoint(trip: trip, metres: 0, stops: RouteStopProgress(),
+                                      confirmedAt: date, savedAt: date, arrival: .stay)
+        func reopen(_ linked: Bool?) throws -> TripCheckpoint {
+            var value = original
+            value.linkedToLibrary = linked
+            let data = try JSONEncoder().encode(value)
+            return try JSONDecoder().decode(TripCheckpoint.self, from: data)
+        }
+        for legacy in [true, false] {
+            var unsaved = try reopen(legacy ? nil : false)
+            unsaved.resolveLegacyLink(in: [fixtureTrip()])
+            XCTAssertNil(unsaved.libraryID)
+            XCTAssertEqual(unsaved.trip, trip)
+            var linked = try reopen(legacy ? nil : true)
+            linked.resolveLegacyLink(in: [trip])
+            XCTAssertEqual(linked.libraryID, trip.id)
+            linked.resolveLegacyLink(in: [])
+            XCTAssertEqual(linked.libraryID, trip.id, "Removing a saved row must not turn a replacement into a new route")
+            unsaved.resolveLegacyLink(in: [trip])
+            XCTAssertNil(unsaved.libraryID)
+        }
+        var pending = try reopen(nil)
+        pending.captureLibraryLink(trip.id, previous: original)
+        XCTAssertNil(pending.linkedToLibrary)
+        pending.resolveLegacyLink(in: [])
+        XCTAssertNil(pending.libraryID)
+        var fresh = original
+        fresh.captureLibraryLink(nil, previous: nil)
+        XCTAssertEqual(fresh.linkedToLibrary, false)
+        fresh.captureLibraryLink(trip.id, previous: nil)
+        XCTAssertEqual(fresh.linkedToLibrary, true)
+        var removed = try reopen(true)
+        removed.resolveLegacyLink(in: [])
+        XCTAssertEqual(removed.libraryID, trip.id)
+    }
+
     func testRejectsProgressOffRouteAndUnknownStop() {
         let date = Date(timeIntervalSince1970: 1000)
         var checkpoint = TripCheckpoint(trip: fixtureTrip(), metres: -1, stops: RouteStopProgress(), confirmedAt: date, savedAt: date, arrival: .stay)

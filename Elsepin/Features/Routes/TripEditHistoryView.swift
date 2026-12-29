@@ -34,7 +34,8 @@ struct TripEditHistoryView: View {
                         Text("Keeps the last three versions on this iPhone. Restoring changes the saved trip only and keeps the version you replace. Backups export the current trip. Deleting a trip removes its edit history; Recently Deleted keeps its latest saved version.")
                     }
                 } else { Text("This trip is no longer in Saved.") }
-                if let error = library.error { Text(error).font(.footnote).foregroundStyle(ElsepinTheme.statusWarn) }
+                if library.recoveringEdit { TripLibraryLoadStatus() }
+                else if let error = library.error { Text(error).font(.footnote).foregroundStyle(ElsepinTheme.statusWarn) }
             }
             .elsepinScreen().loggedNavigationTitle("Edit history").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
@@ -79,6 +80,7 @@ private struct TripRevisionPreview: View {
                 }
             }
             Section {
+                if library.recoveringEdit { TripLibraryLoadStatus() }
                 Button { confirmRestore = true } label: {
                     Label("Restore this version", systemImage: "arrow.uturn.backward")
                         .frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
@@ -94,7 +96,7 @@ private struct TripRevisionPreview: View {
             Button("Restore version") {
                 guard !unavailable, let expected else { message = "Stop the route and try again."; return }
                 if library.restoreRevision(revision.id, for: revision.trip.id, expected: expected) { dismiss() }
-                else { message = library.error }
+                else if !library.recoveringEdit { message = library.error }
             }
         } message: { Text("Your current saved version will move into Edit history. Your simulated location stays as it is.") }
         .loggedAlert("Couldn’t restore", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
