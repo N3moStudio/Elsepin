@@ -129,6 +129,8 @@ def check_swift_selection(value):
     """Swift test classes can share a file or declare methods in extensions."""
     if not re.fullmatch(r"[A-Za-z0-9_]+Tests/test[A-Za-z0-9_]+", value):
         raise ValueError("Expected one Swift Class/testMethod")
+    if value == "PlaceSearchCacheTests/testReleaseKeyConstructionAndFullCacheLookupLatency":
+        raise ValueError(f"Release-only benchmark. Run swift test -c release --filter {value}")
     suite, method = value.split("/")
     for path in (ROOT / "Tests").glob("*.swift"):
         code = path.read_text(encoding="utf-8")
@@ -139,6 +141,15 @@ def check_swift_selection(value):
             if name == suite and method in test_methods(body):
                 return
     raise ValueError(f"Unknown Swift test {value}")
+
+
+def check_swift_log(value, path):
+    """A green Debug suite can omit a conditionally compiled Swift test."""
+    suite, method = map(re.escape, value.split("/"))
+    pattern = rf"Test Case '-\[(?:\w+\.)?{suite} {method}\]' (started|passed|failed|skipped)\b"
+    states = re.findall(pattern, path.read_text(errors="replace"))
+    if states != ["started", "passed"]:
+        raise ValueError(f"{value} requires one start and one pass, got {states}")
 
 
 def focused_selection(value, *, runtime=""):
@@ -225,13 +236,21 @@ def attempts(directory, *, strict=False):
     return results
 
 
-def record_outcomes(directory):
+def record_outcomes(directory, *, requested=""):
     # Keep every partial history visible in both the small artifact and summary.
     results = attempts(directory, strict=True)
     (directory / "outcomes.json").write_text(json.dumps(results, indent=2) + "\n")
     print("### Selected UI tests\n")
     for test, history in results.items():
         print(f"- `{test}` — {' → '.join(history) or 'no result'}")
+    if requested:
+        selected = focused_selection(requested)
+        if list(results) != selected:
+            print("\nSelection mismatch. Review the log before rechecking.")
+            return
+        pending = [test for test in selected if results[test] != ["passed"]]
+        if pending:
+            print(f"\nReview these cases before rechecking. No automatic rerun.\n\n`{','.join(pending)}`")
 
 
 def check_results(directory, *, expected=None):
@@ -264,15 +283,23 @@ if __name__ == "__main__":
     action.add_argument("--check-results", type=Path)
     action.add_argument("--selected-ui", help="Check exact comma-separated UI methods before dispatch")
     action.add_argument("--outcomes", type=Path)
+    action.add_argument("--swift-log", type=Path, help="Verify --swift-test ran once in a macOS XCTest log")
+    parser.add_argument("--requested", default="", help="Original focused list for the --outcomes recheck summary")
     parser.add_argument("--results", type=Path, help="Also verify every requested --selected-ui method passed once")
     parser.add_argument("--swift-test", help="Check the optional companion Swift method")
     parser.add_argument("--runtime", default="", help="Optional exact iOS simulator version")
     args = parser.parse_args()
-    if (args.results or args.swift_test or args.runtime) and args.selected_ui is None:
-        parser.error("--results, --swift-test and --runtime require --selected-ui")
+    if args.requested and not args.outcomes:
+        parser.error("--requested requires --outcomes")
+    if args.swift_log and not args.swift_test:
+        parser.error("--swift-log requires --swift-test")
+    if (args.results or args.runtime or (args.swift_test and not args.swift_log)) and args.selected_ui is None:
+        parser.error("--results and --runtime require --selected-ui. Use --swift-test with --selected-ui or --swift-log")
     if args.swift_test:
         check_swift_selection(args.swift_test)
-    if args.selected_ui is not None:
+    if args.swift_log:
+        check_swift_log(args.swift_test, args.swift_log)
+    elif args.selected_ui is not None:
         methods = focused_selection(args.selected_ui, runtime=args.runtime)
         if args.results:
             check_results(args.results, expected=methods)
@@ -280,7 +307,7 @@ if __name__ == "__main__":
     elif args.check_results:
         check_results(args.check_results)
     elif args.outcomes:
-        record_outcomes(args.outcomes)
+        record_outcomes(args.outcomes, requested=args.requested)
     elif args.suite:
         print(*selection(args.suite), sep="\n")
     else:

@@ -68,6 +68,44 @@ class AuditTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             screens.check_swift_selection("ReviewHardeningTests/" + method)
 
+    def test_debug_preflight_rejects_release_only_benchmark(self):
+        with self.assertRaisesRegex(ValueError, "swift test -c release"):
+            screens.check_swift_selection("PlaceSearchCacheTests/testReleaseKeyConstructionAndFullCacheLookupLatency")
+
+    def test_selected_swift_method_must_pass_once_even_in_a_green_suite(self):
+        case = "AppResetTests/testSuccessfulResetRunsEachStageOnce"
+        prefix = f"Test Case '-[SessionPresentationTests.{case.replace('/', ' ')}]' "
+        other = "Test Case '-[SessionPresentationTests.OtherTests testUnrelated]' passed.\n"
+        with TemporaryDirectory() as temp:
+            log = Path(temp) / "swift-tests.log"
+            def write(*events):
+                log.write_text(other + "".join(prefix + event + ".\n" for event in events))
+            write("started", "passed")
+            screens.check_swift_log(case, log)
+            for events in [(), ("started",), ("passed",), ("started", "skipped"), ("started", "failed"),
+                           ("started", "failed", "started", "passed"), ("started", "passed") * 2]:
+                write(*events)
+                with self.subTest(events=events), self.assertRaises(ValueError):
+                    screens.check_swift_log(case, log)
+
+    def test_recheck_summary_excludes_clean_passes_and_preserves_missing_cases(self):
+        passed, failed, missing = screens.selection("planner")[:3]
+        cases = [passed, failed, missing]
+        def event(test, status):
+            return f"Test Case '-[ElsepinValidationUITests.{test.replace('/', ' ')}]' {status}.\n"
+        with TemporaryDirectory() as temp:
+            folder = Path(temp)
+            (folder / "selected-tests.txt").write_text("\n".join(cases))
+            log = event(passed, "started") + event(passed, "passed") + event(failed, "started") + event(failed, "failed")
+            (folder / "ui-tests.log").write_text(log)
+            with patch("builtins.print") as summary:
+                screens.record_outcomes(folder, requested=",".join(cases))
+            self.assertIn(f"`{failed},{missing}`", summary.call_args.args[0])
+            self.assertNotIn(passed, summary.call_args.args[0])
+            with patch("builtins.print") as summary:
+                screens.record_outcomes(folder, requested=",".join(reversed(cases)))
+            self.assertIn("Selection mismatch", summary.call_args.args[0])
+
     def test_explicit_runtime_rejects_unavailable_pairing_before_build(self):
         real = "ElsepinFlowUITests/testPairingStaysOpenFromSettingsAndDoctor"
         simulated = real.replace("testPairing", "testSimulatedPairing")
