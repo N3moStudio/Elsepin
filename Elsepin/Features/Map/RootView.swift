@@ -269,6 +269,9 @@ struct RootView: View {
                     .modifier(ElsepinTabBarSurface())
             }
             Tab("Settings", systemImage: "gearshape.fill", value: RootTab.settings) {
+                #if ELSEPIN_UI_TESTING && targetEnvironment(simulator)
+                let _ = ValidationJoystickSettingsTrace.current?.mark(.tabContent)
+                #endif
                 SettingsView(isRoot: true, guide: $tour)
                     .modifier(ElsepinTabBarSurface())
             }

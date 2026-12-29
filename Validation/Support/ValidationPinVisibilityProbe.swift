@@ -100,8 +100,25 @@ final class ValidationJoystickSettingsTrace: NSObject {
         return trace
     }
 
+    // First invocation and count before row appearance. Some views are
+    // lazy or already realized. A missing invocation is reported as -1.
+    enum Phase: String, CaseIterable {
+        case tabContent, settingsBody, listContent, destination, summary, timeline
+    }
+    private var phases: [Phase: (first: Int, count: Int)] = [:]
+    private var turn = -1
+
+    func mark(_ phase: Phase) {
+        guard row < 0 else { return }
+        let prior = phases[phase]
+        phases[phase] = (prior?.first ?? elapsed, (prior?.count ?? 0) + 1)
+    }
+
     func willSetTab() { queued = elapsed }
-    func didSetTab() { tab = elapsed }
+    func didSetTab() {
+        tab = elapsed
+        DispatchQueue.main.async { [self] in turn = elapsed }
+    }
 
     func connectionAppeared() {
         guard row < 0 else { return }
@@ -115,8 +132,13 @@ final class ValidationJoystickSettingsTrace: NSObject {
         link.invalidate()
         let pulse = elapsed
         DispatchQueue.main.async { [self] in
-            report = [queued, tab, row, pulse, elapsed, ageAtRequest, confirmationAge]
-                .map { String($0) }.joined(separator: "|")
+            let times = [queued, tab, row, pulse, elapsed, ageAtRequest, confirmationAge]
+            let phases = Phase.allCases.map { phase in
+                let marker = self.phases[phase]
+                return "\(phase.rawValue)_ms=\(marker?.first ?? -1) \(phase.rawValue)_n=\(marker?.count ?? 0)"
+            }
+            report = times.map { String($0) }.joined(separator: "|") +
+                ";post_tab_turn_ms=\(turn) " + phases.joined(separator: " ")
         }
     }
 }

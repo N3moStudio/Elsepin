@@ -1675,8 +1675,15 @@ final class ElsepinFlowUITests: XCTestCase {
         try verifyMap(name: "joystick-minimized-after-diagonal-steering", minimized: true)
         confirmStop()
 
-        let times = settingsTrace.split(separator: "|").compactMap { Int($0) }
+        let parts = settingsTrace.split(separator: ";", omittingEmptySubsequences: false)
+        guard parts.count == 2 else { return XCTFail("Missing joystick Settings phase report") }
+        let times = parts[0].split(separator: "|").compactMap { Int($0) }
         guard times.count == 7 else { return XCTFail("Missing joystick Settings timing evidence") }
+        print("JOYSTICK_SETTINGS_PHASES \(parts[1])")
+        let fields = parts[1].split(separator: " ").compactMap { Int($0.split(separator: "=").last ?? "") }
+        guard fields.count == 13 else { return XCTFail("Incomplete joystick Settings phase report") }
+        XCTAssertGreaterThanOrEqual(fields[0], times[1])
+        XCTAssertLessThanOrEqual(fields[0], times[4])
         print("JOYSTICK_SETTINGS_TRACE request_ms=0 queued_ms=\(times[0]) tab_ms=\(times[1]) row_ms=\(times[2]) pulse_ms=\(times[3]) next_main_ms=\(times[4]) initial_age_ms=\(times[5]) end_age_ms=\(times[6])")
         XCTAssertTrue(times.prefix(5).allSatisfy { $0 >= 0 })
         XCTAssertGreaterThanOrEqual(times[1], times[0])

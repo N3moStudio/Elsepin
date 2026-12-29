@@ -17,6 +17,9 @@ struct SettingsView: View {
     @ObservedObject private var demo = DevModeController.shared
 
     var body: some View {
+        #if ELSEPIN_UI_TESTING && targetEnvironment(simulator)
+        let _ = ValidationJoystickSettingsTrace.current?.mark(.settingsBody)
+        #endif
         NavigationStack {
             ScrollViewReader { scroll in
                 directory
@@ -54,6 +57,9 @@ struct SettingsView: View {
 
     private var directory: some View {
             List {
+                #if ELSEPIN_UI_TESTING && targetEnvironment(simulator)
+                let _ = ValidationJoystickSettingsTrace.current?.mark(.listContent)
+                #endif
                 if search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     settingsIdentity
                         .id(SettingsDestination.appearance)
@@ -340,6 +346,9 @@ struct SettingsView: View {
     }
 
     @ViewBuilder private func destination(for item: SettingsDestination) -> some View {
+        #if ELSEPIN_UI_TESTING && targetEnvironment(simulator)
+        let _ = ValidationJoystickSettingsTrace.current?.mark(.destination)
+        #endif
         switch item {
         case .sessionSafety: SessionSafetyView()
         case .safetyNotice: SafetyNoticeView()
@@ -496,7 +505,13 @@ private struct SettingsConnectionSummary: View {
     @EnvironmentObject private var pairing: PairingStore
     @EnvironmentObject private var session: SpoofSession
     var body: some View {
+        #if ELSEPIN_UI_TESTING && targetEnvironment(simulator)
+        let _ = ValidationJoystickSettingsTrace.current?.mark(.summary)
+        #endif
         ForegroundTimeline(enabled: session.hasSession) { _ in
+            #if ELSEPIN_UI_TESTING && targetEnvironment(simulator)
+            let _ = ValidationJoystickSettingsTrace.current?.mark(.timeline)
+            #endif
             HStack(spacing: SettingsColumn.gap) {
                 SettingsDirectoryIcon(symbol: SettingsDestination.connection.symbol)
                 VStack(alignment: .leading, spacing: 4 + scale.extraTextSpacing) {
