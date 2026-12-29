@@ -324,32 +324,57 @@ struct MapHomeView: View {
         }
         if let simulated = session.joystickActive ? (displayedJoystickPoint?.coordinate ?? session.simulated) : session.simulated {
             let marker = simulatedLocationMarker
-            Annotation(simulatedLocationTitle(for: marker), coordinate: simulated, anchor: .center) {
-                switch marker {
-                case .held:
-                    heldLocationMarker(at: simulated)
-                case .moving:
-                    movingLocationGlyph(at: simulated, proxy: proxy)
-                        .accessibilityElement(children: .ignore)
-                        .accessibilityLabel(session.journey?.state == .paused ? "Paused route location marker" : "Moving location marker")
-                        .accessibilityIdentifier("map.movingLocationMarker")
-                        .accessibilityValue(preferences.movingLocationSymbol.title)
-                        .accessibilityActions {
-                            if !showsMapControl(.jump), let route = selectableJumpRoute {
-                                Button("Choose route jump point") {
-                                    routeJump = ActiveRouteContext(route: route, generation: session.commandGeneration)
-                                }
-                            }
-                        }
-                case .lastKnown:
-                    simulatedMarker(icon: "clock.arrow.circlepath", isLastKnown: true)
-                        .allowsHitTesting(false)
-                        .accessibilityElement(children: .ignore)
-                        .accessibilityLabel("Last known simulated location")
-                        .accessibilityIdentifier("map.lastKnownLocationMarker")
+            let title = simulatedLocationTitle(for: marker)
+            let attached = marker == .held || (marker == .moving && session.joystickActive)
+            // Keep a single caption when opening or closing the joystick. A
+            // native held title can linger after MapKit is asked to hide it.
+            Annotation(attached ? "" : title, coordinate: simulated, anchor: .center) {
+                let glyph = locationGlyph(marker, at: simulated, proxy: proxy)
+                if attached {
+                    glyph.overlay(alignment: .top) {
+                        Text(title)
+                            .font((marker == .held ? Font.callout : .caption).weight(.semibold))
+                            .foregroundStyle(.primary)
+                            .lineLimit(1).fixedSize()
+                            .shadow(color: Color(uiColor: .systemBackground), radius: 1)
+                            .shadow(color: Color(uiColor: .systemBackground), radius: 1)
+                            .offset(y: marker == .held ? MapPinHitArea.heldLocationSide + 7 : LocationMarkerBadge.diameter + 6)
+                            .transaction { $0.animation = nil }
+                            .allowsHitTesting(false).accessibilityHidden(true)
+                    }
+                    .modifier(JoystickMarkerInterpolation(offsets: joystickMarkerOffsets))
+                } else {
+                    glyph
                 }
             }
-            .annotationTitles(marker == .moving && session.joystickActive ? .hidden : .automatic)
+            .annotationTitles(attached ? .hidden : .automatic)
+        }
+    }
+
+    @ViewBuilder private func locationGlyph(_ marker: SimulatedLocationMarker, at coordinate: CLLocationCoordinate2D,
+                                            proxy: MapProxy) -> some View {
+        switch marker {
+        case .held:
+            heldLocationMarker(at: coordinate)
+        case .moving:
+            movingLocationGlyph(at: coordinate, proxy: proxy)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(session.journey?.state == .paused ? "Paused route location marker" : "Moving location marker")
+                .accessibilityIdentifier("map.movingLocationMarker")
+                .accessibilityValue(preferences.movingLocationSymbol.title)
+                .accessibilityActions {
+                    if !showsMapControl(.jump), let route = selectableJumpRoute {
+                        Button("Choose route jump point") {
+                            routeJump = ActiveRouteContext(route: route, generation: session.commandGeneration)
+                        }
+                    }
+                }
+        case .lastKnown:
+            simulatedMarker(icon: "clock.arrow.circlepath", isLastKnown: true)
+                .allowsHitTesting(false)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Last known simulated location")
+                .accessibilityIdentifier("map.lastKnownLocationMarker")
         }
     }
 
@@ -360,21 +385,7 @@ struct MapHomeView: View {
                 generation: session.commandGeneration, anchor: RoutePoint(coordinate), proxy: proxy,
                 enabled: routeMarkerPresentationEnabled, updates: session.routeMarkerPresentation))
         } else {
-            // MapKit anchors its title to the coordinate. During a steering
-            // step the badge moves independently, so move its caption with it.
-            glyph.overlay(alignment: .top) {
-                if session.joystickActive {
-                    Text(simulatedLocationTitle(for: .moving))
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.primary)
-                        .lineLimit(1).fixedSize()
-                        .shadow(color: Color(uiColor: .systemBackground), radius: 1)
-                        .shadow(color: Color(uiColor: .systemBackground), radius: 1)
-                        .offset(y: LocationMarkerBadge.diameter + 6)
-                        .allowsHitTesting(false).accessibilityHidden(true)
-                }
-            }
-            .modifier(JoystickMarkerInterpolation(offsets: joystickMarkerOffsets))
+            glyph
         }
     }
 

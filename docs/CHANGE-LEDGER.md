@@ -30,7 +30,11 @@
 
 **Import & export → Review import.** In [the first simulator check](https://github.com/N3moStudio/Elsepin/actions/runs/52423037311), the Named areas disclosure packed its header, selection controls and a 31-character area into one cell. The check row had only 114 points of a 440-point screen. Its accessibility value was the group badge instead of the selection state. Keep counts on the group labels for Routes, Pins and Named areas. Keep the original value check and additionally verify row width, independent placement, toggling, categories and source identities after restoration. The first run failed before applying the backup. Doctor, traffic, joystick and both paused-jump checks passed once. Reviewed 48 exported frames, one automatic failure capture missing.
 
-**Checks so far.** On Linux, 159 distinct focused Swift tests passed, along with 40 simulated connection cases and five sampler checks. Cancelling during the retry delay failed the new assertion before the fix. A controlled observer probe reproduced the extra energy samples before the change and preserved both session snapshots and all four counters afterwards. No device pairing, power or phone responsiveness result is implied. Native results pending.
+**Map → Joystick.** Earlier captures briefly showed two captions when opening the joystick from a held location. Keep a single attached caption for both states. Retain the held badge’s hit area, label and menu. The held text now approximates MapKit’s previous weight and position. Automatic placement around nearby labels still needs visual review.
+
+**Road limits → Stretch speed.** Preflight matched the existing long gaps at 1,670 m each. None qualify for an estimate. The earlier queued selection was withdrawn before running. Retain the long gaps and separately check the complete suggestion and acceptance path using a 140 m gap between two 25 mph segments. The matcher and 250 m threshold are unchanged.
+
+**Checks so far.** On Linux, 161 distinct focused Swift tests passed, along with 40 simulated connection cases and five sampler checks. Cancelling during the retry delay failed the new assertion before the fix. A controlled observer probe reproduced the extra energy samples before the change and preserved both session snapshots and all four counters afterwards. No device pairing, power or phone responsiveness result is implied. Native results pending.
 
 ## Build 173 · Joystick and route jump
 

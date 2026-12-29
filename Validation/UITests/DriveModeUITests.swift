@@ -15,11 +15,12 @@ final class DriveModeUITests: XCTestCase {
         add(attachment)
     }
 
-    private func openDrive(partial: Bool = false, imported: Bool = true, liveMap: Bool = false) {
+    private func openDrive(partial: Bool = false, shortGap: Bool = false, imported: Bool = true, liveMap: Bool = false) {
         app.launchArguments = ["--elsepin-ui-test", "--stop-wifi", "--tour-simple", "--drive-limit-fixture", "--guided-capture"]
         if !imported { app.launchArguments.removeAll { $0 == "--drive-limit-fixture" } }
         if liveMap { app.launchArguments.append("--download-drive-preview") }
         if partial { app.launchArguments.append("--partial-drive-limits") }
+        if shortGap { app.launchArguments.append("--short-drive-gap") }
         app.launchEnvironment["ELSEPIN_TEST_SCENARIO"] = "route-pace-steady"
         app.launch()
         let spring = XCUIApplication(bundleIdentifier: "com.apple.springboard")
@@ -271,6 +272,38 @@ final class DriveModeUITests: XCTestCase {
         XCTAssertFalse(app.buttons["session.stop"].exists)
     }
 
+    func testShortGapEstimateIsOptionalAndDoesNotChangeCoverage() {
+        openDrive(shortGap: true)
+        defer { app.terminate() }
+        applySavedRoadMap()
+        let first = app.buttons["roadLimits.stretch.0"]
+        XCTAssertTrue(first.waitForExistence(timeout: 8))
+        let coverage = app.staticTexts["roadLimits.coverage"].label
+        let target = app.staticTexts["movement.targetSpeed"]
+        let fallback = target.label
+        if !first.isHittable { app.swipeUp() }
+        first.tap()
+        let editor = app.navigationBars["Stretch speed"]
+        XCTAssertTrue(editor.waitForExistence(timeout: 6))
+        let estimate = app.staticTexts["roadLimits.estimate"]
+        XCTAssertTrue(estimate.waitForExistence(timeout: 5))
+        XCTAssertTrue(estimate.label.contains("25.0 mph"), estimate.label)
+        XCTAssertTrue(app.staticTexts["The limits on both sides match. The limit here could differ."].exists)
+        XCTAssertEqual(target.label, fallback)
+        capture("road-limits-optional-estimate")
+        let useEstimate = app.buttons["roadLimits.useEstimate"]
+        XCTAssertTrue(useEstimate.isHittable)
+        useEstimate.tap()
+        XCTAssertEqual(target.label, "25.0 mph")
+        XCTAssertFalse(useEstimate.exists)
+        capture("road-limits-chosen-estimate")
+        editor.buttons["Done"].tap()
+        XCTAssertTrue(first.waitForExistence(timeout: 6))
+        XCTAssertEqual(app.staticTexts["roadLimits.coverage"].label, coverage)
+        XCTAssertEqual(target.label, fallback)
+        XCTAssertFalse(app.buttons["session.stop"].exists)
+    }
+
     func testMissingStretchSpeeds() {
         openDrive(partial: true)
         defer { app.terminate() }
@@ -301,13 +334,11 @@ final class DriveModeUITests: XCTestCase {
         if !next.isHittable { app.swipeUp() }
         next.tap()
         XCTAssertNotEqual(number.label, initial)
-        // Only the middle gap has a matching recorded limit on both sides.
-        let estimate = app.staticTexts["roadLimits.estimate"]
-        XCTAssertTrue(estimate.waitForExistence(timeout: 5))
-        XCTAssertTrue(estimate.label.contains("25.0 mph"), estimate.label)
-        XCTAssertTrue(app.staticTexts["The limits on both sides match. The limit here could differ."].exists)
+        // Matching sides aren't enough for the roughly 1.67 km gap in this fixture.
+        XCTAssertFalse(app.staticTexts["roadLimits.estimate"].exists)
+        XCTAssertFalse(app.buttons["roadLimits.useEstimate"].exists)
         XCTAssertEqual(target.label, fallback)
-        capture("road-limits-optional-estimate")
+        capture("road-limits-long-gap")
         app.buttons["Decrease speed"].tap()
         XCTAssertNotEqual(target.label, fallback)
         app.buttons["roadLimits.stretchReset"].tap()

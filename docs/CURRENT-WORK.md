@@ -14,6 +14,8 @@ Route Follow can recenter earlier if a confirmed point is moving toward an edge 
 
 The first native group found a cramped import review row. The count now belongs to the group label. Check the expanded list and persistence before calling the import flow verified.
 
+The held marker and joystick now share a caption layer. Check the handoff, label readability and long press in the simulator.
+
 Reviewed the affected Swift rules with synthetic data. Native checks and device behavior are separate. See [the change ledger](CHANGE-LEDGER.md) for scope and remaining checks. Build 173 is the last packaged revision.
 
 ## Build 173 · Joystick and route jump

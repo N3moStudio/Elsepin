@@ -1434,6 +1434,45 @@ final class ElsepinFlowUITests: XCTestCase {
         XCTAssertTrue(stop.waitForNonExistence(timeout: 10))
     }
 
+    func testHeldJoystickCaptionHandoffKeepsOneMarkerAndStop() throws {
+        launch("held-location", narrow: false, cellular: false, joystickViewport: true, prepareHold: true)
+        let teleport = app.buttons["Teleport"]
+        XCTAssertTrue(teleport.waitForExistence(timeout: 10))
+        teleport.tap()
+        XCTAssertTrue(app.staticTexts["Holding location"].waitForExistence(timeout: 10))
+        app.buttons["map.follow"].tap()
+        let annotations = app.descendants(matching: .any)
+        let held = annotations["map.heldLocationMarker"].firstMatch
+        let moving = annotations["map.movingLocationMarker"].firstMatch
+        let joystick = app.buttons["Joystick"]
+        let stop = app.buttons["session.stop"]
+        let command = app.staticTexts["validation.commandGeneration"]
+        let generation = try XCTUnwrap(Int(command.label))
+        XCTAssertTrue(held.waitForExistence(timeout: 5) && held.isHittable)
+        XCTAssertFalse(moving.exists)
+        captureLayout("joystick-caption-01-held", app.screenshot())
+
+        joystick.tap()
+        // Read pixels before another accessibility query. The fading native
+        // title in build 172 was visible even with a single marker in the tree.
+        captureLayout("joystick-caption-02-opening", XCUIScreen.main.screenshot())
+        XCTAssertTrue(moving.waitForExistence(timeout: 5))
+        XCTAssertFalse(held.exists)
+        XCTAssertTrue(stop.isHittable && joystick.isHittable)
+        XCTAssertEqual(Int(command.label), generation)
+        captureLayout("joystick-caption-03-open", app.screenshot())
+
+        joystick.tap()
+        captureLayout("joystick-caption-04-closing", XCUIScreen.main.screenshot())
+        XCTAssertTrue(held.waitForExistence(timeout: 5) && held.isHittable)
+        XCTAssertFalse(moving.exists)
+        XCTAssertEqual(Int(command.label), generation)
+        captureLayout("joystick-caption-05-held-again", app.screenshot())
+        confirmStop()
+        XCTAssertTrue(stop.waitForNonExistence(timeout: 10))
+        XCTAssertFalse(held.exists || moving.exists)
+    }
+
     func testCloseJoystickCameraFollowsDiagonalSteeringAfterPanInBothTrayStates() throws {
         launch("held-location", narrow: false, cellular: false, joystickViewport: true)
         let teleport = app.buttons["Teleport"]

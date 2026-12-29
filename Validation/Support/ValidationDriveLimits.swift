@@ -22,8 +22,12 @@ enum ValidationDriveLimits {
             word((26_154 + row) * 72_000 + 21_203)
             word(index)
         }
-        for _ in rows {
-            for value: UInt16 in [4_000, 0, 4_000, 5_000, 4_023, 0] {
+        // A separate fixture ends one record early, leaving about 130 m
+        // between two mapped 25 mph stretches. The long gaps stay unchanged.
+        let shortGap = ProcessInfo.processInfo.arguments.contains("--short-drive-gap")
+        for row in rows {
+            let end: UInt16 = shortGap && row == 5 ? 3_800 : 5_000
+            for value: UInt16 in [4_000, 0, 4_000, end, 4_023, 0] {
                 withUnsafeBytes(of: value.littleEndian) { data.append(contentsOf: $0) }
             }
         }
