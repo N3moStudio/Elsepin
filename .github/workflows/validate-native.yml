@@ -58,7 +58,8 @@ jobs:
         env:
           UI_TEST: ${{ inputs.ui_test }}
           SWIFT_TEST: ${{ inputs.swift_test }}
-        run: python3 scripts/screen_audit.py --selected-ui="$UI_TEST" --swift-test="$SWIFT_TEST"
+          RUNTIME: ${{ inputs.simulator_runtime }}
+        run: python3 scripts/screen_audit.py --selected-ui="$UI_TEST" --swift-test="$SWIFT_TEST" --runtime="$RUNTIME"
   wireguard:
     if: inputs.ui_focus != 'selected-ui' || inputs.validate_device
     name: WireGuard profile and local connection
@@ -141,7 +142,11 @@ jobs:
           python3 -m unittest discover -s Companion -p "test_*.py" -v
           python3 -m unittest discover -s CloudFindMy -p "test_*.py" -v
   regression-device:
-    if: github.event_name != 'workflow_dispatch' || inputs.ui_focus == 'all' || inputs.validate_device
+    needs: check-selection
+    if: >-
+      !cancelled() &&
+      (github.event_name != 'workflow_dispatch' || inputs.ui_focus == 'all' || inputs.validate_device) &&
+      (inputs.ui_focus != 'selected-ui' || needs.check-selection.result == 'success')
     runs-on: ${{ inputs.device_runner == 'macos-26-intel' && 'macos-26-intel' || 'xcode-27' }}
     timeout-minutes: ${{ inputs.device_runner == 'macos-26-intel' && 55 || 35 }}
     steps:

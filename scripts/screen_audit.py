@@ -134,15 +134,17 @@ def check_swift_selection(value):
         code = path.read_text(encoding="utf-8")
         if method not in code:
             continue
-        parts = re.split(r"^(?:final\s+)?(?:class|extension)\s+(\w+Tests)\b", code, flags=re.MULTILINE)
+        parts = re.split(r"^(?:@MainActor\s+)?(?:final\s+)?(?:class|extension)\s+(\w+Tests)\b", code, flags=re.MULTILINE)
         for name, body in zip(parts[1::2], parts[2::2]):
             if name == suite and method in test_methods(body):
                 return
     raise ValueError(f"Unknown Swift test {value}")
 
 
-def focused_selection(value):
+def focused_selection(value, *, runtime=""):
     """Reject a bad batch before it occupies a Mac. Never expand a selector."""
+    if runtime and not re.fullmatch(r"[0-9]+(?:[.][0-9]+)*", runtime):
+        raise ValueError("Expected an installed simulator version, for example 26.5")
     requested = value.split(",")
     if len(set(requested)) != len(requested):
         raise ValueError("Duplicate UI test in the selection")
@@ -165,6 +167,10 @@ def focused_selection(value):
             raise ValueError(f"Unknown or ambiguous UI test {case}")
         if case == "AreaSearchUITests/testLiveMapKitSearchInNewYorkAndBoston":
             raise ValueError("The live search adapter requires the single focus")
+        if (runtime and int(runtime.split(".")[0]) < 27 and case in (
+                "ElsepinFlowUITests/testPairFromBlockedRouteSurvivesHomeAndKeepsPreview",
+                "ElsepinFlowUITests/testPairingStaysOpenFromSettingsAndDoctor")):
+            raise ValueError(f"{case} requires iOS 27 or later")
         if name in ("testRecordLockForSystemUninstall", "testFreshSystemInstallationOpensWelcome"):
             raise ValueError("The uninstall and reinstall checks require the phone-legal focus")
     return requested
@@ -205,22 +211,23 @@ def attempts(directory, *, strict=False):
                 suite, name, result = match.groups()
                 history = results.get(f"{suite}/{name}")
                 if history is None:
-                    if strict:
-                        raise ValueError(f"Unexpected XCTest result for {suite}/{name}")
-                    continue
+                    if not strict:
+                        continue
+                    history = results[f"{suite}/{name}"] = ["unexpected test"]
                 if result == "started":
                     history.append("incomplete")
                 elif history and history[-1] == "incomplete":
                     history[-1] = result
                 elif strict:
-                    raise ValueError(f"XCTest result without a matching start for {suite}/{name}")
+                    history.append(f"{result} without start")
                 else:
                     history.append(result)
     return results
 
 
 def record_outcomes(directory):
-    results = attempts(directory)
+    # Keep every partial history visible in both the small artifact and summary.
+    results = attempts(directory, strict=True)
     (directory / "outcomes.json").write_text(json.dumps(results, indent=2) + "\n")
     print("### Selected UI tests\n")
     for test, history in results.items():
@@ -259,13 +266,14 @@ if __name__ == "__main__":
     action.add_argument("--outcomes", type=Path)
     parser.add_argument("--results", type=Path, help="Also verify every requested --selected-ui method passed once")
     parser.add_argument("--swift-test", help="Check the optional companion Swift method")
+    parser.add_argument("--runtime", default="", help="Optional exact iOS simulator version")
     args = parser.parse_args()
-    if (args.results or args.swift_test) and args.selected_ui is None:
-        parser.error("--results and --swift-test require --selected-ui")
+    if (args.results or args.swift_test or args.runtime) and args.selected_ui is None:
+        parser.error("--results, --swift-test and --runtime require --selected-ui")
     if args.swift_test:
         check_swift_selection(args.swift_test)
     if args.selected_ui is not None:
-        methods = focused_selection(args.selected_ui)
+        methods = focused_selection(args.selected_ui, runtime=args.runtime)
         if args.results:
             check_results(args.results, expected=methods)
         print(*methods, sep="\n")

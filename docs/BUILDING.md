@@ -23,7 +23,7 @@ Group compatible checks into one dispatch so they share the compile and simulato
 python3 scripts/screen_audit.py --selected-ui="$UI_TEST" --swift-test="$SWIFT_TEST"
 ```
 
-Omit the Swift argument when unused. A short Linux job repeats the selection check before requesting a simulator. A focused UI pass requires exactly one start and one pass per requested method. Preserve every attempt, screenshot and missing capture. A startup retry is limited to a recognized failure before any test starts. Focused runs use the pinned upstream XcodeGen archive and verify its SHA-256 before extraction. The build log includes the Xcode timing summary.
+Omit the Swift argument when unused. Add `--runtime=26.5` when requesting that exact runtime. The two on-device pairing checks require iOS 27. A short Linux job repeats the selection check before requesting a simulator or an optional device build. A focused UI pass requires exactly one start and one pass per requested method. Preserve every attempt, screenshot and missing capture. A startup retry is limited to a recognized failure before any test starts. Focused runs use the pinned upstream XcodeGen archive and verify its SHA-256 before extraction. The build log includes the Xcode timing summary.
 
 ## Build 131
 

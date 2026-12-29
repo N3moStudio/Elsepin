@@ -2,6 +2,8 @@
 
 ## Build 174 · Review in progress
 
+Use [focused validation](BUILDING.md#focused-simulator-checks) for changes and failures. Compatible cases can share one fresh build. Keep Home Screen installations separate and preserve the first failure. A selector check now runs before reserving a Mac. See the [timing and evidence notes](CHANGE-LEDGER.md).
+
 On `review/drive-traffic-and-route-ui`, a mixed backup now checks the selected areas before saving routes. Undo after a paused jump keeps new wait edits. Disabling traffic during a regular stop accounts for the active part of the wait once. Connection Doctor keeps showing Checking during the delay before its second attempt.
 
 In a ready draft, the gaps between stops are tighter. Driving rows in the planner and Reorder show a manual speed immediately. The leg editor identifies the underlying planned speed. Live and next-route spacing stays the same.

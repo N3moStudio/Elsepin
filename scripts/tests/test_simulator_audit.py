@@ -1,3 +1,4 @@
+import json
 import re
 import sys
 from pathlib import Path
@@ -61,6 +62,22 @@ class AuditTests(unittest.TestCase):
             with self.subTest(selector=selector), self.assertRaises(ValueError):
                 screens.check_swift_selection(selector)
 
+    def test_swift_preflight_keeps_actor_isolated_classes_separate(self):
+        method = "testLateErrorCannotOverwriteNewPreviewAndCancelCannotApply"
+        screens.check_swift_selection("GPXImportReviewModelTests/" + method)
+        with self.assertRaises(ValueError):
+            screens.check_swift_selection("ReviewHardeningTests/" + method)
+
+    def test_explicit_runtime_rejects_unavailable_pairing_before_build(self):
+        real = "ElsepinFlowUITests/testPairingStaysOpenFromSettingsAndDoctor"
+        simulated = real.replace("testPairing", "testSimulatedPairing")
+        for version in ("26.5", "18.0", "auto"):
+            with self.subTest(runtime=version), self.assertRaises(ValueError):
+                screens.focused_selection(real, runtime=version)
+        self.assertEqual(screens.focused_selection(real, runtime="27.1"), [real])
+        self.assertEqual(screens.focused_selection(real), [real])
+        self.assertEqual(screens.focused_selection(simulated, runtime="26.5"), [simulated])
+
     def test_focused_batch_preflight(self):
         ordered = screens.selection("planner")
         self.assertEqual(screens.focused_selection(",".join(ordered)), ordered)
@@ -101,6 +118,29 @@ class AuditTests(unittest.TestCase):
             record.write_text(first + "\n")
             log.write_text(passed(first))
             with self.assertRaisesRegex(ValueError, "differs"):
+                screens.check_results(folder, expected=requested)
+
+    def test_artifact_preserves_partial_history_and_marks_inconsistent_events(self):
+        with TemporaryDirectory() as temp:
+            folder = Path(temp)
+            requested = ["DoctorUITests/testOne", "DoctorUITests/testTwo", "DoctorUITests/testThree"]
+            (folder / "selected-tests.txt").write_text("\n".join(requested))
+            log = folder / "ui-tests.log"
+            prefix = "Test Case '-[ElsepinValidationUITests.DoctorUITests test"
+            log.write_text("\n".join(prefix + event for event in [
+                "One]' passed", "Two]' started", "Two]' failed", "Two]' started",
+                "Extra]' started", "Extra]' passed"
+            ]))
+            with patch("builtins.print") as summary:
+                screens.record_outcomes(folder)
+            observed = json.loads((folder / "outcomes.json").read_text())
+            self.assertEqual(observed["DoctorUITests/testOne"], ["passed without start"])
+            self.assertEqual(observed["DoctorUITests/testTwo"], ["failed", "incomplete"])
+            self.assertEqual(observed["DoctorUITests/testThree"], [])
+            self.assertEqual(observed["DoctorUITests/testExtra"], ["unexpected test", "passed"])
+            self.assertIn("passed without start", str(summary.call_args_list))
+            self.assertIn("unexpected test", str(summary.call_args_list))
+            with self.assertRaises(ValueError):
                 screens.check_results(folder, expected=requested)
 
     def test_compiled_out_selection_and_final_failure_are_reported(self):
