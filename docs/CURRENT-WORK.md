@@ -12,6 +12,8 @@ Settings now finds Connection for Signing, Extensions and App Group. Doctor chec
 
 Route Follow can recenter earlier if a confirmed point is moving toward an edge at normal power. Zoom and steering controls stay as they are.
 
+The first native group found a cramped import review row. The count now belongs to the group label. Check the expanded list and persistence before calling the import flow verified.
+
 Reviewed the affected Swift rules with synthetic data. Native checks and device behavior are separate. See [the change ledger](CHANGE-LEDGER.md) for scope and remaining checks. Build 173 is the last packaged revision.
 
 ## Build 173 · Joystick and route jump

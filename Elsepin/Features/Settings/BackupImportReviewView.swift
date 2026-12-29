@@ -89,7 +89,7 @@ struct BackupImportReviewView: View {
             if !backup.trips.isEmpty || !backup.places.isEmpty || !(backup.areas ?? []).isEmpty {
                 Section {
                     if !backup.trips.isEmpty {
-                        DisclosureGroup("Routes") {
+                        DisclosureGroup {
                             selectionButtons(all: available.trips, values: $selection.trips, name: "routes")
                             ForEach(backup.trips) { trip in
                                 let exists = review.existingTrips.contains(trip.id)
@@ -97,10 +97,12 @@ struct BackupImportReviewView: View {
                                     detail: exists ? "Already saved — keep current version" : "Add route · \(trip.points.count) points · \(trip.stops.count) stops\n\(trip.originName) → \(trip.destinationName)",
                                     isSelected: selected(trip.id, in: $selection.trips), enabled: !exists)
                             }
-                        }.badge(selection.trips.intersection(available.trips).count)
+                        } label: {
+                            libraryLabel("Routes", count: selection.trips.intersection(available.trips).count)
+                        }
                     }
                     if !backup.places.isEmpty {
-                        DisclosureGroup("Pins") {
+                        DisclosureGroup {
                             selectionButtons(all: available.places, values: $selection.places, name: "pins")
                             ForEach(backup.places, id: \.id) { place in
                                 let exists = review.existingPlaces.contains(place.id)
@@ -108,10 +110,12 @@ struct BackupImportReviewView: View {
                                     detail: exists ? "Already saved — keep current version" : "\(place.latitude.formatted(.number.precision(.fractionLength(5)))), \(place.longitude.formatted(.number.precision(.fractionLength(5))))",
                                     isSelected: selected(place.id, in: $selection.places), enabled: !exists)
                             }
-                        }.badge(selection.places.intersection(available.places).count)
+                        } label: {
+                            libraryLabel("Pins", count: selection.places.intersection(available.places).count)
+                        }
                     }
                     if let areas = backup.areas, !areas.isEmpty {
-                        DisclosureGroup("Named areas") {
+                        DisclosureGroup {
                             selectionButtons(all: available.areas, values: $selection.areas, name: "areas")
                             ForEach(areas) { area in
                                 let exists = review.existingAreas.contains(area.id)
@@ -119,7 +123,9 @@ struct BackupImportReviewView: View {
                                     detail: exists ? "Already saved — keep current boundary" : "Add named area · \(area.points.count) boundary points",
                                     isSelected: selected(area.id, in: $selection.areas), enabled: !exists)
                             }
-                        }.badge(selection.areas.intersection(available.areas).count)
+                        } label: {
+                            libraryLabel("Named areas", count: selection.areas.intersection(available.areas).count)
+                        }
                     }
                 }.elsepinSettingsRows()
             }
@@ -154,6 +160,18 @@ struct BackupImportReviewView: View {
                 }
             }.elsepinSettingsRows()
             if let message { Section { Text(message).font(.footnote) }.elsepinSettingsRows() }
+        }
+    }
+
+    // A badge on the disclosure itself can push its children into the title row
+    // and replace their accessibility values with the group count.
+    private func libraryLabel(_ title: LocalizedStringKey, count: Int) -> some View {
+        HStack {
+            Text(title)
+            if count > 0 {
+                Spacer()
+                Text(count, format: .number).foregroundStyle(.secondary)
+            }
         }
     }
 

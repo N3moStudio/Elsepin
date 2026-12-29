@@ -6,6 +6,8 @@
 
 **Route Follow.** At normal power, move the map sooner near an edge during a close drive. Center on the last accepted point. Keep the current zoom and selected orientation. Manual panning still wins, and the longer energy-saving camera intervals stay in force.
 
+**Review import.** Keep each count in the disclosure label. Expanding Routes, Pins or Named areas must leave room for each item below the header. A screen reader should report the individual selection state.
+
 **Search and connection status.** Keep the usual Connection row and subtitle for Settings searches for Signing, Extensions and App Group. Use the existing expired or setup-changed message when the displayed verification is no longer valid. Show the restaurant explanation only with the accepted restaurant results.
 
 **Estimates and local data.** The Stretch speed suggestion is optional. Explain that matching limits on both sides can still differ from the limit in the gap. Name retained copies of speed maps in What you keep for both data wipes. Keep the existing confirmation steps.

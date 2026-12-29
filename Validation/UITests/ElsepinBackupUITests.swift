@@ -947,9 +947,12 @@ final class ElsepinBackupUITests: XCTestCase {
             let routes = app.buttons["library.category.routes"]
             XCTAssertTrue(routes.waitForExistence(timeout: 10))
             routes.tap()
+            XCTAssertTrue(routes.isSelected)
             XCTAssertTrue(app.buttons["Options for Orchard path"].waitForExistence(timeout: 10))
             XCTAssertTrue(app.buttons["Options for Riverside Walk"].exists, "The original route must survive import")
-            app.buttons["library.category.areas"].tap()
+            let areas = app.buttons["library.category.areas"]
+            areas.tap()
+            XCTAssertTrue(areas.isSelected)
             XCTAssertTrue(options.waitForExistence(timeout: 10), "The full 31-character area name must survive")
             XCTAssertFalse(deleted.exists)
         }
@@ -962,7 +965,16 @@ final class ElsepinBackupUITests: XCTestCase {
         let selected = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", area)).firstMatch
         XCTAssertTrue(selected.waitForExistence(timeout: 5))
         XCTAssertEqual(selected.value as? String, "Selected for import")
+        XCTAssertGreaterThan(selected.frame.width, app.frame.width * 0.6,
+                             "The area must have its own readable row below the disclosure")
+        XCTAssertGreaterThanOrEqual(selected.frame.minY, areas.frame.maxY - 1)
         capture("mixed-backup-01-selected")
+        selected.tap()
+        XCTAssertEqual(selected.value as? String, "Not selected")
+        XCTAssertEqual(summary.label, "1 route")
+        selected.tap()
+        XCTAssertEqual(selected.value as? String, "Selected for import")
+        XCTAssertEqual(summary.label, "1 route · 1 area")
         visible(apply).tap()
         XCTAssertTrue(importConfirmation.waitForExistence(timeout: 5))
         importConfirmation.tap()
@@ -1005,6 +1017,10 @@ final class ElsepinBackupUITests: XCTestCase {
         app.launch()
         openAreas()
         capture("mixed-backup-06-restored-after-relaunch")
+        reviewBackup()
+        XCTAssertEqual(summary.label, "No changes selected", "Restoring must keep the original area identity")
+        XCTAssertFalse(visible(apply).isEnabled)
+        capture("mixed-backup-07-identities-preserved")
     }
 
     func testSelectiveWidgetImportLeavesUncheckedPinEmpty() throws {
