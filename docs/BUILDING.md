@@ -25,7 +25,9 @@ python3 scripts/screen_audit.py --selected-ui="$UI_TEST" --swift-test="$SWIFT_TE
 
 Omit the Swift argument when unused. The Swift package runs in Debug, including when the simulator uses a Release app. A requested Swift method must start and pass once in the Mac log, even with full device validation. Run the cache timing benchmark separately with `swift test -c release --filter PlaceSearchCacheTests/testReleaseKeyConstructionAndFullCacheLookupLatency`.
 
-The focused summary lists only the methods still missing a clean pass for a possible recheck. Diagnose those first. A mismatch between requested and recorded selectors requires a log review instead.
+The Linux check confirms that the requested test names are valid. Wait for the simulator job to see iOS results. The summary separates the approximate wait for a Mac, setup time and durations reported by XCTest. A single retry list contains only the methods still missing a clean pass. Diagnose those first. If the requested and recorded selections differ, review the log before choosing a recheck.
+
+Run the public setup checklist and public Development tunnel settings checks separately from the built-in tunnel fixtures. Those fixtures compile a different set of controls. The assigned Mac checks the chosen runtime before simulator creation, even when the version was left blank. Focused backup checks only warm Files for tests that can open it. The settings round trip also runs an export observer to verify the exact file.
 
 Add `--runtime=26.5` when requesting that exact runtime. The two on-device pairing checks require iOS 27. A short Linux job repeats the selection check before requesting a simulator or an optional device build. A focused UI pass requires exactly one start and one pass per requested method. Preserve every attempt, screenshot and missing capture. A startup retry is limited to a recognized failure before any test starts. Focused runs use the pinned upstream XcodeGen archive and verify its SHA-256 before extraction. The build log includes the Xcode timing summary.
 

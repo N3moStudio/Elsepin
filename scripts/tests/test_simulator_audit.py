@@ -135,6 +135,19 @@ class AuditTests(unittest.TestCase):
         self.assertEqual(screens.focused_selection(real), [real])
         self.assertEqual(screens.focused_selection(simulated, runtime="26.5"), [simulated])
 
+    def test_selected_setup_checks_must_exercise_the_requested_public_controls(self):
+        for other in ("testDirectWiFiFixtureUsesVerifiedEndpointForTeleportAndClear",
+                      "testBuiltInVPNMapAndSettingsOpenTheSameServiceStatus",
+                      "testBuiltInTunnelConnectRequiresConfirmation"):
+            special = "ElsepinFlowUITests/" + other
+            self.assertEqual(screens.focused_selection(special), [special])
+            for public in ("testLocalVPNTunnelWithoutURLHandlerCanFinishSetup",
+                           "testDevelopmentTunnelSettingsHasOneProviderActionAndAdvancedAddress"):
+                normal = "ElsepinFlowUITests/" + public
+                self.assertEqual(screens.focused_selection(normal), [normal])
+                with self.subTest(other=other, public=public), self.assertRaisesRegex(ValueError, "public controls"):
+                    screens.focused_selection(normal + "," + special)
+
     def test_focused_batch_preflight(self):
         ordered = screens.selection("planner")
         self.assertEqual(screens.focused_selection(",".join(ordered)), ordered)

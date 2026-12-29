@@ -36,6 +36,23 @@ def choose_destination(data, sdk_version, requested_version=None, required_model
     _, runtime, device_type = max(candidates, key=lambda candidate: candidate[0])
     return runtime, device_type
 
+def files_preparation(methods):
+    # Keep the provider warm for new backup tests until their needs are known.
+    # These cases paste, cancel before Files opens, or verify a blocked export.
+    in_app = {
+        'testExportCancelAndRepeatedTapsPresentOneConfirmation',
+        'testSolidTabsLeaveSettingsAndPastedBackupReviewReachable',
+        'testDarkNarrowReviewGivesRoutesPinsAndAreasSeparateSelectionRows',
+        'testMixedBackupPersistsRouteAndLegacyAreaThroughRecentlyDeleted',
+        'testSelectiveWidgetImportLeavesUncheckedPinEmpty',
+        'testCorruptionAfterLibraryOpenedBlocksTripExport',
+    }
+    backup = {m.split('/')[1] for m in methods if m.startswith('ElsepinBackupUITests/')}
+    if 'testSettingsExportFileSelectiveImportAndRelaunch' in backup:
+        return 'observe'
+    return 'warm' if backup - in_app else 'none'
+
+
 def main():
     evidence = Path('.build/simulator-evidence')
     evidence.mkdir(parents=True, exist_ok=True)
@@ -45,8 +62,15 @@ def main():
     runtime, device_type = choose_destination(json.loads(inventory), sdk,
                                              os.environ.get('VALIDATION_RUNTIME_VERSION'),
                                              os.environ.get('VALIDATION_DEVICE_MODEL'))
+    selected = os.environ.get('VALIDATION_SELECTED_UI')
+    if selected:
+        # The Linux check cannot know which OS is installed on an assigned Mac.
+        from screen_audit import focused_selection
+        methods = focused_selection(selected, runtime=runtime['version'])
     device = run('xcrun', 'simctl', 'create', 'Elsepin disposable validation', device_type['identifier'], runtime['identifier'])
     with open(os.environ['GITHUB_ENV'], 'a') as env:
+        if selected:
+            env.write('VALIDATION_FILES=' + files_preparation(methods) + '\n')
         env.write('VALIDATION_SIMULATOR=' + device + '\n')
         env.write('VALIDATION_SIMULATOR_DEVICE_TYPE=' + device_type['identifier'] + '\n')
         env.write('VALIDATION_SIMULATOR_RUNTIME=' + runtime['identifier'] + '\n')

@@ -1,9 +1,13 @@
+import json
+import os
 import sys
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
 from pathlib import Path
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from prepare_validation_simulator import choose_destination
+from prepare_validation_simulator import choose_destination, files_preparation, main
 
 
 class ValidationSimulatorTests(unittest.TestCase):
@@ -11,6 +15,33 @@ class ValidationSimulatorTests(unittest.TestCase):
         return dict(identifier='com.apple.CoreSimulator.SimRuntime.iOS-' + version,
                     version=version, isAvailable=available,
                     supportedDeviceTypes=[dict(name=model, identifier=model, productFamily='iPhone')])
+
+    def test_resolved_runtime_is_checked_before_creating_a_simulator(self):
+        case = 'ElsepinFlowUITests/testPairingStaysOpenFromSettingsAndDoctor'
+        inventory = json.dumps({'runtimes': [self.runtime('26.5', 'iPhone 17 Pro Max')]})
+        with TemporaryDirectory() as temp, patch.dict(os.environ, {'VALIDATION_SELECTED_UI': case}, clear=True), \
+                patch('prepare_validation_simulator.run', side_effect=[inventory, '26.5']) as run:
+            old = Path.cwd()
+            try:
+                os.chdir(temp)
+                with self.assertRaisesRegex(ValueError, 'requires iOS 27'):
+                    main()
+                self.assertEqual(run.call_count, 2)
+                self.assertTrue(Path('.build/simulator-evidence/simulator-inventory.json').is_file())
+            finally:
+                os.chdir(old)
+
+    def test_only_the_settings_round_trip_needs_the_export_observer(self):
+        prefix = 'ElsepinBackupUITests/'
+        other = 'ElsepinFlowUITests/testMovingPauseResumeAndStop'
+        paste = prefix + 'testSelectiveWidgetImportLeavesUncheckedPinEmpty'
+        gpx = prefix + 'testGPXExportAndImportThroughNativeFiles'
+        settings = prefix + 'testSettingsExportFileSelectiveImportAndRelaunch'
+        self.assertEqual(files_preparation([other, paste]), 'none')
+        self.assertEqual(files_preparation([paste, gpx]), 'warm')
+        self.assertEqual(files_preparation([prefix + 'testFutureBackup']), 'warm')
+        self.assertEqual(files_preparation([settings, gpx, other, paste]), 'observe')
+        self.assertEqual(files_preparation([settings]), 'observe')
 
     def test_prefers_sdk_match_over_newer_device_specific_runtime(self):
         stable = self.runtime('27.1', 'iPhone 17')

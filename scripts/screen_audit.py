@@ -184,6 +184,15 @@ def focused_selection(value, *, runtime=""):
             raise ValueError(f"{case} requires iOS 27 or later")
         if name in ("testRecordLockForSystemUninstall", "testFreshSystemInstallationOpensWelcome"):
             raise ValueError("The uninstall and reinstall checks require the phone-legal focus")
+    # Built-in tunnel controls change the compiled app and two of the
+    # public setup tests would silently execute different assertions.
+    if any(case.startswith(("ElsepinFlowUITests/testDirectWiFiFixture",
+                            "ElsepinFlowUITests/testBuiltInVPN",
+                            "ElsepinFlowUITests/testBuiltInTunnel")) for case in requested):
+        for public in ("testLocalVPNTunnelWithoutURLHandlerCanFinishSetup",
+                       "testDevelopmentTunnelSettingsHasOneProviderActionAndAdvancedAddress"):
+            if f"ElsepinFlowUITests/{public}" in requested:
+                raise ValueError(f"Run {public} separately from built-in tunnel checks to verify the public controls")
     return requested
 
 

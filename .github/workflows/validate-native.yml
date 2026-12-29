@@ -270,6 +270,7 @@ jobs:
           ELSEPIN_LIVE_SEARCH: ${{ inputs.ui_focus == 'single' && inputs.ui_test == 'AreaSearchUITests/testLiveMapKitSearchInNewYorkAndBoston' && '1' || '0' }}
           VALIDATION_DEVICE_MODEL: ${{ inputs.simulator_model != 'Automatic' && inputs.simulator_model || '' }}
           VALIDATION_RUNTIME_VERSION: ${{ inputs.simulator_runtime }}
+          VALIDATION_SELECTED_UI: ${{ inputs.ui_focus == 'selected-ui' && inputs.ui_test || '' }}
         run: |
           set -euo pipefail
           if ! xcrun --sdk iphonesimulator metal --version; then
@@ -645,7 +646,14 @@ jobs:
           else:
               raise SystemExit("Simulator install or location grant failed after 3 attempts")
           PY
-          if [[ "$SIMULATOR_SUITE" == other || "$UI_FOCUS" == build-119-files || "$UI_FOCUS" == backups || "$UI_FOCUS" == route-history-backup || "$UI_FOCUS" == review-fixes || "$UI_FOCUS" == phone-recheck || "$UI_FOCUS" == design-review || ",$UI_TEST," == *,ElsepinBackupUITests/* ]]; then
+          if [[ "$UI_FOCUS" == selected-ui ]]; then
+            files="${VALIDATION_FILES:?Selected tests require a Files preparation mode}"
+          elif [[ "$SIMULATOR_SUITE" == other || "$UI_FOCUS" == build-119-files || "$UI_FOCUS" == backups || "$UI_FOCUS" == route-history-backup || "$UI_FOCUS" == review-fixes || "$UI_FOCUS" == phone-recheck || "$UI_FOCUS" == design-review || ",$UI_TEST," == *,ElsepinBackupUITests/* ]]; then
+            files=observe
+          else
+            files=none
+          fi
+          if [[ "$files" != none ]]; then
             # Register Files' local provider before interacting with document UI.
             python3 - <<'PY'
           import os, pathlib, subprocess
@@ -658,6 +666,8 @@ jobs:
                   except subprocess.TimeoutExpired:
                       log.write('Files warmup timed out; retaining diagnostics.\n')
           PY
+          fi
+          if [[ "$files" == observe ]]; then
             python3 scripts/stage_validation_backup.py > .build/simulator-evidence/files-export-observer.log 2>&1 &
             observer_pid=$!
             trap 'kill "$observer_pid" 2>/dev/null || true' EXIT
