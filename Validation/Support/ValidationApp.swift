@@ -134,6 +134,13 @@ enum ValidationFixture {
     static var routePausedStop: Bool { scenario == "route-paused-stop" }
     static var routeLoop: Bool { scenario == "route-pace-loop" }
     static var routeChainOverlap: Bool { scenario == "route-pace-next-overlap" }
+    // Touch-down alone does not prove that the button ran, or that the
+    // confirmation appeared. Read this separately from adapter writes.
+    @MainActor static let stopTrace = CurrentValueSubject<String, Never>("")
+    @MainActor static func recordStop(_ stage: @autoclosure () -> String) {
+        guard routeChainOverlap else { return }
+        stopTrace.send(String((stopTrace.value + "/" + stage()).suffix(256)))
+    }
     static var routeChain: Bool { scenario == "route-pace-next" || routeChainOverlap }
     static var tracksSessionScene: Bool {
         routePaceDwell || routeChain || routePaceSteady || tightTurns || joystickViewport || routeSeekResult != nil
@@ -910,6 +917,7 @@ private struct ValidationHost: View {
     @State private var permissionsReady = false
     @State private var routeLibrarySnapshot = ""
     @State private var routePlaybackTrace = "[]"
+    @State private var stopTrace = ""
     @State private var firstWaitTrace = ""
     @State private var speedSliderTrace = "[]"
     @State private var speedSweepReport = "ready"
@@ -1166,6 +1174,10 @@ private struct ValidationHost: View {
                     } label: {
                         Text("Read playback trace").frame(minHeight: 44).contentShape(Rectangle())
                     }.accessibilityIdentifier("validation.readPlaybackTrace")
+                        .accessibilityValue(stopTrace)
+                        .onReceive(ValidationFixture.stopTrace.debounce(for: .milliseconds(650), scheduler: RunLoop.main)) {
+                            if !$0.isEmpty { stopTrace = $0 }
+                        }
                     Text("Adapter confirmations")
                         .accessibilityLabel(routePlaybackTrace)
                         .accessibilityValue(firstWaitTrace)

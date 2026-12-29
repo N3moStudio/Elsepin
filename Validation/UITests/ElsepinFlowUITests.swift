@@ -6199,8 +6199,14 @@ final class ElsepinFlowUITests: XCTestCase {
         XCTAssertFalse(start.exists || cancel.exists || app.buttons["session.pause"].exists)
         XCTAssertTrue(app.buttons["session.stop"].isHittable)
         captureLayout("\(name)-06-still-held", app.screenshot())
+        let stopRequested = ProcessInfo.processInfo.systemUptime
         confirmStop()
         XCTAssertTrue(app.buttons["session.stop"].waitForNonExistence(timeout: 10))
+        let stages = try XCTUnwrap(app.buttons["validation.readPlaybackTrace"].value as? String)
+        print("ARRIVAL_STOP duration_s=\(ProcessInfo.processInfo.systemUptime - stopRequested) stages=\(stages)")
+        XCTAssertTrue(stages.contains("/tap visible=true active=true pending=false target=true/requested/presented"))
+        XCTAssertEqual(stages.components(separatedBy: "/requested").count, 2, "Exactly one Stop request")
+        XCTAssertFalse(stages.contains("/invalidated"))
     }
 
     func testCancelNextRouteDuringCountdownHoldsPastDeadline() throws {
