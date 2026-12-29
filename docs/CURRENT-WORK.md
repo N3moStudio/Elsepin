@@ -24,7 +24,7 @@ Speed edits on a steady trip can reuse the route’s sharp turns. The saved libr
 
 Settings now finds Connection for Signing, Extensions and App Group. Doctor checks that the previous result is still valid when drawing the page. Search replies must still match the current workspace and location permission. Stretch speed and wipe reviews explain what’s estimated and what stays on the phone.
 
-Route Follow can recenter earlier at normal power. The close 45 and 90 mph simulator traces still lost sight of the car with an animated correction. Check immediate catch-up at risk of crossing an edge. Zoom, energy limits and manual control are unchanged.
+Route Follow can recenter earlier at normal power. A close 90 mph drive still lost the car when an update came just before the 300 ms limit. Recheck only that at-risk position when the limit expires. The 45 mph recording stalled before the turn. Both native checks need fresh evidence. Zoom, energy limits and manual control are unchanged.
 
 The first native group found a cramped import review row. The count now belongs to the group label. The expanded list, import, duplicate check and restoration through Recently Deleted passed on recheck.
 

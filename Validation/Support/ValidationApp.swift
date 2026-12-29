@@ -136,7 +136,7 @@ enum ValidationFixture {
     static var routeChainOverlap: Bool { scenario == "route-pace-next-overlap" }
     static var routeChain: Bool { scenario == "route-pace-next" || routeChainOverlap }
     static var tracksSessionScene: Bool {
-        routePaceDwell || routeChain || routePaceSteady || joystickViewport || routeSeekResult != nil
+        routePaceDwell || routeChain || routePaceSteady || tightTurns || joystickViewport || routeSeekResult != nil
             || ["moving", "paused", "route-search-coverage", "route-stop-loss",
                 "map-pins", "route-camera"].contains(scenario)
     }
@@ -1155,7 +1155,11 @@ private struct ValidationHost: View {
                 if ValidationFixture.routePace || ValidationFixture.tightTurns {
                     Button {
                         routePlaybackTrace = LocationEngine.playbackTrace()
-                        if let wait = session.validationFirstWait {
+                        if ValidationFixture.tightTurns {
+                            let moving = session.validationSessionIsForeground && session.isSpoofing
+                                && session.routeActive && session.journey?.state == .moving
+                            firstWaitTrace = moving ? "moving" : "inactive"
+                        } else if let wait = session.validationFirstWait {
                             firstWaitTrace = (wait.foreground ? "foreground/" : "background/") + String(wait.seconds)
                         }
                         if ValidationFixture.routePaceDwell { routeDwellTrace = LocationEngine.dwellDepartureTrace() }

@@ -38,6 +38,19 @@ enum MapViewportSafety {
     }
 
     enum RouteFollow { case hold, animate, recenter }
+    private static let earliestCorrection: TimeInterval = 0.30
+
+    /// The last confirmed point can arrive just before we may move the map.
+    /// Only recheck if it would already need an early correction at that time.
+    static func routeRecheckDelay(following: Bool, positionedByUser: Bool,
+                                  elapsed: TimeInterval, interval: TimeInterval,
+                                  size: CGSize, visibleRect: CGRect, project: () -> CGPoint?) -> TimeInterval? {
+        guard interval == 1, elapsed >= 0, elapsed < earliestCorrection,
+              shouldFollowRoute(following: following, positionedByUser: positionedByUser,
+                  elapsed: earliestCorrection, interval: interval, size: size,
+                  visibleRect: visibleRect, project: project) else { return nil }
+        return earliestCorrection - elapsed
+    }
 
     /// Repeated animation requests can interrupt a previous pan before it has
     /// moved. When there is little room left, go straight to the confirmed
@@ -54,9 +67,9 @@ enum MapViewportSafety {
         guard due else { return .hold }
         guard interval == 1 else { return .animate }
         // The offset can span several accepted updates. Reserve one more
-        // camera interval at that rate, or at least half the current offset
+        // camera interval at that rate, or at least one comparable step
         // after a stall. Reuse the early projection if we already have one.
-        let margin = 1 + max(0.5, CGFloat(interval / elapsed))
+        let margin = 1 + max(1, CGFloat(interval / elapsed))
         let urgent = needsRouteCorrection(size: size, visibleRect: visibleRect, margin: margin) {
             marker ?? project()
         }
@@ -69,7 +82,7 @@ enum MapViewportSafety {
                                   size: CGSize, visibleRect: CGRect, project: () -> CGPoint?) -> Bool {
         guard following, !positionedByUser, elapsed.isFinite, interval.isFinite, interval > 0 else { return false }
         if elapsed >= interval { return true }
-        guard interval == 1, elapsed >= 0.30 else { return false }
+        guard interval == 1, elapsed >= earliestCorrection else { return false }
         return needsRouteCorrection(size: size, visibleRect: visibleRect, margin: 3, project: project)
     }
 

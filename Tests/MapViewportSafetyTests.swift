@@ -229,6 +229,51 @@ final class MapViewportSafetyTests: XCTestCase {
         XCTAssertEqual(projections, 8)
     }
 
+    func testCloseFollowRechecksTheHeldPositionBeforeTheNextReceipt() throws {
+        // Close, north-up 90 mph. Two camera samples were only 258 ms
+        // apart. Waiting for 181 m left the camera 52 m behind the car.
+        let size = CGSize(width: 440, height: 956)
+        let visible = CGRect(x: 0, y: 162, width: 440, height: 553)
+        func action(_ elapsed: Double, x: CGFloat) -> MapViewportSafety.RouteFollow {
+            MapViewportSafety.routeFollow(following: true, positionedByUser: false,
+                elapsed: elapsed, interval: 1, size: size, visibleRect: visible) { CGPoint(x: x, y: 478) }
+        }
+        XCTAssertEqual(action(0.258, x: 339), .hold)
+        let delay = try XCTUnwrap(MapViewportSafety.routeRecheckDelay(following: true, positionedByUser: false,
+            elapsed: 0.258, interval: 1, size: size, visibleRect: visible) { CGPoint(x: 339, y: 478) })
+        XCTAssertEqual(delay, 0.042, accuracy: 0.00001)
+        XCTAssertEqual(action(0.258 + delay, x: 339), .recenter)
+        XCTAssertEqual(action(0.258 + delay, x: 220), .hold, "The pan may already have caught up")
+        XCTAssertEqual(action(3.034, x: 339), .recenter, "A long gap must still leave room for another equal move")
+        XCTAssertEqual(action(3.034, x: 240), .animate)
+        let width = size.width
+        XCTAssertGreaterThan(339 + 33 * 5.9, width)
+        XCTAssertLessThan(220 + 33 * 5.9, width)
+    }
+
+    func testRouteRecheckSkipsPansOrdinaryMotionAndConstrainedCameras() {
+        var projections = 0
+        func delay(_ elapsed: Double, follow: Bool = true, pan: Bool = false,
+                   interval: Double = 1, x: CGFloat = 339) -> TimeInterval? {
+            MapViewportSafety.routeRecheckDelay(following: follow, positionedByUser: pan,
+                elapsed: elapsed, interval: interval, size: CGSize(width: 440, height: 956),
+                visibleRect: CGRect(x: 0, y: 162, width: 440, height: 553)) {
+                projections += 1
+                return CGPoint(x: x, y: 478)
+            }
+        }
+        for elapsed in [-1, 0.30, 0.5, 1, .nan, .infinity] { XCTAssertNil(delay(elapsed)) }
+        XCTAssertNil(delay(0.2, follow: false))
+        XCTAssertNil(delay(0.2, pan: true))
+        XCTAssertNil(delay(0.2, interval: 2))
+        XCTAssertNil(delay(0.2, interval: 3))
+        XCTAssertEqual(projections, 0)
+        XCTAssertNil(delay(0.2, x: 234))
+        XCTAssertNil(delay(0.2, x: .nan))
+        XCTAssertNotNil(delay(0.2, x: 64))
+        XCTAssertEqual(projections, 3)
+    }
+
     func testJoystickAnticipatesAnEdgeFromConfirmedScreenMotion() {
         let size = CGSize(width: 400, height: 800)
         let visible = CGRect(x: 0, y: 140, width: 400, height: 460)
