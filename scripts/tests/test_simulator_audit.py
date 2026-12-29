@@ -106,6 +106,25 @@ class AuditTests(unittest.TestCase):
                 screens.record_outcomes(folder, requested=",".join(reversed(cases)))
             self.assertIn("Selection mismatch", summary.call_args.args[0])
 
+    def test_durations_only_describe_single_complete_attempts(self):
+        case = "DoctorUITests/testOne"
+        prefix = "Test Case '-[ElsepinValidationUITests.DoctorUITests testOne]' "
+        with TemporaryDirectory() as temp:
+            folder = Path(temp)
+            (folder / "selected-tests.txt").write_text(case + "\n")
+            for events, expected in [
+                (["started.", "passed (1.250 seconds)."], "passed (1.250 s)"),
+                (["started.", "failed (12 seconds)."], "failed (12 s)"),
+                (["started.", "passed."], "passed"),
+                (["started."], "incomplete"),
+                (["passed (2 seconds)."], "passed without start"),
+                (["started.", "failed (1 second).", "started.", "passed (2 seconds)."], "failed → passed"),
+            ]:
+                with self.subTest(events=events), patch("builtins.print") as summary:
+                    (folder / "ui-tests.log").write_text("".join(prefix + event + "\n" for event in events))
+                    screens.record_outcomes(folder)
+                    self.assertEqual(summary.call_args.args[0], f"- `{case}` — {expected}")
+
     def test_explicit_runtime_rejects_unavailable_pairing_before_build(self):
         real = "ElsepinFlowUITests/testPairingStaysOpenFromSettingsAndDoctor"
         simulated = real.replace("testPairing", "testSimulatedPairing")

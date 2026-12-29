@@ -206,7 +206,7 @@ def report(directory):
             "unobserved": sorted(known[key] for key in known.keys() - seen)}
 
 
-def attempts(directory, *, strict=False):
+def attempts(directory, *, strict=False, durations=None):
     """Keep partial results, including unfinished retries, even if Xcode hung."""
     selected = (directory / "selected-tests.txt").read_text().splitlines()
     if not selected or any(not re.fullmatch(r"\w+UITests/test\w+", test) for test in selected):
@@ -220,11 +220,16 @@ def attempts(directory, *, strict=False):
                 if not match:
                     continue
                 suite, name, result = match.groups()
-                history = results.get(f"{suite}/{name}")
+                key = f"{suite}/{name}"
+                if durations is not None and result != "started":
+                    seconds = re.match(r" [(]([0-9]+(?:[.][0-9]+)?) seconds?[)]", line[match.end():])
+                    if seconds:
+                        durations.setdefault(key, []).append(seconds[1])
+                history = results.get(key)
                 if history is None:
                     if not strict:
                         continue
-                    history = results[f"{suite}/{name}"] = ["unexpected test"]
+                    history = results[key] = ["unexpected test"]
                 if result == "started":
                     history.append("incomplete")
                 elif history and history[-1] == "incomplete":
@@ -238,11 +243,16 @@ def attempts(directory, *, strict=False):
 
 def record_outcomes(directory, *, requested=""):
     # Keep every partial history visible in both the small artifact and summary.
-    results = attempts(directory, strict=True)
+    elapsed = {}
+    results = attempts(directory, strict=True, durations=elapsed)
     (directory / "outcomes.json").write_text(json.dumps(results, indent=2) + "\n")
     print("### Selected UI tests\n")
     for test, history in results.items():
-        print(f"- `{test}` — {' → '.join(history) or 'no result'}")
+        # Missing or repeated attempts have no single trustworthy duration.
+        timing = ""
+        if len(history) == 1 and history[0] in ("passed", "failed") and len(elapsed.get(test, [])) == 1:
+            timing = f" ({elapsed[test][0]} s)"
+        print(f"- `{test}` — {' → '.join(history) or 'no result'}{timing}")
     if requested:
         selected = focused_selection(requested)
         if list(results) != selected:

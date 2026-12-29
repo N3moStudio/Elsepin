@@ -43,6 +43,9 @@ permissions:
   contents: read
 jobs:
   check-selection:
+    name: Check test names on Linux
+    outputs:
+      checked: ${{ steps.selection.outputs.checked }}
     if: inputs.ui_focus == 'selected-ui'
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -55,11 +58,15 @@ jobs:
             Tests
             Validation/UITests
       - name: Check exact UI and Swift selections before requesting a Mac
+        id: selection
         env:
           UI_TEST: ${{ inputs.ui_test }}
           SWIFT_TEST: ${{ inputs.swift_test }}
           RUNTIME: ${{ inputs.simulator_runtime }}
-        run: python3 scripts/screen_audit.py --selected-ui="$UI_TEST" --swift-test="$SWIFT_TEST" --runtime="$RUNTIME"
+        run: |
+          python3 scripts/screen_audit.py --selected-ui="$UI_TEST" --swift-test="$SWIFT_TEST" --runtime="$RUNTIME"
+          echo "checked=$(date +%s)" >> "$GITHUB_OUTPUT"
+          echo "Test names checked on Linux. The simulator job runs the iOS tests." >> "$GITHUB_STEP_SUMMARY"
   wireguard:
     if: inputs.ui_focus != 'selected-ui' || inputs.validate_device
     name: WireGuard profile and local connection
@@ -221,6 +228,17 @@ jobs:
     # The step deadline must expire before GitHub cancels the whole runner.
     timeout-minutes: ${{ contains(inputs.ui_test, ',') && 165 || matrix.suite == 'focused' && 80 || 105 }}
     steps:
+      - name: Record when the Mac picked up the selected tests
+        if: inputs.ui_focus == 'selected-ui'
+        shell: bash
+        env:
+          CHECKED: ${{ needs.check-selection.outputs.checked }}
+        run: |
+          now=$(date +%s)
+          echo "MAC_PICKUP=$now" >> "$GITHUB_ENV"
+          if [[ "$CHECKED" =~ ^[0-9]+$ ]] && (( now >= CHECKED )); then
+            echo "Approximate wait from the Linux check to Mac pickup was $((now - CHECKED)) seconds." >> "$GITHUB_STEP_SUMMARY"
+          fi
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
@@ -344,6 +362,9 @@ jobs:
           TEST_RUNNER_ELSEPIN_REAL_UNINSTALL: ${{ inputs.ui_focus == 'phone-legal' && '1' || '' }}
         run: |
           set -o pipefail
+          if [[ "$UI_FOCUS" == selected-ui && -n "${MAC_PICKUP:-}" ]]; then
+            echo "Mac setup before the UI step took $(($(date +%s) - MAC_PICKUP)) seconds, including any selected Swift test." >> "$GITHUB_STEP_SUMMARY"
+          fi
           test_selection=()
           # Use exclusions only for class-wide runs that also exclude individual methods.
           exclude_other_classes() {
