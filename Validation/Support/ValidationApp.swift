@@ -300,6 +300,29 @@ enum ValidationFixture {
         ["home-solid-pin-layout", "route-search-coverage"].contains(scenario)
             && ProcessInfo.processInfo.arguments.contains("--read-saved-pins")
     }
+    static var recentRouteDeletion: Bool {
+        scenario == "home-professional-demo" && ProcessInfo.processInfo.arguments.contains("--recent-route-delete")
+    }
+
+    /// Make the real history file unavailable for one swipe only. Moving it back
+    /// will fail if the app replaced missing history with an unverified payload.
+    @MainActor static func interruptRecentRouteAccess(_ session: SpoofSession) async {
+        guard recentRouteDeletion else { return }
+        precondition(Bundle.main.bundleIdentifier == "com.n3mostudio.elsepin.validation")
+        let visits = session.recentRoutes
+        precondition(visits.count == 2)
+        let file = AppDataWorkspace.file(RecentRouteStore.relativePath)
+        let held = file.appendingPathExtension("held")
+        do {
+            try FileManager.default.moveItem(at: file, to: held)
+            for await failed in session.$failedRecentRoute.values where failed != nil {
+                precondition(failed == visits.first && session.recentRoutes == visits)
+                try FileManager.default.moveItem(at: held, to: file)
+                return
+            }
+        } catch { preconditionFailure("Could not stage history interruption: \(error)") }
+    }
+
     @MainActor static func prepare() {
         guard enabled, Bundle.main.bundleIdentifier == "com.n3mostudio.elsepin.validation" else {
             preconditionFailure("Disposable validation app must be launched explicitly by UI tests")
@@ -585,6 +608,19 @@ enum ValidationFixture {
             guard library.save(route: loop, name: "Riverside walk", mode: .walk,
                                speed: 1.4, smooth: false, favorite: true) else {
                 preconditionFailure("Could not seed the disposable gallery route")
+            }
+            if recentRouteDeletion {
+                guard let saved = library.trips.first else { preconditionFailure("Missing saved route") }
+                var second = saved
+                second.id = UUID()
+                second.favorite = false
+                second.originName = "South Gate"
+                second.destinationName = "Boathouse"
+                let now = Date()
+                let visits = [RecentRoute(trip: saved, visitedAt: now.addingTimeInterval(-30)),
+                              RecentRoute(trip: second, visitedAt: now.addingTimeInterval(-60))]
+                do { try RecentRouteStore.seed(visits, in: AppDataWorkspace.shared.context) }
+                catch { preconditionFailure("Could not stage recent routes: \(error)") }
             }
             if testsFolders {
                 guard let saved = library.trips.first else {
@@ -1254,6 +1290,7 @@ private struct ValidationHost: View {
                 let reply = CFNotificationName(rawValue: "com.n3mostudio.elsepin.validation.route-expired" as CFString)
                 CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), reply, nil, nil, true)
             }
+            .task { await ValidationFixture.interruptRecentRouteAccess(session) }
             .task {
                 guard !started else { return }; started = true
                 if ValidationRecoveryTrace.seeding {

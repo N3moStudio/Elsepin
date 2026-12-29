@@ -132,6 +132,7 @@ struct RoutePlaceSearchSheet: View {
                     }
                     if onChooseTrip != nil, !session.recentRoutes.isEmpty {
                         Section("Recent routes") {
+                            let workspace = AppDataWorkspace.shared.context.generation
                             ForEach(session.recentRoutes.prefix(8)) { recent in
                                 Button { chooseTrip(recent.trip) } label: {
                                     let saved = library.trips.first { $0.id == recent.trip.id }
@@ -144,6 +145,7 @@ struct RoutePlaceSearchSheet: View {
                                         if current.isFavorite { Image(systemName: "star.fill").font(.caption) }
                                     }
                                 }
+                                .accessibilityIdentifier("placeSearch.recentRoute")
                                 .disabled(!library.isReady || session.journey != nil || session.isBusy)
                                 .contextMenu {
                                     Button("Name route", systemImage: "pencil") {
@@ -153,8 +155,14 @@ struct RoutePlaceSearchSheet: View {
                                     }.disabled(!library.isReady)
                                 }
                                 .swipeActions {
-                                    Button("Delete", role: .destructive) { session.removeRecentRoute(recent) }
+                                    // Wait for persistence before animating the row away.
+                                    Button("Delete") { session.removeRecentRoute(recent, workspace: workspace) }
+                                        .tint(.red)
                                 }
+                            }
+                            if session.failedRecentRoute != nil {
+                                Text("Couldn’t delete this recent route. Try again.")
+                                    .font(.footnote).foregroundStyle(ElsepinTheme.statusWarn)
                             }
                         }
                     }

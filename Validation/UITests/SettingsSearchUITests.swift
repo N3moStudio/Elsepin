@@ -152,6 +152,54 @@ final class SettingsSearchUITests: XCTestCase {
         capture("recents-14-saved-library-kept")
     }
 
+    func testRecentRouteDeleteFailureRetainsRowAndRetryPersists() {
+        continueAfterFailure = false
+        defer { app.terminate() }
+        launchHistoryFixture(recentRouteDelete: true)
+        let rows = app.buttons.matching(identifier: "placeSearch.recentRoute")
+        let saved = rows.matching(NSPredicate(format: "label BEGINSWITH %@", "Riverside walk")).firstMatch
+        let other = rows.matching(NSPredicate(format: "label CONTAINS %@", "Boathouse")).firstMatch
+        let warning = app.staticTexts["Couldn’t delete this recent route. Try again."]
+        func deleteSavedVisit() {
+            ready(saved)
+            let start = saved.coordinate(withNormalizedOffset: CGVector(dx: 0.86, dy: 0.5))
+            let end = saved.coordinate(withNormalizedOffset: CGVector(dx: 0.54, dy: 0.5))
+            start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.2)
+            tap(app.buttons["Delete"].firstMatch)
+        }
+
+        tap(app.buttons["map.whereTo"])
+        ready(saved)
+        ready(other)
+        XCTAssertEqual(rows.count, 2)
+        XCTAssertFalse(warning.exists)
+        capture("recent-route-01-before-delete")
+        deleteSavedVisit()
+        XCTAssertTrue(warning.waitForExistence(timeout: 5))
+        ready(saved)
+        ready(other)
+        XCTAssertEqual(rows.count, 2)
+        capture("recent-route-02-failed-kept")
+        deleteSavedVisit()
+        XCTAssertTrue(saved.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(warning.waitForNonExistence(timeout: 5))
+        ready(other)
+        XCTAssertEqual(rows.count, 1)
+        capture("recent-route-03-retry")
+
+        launchHistoryFixture(relaunch: true)
+        tap(app.buttons["map.whereTo"])
+        ready(other)
+        XCTAssertEqual(rows.count, 1)
+        XCTAssertFalse(saved.exists)
+        XCTAssertFalse(warning.exists)
+        capture("recent-route-04-reopened")
+        tap(app.navigationBars["Where to?"].buttons["Cancel"])
+        tap(app.tabBars.buttons["Library"])
+        ready(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Riverside walk")).firstMatch)
+        capture("recent-route-05-saved-library-kept")
+    }
+
     private var retentionPicker: XCUIElement {
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Keep recents")).firstMatch
     }
@@ -163,9 +211,10 @@ final class SettingsSearchUITests: XCTestCase {
         return thumb.exists ? thumb : row
     }
 
-    private func launchHistoryFixture(relaunch: Bool = false) {
+    private func launchHistoryFixture(relaunch: Bool = false, recentRouteDelete: Bool = false) {
         if relaunch { app.terminate() }
         app.launchArguments = ["--elsepin-ui-test", "--guided-capture"]
+        if recentRouteDelete { app.launchArguments.append("--recent-route-delete") }
         if relaunch { app.launchArguments.append("--preserve-favorites") }
         app.launchEnvironment["ELSEPIN_TEST_SCENARIO"] = "home-professional-demo"
         app.launch()

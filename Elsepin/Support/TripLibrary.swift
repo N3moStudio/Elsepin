@@ -425,7 +425,7 @@ extension SpoofSession {
     /// Called only from the playback worker after a confirmed arrival.
     func recordCompletedTrip(_ plan: PlannedRoute) {
         guard activeRoute?.id == plan.id, journey?.state == .arrived,
-              let summary = tripRun.finish(name: plan.name), preferences.saveRecentLocations else { return }
+              let summary = tripRun.finish(name: plan.name), canRecordTrips else { return }
         completedTrips = CompletedTrip.kept([summary] + completedTrips, retention: preferences.recentHistoryRetention,
                                             enabled: preferences.saveRecentLocations)
         persistCompletedTrips()

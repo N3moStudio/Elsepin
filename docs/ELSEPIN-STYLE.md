@@ -259,6 +259,8 @@ Start in mph, offer km/h. The quick minus and plus buttons change by one display
 
 **Build 164 · Settings → Import & export.** Keep the native Files picker and the same review step. Read a copy, preserve the original and leave import disabled when the backup matches. In Appearance → Location marker, only the marker screen needs live movement updates. Preserve both marker choices and the existing Settings layout.
 
+**Recent route deletion.** Keep the visit visible until the file is saved. If a deletion fails, show one warning in Recent routes and let the same swipe retry. Never delete the saved route. Keep Clear recent pins & routes available after an incomplete opt-out.
+
 **Wording after build 149.** Save recent pins & routes is on when the app keeps history. Keep recents shows the retention period. Require confirmation before turning off saving and clearing history. Keep saved places and trips. **Import & export → Settings & library** is the combined backup. **Include My widgets** stays optional. Use the on-accent foreground in the export confirmation. Under **Diagnostics → Log tools**, **Mark this moment** adds a local timestamp when recording is enabled. Only describe the saved timestamp after the write succeeds. Do not present a marker as a failure. Keep interactive Help headings distinct from disabled actions.
 
 **Other entry points.** Find My and Life360 are inside Connection. Privacy & history contains Trip history and reset. Open Dev Mode from Diagnostics. Keep the separate experimental menu retired. The active Dev Mode exit stays reachable. Road maps belong to a specific driving preview.

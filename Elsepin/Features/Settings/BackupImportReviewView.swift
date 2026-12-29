@@ -297,6 +297,9 @@ struct BackupImportReviewView: View {
                     result += " Open Home Screen widgets → My widgets to repair empty tiles."
                 }
             }
+            if plan.settingKeys.contains(.saveRecentLocations), let warning = session.recentHistoryClearFailure {
+                result += " " + warning
+            }
             finished(result)
         } catch { message = error.localizedDescription }
     }

@@ -8,6 +8,12 @@ final class RecentRouteStore {
     private static let legacyAvailableKey = "locus.recentRoutesAvailable"
     private static let queue = DispatchQueue(label: "locus.recent-routes", qos: .utility)
     private let workspace: AppDataWorkspace
+    // Only accessed on Self.queue. Keep a retry receipt solely for a failed
+    // local save whose previous rows could still be verified on disk.
+    private final class Writes: @unchecked Sendable {
+        var pending: (generation: UUID, original: Data?, proposed: [RecentRoute])?
+    }
+    private let writes = Writes()
 
     init(workspace: AppDataWorkspace = .shared) {
         self.workspace = workspace
@@ -16,6 +22,7 @@ final class RecentRouteStore {
     func load() -> [RecentRoute] {
         let context = workspace.context
         return Self.queue.sync {
+            writes.pending = nil
             let file = context.file(Self.relativePath)
             if FileManager.default.fileExists(atPath: file.path) {
                 guard let size = try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize,
@@ -37,20 +44,157 @@ final class RecentRouteStore {
         }
     }
 
-    func save(_ routes: [RecentRoute]) {
-        if routes.isEmpty {
-            try? clear()
-            return
-        }
+    func save(_ routes: [RecentRoute], replacing previous: [RecentRoute]? = nil) {
         let context = workspace.context
-        Self.queue.async { try? Self.write(Self.encode(routes), to: context) }
+        let commit: @Sendable () -> Void = { [writes] in
+            let held = writes.pending?.generation == context.generation ? writes.pending : nil
+            do {
+                if let held {
+                    guard previous == held.proposed else { return }
+                    writes.pending = (context.generation, held.original, routes)
+                }
+                let encoded = try Self.encode(routes)
+                if let held, try Self.readForDeletion(in: context) != held.original { return }
+                try Self.write(encoded, to: context)
+                writes.pending = nil
+            } catch {
+                guard !routes.isEmpty, held == nil, let previous else { return }
+                // A missing, corrupt or different prior visit list is never
+                // permission to overwrite it. Absence is valid for first save.
+                do {
+                    let original = try Self.readForDeletion(in: context)
+                    if let original {
+                        guard Self.decode(original) == previous else { return }
+                    } else {
+                        guard previous.isEmpty, context.defaults.object(forKey: Self.legacyKey) == nil,
+                              context.defaults.object(forKey: Self.legacyAvailableKey) == nil else { return }
+                    }
+                    writes.pending = (context.generation, original, routes)
+                } catch { return }
+            }
+        }
+        // Retention can prune all rows. Keep that write synchronous, but
+        // do not bypass a pending conflict via the explicit user-clear path.
+        if routes.isEmpty { Self.queue.sync(execute: commit) }
+        else { Self.queue.async(execute: commit) }
     }
 
     func clear() throws {
         let context = workspace.context
         // Wait out earlier saves and atomically replace their payload. The empty
         // file also prevents legacy fallback if the app exits during cleanup.
-        try Self.queue.sync { try Self.write(Data("[]".utf8), to: context) }
+        try Self.queue.sync {
+            try Self.write(Data("[]".utf8), to: context)
+            writes.pending = nil
+        }
+    }
+
+    // A failed opt-out must survive relaunch, re-enabling and settings-only
+    // resets. Never infer opt-out from an unregistered UserDefaults.bool.
+    private static let pendingKey = "locus.recentHistoryClearPending"
+    var hasPendingClear: Bool { workspace.context.defaults.bool(forKey: Self.pendingKey) }
+
+    /// Only invoked for explicit opt-out or an outstanding opt-out cleanup.
+    func clearForOptOut(in context: AppDataWorkspace.Context) throws {
+        try Self.queue.sync {
+            guard context.generation == workspace.context.generation else { throw CancellationError() }
+            writes.pending = nil
+            var failure: Error?
+            do {
+                let file = context.file(Self.relativePath)
+                let size = try Self.regularFileSize(file)
+                // A successful clear leaves an atomic [] tombstone. A missing
+                // file needs one only when legacy history could reappear.
+                let empty = Data("[]".utf8)
+                if size == 2, (try? Data(contentsOf: file)) == empty {
+                    Self.removeLegacyKeys(from: context.defaults)
+                } else if size != nil || context.defaults.object(forKey: Self.legacyKey) != nil ||
+                          context.defaults.object(forKey: Self.legacyAvailableKey) != nil {
+                    try Self.write(empty, to: context)
+                }
+            } catch { failure = error }
+            do {
+                let file = context.file(Self.completedPath)
+                if try Self.regularFileSize(file) != nil { try FileManager.default.removeItem(at: file) }
+            } catch { failure = error }
+            let pending = context.defaults.bool(forKey: Self.pendingKey)
+            if let failure {
+                if !pending { context.defaults.set(true, forKey: Self.pendingKey) }
+                throw failure
+            }
+            if pending { context.defaults.removeObject(forKey: Self.pendingKey) }
+        }
+    }
+
+    private static func regularFileSize(_ file: URL) throws -> Int? {
+        // fileExists reports false for an unreadable directory too.
+        do {
+            let values = try file.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
+            guard values.isRegularFile == true, let size = values.fileSize else { throw CocoaError(.fileReadUnknown) }
+            return size
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile {
+            return nil
+        }
+    }
+
+    /// Wait for earlier saves and prepare both JSON operations off the main actor.
+    /// Rebase on a newer list only while the same visit still exists. A newly
+    /// opened route can have the same trip ID but a different visit time.
+    @MainActor
+    func remove(_ visit: RecentRoute, in context: AppDataWorkspace.Context,
+                current: () -> [RecentRoute]?, publish: ([RecentRoute]) -> Void) async throws {
+        func activeRows() -> [RecentRoute]? {
+            guard !Task.isCancelled, context.generation == workspace.context.generation,
+                  !hasPendingClear else { return nil }
+            return current()
+        }
+        while let snapshot = activeRows(), let index = snapshot.firstIndex(of: visit) {
+            guard snapshot.filter({ $0.id == visit.id }).count == 1 else { throw CocoaError(.fileReadCorruptFile) }
+            var rows = snapshot
+            rows.remove(at: index)
+            let remaining = rows
+            let prepared = await Task.detached(priority: .userInitiated) { [writes] in
+                let (original, pending) = try Self.queue.sync { (try Self.readForDeletion(in: context), writes.pending) }
+                if let pending, pending.generation == context.generation {
+                    guard pending.proposed == snapshot, pending.original == original else { throw CocoaError(.fileReadCorruptFile) }
+                } else {
+                    guard original.flatMap(Self.decode) == snapshot else { throw CocoaError(.fileReadCorruptFile) }
+                }
+                return (original, try Self.encode(remaining))
+            }.result
+            guard let latest = activeRows() else { return }
+            guard latest == snapshot else { continue }
+            let (original, replacement) = try prepared.get()
+            // No suspension between checking current state, replacing the
+            // verified file and updating the owner. Never publish on failure.
+            try Self.queue.sync {
+                guard try Self.readForDeletion(in: context) == original else { throw CocoaError(.fileReadCorruptFile) }
+                try Self.write(replacement, to: context)
+                writes.pending = nil
+            }
+            publish(remaining)
+            return
+        }
+    }
+
+    private static func readForDeletion(in context: AppDataWorkspace.Context) throws -> Data? {
+        let file = context.file(relativePath)
+        guard let size = try regularFileSize(file) else { return nil }
+        guard size > 0, size <= LibraryBackup.maximumBytes else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        let handle = try FileHandle(forReadingFrom: file)
+        defer { try? handle.close() }
+        var data = Data()
+        data.reserveCapacity(size)
+        while data.count <= size {
+            guard let part = try handle.read(upToCount: min(1_048_576, size + 1 - data.count)), !part.isEmpty else { break }
+            data.append(part)
+        }
+        guard data.count == size else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        return data
     }
 
     func finishPendingWrites() async {

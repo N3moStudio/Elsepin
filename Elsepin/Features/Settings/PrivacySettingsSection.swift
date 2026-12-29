@@ -109,9 +109,9 @@ struct PrivacySettingsView: View {
                     .accessibilityIdentifier("privacy.tripHistory")
             }
             Button("Clear recent pins & routes", role: .destructive) { deletion = .recents }
-                .disabled(historyError == nil && !hasStoredSummaries && session.recents.isEmpty &&
+                .disabled(historyError == nil && session.recentHistoryClearFailure == nil && !hasStoredSummaries && session.recents.isEmpty &&
                           session.recentRoutes.isEmpty && session.completedTrips.isEmpty)
-            if let historyError {
+            if let historyError = historyError ?? session.recentHistoryClearFailure {
                 Text(historyError).font(.footnote).foregroundStyle(ElsepinTheme.statusWarn)
             }
             SettingsHelp(title: "About history", lines: [
@@ -147,7 +147,7 @@ struct PrivacySettingsView: View {
                 hasStoredSummaries = false
                 historyError = nil
             } catch {
-                historyError = "Couldn’t clear all recent history. Try clearing it again."
+                historyError = session.recentHistoryClearFailure == nil ? "Couldn’t clear all recent history. Try clearing it again." : nil
             }
         case .favorites: session.clearFavorites()
         case .trips:

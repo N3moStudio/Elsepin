@@ -192,6 +192,257 @@ final class RecentRouteStoreTests: XCTestCase {
         }
     }
 
+    @MainActor
+    func testDeleteRecentWaitsForSavesRebasesOnInsertAndProtectsRevisit() async throws {
+        let workspace = try deletionWorkspace()
+        let context = workspace.context
+        let store = RecentRouteStore(workspace: workspace)
+        let visits = DevModeDataset.make(at: now).recentRoutes
+        var rows = [visits[1], visits[2]]
+        store.save(rows)
+        var reads = 0
+        try await store.remove(visits[1], in: context, current: {
+            reads += 1
+            // Interleave the new visit after off-main preparation, before commit.
+            if reads == 2 { rows.insert(visits[0], at: 0); store.save(rows) }
+            return rows
+        }, publish: { rows = $0 })
+        XCTAssertEqual(rows, [visits[0], visits[2]])
+        XCTAssertEqual(RecentRouteStore(workspace: workspace).load(), rows)
+
+        var revisit = visits[0]
+        revisit.visitedAt = now
+        reads = 0
+        try await store.remove(visits[0], in: context, current: {
+            reads += 1
+            if reads == 2 { rows[0] = revisit; store.save(rows) }
+            return rows
+        }, publish: { _ in XCTFail("A stale swipe deleted a newer visit") })
+        XCTAssertEqual(store.load(), [revisit, visits[2]])
+        for visit in rows {
+            try await store.remove(visit, in: context, current: { rows }, publish: { rows = $0 })
+        }
+        XCTAssertTrue(rows.isEmpty)
+        XCTAssertEqual(try Data(contentsOf: context.file(RecentRouteStore.relativePath)), Data("[]".utf8))
+    }
+
+    @MainActor
+    func testDeleteRecentRejectsCorruptionAndLateReplacementThenAllowsRetry() async throws {
+        let workspace = try deletionWorkspace()
+        let context = workspace.context
+        let file = context.file(RecentRouteStore.relativePath)
+        let store = RecentRouteStore(workspace: workspace)
+        let rows = DevModeDataset.make(at: now).recentRoutes
+        let corrupt = Data("damaged".utf8)
+        var changed = rows
+        changed[0].trip.name = "A different saved route"
+        let replacement = try JSONEncoder().encode(changed)
+        for late in [false, true] {
+            try RecentRouteStore.seed(rows, in: context)
+            if !late { try corrupt.write(to: file, options: .atomic) }
+            var reads = 0
+            do {
+                try await store.remove(rows[0], in: context, current: {
+                    reads += 1
+                    if late && reads == 2 {
+                        do { try replacement.write(to: file, options: .atomic) }
+                        catch { XCTFail("Failed to stage replacement: \(error)") }
+                    }
+                    return rows
+                }, publish: { _ in XCTFail("Published a failed deletion") })
+                XCTFail("Deletion concealed a storage conflict")
+            } catch {
+                XCTAssertEqual(try Data(contentsOf: file), late ? replacement : corrupt)
+                XCTAssertFalse(store.hasPendingClear)
+            }
+        }
+        try RecentRouteStore.seed(rows, in: context)
+        var published: [RecentRoute]?
+        try await store.remove(rows[0], in: context, current: { rows }, publish: { published = $0 })
+        XCTAssertEqual(published, Array(rows.dropFirst()))
+        XCTAssertEqual(RecentRouteStore(workspace: workspace).load(), Array(rows.dropFirst()))
+    }
+
+    @MainActor
+    func testDeleteRecentYieldsToOptOutAndStaleWorkspace() async throws {
+        let workspace = try deletionWorkspace()
+        let context = workspace.context
+        let store = RecentRouteStore(workspace: workspace)
+        let rows = DevModeDataset.make(at: now).recentRoutes
+        store.save(rows)
+        var reads = 0
+        try await store.remove(rows[0], in: context, current: {
+            reads += 1
+            if reads == 2 {
+                do { try store.clearForOptOut(in: context) }
+                catch { XCTFail("Opt-out failed: \(error)") }
+                return nil
+            }
+            return rows
+        }, publish: { _ in XCTFail("Restored opted-out history") })
+        XCTAssertTrue(store.load().isEmpty)
+        store.save(rows)
+        await store.finishPendingWrites()
+        try workspace.activateDemo { try RecentRouteStore.seed(rows, in: $0) }
+        let demo = workspace.context
+        XCTAssertThrowsError(try store.clearForOptOut(in: context))
+        try await store.remove(rows[0], in: context, current: { rows }, publish: { _ in XCTFail("Edited demo") })
+        XCTAssertEqual(store.load(), rows)
+        workspace.deactivateDemo()
+        for retired in [context, demo] {
+            try await store.remove(rows[0], in: retired, current: { rows }, publish: { _ in XCTFail("Edited personal history") })
+        }
+        XCTAssertEqual(store.load(), rows)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: demo.directory.path))
+    }
+
+    func testHistoryOptOutRetriesOnlyFailedWorkAndDoesNotReadDamagedRoutes() throws {
+        try withWorkspace { workspace in
+            let context = workspace.context
+            let store = RecentRouteStore(workspace: workspace)
+            let file = context.file(RecentRouteStore.relativePath)
+            let summary = context.file(RecentRouteStore.completedPath)
+            let manager = FileManager.default
+            try store.clearForOptOut(in: context)
+            XCTAssertFalse(manager.fileExists(atPath: file.path))
+            try manager.createDirectory(at: summary, withIntermediateDirectories: true)
+            try Data("damaged".utf8).write(to: file)
+            context.defaults.set(try JSONEncoder().encode(DevModeDataset.make(at: now).recentRoutes), forKey: legacyKey)
+            context.defaults.set(true, forKey: legacyAvailableKey)
+            XCTAssertThrowsError(try store.clearForOptOut(in: context))
+            XCTAssertTrue(RecentRouteStore(workspace: workspace).hasPendingClear)
+            XCTAssertEqual(try Data(contentsOf: file), Data("[]".utf8))
+            XCTAssertNil(context.defaults.object(forKey: legacyKey))
+            XCTAssertNil(context.defaults.object(forKey: legacyAvailableKey))
+            try manager.removeItem(at: summary)
+            try store.clearForOptOut(in: context)
+            XCTAssertFalse(store.hasPendingClear)
+
+            try manager.removeItem(at: file)
+            try manager.createDirectory(at: file, withIntermediateDirectories: false)
+            try Data("damaged summary".utf8).write(to: summary)
+            XCTAssertThrowsError(try store.clearForOptOut(in: context))
+            XCTAssertTrue(store.hasPendingClear)
+            XCTAssertFalse(manager.fileExists(atPath: summary.path))
+            try manager.removeItem(at: file)
+            try store.clearForOptOut(in: context)
+            XCTAssertFalse(store.hasPendingClear)
+            XCTAssertTrue(store.load().isEmpty)
+        }
+    }
+
+    @MainActor
+    func testDeleteRecentAfterFailedLocalSaveRequiresSamePriorBytes() async throws {
+        let workspace = try deletionWorkspace()
+        let context = workspace.context
+        let store = RecentRouteStore(workspace: workspace)
+        let visits = DevModeDataset.make(at: now).recentRoutes
+        let previous = [visits[1], visits[2]]
+        let file = context.file(RecentRouteStore.relativePath)
+        try RecentRouteStore.seed(previous, in: context)
+        let prior = try Data(contentsOf: file)
+
+        // Deterministically fail the queued save without relying on filesystem
+        // permissions. Removing this one visit makes the list encodable again.
+        var unsaved = visits[0]
+        unsaved.trip.speedMPH = .infinity
+        let visible = [unsaved] + previous
+        store.save(visible, replacing: previous)
+        await store.finishPendingWrites()
+        XCTAssertEqual(try Data(contentsOf: file), prior)
+        var published: [RecentRoute]?
+        let differentBytes = prior + Data(" ".utf8)
+        try differentBytes.write(to: file, options: .atomic)
+        do {
+            try await store.remove(unsaved, in: context, current: { visible }, publish: { published = $0 })
+            XCTFail("Replacing a file after the failed save must block recovery")
+        } catch {
+            XCTAssertNil(published)
+            XCTAssertEqual(try Data(contentsOf: file), differentBytes)
+        }
+        try prior.write(to: file, options: .atomic)
+        try await store.remove(unsaved, in: context, current: { visible }, publish: { published = $0 })
+        XCTAssertEqual(published, previous)
+        XCTAssertEqual(RecentRouteStore(workspace: workspace).load(), previous)
+    }
+
+    @MainActor
+    func testDeleteRecentFailedFirstSaveNeverReplacesNewlyAppearedHistory() async throws {
+        let workspace = try deletionWorkspace()
+        let context = workspace.context
+        let store = RecentRouteStore(workspace: workspace)
+        let visits = DevModeDataset.make(at: now).recentRoutes
+        var unsaved = visits[0]
+        unsaved.trip.speedMPH = .infinity
+        store.save([unsaved], replacing: [])
+        await store.finishPendingWrites()
+        let file = context.file(RecentRouteStore.relativePath)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+        try RecentRouteStore.seed([visits[1]], in: context)
+        let appeared = try Data(contentsOf: file)
+        do {
+            try await store.remove(unsaved, in: context, current: { [unsaved] }, publish: { _ in XCTFail("Published stale rows") })
+            XCTFail("Replacing an unexpected file must fail")
+        } catch {
+            XCTAssertEqual(try Data(contentsOf: file), appeared)
+        }
+        try FileManager.default.removeItem(at: file)
+        var published: [RecentRoute]?
+        try await store.remove(unsaved, in: context, current: { [unsaved] }, publish: { published = $0 })
+        XCTAssertEqual(published, [])
+        XCTAssertEqual(try Data(contentsOf: file), Data("[]".utf8))
+    }
+
+    @MainActor
+    func testPendingRecentEditsCannotEraseMatchingRowsWithUnknownFields() async throws {
+        let workspace = try deletionWorkspace()
+        let context = workspace.context
+        let store = RecentRouteStore(workspace: workspace)
+        let visits = DevModeDataset.make(at: now).recentRoutes
+        let previous = Array(visits.dropFirst())
+        let file = context.file(RecentRouteStore.relativePath)
+        try RecentRouteStore.seed(previous, in: context)
+        var invalid = visits
+        invalid[0].trip.speedMPH = .infinity
+        store.save(invalid, replacing: previous)
+        await store.finishPendingWrites()
+
+        // Recover a valid draft while the prior file is changing. A different
+        // writer may use future fields that this version of Elsepin ignores.
+        let encoded = try JSONEncoder().encode(visits)
+        var external = try XCTUnwrap(try JSONSerialization.jsonObject(with: encoded) as? [[String: Any]])
+        external[0]["futureField"] = "Keep"
+        let newer = try JSONSerialization.data(withJSONObject: external)
+        try newer.write(to: file, options: .atomic)
+        XCTAssertEqual(try JSONDecoder().decode([RecentRoute].self, from: newer), visits)
+        store.save(visits, replacing: invalid)
+        await store.finishPendingWrites()
+        do {
+            try await store.remove(visits[0], in: context, current: { visits },
+                                   publish: { _ in XCTFail("Published a conflicting edit") })
+            XCTFail("Deletion must preserve unrecognized newer bytes")
+        } catch {
+            XCTAssertEqual(try Data(contentsOf: file), newer)
+        }
+        store.save([], replacing: visits)
+        XCTAssertEqual(try Data(contentsOf: file), newer, "Pruning is not explicit consent to discard a conflicting file")
+        try store.clear()
+        XCTAssertEqual(try Data(contentsOf: file), Data("[]".utf8))
+    }
+
+    private func deletionWorkspace() throws -> AppDataWorkspace {
+        let suite = "recent-route-delete." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(suite, isDirectory: true)
+        let workspace = AppDataWorkspace(personal: defaults, directory: directory, suitePrefix: suite)
+        addTeardownBlock {
+            workspace.deactivateDemo()
+            workspace.context.defaults.removePersistentDomain(forName: suite)
+            try? FileManager.default.removeItem(at: directory)
+        }
+        return workspace
+    }
+
     private func withWorkspace(_ test: (AppDataWorkspace) throws -> Void) throws {
         let suite = "recent-route-store." + UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

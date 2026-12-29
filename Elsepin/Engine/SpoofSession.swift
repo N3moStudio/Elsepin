@@ -239,10 +239,17 @@ final class SpoofSession: ObservableObject {
     // Legacy storage key is retained; nil favorite flags mean an older favorite.
     @Published var savedPins: [SavedPlace] = []
     @Published private(set) var savedPinRecoveryCount = 0
-    @Published private(set) var recentRoutes: [RecentRoute] = []
+    @Published private(set) var recentRoutes: [RecentRoute] = [] {
+        didSet {
+            if let failedRecentRoute, !recentRoutes.contains(failedRecentRoute) { self.failedRecentRoute = nil }
+        }
+    }
+    @Published private(set) var failedRecentRoute: RecentRoute?
+    private var recentRouteDeletion: Task<Void, Never>?
     @Published var completedTrips: [CompletedTrip] = []
     var tripRun = TripRun()
     private let recentRouteStore = RecentRouteStore()
+    @Published private(set) var recentHistoryClearFailure: String?
     var favorites: [SavedPlace] { savedPins.filter(\.isFavorite) }
     @Published var recents: [SavedPlace] = []
     @Published private(set) var recentPinRecoveryCount = 0
@@ -1283,7 +1290,7 @@ final class SpoofSession: ObservableObject {
                     if result == .busy { continue }
                     guard case .sent = result, !Task.isCancelled, ticket == epoch, workerID == routeWorkerID else { return }
                     needsInitialWrite = false
-                    tripRun.begin(recording: preferences.saveRecentLocations)
+                    tripRun.begin(recording: canRecordTrips)
                     initialTrace?.record("completed", ["result": "location_command_accepted", "travel": routePaused ? "paused" : "moving"])
                     resetMovementClock()
                     continue
@@ -2830,34 +2837,70 @@ final class SpoofSession: ObservableObject {
     }
     func rememberPlannedRoute(_ trip: SavedTrip, track: RouteTrack? = nil) { rememberRecentRoute(trip, track: track) }
     private func rememberRecentRoute(_ trip: SavedTrip, track: RouteTrack? = nil) {
-        guard preferences.saveRecentLocations, trip.validatedTrack(reusing: track) != nil else { return }
+        guard canRecordTrips, trip.validatedTrack(reusing: track) != nil else { return }
         if let first = recentRoutes.first, first.trip == trip, Date().timeIntervalSince(first.visitedAt) < 10 { return }
-        recentRoutes = RecentRoute.insertingValidated(RecentRoute(trip: trip, visitedAt: Date()), into: recentRoutes,
+        let previous = recentRoutes
+        recentRoutes = RecentRoute.insertingValidated(RecentRoute(trip: trip, visitedAt: Date()), into: previous,
             retention: preferences.recentHistoryRetention, enabled: preferences.saveRecentLocations)
-        recentRouteStore.save(recentRoutes)
+        recentRouteStore.save(recentRoutes, replacing: previous)
+    }
+    var canRecordTrips: Bool { preferences.saveRecentLocations && !recentRouteStore.hasPendingClear }
+
+    // Use the active preference after registration. Raw missing defaults would look disabled.
+    // Clear once before any reads if a previous opt-out failed, even after settings reset.
+    private func prepareTripHistory() throws -> Bool {
+        if canRecordTrips {
+            if recentHistoryClearFailure != nil { recentHistoryClearFailure = nil }
+            return true
+        }
+        tripRun.stopRecording()
+        if !recentRoutes.isEmpty { recentRoutes = [] }
+        if !completedTrips.isEmpty { completedTrips = [] }
+        do {
+            try recentRouteStore.clearForOptOut(in: AppDataWorkspace.shared.context)
+            if recentHistoryClearFailure != nil { recentHistoryClearFailure = nil }
+        } catch {
+            if recentHistoryClearFailure == nil {
+                recentHistoryClearFailure = "Couldn’t clear all recent history. Try clearing it again."
+            }
+            throw error
+        }
+        return false
     }
     func refreshRecentHistory() {
-        refreshCompletedTrips()
-        let kept = RecentRoute.pruningValidated(recentRoutes, retention: preferences.recentHistoryRetention, enabled: preferences.saveRecentLocations)
-        if kept.count != recentRoutes.count { recentRoutes = kept; recentRouteStore.save(kept) }
+        if (try? prepareTripHistory()) == true {
+            refreshCompletedTrips()
+            let kept = RecentRoute.pruningValidated(recentRoutes, retention: preferences.recentHistoryRetention, enabled: true)
+            if kept.count != recentRoutes.count {
+                let previous = recentRoutes
+                recentRoutes = kept
+                recentRouteStore.save(kept, replacing: previous)
+            }
+        }
         let loaded = SavedPlace.loadRecents(retention: preferences.recentHistoryRetention, saveEnabled: preferences.saveRecentLocations)
         if loaded != recents { recents = loaded }
         refreshSavedPlaceRecoveryCounts()
     }
     private func reloadRecentRouteHistory() {
+        failedRecentRoute = nil
+        guard (try? prepareTripHistory()) == true else { return }
         reloadCompletedTrips()
         let loaded = recentRouteStore.load()
         recentRoutes = RecentRoute.kept(loaded, retention: preferences.recentHistoryRetention, enabled: preferences.saveRecentLocations)
-        if recentRoutes != loaded { recentRouteStore.save(recentRoutes) }
+        if recentRoutes != loaded { recentRouteStore.save(recentRoutes, replacing: loaded) }
     }
     func clearRecentHistory() throws {
-        try clearCompletedTrips()
-        try recentRouteStore.clear()
-        recentRoutes = []
+        let recording = canRecordTrips
+        if recording {
+            try clearCompletedTrips()
+            try recentRouteStore.clear()
+            recentRoutes = []
+        }
         recents = []
         AppDataWorkspace.defaults.removeObject(forKey: recentsKey)
         SavedPlace.discardRecovery(key: recentsKey)
         recentPinRecoveryCount = 0
+        if !recording { _ = try prepareTripHistory() }
     }
     /// Called only by the confirmed reset coordinator after it verifies no session remains.
     func resetPlacesAndAreas() throws {
@@ -2882,6 +2925,7 @@ final class SpoofSession: ObservableObject {
     /// Only the Dev Mode coordinator calls this, after movement is stopped and
     /// queued persistence has finished. Do not erase the original library here.
     func finishWorkspaceWrites() async {
+        await recentRouteDeletion?.value
         await recentRouteStore.finishPendingWrites()
         await recovery.finishPendingWrites()
     }
@@ -2971,9 +3015,23 @@ final class SpoofSession: ObservableObject {
         recentPinRecoveryCount = SavedPlace.recoveryCopyCount(key: recentsKey)
     }
 
-    func removeRecentRoute(_ route: RecentRoute) {
-        recentRoutes.removeAll { $0.id == route.id }
-        recentRouteStore.save(recentRoutes)
+    func removeRecentRoute(_ route: RecentRoute, workspace: UUID) {
+        let context = AppDataWorkspace.shared.context
+        guard context.generation == workspace, !DevModeController.shared.switching else { return }
+        let previous = recentRouteDeletion
+        recentRouteDeletion = Task { [weak self] in
+            await previous?.value
+            guard let self else { return }
+            do {
+                try await recentRouteStore.remove(route, in: context,
+                    current: { self.canRecordTrips ? self.recentRoutes : nil },
+                    publish: { self.recentRoutes = $0 })
+            } catch {
+                guard context.generation == AppDataWorkspace.shared.context.generation,
+                      canRecordTrips, recentRoutes.contains(route) else { return }
+                failedRecentRoute = route
+            }
+        }
     }
     func removeRecent(_ place: SavedPlace) {
         recents.removeAll { $0.id == place.id }
