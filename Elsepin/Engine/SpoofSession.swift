@@ -178,9 +178,11 @@ final class SpoofSession: ObservableObject {
     }
 
     @Published private(set) var routeActive = false
+    private var pauseRevision: UInt64 = 0
     @Published private(set) var routePaused = false {
         didSet {
             if routePaused != oldValue {
+                pauseRevision &+= 1
                 if !routePaused { closePausedRefresh() }
                 routeSpeedSamples.reset()
                 routeControls.signal()
@@ -1771,12 +1773,17 @@ final class SpoofSession: ObservableObject {
         return true
     }
 
-    func toggleRoutePause() {
+    var routePauseRequest: RoutePauseRequest {
+        RoutePauseRequest(worker: routeWorkerID, revision: pauseRevision, pause: !routePaused)
+    }
+
+    func applyRoutePause(_ request: RoutePauseRequest) {
+        guard routeActive, canEditRouteMovement, journey?.state != .pausing,
+              request.applies(to: routeWorkerID, revision: pauseRevision, paused: routePaused) else { return }
         DeveloperLogStore.shared.record("route_pause_continue_tapped")
-        guard routeActive, canEditRouteMovement, journey?.state != .pausing else { return }
         if routePaused, effectivePhase != .active { return }
         if !routePaused { settleStopInterval() }
-        routePaused.toggle()
+        routePaused = request.pause
         recovery.resumePolicy.setAllowed(!routePaused)
         motionSpeed = 0
         waitRevision += 1

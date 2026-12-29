@@ -155,6 +155,45 @@ struct RouteTravelSection: Identifiable, Codable, Equatable {
 }
 
 extension RoadSpeedProfile {
+    /// Describe what restoring the plan will do, not whether map files exist.
+    /// A limit at a stop starts the next leg. Equal effective speeds, including
+    /// two limits above the planned target, do not split the current one.
+    func variesWithinDrivingLeg(sections: [RouteTravelSection], stops: [Double],
+                                length: Double, fallbackMPH: Double) -> Bool {
+        func varies(_ start: Double, _ end: Double, _ cruise: Double) -> Bool {
+            guard end > start else { return false }
+            func speed(_ x: Double) -> Double {
+                min(self.cruise(at: x, fallback: cruise), limit(at: x) ?? .infinity)
+            }
+            let initial = speed(start)
+            var position = start
+            while position < end {
+                let next = nextChange(after: position)
+                guard next > position, next < end else { break }
+                if abs(speed(next) - initial) > 0.0001 { return true }
+                position = next
+            }
+            return false
+        }
+        // Live stops can split a leg without changing the saved travel sections.
+        // Only compare speeds within each resulting stop-to-stop interval.
+        func variesBetweenStops(from start: Double, to end: Double, cruise: Double) -> Bool {
+            var cursor = start
+            for stop in stops where stop > cursor && stop < end {
+                if varies(cursor, stop, cruise) { return true }
+                cursor = stop
+            }
+            return varies(cursor, end, cruise)
+        }
+        if sections.isEmpty {
+            return variesBetweenStops(from: 0, to: length, cruise: SpeedConversion.metresPerSecond(mph: fallbackMPH))
+        }
+        return sections.contains { section in
+            section.mode == .drive && variesBetweenStops(from: section.startMetres,
+                to: section.endMetres, cruise: section.metresPerSecond)
+        }
+    }
+
     struct DrivingRange: Equatable {
         let span: Span
         let legMPH: Double

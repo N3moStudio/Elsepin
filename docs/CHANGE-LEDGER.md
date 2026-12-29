@@ -10,7 +10,11 @@
 
 **Storage.** Exclude the app’s pairing directory and files from backup on Apple platforms. After synchronous picker reads, remove only a matching private temporary copy. Exit from Dev Mode waits for map staging before removing that workspace’s copies. A saved map match can recover abandoned temporary folders while leaving ambiguous data alone. Removed one unused speed range formatter.
 
-**Checks so far.** On Linux, 105 focused Swift tests passed in four groups, along with 40 simulated connection cases and five sampler checks. Cancelling during the retry delay failed the new assertion before the fix. A controlled observer probe reproduced the extra energy samples before the change and preserved both session snapshots and all four counters afterwards. No device pairing, power or phone responsiveness result is implied. Native results pending.
+**Map → Mode & speed.** Use the current stops when comparing planned speeds within a leg. Keep this logic with route editing so the standalone road matcher still compiles. Two new cases failed before the change and passed afterwards. A separate offline test restored saved limits after removing the local speed map. No slider, manual target or speed limit change.
+
+**Pause and Resume.** Each tap carries the intended action and the route worker and pause state it was drawn for. Replaying the same action in a controlled Swift probe previously reversed the first tap. It now has no effect. The next valid tap can still act immediately.
+
+**Checks so far.** On Linux, 128 focused Swift tests passed in six groups, along with 40 simulated connection cases and five sampler checks. Cancelling during the retry delay failed the new assertion before the fix. A controlled observer probe reproduced the extra energy samples before the change and preserved both session snapshots and all four counters afterwards. No device pairing, power or phone responsiveness result is implied. Native results pending.
 
 ## Build 173 · Joystick and route jump
 

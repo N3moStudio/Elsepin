@@ -4708,7 +4708,7 @@ final class ElsepinFlowUITests: XCTestCase {
         let id: UUID
         let path: String
         let points: [[String: Double]]
-        let stops: [Stop]
+        var stops: [Stop]
         var legs: [Leg]
         let mapID: UUID?
         let mapped: Double?
@@ -4724,7 +4724,7 @@ final class ElsepinFlowUITests: XCTestCase {
         return try JSONDecoder().decode(SpeedSnapshot.self, from: Data(json.utf8))
     }
 
-    private enum DriveRestorePlan: String { case street, legs }
+    private enum DriveRestorePlan: String { case street, legs, boundary }
 
     func testContinuousSpeedEditsHoldWhilePausedAndAdvanceAfterResume() throws {
         launch("paused", narrow: false, cellular: false, speedResetScope: true, restorePlan: .legs, liveSpeedSweep: true)
@@ -4838,6 +4838,80 @@ final class ElsepinFlowUITests: XCTestCase {
 
     func testLiveDriveRestoresLegSpeedsAfterManualChanges() throws {
         try checkDriveRestoration(.legs)
+    }
+
+    func testLiveDriveRestoresLegSpeedsAfterAddingStopAtLimitChange() throws {
+        launch("paused", narrow: false, cellular: false, speedResetScope: true, restorePlan: .boundary)
+        let pause = app.buttons["session.pause"]
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == 'Resume' AND enabled == true"),
+                                              object: pause)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 10), .completed)
+        var planned = try speedSnapshot()
+        XCTAssertTrue(planned.stops.isEmpty)
+        XCTAssertEqual(planned.legs.map(\.mode), ["drive"])
+        XCTAssertEqual(planned.legs.map(\.speedMPH), [42])
+        XCTAssertEqual(planned.effectiveSpeeds, [42])
+        XCTAssertNil(planned.manual)
+        XCTAssertNotNil(planned.mapID)
+        XCTAssertEqual(planned.appliedMapID, planned.mapID)
+        XCTAssertEqual(try XCTUnwrap(planned.mapped), 25 * 0.44704, accuracy: 0.0001)
+        XCTAssertEqual(try XCTUnwrap(planned.laterMapped), 35 * 0.44704, accuracy: 0.0001)
+
+        let sheet = app.navigationBars["Mode & speed"]
+        let slider = app.sliders["movement.speedSlider"]
+        let follow = app.switches["movement.driveSpeedMode"].firstMatch
+        func open() {
+            app.buttons["route.actions"].tap()
+            let movement = app.buttons["Mode & speed"]
+            XCTAssertTrue(movement.waitForExistence(timeout: 8))
+            movement.tap()
+            XCTAssertTrue(slider.waitForExistence(timeout: 5))
+        }
+        func close() {
+            sheet.buttons["Done"].tap()
+            XCTAssertTrue(sheet.waitForNonExistence(timeout: 5))
+            XCTAssertEqual(pause.label, "Resume")
+        }
+        func verify(_ label: String, manual: Bool) {
+            XCTAssertEqual(routeControlReadback(timeout: 5, read: { follow.label }, until: { $0 == label }), label)
+            XCTAssertTrue(sheet.exists && follow.isEnabled && follow.isHittable)
+            XCTAssertEqual(follow.value as? String, manual ? "0" : "1")
+            let target = manual ? "43.0 mph" : "42.0 mph"
+            XCTAssertEqual(app.staticTexts["movement.targetSpeed"].label, target)
+            XCTAssertEqual(slider.value as? String, target)
+        }
+        open()
+        app.buttons["Increase speed"].tap()
+        verify("Restore street speeds", manual: true)
+        capture("restore-boundary-01-street")
+
+        // Only the user stop changes. Exercise the live task key before closing the sheet.
+        let request = CFNotificationName(rawValue: "com.n3mostudio.elsepin.validation.insert-boundary-stop" as CFString)
+        CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), request, nil, nil, true)
+        verify("Restore leg speeds", manual: true)
+        capture("restore-boundary-02-leg")
+        close()
+        let edited = try speedSnapshot()
+        let stop = try XCTUnwrap(edited.stops.first)
+        XCTAssertEqual(stop.name, "Speed boundary")
+        XCTAssertEqual(stop.waitSeconds, 0)
+        XCTAssertEqual(stop.metres, try XCTUnwrap(planned.legs.first).endMetres / 2)
+        planned.stops = [stop]
+        var manual = planned
+        manual.manual = 43
+        manual.effectiveSpeeds = [43]
+        manual.appliedMapID = nil
+        XCTAssertEqual(edited, manual, "The stop must keep the exact path, explicit section, map and manual target")
+
+        open()
+        verify("Restore leg speeds", manual: true)
+        follow.coordinate(withNormalizedOffset: CGVector(dx: 0.91, dy: 0.5)).tap()
+        verify("Follow mapped limits", manual: false)
+        XCTAssertEqual(app.staticTexts["movement.driveSpeedStatus"].label, "Limited to 25.0 mph here.")
+        capture("restore-boundary-03-restored")
+        close()
+        XCTAssertEqual(try speedSnapshot(), planned, "Restore must retain the new stop and both original limits")
+        confirmStop()
     }
 
     private func checkDriveRestoration(_ plan: DriveRestorePlan) throws {

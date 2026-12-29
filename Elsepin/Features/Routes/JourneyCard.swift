@@ -30,7 +30,8 @@ struct RoutePlaybackControls: View {
                 .buttonStyle(ElsepinActionStyle(kind: .secondary, immediatePress: true))
                 .disabled(session.isBusy || session.routeStopping)
                 if session.routeActive && !session.routeStopping {
-                    Button { session.toggleRoutePause() } label: {
+                    let request = session.routePauseRequest
+                    Button { session.applyRoutePause(request) } label: {
                         Label(pauseTitle, systemImage: session.routePaused ? "play.fill" : "pause.fill")
                             .font(compact ? .caption.weight(.semibold) : .subheadline.weight(.semibold))
                             .frame(maxWidth: .infinity, minHeight: 46).contentShape(Rectangle())

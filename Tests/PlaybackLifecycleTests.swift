@@ -2,6 +2,22 @@ import XCTest
 @testable import SessionPresentation
 
 final class PlaybackLifecycleTests: XCTestCase {
+    func testRepeatedPauseAndResumeRequestsCannotReverseOrOutliveTheTrip() {
+        let worker = UUID()
+        let pause = RoutePauseRequest(worker: worker, revision: 7, pause: true)
+        XCTAssertTrue(pause.applies(to: worker, revision: 7, paused: false))
+        XCTAssertFalse(pause.applies(to: worker, revision: 7, paused: true))
+        XCTAssertFalse(pause.applies(to: worker, revision: 8, paused: true))
+
+        // An intentional Resume can follow immediately, without a timer.
+        let resume = RoutePauseRequest(worker: worker, revision: 8, pause: false)
+        XCTAssertTrue(resume.applies(to: worker, revision: 8, paused: true))
+        XCTAssertFalse(resume.applies(to: worker, revision: 9, paused: false))
+        XCTAssertFalse(pause.applies(to: worker, revision: 9, paused: false))
+        XCTAssertFalse(pause.applies(to: UUID(), revision: 7, paused: false))
+        XCTAssertFalse(resume.applies(to: UUID(), revision: 8, paused: true))
+    }
+
     func testMovingRouteOwnsFreshLocationWrites() {
         XCTAssertFalse(RouteRefreshPolicy.shouldSend(workerActive: true, paused: false,
             waitingAtStop: false, hasPendingSeek: false, phase: .active))

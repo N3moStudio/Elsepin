@@ -4,6 +4,8 @@
 
 On `review/drive-traffic-and-route-ui`, a mixed backup now checks the selected areas before saving routes. Undo after a paused jump keeps new wait edits. Disabling traffic during a regular stop accounts for the active part of the wait once. Connection Doctor keeps showing Checking during the delay before its second attempt.
 
+In Mode & speed, inserting a stop exactly at the only speed change now updates Restore to leg speeds. Manual targets stay in place. A stale tap on Pause or Resume cannot reverse the new state.
+
 Reviewed the affected Swift rules with synthetic data. Native checks and device behavior are separate. See [the change ledger](CHANGE-LEDGER.md) for scope and remaining checks. Build 173 is the last packaged revision.
 
 ## Build 173 · Joystick and route jump

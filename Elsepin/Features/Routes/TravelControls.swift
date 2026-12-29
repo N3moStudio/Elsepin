@@ -129,6 +129,7 @@ struct MovementSpeedControl: View {
     private struct RestoreScope: Equatable {
         let route, profile: UUID?
         let sections: [RouteTravelSection]
+        let stops: [Double]
         let fallback: Double
         let drive: Bool
     }
@@ -204,7 +205,8 @@ struct MovementSpeedControl: View {
         let sections = session.routeSectionSettingsEnabled ? plan?.travelSections ?? [] : []
         let fallback = sections.isEmpty ? session.plannedSpeedMPH(for: .drive) : 0
         let scope = RestoreScope(route: plan?.id, profile: plan?.roadLimits?.id,
-                                 sections: sections, fallback: fallback, drive: mode == .drive)
+                                 sections: sections, stops: plan?.stops.map(\.metres) ?? [],
+                                 fallback: fallback, drive: mode == .drive)
         TargetSpeedControl(mph: Binding(get: { session.speedMPH(for: mode) }, set: changeTarget), mode: mode,
                            title: speedTitle, inMovementSheet: true)
             .disabled(driveTarget && !canEditSpeed)
@@ -215,9 +217,8 @@ struct MovementSpeedControl: View {
                     return
                 }
                 let length = plan.track.length
-                let stops = plan.stops.map(\.metres)
                 let result = await Task.detached(priority: .userInitiated) {
-                    profile.variesWithinDrivingLeg(sections: sections, stops: stops,
+                    profile.variesWithinDrivingLeg(sections: sections, stops: scope.stops,
                                                   length: length, fallbackMPH: fallback)
                 }.value
                 if !Task.isCancelled { streetChanges = result }

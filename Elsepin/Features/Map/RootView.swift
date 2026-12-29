@@ -1000,6 +1000,9 @@ struct BottomControlsView: View {
                 Text(session.hasSession ? "Route interrupted. The last location may still be set." : "Route interrupted. Review before resuming.")
                     .font(.subheadline).foregroundStyle(ElsepinTheme.statusWarn)
                     .accessibilityIdentifier("map.interruptedRoute")
+                    #if ELSEPIN_UI_TESTING && targetEnvironment(simulator)
+                    .modifier(ValidationRecoveryEvidence())
+                    #endif
                 if session.automaticRecoveryPending {
                     Text("Waiting for Wi-Fi.").font(.caption).foregroundStyle(.secondary)
                 } else if let hint = session.recoveryConnectionMessage {
@@ -1122,7 +1125,8 @@ struct BottomControlsView: View {
                 if session.routeActive && !session.routeStopping {
                     let title = trip.state == .pausing ? "Pausing…" : session.routePaused ? "Resume" : "Pause"
                     let icon = session.routePaused ? "play.fill" : "pause.fill"
-                    Button { session.toggleRoutePause() } label: {
+                    let request = session.routePauseRequest
+                    Button { session.applyRoutePause(request) } label: {
                         Group {
                             if compactJourneyControls {
                                 compactJourneyActionTitle(title, icon: icon)
@@ -1278,7 +1282,7 @@ struct BottomControlsView: View {
             Menu {
                 Button("Edit route", systemImage: "slider.horizontal.3") { planner.editPreparedRoute() }
                     .disabled(session.isBusy || session.routeActive)
-                Button("Joystick", systemImage: "gamecontroller") { activate(.joystick) }
+                Button("Joystick", systemImage: "gamecontroller", action: toggleJoystick)
                     .disabled(session.isBusy || session.routeActive)
             } label: {
                 Image(systemName: "ellipsis").frame(width: 44, height: 44).contentShape(Rectangle())
@@ -1339,7 +1343,10 @@ struct BottomControlsView: View {
 
     @ViewBuilder private var trayItems: some View {
         ForEach(preferences.panelShortcuts.filter { session.journey == nil || $0 != .speed }) { item in
-            trayItem(shortcutTitle(item), icon: shortcutIcon(item), selected: (item == .joystick && session.joystickActive)) { activate(item) }
+            let request = session.routePauseRequest
+            trayItem(shortcutTitle(item), icon: shortcutIcon(item), selected: (item == .joystick && session.joystickActive)) {
+                activate(item, pause: request)
+            }
         }
     }
 
@@ -1349,18 +1356,21 @@ struct BottomControlsView: View {
     private func shortcutIcon(_ item: PanelShortcut) -> String {
         item == .pause && session.routePaused ? "play.fill" : item.icon
     }
-    private func activate(_ item: PanelShortcut) {
+    private func toggleJoystick() {
+        if session.joystickActive { session.stopJoystick() }
+        else if let message = session.startJoystick(pairing: pairing) { showNotice(message) }
+    }
+
+    private func activate(_ item: PanelShortcut, pause: RoutePauseRequest) {
         switch item {
         case .batterySaver, .settings, .saved: break // Legacy shortcuts are removed during normalization.
-        case .joystick:
-            if session.joystickActive { session.stopJoystick() }
-            else if let message = session.startJoystick(pairing: pairing) { showNotice(message) }
+        case .joystick: toggleJoystick()
         case .speed:
             if session.joystickActive { showMovementSheet = true }
             else if session.journey != nil { showNotice("Open ••• and choose Mode & speed.") }
             else { showNotice("Start a route or open the joystick to adjust speed.") }
         case .pause:
-            if session.routeActive { session.toggleRoutePause() }
+            if session.routeActive { session.applyRoutePause(pause) }
             else { showNotice("No moving route to pause.") }
         }
     }

@@ -3,6 +3,36 @@ import XCTest
 @testable import SessionPresentation
 
 final class RoadSpeedLimitsTests: XCTestCase {
+    func testRestoreReclassifiesAnExplicitSectionWhenALiveStopSplitsIt() throws {
+        let profile = RoadSpeedProfile(date: 20260810, zones: [
+            .init(start: 0, end: 40, metresPerSecond: SpeedConversion.metresPerSecond(mph: 25)),
+            .init(start: 40, end: 100, metresPerSecond: SpeedConversion.metresPerSecond(mph: 55))
+        ])
+        let section = RouteTravelSection(id: UUID(), startMetres: 0, endMetres: 100, mode: .drive, speedMPH: 40)
+        func street(_ stops: [Double]) -> Bool {
+            profile.variesWithinDrivingLeg(sections: [section], stops: stops, length: 100, fallbackMPH: 0)
+        }
+        XCTAssertTrue(street([]))
+        XCTAssertFalse(street([40]))
+        XCTAssertFalse(street([0, 20, 40, 40, 100]))
+        XCTAssertTrue(street([39.99]))
+        XCTAssertTrue(street([40.01]))
+        XCTAssertTrue(street([20, 70]))
+        let manual = RouteTravelSection(id: section.id, startMetres: 0, endMetres: 100, mode: .drive, speedMPH: 20)
+        XCTAssertFalse(profile.variesWithinDrivingLeg(sections: [manual], stops: [], length: 100, fallbackMPH: 0))
+    }
+
+    func testRestoreStillFindsChangesInsideLaterDriveAndCustomStretches() throws {
+        let profile = try XCTUnwrap(RoadSpeedProfile.unmapped.settingPartMPH(19, for:
+            .init(start: 65, end: 85, metresPerSecond: nil), length: 100))
+        let sections = [RouteTravelSection(id: UUID(), startMetres: 0, endMetres: 25, mode: .drive, speedMPH: 43),
+                        RouteTravelSection(id: UUID(), startMetres: 25, endMetres: 50, mode: .walk, speedMPH: 3),
+                        RouteTravelSection(id: UUID(), startMetres: 50, endMetres: 100, mode: .drive, speedMPH: 45)]
+        XCTAssertTrue(profile.variesWithinDrivingLeg(sections: sections, stops: [10, 25, 50, 65], length: 100, fallbackMPH: 0))
+        XCTAssertFalse(profile.variesWithinDrivingLeg(sections: sections, stops: [10, 25, 50, 65, 85], length: 100, fallbackMPH: 0))
+        XCTAssertTrue(profile.variesWithinDrivingLeg(sections: sections, stops: [85], length: 100, fallbackMPH: 0))
+    }
+
     func testRestoreNamesStreetChangesOnlyInsideDrivingLegs() throws {
         let profile = RoadSpeedProfile(date: 20260810, zones: [
             .init(start: 0, end: 40, metresPerSecond: SpeedConversion.metresPerSecond(mph: 25)),

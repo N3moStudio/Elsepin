@@ -252,6 +252,78 @@ final class RoadLimitMergeTests: XCTestCase {
         XCTAssertEqual(reopened?.zones, result.zones)
     }
 
+    func testOfflineLibraryRematchesSavedDriveAndRecoveryKeepsLimitsAfterMapsAreRemoved() async throws {
+        let root = try folder()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let workspace = AppDataWorkspace.shared.context
+        let maps = RoadLimitFiles(workspace: workspace, directory: root)
+        let west = try map(root, "west", start: 0, end: 5000, speed: 3600)
+        let east = try map(root, "east", start: 0, end: 5000, speed: 7200, key: 1_296_036_002)
+        // A bend in the unmapped gap makes a straight-line replacement detectable.
+        let track = try XCTUnwrap(RouteTrack([.init(latitude: 0.001, longitude: 0.0001),
+                                              .init(latitude: 0.001, longitude: 0.0049),
+                                              .init(latitude: 0.003, longitude: 0.0075),
+                                              .init(latitude: 0.001, longitude: 0.0101),
+                                              .init(latitude: 0.001, longitude: 0.0149)]))
+        let stop = RouteStop(name: "Bend", metres: track.cumulative[2], waitSeconds: 45)
+        let date = Date(timeIntervalSince1970: 1_800_000_000)
+        let trip = SavedTrip(name: "Across regions", mode: .drive, speedMPH: 35, smoothMovement: true,
+            originName: "West", destinationName: "East", points: track.points, source: .apple(.driving),
+            instructions: [], stops: [stop], calculatedAt: date, savedAt: date)
+        let limits = try XCTUnwrap(RoadLimitFiles.matchDownloads(track, urls: [west, east]))
+        XCTAssertEqual(limits.limit(at: 100), 10)
+        XCTAssertNil(limits.limit(at: stop.metres))
+        XCTAssertEqual(limits.limit(at: track.length - 100), 20)
+        let imported = try await maps.match(track, importing: [west, east])
+        XCTAssertEqual(imported?.zones, limits.zones)
+
+        let file = root.appendingPathComponent("Trips.json")
+        var gate = TripLibraryLoadGate(workspaceGeneration: workspace.generation, file: file)
+        let load = try XCTUnwrap(gate.begin(currentWorkspace: workspace.generation))
+        XCTAssertNil(try TripLibraryDocument.read(from: file))
+        XCTAssertTrue(gate.finish(load, succeeded: true, currentWorkspace: workspace.generation))
+        try gate.persist(TripLibraryDocument(trips: [trip]), currentWorkspace: workspace.generation)
+        for url in [west, east] { try FileManager.default.removeItem(at: url) }
+
+        // The library stores the path and waits. Matching the saved path uses local copies.
+        let saved = try XCTUnwrap(TripLibraryDocument.read(from: file)?.trips.first)
+        XCTAssertEqual(saved, trip)
+        let reopened = try XCTUnwrap(saved.validatedTrack)
+        let local = RoadLimitFiles(workspace: workspace, directory: root)
+        let rematched = try await local.match(reopened, importing: nil)
+        XCTAssertEqual(rematched?.zones, limits.zones)
+        var progress = RouteStopProgress()
+        progress.arrive(stop)
+        progress.tick(0.5)
+        let recovery = root.appendingPathComponent("Checkpoint.json")
+        let checkpoint = TripCheckpoint(trip: saved, metres: stop.metres, stops: progress,
+            confirmedAt: date, savedAt: date, arrival: .stay, roadLimits: rematched)
+        try JSONEncoder().encode(checkpoint).write(to: recovery, options: .atomic)
+        try local.clear()
+        XCTAssertEqual(local.savedCount, 0)
+
+        // Only the interrupted journey carries its own matched speed profile.
+        let restored = try JSONDecoder().decode(TripCheckpoint.self, from: Data(contentsOf: recovery))
+        XCTAssertTrue(restored.isValid)
+        XCTAssertEqual(restored.trip, trip)
+        XCTAssertEqual(restored.roadLimits?.zones, limits.zones)
+        XCTAssertEqual(restored.stops.currentID, stop.id)
+        XCTAssertEqual(restored.stops.remainingSeconds, 44.5)
+        var requests = [RouteNetwork]()
+        do {
+            let _: [RoutePoint] = try await RouteDirectionsPolicy.calculate(mode: saved.mode,
+                preferWalkingPaths: false, isMissingPath: { _ in false }) { network, _ in
+                requests.append(network)
+                throw URLError(.notConnectedToInternet)
+            }
+            XCTFail("Unavailable directions must not supply a replacement path")
+        } catch let failure as URLError {
+            XCTAssertEqual(failure.code, .notConnectedToInternet)
+        }
+        XCTAssertEqual(requests, [.driving])
+        XCTAssertEqual(try TripLibraryDocument.read(from: file)?.trips, [trip])
+    }
+
     func testFailedSelectionKeepsPreviousMapAndLeavesNoPartialCache() async throws {
         let root = try folder()
         defer { try? FileManager.default.removeItem(at: root) }

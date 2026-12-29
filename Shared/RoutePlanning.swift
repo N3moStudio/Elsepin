@@ -291,6 +291,18 @@ enum RouteSeekDirection: Equatable {
     }
 }
 
+/// Capture the action the user saw. A repeated delivery can never undo the
+/// first one, affect a replacement trip or win after a newer Resume.
+struct RoutePauseRequest {
+    let worker: UUID
+    let revision: UInt64
+    let pause: Bool
+
+    func applies(to activeWorker: UUID, revision activeRevision: UInt64, paused: Bool) -> Bool {
+        worker == activeWorker && revision == activeRevision && pause != paused
+    }
+}
+
 enum RouteRefreshPolicy {
     /// Moving playback already sends locations. A separate heartbeat competes
     /// with Pause/Teleport, so refresh only held positions or stale evidence.

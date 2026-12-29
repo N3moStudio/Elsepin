@@ -6,8 +6,8 @@ final class DoctorUITests: XCTestCase {
 
     override func setUpWithError() throws { continueAfterFailure = false }
 
-    private func launch(_ scenario: String, flags: [String] = []) {
-        app.launchArguments = ["--elsepin-ui-test", "--stop-wifi", "--guided-capture"] + flags
+    private func launch(_ scenario: String, flags: [String] = [], guided: Bool = true) {
+        app.launchArguments = ["--elsepin-ui-test", "--stop-wifi"] + (guided ? ["--guided-capture"] : []) + flags
         app.launchEnvironment["ELSEPIN_TEST_SCENARIO"] = scenario
         app.launch()
         let spring = XCUIApplication(bundleIdentifier: "com.apple.springboard")
@@ -388,6 +388,72 @@ final class DoctorUITests: XCTestCase {
         XCTAssertEqual(session.label, "Clear request accepted")
         XCTAssertFalse(doctorRetry.exists)
         capture("doctor-07-clear-accepted")
+    }
+
+    func testLargeInterruptedCheckpointRelaunchAndDiscard() throws {
+        defer { app.terminate() }
+        launch("home-recovery-seed", guided: false)
+        let saved = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "value == %@", "checkpoint saved"),
+            object: app.staticTexts["validation.banner"])
+        XCTAssertEqual(XCTWaiter.wait(for: [saved], timeout: 20), .completed)
+        app.terminate()
+
+        let preserve = "--preserve-everyday-test-data"
+        launch("hold-relaunch", flags: [preserve, "--trace-recovery-launch"])
+        let interrupted = app.staticTexts["map.interruptedRoute"]
+        let review = app.buttons["map.reviewRoute"]
+        let discard = app.buttons["map.discardRecovery"]
+        let stop = app.buttons["session.stop"]
+        ready(review)
+        ready(discard)
+        ready(stop)
+        XCTAssertTrue(interrupted.exists)
+        XCTAssertFalse(app.buttons["session.pause"].exists)
+        XCTAssertFalse(app.buttons["Retry connection"].exists)
+        let payload = try XCTUnwrap(interrupted.value as? String)
+        let fields = try JSONDecoder().decode([String: Int].self, from: Data(payload.utf8))
+        print("TRIP_RECOVERY_TRACE \(payload)")
+        let read = try XCTUnwrap(fields["read_decode_us"])
+        let validation = try XCTUnwrap(fields["validation_us"])
+        XCTAssertGreaterThan(read, 0)
+        XCTAssertGreaterThan(validation, 0)
+        XCTAssertGreaterThanOrEqual(try XCTUnwrap(fields["session_us"]), read + validation)
+        XCTAssertGreaterThan(try XCTUnwrap(fields["bytes"]), 0)
+        XCTAssertEqual(fields["points"], 100_000)
+        XCTAssertEqual(fields["zones"], 40_000)
+        XCTAssertEqual(fields["stops"], 20)
+        XCTAssertEqual(fields["first_stop"], 1)
+        XCTAssertEqual(fields["wait_ms"], 59_500)
+        XCTAssertEqual(fields["override_mph"], 37)
+        XCTAssertEqual(fields["paused"], 1)
+        XCTAssertEqual(fields["accepted_position"], 1)
+        capture("recovery-01-interrupted-map")
+
+        review.tap()
+        let screen = app.navigationBars["Trip recovery"]
+        XCTAssertTrue(screen.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["Test long drive"].firstMatch.waitForExistence(timeout: 6))
+        capture("recovery-02-review")
+        screen.buttons["Done"].tap()
+        ready(discard)
+        discard.tap()
+        let confirm = app.alerts["Discard saved progress?"].buttons["Discard"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 6))
+        capture("recovery-03-confirm-discard")
+        confirm.tap()
+        XCTAssertTrue(review.waitForNonExistence(timeout: 8))
+        ready(stop)
+        app.terminate()
+
+        // Discard removes the saved route, not the last accepted location evidence.
+        launch("hold-relaunch", flags: [preserve])
+        ready(stop)
+        ready(app.buttons["Retry connection"])
+        XCTAssertEqual(app.buttons["map.connectionStatus"].label, "Last location unverified")
+        XCTAssertFalse(review.exists || discard.exists || interrupted.exists)
+        XCTAssertFalse(app.staticTexts["Following route"].exists)
+        capture("recovery-04-reopened-without-route")
     }
 
     func testInterruptedRouteWaitsForReview() {

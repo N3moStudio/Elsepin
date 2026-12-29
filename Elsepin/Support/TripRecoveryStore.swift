@@ -46,10 +46,19 @@ final class TripRecoveryStore: ObservableObject {
         reloadingWorkspace = false
         guard enabled, AppDataWorkspace.defaults.bool(forKey: "locus.checkpointAvailable"), FileManager.default.fileExists(atPath: file.path) else { return }
         do {
+            #if ELSEPIN_UI_TESTING && targetEnvironment(simulator)
+            ValidationRecoveryTrace.active?.beganRead()
+            #endif
             let size = try file.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
             guard size <= LibraryBackup.maximumBytes else { throw BackupError.tooLarge }
             let value = try JSONDecoder().decode(TripCheckpoint.self, from: Data(contentsOf: file))
+            #if ELSEPIN_UI_TESTING && targetEnvironment(simulator)
+            ValidationRecoveryTrace.active?.didDecode(bytes: size)
+            #endif
             guard validation.accepts(value) else { throw BackupError.invalid }
+            #if ELSEPIN_UI_TESTING && targetEnvironment(simulator)
+            ValidationRecoveryTrace.active?.didValidate()
+            #endif
             checkpoint = value
         } catch { self.error = "The saved trip checkpoint couldn't be read. Your saved library is unaffected." }
     }

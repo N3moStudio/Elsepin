@@ -158,6 +158,7 @@ enum ValidationFixture {
     static let paceTripName = "Test straight drive"
     static let routeReplacementRequest = Notification.Name("com.n3mostudio.elsepin.validation.replace-route")
     static let expireRouteRequest = Notification.Name("com.n3mostudio.elsepin.validation.expire-route")
+    static let insertBoundaryStop = Notification.Name("com.n3mostudio.elsepin.validation.insert-boundary-stop")
     static let unreadableTrips = Data("corrupt disposable trips".utf8)
     static let longName = ProcessInfo.processInfo.arguments.contains("--short-sample") ? "Riverside Walk" : "Test botanical garden walking route beside the riverside observatory and community orchard"
     static let updatedPinAddress = "12 Main Street, New York, NY 10019"
@@ -174,12 +175,24 @@ enum ValidationFixture {
     static var speedResetScope: Bool {
         scenario == "paused" && ProcessInfo.processInfo.arguments.contains("--speed-reset-scope")
     }
+    static var liveBoundaryStop: Bool {
+        speedResetScope && ProcessInfo.processInfo.arguments.contains("--speed-restore-boundary")
+    }
 
     static var route: PlannedRoute {
         if speedResetScope {
             var plan = makeRoute(points, start: "Test garden entrance", end: longName)
             let boundary = plan.track.cumulative[1]
             let length = plan.track.length
+            if liveBoundaryStop {
+                plan.travelSections = [RouteTravelSection(id: RouteLegChoice.destinationID,
+                    startMetres: 0, endMetres: length, mode: .drive, speedMPH: 42)]
+                plan.roadLimits = RoadSpeedProfile(date: 20260810, zones: [
+                    .init(start: 0, end: length / 2, metresPerSecond: SpeedConversion.metresPerSecond(mph: 25)),
+                    .init(start: length / 2, end: length, metresPerSecond: SpeedConversion.metresPerSecond(mph: 35))
+                ])
+                return plan
+            }
             let stop = RouteStop(name: "Intermediate stop", metres: boundary, waitSeconds: 0)
             plan.stops = [stop]
             plan.travelSections = [
@@ -290,6 +303,14 @@ enum ValidationFixture {
             CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), nil, { _, _, _, _, _ in
                 Task { @MainActor in LocationEngine.releasePendingClear() }
             }, "com.n3mostudio.elsepin.validation.release-clear" as CFString, nil, .deliverImmediately)
+        }
+        if liveBoundaryStop {
+            // Keep Mode & speed open so a second presentation cannot mask stale state.
+            CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), nil, { _, _, _, _, _ in
+                Task { @MainActor in
+                    NotificationCenter.default.post(name: ValidationFixture.insertBoundaryStop, object: nil)
+                }
+            }, insertBoundaryStop.rawValue as CFString, nil, .deliverImmediately)
         }
         if scenario == "route-search-replacement" {
             // The test runner requests the transition while the native dialog is on screen.
@@ -417,7 +438,7 @@ enum ValidationFixture {
         // Zoom workloads use only their own disposable fixtures. The generic
         // map demo seed would put a pin on the empty map and replace all 180
         // benchmark pins. The active route is started after the host appears.
-        if mapZoomWorkload != nil { return }
+        if mapZoomWorkload != nil || ValidationRecoveryTrace.seeding { return }
         if scenario == "deleted-selection" {
             for index in (1...40).reversed() {
                 _ = RecentlyDeletedStore.shared.keep(.place(BackupPlace(name: String(format: "Test deleted pin %02d", index),
@@ -769,7 +790,7 @@ private actor ValidationUpdateFeed {
 private struct ValidationHost: View {
     @Environment(\.scenePhase) private var scenePhase
     @StateObject private var directions = PreviewDirections()
-    @StateObject private var session = SpoofSession()
+    @StateObject private var session = ValidationRecoveryTrace.makeSession()
     @StateObject private var pairing = PairingStore()
     @StateObject private var preferences = SessionPreferences.shared
     @StateObject private var privacy = AppPrivacyController()
@@ -800,8 +821,10 @@ private struct ValidationHost: View {
     @State private var nativeGPXDiskReport = ""
     @State private var pinAddressReport = ""
     @State private var stalePinDraft: PinDraft?
+    @State private var checkpointSeeded = false
 
     private var bannerValue: String {
+        if ValidationRecoveryTrace.seeding { return checkpointSeeded ? "checkpoint saved" : "pending" }
         if ValidationFixture.speedResetScope || ValidationFixture.routePausedStop { return speedResetSnapshot }
         if ValidationFixture.scenario == "home-solid-pin-layout", let held = session.simulated {
             // The two places have the same name. Compare only synthetic fixture
@@ -832,10 +855,12 @@ private struct ValidationHost: View {
             let effectiveSpeeds: [Double]
             let appliedMapID: UUID?
         }
+        let laterPosition: Double? = ValidationFixture.liveBoundaryStop
+            ? route.track.length * 0.75 : route.stops.first.map { $0.metres * 0.75 }
         let value = Snapshot(id: route.id, path: route.source.title, points: route.track.points,
                              stops: route.stops, legs: route.travelSections, mapID: route.roadLimits?.id,
                              mapped: route.roadLimits?.limit(at: 0),
-                             laterMapped: route.stops.first.flatMap { route.roadLimits?.limit(at: $0.metres * 0.75) },
+                             laterMapped: laterPosition.flatMap { route.roadLimits?.limit(at: $0) },
                              gap: route.roadLimits?.stretchMPH(at: route.track.length - 1),
                              manual: route.manualDriveMPH, effectiveSpeeds: route.movementSections.map(\.speedMPH),
                              appliedMapID: route.appliedRoadLimits?.id)
@@ -850,7 +875,7 @@ private struct ValidationHost: View {
               var previous = session.journey?.travelledMetres else { return "not paused" }
         var advances = 0
         for index in 0..<48 {
-            if index == 8 { session.toggleRoutePause() }
+            if index == 8 { session.applyRoutePause(session.routePauseRequest) }
             let target = Double(10 + index)
             session.setManualDriveMPH(target, routeID: id)
             do { try await Task.sleep(for: .milliseconds(100)) } catch { return "cancelled" }
@@ -1184,6 +1209,13 @@ private struct ValidationHost: View {
             .onReceive(NotificationCenter.default.publisher(for: ValidationFixture.routeReplacementRequest)) { _ in
                 Task { await replaceRoute() }
             }
+            .onReceive(NotificationCenter.default.publisher(for: ValidationFixture.insertBoundaryStop)) { _ in
+                guard ValidationFixture.liveBoundaryStop, session.journey?.state == .paused,
+                      let route = session.activeRoute, route.manualDriveMPH != nil, route.stops.isEmpty else { return }
+                if let error = session.addRouteStop(routeID: route.id, name: "Speed boundary", fraction: 0.5, wait: 0) {
+                    preconditionFailure("Could not insert live boundary stop: \(error)")
+                }
+            }
             .onReceive(NotificationCenter.default.publisher(for: ValidationFixture.expireRouteRequest)) { _ in
                 guard session.validationExpireRouteEvidence() else { return }
                 let reply = CFNotificationName(rawValue: "com.n3mostudio.elsepin.validation.route-expired" as CFString)
@@ -1191,6 +1223,11 @@ private struct ValidationHost: View {
             }
             .task {
                 guard !started else { return }; started = true
+                if ValidationRecoveryTrace.seeding {
+                    await ValidationRecoveryTrace.seed(session.recovery)
+                    checkpointSeeded = true
+                    return
+                }
                 if ValidationUpdateFeed.enabled {
                     await updates.checkIfDue()
                     await updates.checkIfDue()
@@ -1300,7 +1337,7 @@ private struct ValidationHost: View {
                         for _ in 0..<50 where session.effectivePhase != .active {
                             try? await Task.sleep(for: .milliseconds(100))
                         }
-                        session.toggleRoutePause()
+                        session.applyRoutePause(session.routePauseRequest)
                     }
             }
     }
