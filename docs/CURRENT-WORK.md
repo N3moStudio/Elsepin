@@ -30,6 +30,8 @@ The first native group found a cramped import review row. The count now belongs 
 
 The held marker and joystick now share a caption layer. The iPhone 17 Pro Max simulator showed one caption through the handoff. The symbol change, Stop, signing search, reset copy and speed estimate checks passed.
 
+An extension that has no profile can now find one dedicated Elsepin group listed by the app. The operating system still has to grant that extension access. Other group names stay ineligible. The simulator can test the widget flow separately from real phone signing.
+
 Reviewed the affected Swift rules with synthetic data. Native checks and device behavior are separate. See [the change ledger](CHANGE-LEDGER.md) for scope and remaining checks. Build 173 is the last packaged revision.
 
 ## Build 173 · Joystick and route jump
