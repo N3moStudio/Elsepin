@@ -30,6 +30,10 @@ The first native group found a cramped import review row. The count now belongs 
 
 The held marker and joystick now share a caption layer. The iPhone 17 Pro Max simulator showed one caption through the handoff. The symbol change, Stop, signing search, reset copy and speed estimate checks passed.
 
+A stationary joystick can refresh in the foreground while Settings or Library is open. Returning to Map cancels further stationary updates before steering resumes. A local stress check exercised the writer while the main thread was blocked. The original freeze still has no identified cause.
+
+Keep the current My widgets editor. A name-only option for the small Location shortcut is a proposal and has no effect on existing widgets.
+
 An extension that has no profile can now find one dedicated Elsepin group listed by the app. The operating system still has to grant that extension access. Other group names stay ineligible. The simulator can test the widget flow separately from real phone signing.
 
 Reviewed the affected Swift rules with synthetic data. Native checks and device behavior are separate. See [the change ledger](CHANGE-LEDGER.md) for scope and remaining checks. Build 173 is the last packaged revision.

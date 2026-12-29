@@ -74,7 +74,9 @@
 
 **System gallery → My widget.** The [earlier simulator attempt](https://github.com/N3moStudio/Elsepin/actions/runs/52032673744) did not establish installation or persistence after Edit Widget. Check the real system gallery with a disposable library. Record the 22-second tile deadline and preserve that result through the host relaunch. Require both the Cedar Point tile and a matching saved layout from WidgetCenter, along with the original single-install count. No personal signing materials participate in this check.
 
-**Checks so far.** On Linux, 296 distinct focused Swift tests passed across these revisions, along with 40 simulated connection cases and five sampler checks. Cancelling during the retry delay failed the new assertion before the fix. A controlled observer probe reproduced the extra energy samples before the change and preserved both session snapshots and all four counters afterwards. No device pairing, power or phone responsiveness result is implied. Native results pending.
+**Speed menu and route restore validation.** In the [Intel run](https://github.com/N3moStudio/Elsepin/actions/runs/52447578513), the live menu check spent 11.51 seconds on a full screen read. Query the single Mode & speed button directly. Require a fully visible frame, enabled state and hit testing within the same six seconds. For the two restores and relaunch, check controls immediately and charge that time to the original waits. Stop scrolling once Restore is reachable. Keep the 360-second case limit.
+
+**Checks so far.** On Linux, 300 distinct focused Swift tests passed across these revisions, along with 40 simulated connection cases and five sampler checks. Cancelling during the retry delay failed the new assertion before the fix. A controlled observer probe reproduced the extra energy samples before the change and preserved both session snapshots and all four counters afterwards. No device pairing, power or phone responsiveness result is implied. Native results pending.
 
 ## Build 173 · Joystick and route jump
 

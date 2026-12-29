@@ -1,23 +1,26 @@
 # Build Elsepin
 
-Updated 14 December 2026. Read [PROJECT_STATUS.md](../PROJECT_STATUS.md) and
+Updated 29 December 2026. Read [PROJECT_STATUS.md](../PROJECT_STATUS.md) and
 [current work](CURRENT-WORK.md) before starting. App source and releases share the N3mo Studio repository (ID 1435164582).
 Older notes and CI runs refer to the original repository. To skip the website
 archive when cloning for development, run the following with the current GitHub
 clone URL.
 
 ```sh
-git clone --filter=blob:none --no-checkout https://github.com/N3moStudio/Elsepin-Releases.git Elsepin
+git clone --filter=blob:none --no-checkout https://github.com/N3moStudio/Elsepin.git Elsepin
 cd Elsepin
 git sparse-checkout set --no-cone '/*' '!/website/'
 git checkout main
 ```
 
+## Focused simulator checks
+
+For a scoped simulator check use **Validate Elsepin (no IPA)** with `ui_focus=selected-ui` and a nonempty comma-separated list of `Class/testMethod` entries in `ui_test`. This mode runs the named UI methods once. Use `swift_test` for an optional exact Swift method. Inspect the first failure and screenshots before a recheck. Leave `validate_device` off for this narrow path. Full validation and other presets retain their existing coverage.
+
 ## Build 131
 
 The default branch is `main`. Run **Source checks** for repository checks.
 
-For a scoped simulator check use **Validate Elsepin (no IPA)** with `ui_focus=selected-ui` and a nonempty comma-separated list of `Class/testMethod` entries in `ui_test`. This mode runs the named UI methods once. Use `swift_test` for an optional exact Swift method. Inspect the first failure and screenshots before a recheck. Leave `validate_device` off for this narrow path. Full validation and other presets retain their existing coverage.
 For the native app, choose **Validate Elsepin (no IPA)**. To check LocalDevVPN,
 use **single** with **ElsepinFlowUITests/testDevelopmentTunnelSettingsHasOneProviderActionAndAdvancedAddress**
 and turn on the device build. Run `swift test --filter LocalVPNRouteTests` for
