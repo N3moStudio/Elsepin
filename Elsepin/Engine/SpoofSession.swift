@@ -1944,6 +1944,11 @@ final class SpoofSession: ObservableObject {
                 let remaining = due + 30 - ProcessInfo.processInfo.systemUptime
                 guard remaining > 0 else { break }
                 let revision = self.routeConnection.revision
+                #if ELSEPIN_UI_TESTING && targetEnvironment(simulator)
+                if manual, ValidationFixture.routeChainOverlap {
+                    LocationEngine.routeSeekWrite.departureWaiting(on: self.activeWriteID)
+                }
+                #endif
                 await self.routeConnection.wait(after: revision, timeout: remaining)
                 guard !Task.isCancelled, self.epoch == ticket, self.nextRoutePlan != nil else { return }
             }

@@ -388,6 +388,14 @@ enum ValidationFixture {
                 }
             }, routeReplacementRequest.rawValue as CFString, nil, .deliverImmediately)
         }
+        if routeChainOverlap {
+            CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), nil, { _, _, _, _, _ in
+                Task { @MainActor in LocationEngine.routeSeekWrite.armDeparture(cancel: false) }
+            }, "com.n3mostudio.elsepin.validation.arm-departure" as CFString, nil, .deliverImmediately)
+            CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), nil, { _, _, _, _, _ in
+                Task { @MainActor in LocationEngine.routeSeekWrite.armDeparture(cancel: true) }
+            }, "com.n3mostudio.elsepin.validation.arm-cancel" as CFString, nil, .deliverImmediately)
+        }
         if scenario == "route-stop-loss" {
             CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), nil, { _, _, _, _, _ in
                 Task { @MainActor in

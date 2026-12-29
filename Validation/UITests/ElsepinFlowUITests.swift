@@ -5502,6 +5502,8 @@ final class ElsepinFlowUITests: XCTestCase {
         let confirmedAt: TimeInterval
         let requestedLatencyMillis: Int
         let dispatchAt: TimeInterval?
+        let departureWaitedAt: TimeInterval?
+        let departureCancelledAt: TimeInterval?
 
         func distance(to other: Self) -> Double {
             CLLocation(latitude: latitude, longitude: longitude)
@@ -6041,6 +6043,14 @@ final class ElsepinFlowUITests: XCTestCase {
         try checkManualDeparture(holdRefresh: false)
     }
 
+    // The arrival heartbeat has only seven seconds of evidence left.
+    // Arm after setup and keep slow trace/screenshot work outside that window.
+    private func armDeparture(cancel: Bool) {
+        let event = cancel ? "com.n3mostudio.elsepin.validation.arm-cancel" : "com.n3mostudio.elsepin.validation.arm-departure"
+        let name = CFNotificationName(rawValue: event as CFString)
+        CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), name, nil, nil, true)
+    }
+
     func testManualDepartureDuringHeldRefresh() throws {
         try checkManualDeparture(holdRefresh: true)
     }
@@ -6062,10 +6072,12 @@ final class ElsepinFlowUITests: XCTestCase {
         let origin = try XCTUnwrap(held.first)
         XCTAssertTrue(start.isEnabled && start.isHittable)
         let release = app.buttons["validation.releaseRouteSeekWrite"]
-        if holdRefresh { XCTAssertTrue(release.waitForExistence(timeout: 15)) }
+        if holdRefresh {
+            armDeparture(cancel: false)
+            XCTAssertTrue(release.waitForExistence(timeout: 15))
+        }
         let tappedAt = ProcessInfo.processInfo.systemUptime
         start.tap()
-        if holdRefresh { release.tap() }
         let returning = app.staticTexts.matching(NSPredicate(
             format: "identifier == %@ AND label == %@", "route.destinationName", "Museum Mile")).firstMatch
         XCTAssertTrue(returning.waitForExistence(timeout: 10))
@@ -6082,6 +6094,10 @@ final class ElsepinFlowUITests: XCTestCase {
         let last = try XCTUnwrap(moving.last)
         if holdRefresh {
             let refresh = try XCTUnwrap(writes.first { $0.startedAt < tappedAt && $0.confirmedAt > tappedAt })
+            let waited = try XCTUnwrap(refresh.departureWaitedAt)
+            XCTAssertGreaterThanOrEqual(waited, tappedAt)
+            XCTAssertLessThan(waited, refresh.confirmedAt)
+            XCTAssertNil(refresh.departureCancelledAt)
             XCTAssertLessThan(refresh.distance(to: turn), 0.01)
             XCTAssertGreaterThanOrEqual(first.startedAt, refresh.confirmedAt)
         }
@@ -6101,14 +6117,15 @@ final class ElsepinFlowUITests: XCTestCase {
         let cancel = app.buttons["Cancel next route"]
         let release = app.buttons["validation.releaseRouteSeekWrite"]
         XCTAssertTrue(start.waitForExistence(timeout: 20))
-        XCTAssertTrue(release.waitForExistence(timeout: 18))
         XCTAssertTrue(start.isEnabled && start.isHittable)
+        armDeparture(cancel: true)
+        XCTAssertTrue(release.waitForExistence(timeout: 18))
+        XCTAssertTrue(release.isHittable)
         let requested = ProcessInfo.processInfo.systemUptime
         start.tap()
+        let beforeCancel = ProcessInfo.processInfo.systemUptime
         cancel.tap()
-        let cancelled = ProcessInfo.processInfo.systemUptime
-        XCTAssertTrue(release.isHittable)
-        release.tap()
+        let afterCancel = ProcessInfo.processInfo.systemUptime
         XCTAssertTrue(cancel.waitForNonExistence(timeout: 5))
         XCTAssertFalse(start.exists)
         captureLayout("\(name)-05-cancelled", app.screenshot())
@@ -6116,7 +6133,16 @@ final class ElsepinFlowUITests: XCTestCase {
         let writes = try readPlaybackTrace(attachmentName: "\(name)-after-next-refresh")
         assertForegroundWait()
         let turn = try checkHeldAtRiverside(writes, after: beforeStart)
+        // Timestamp the actual Cancel handler. XCTest can return from tap()
+        // seconds after the control has already cancelled the departure.
+        let cancelled = try XCTUnwrap(writes.compactMap { $0.departureCancelledAt }.first)
+        XCTAssertGreaterThanOrEqual(cancelled, beforeCancel)
+        XCTAssertLessThanOrEqual(cancelled, afterCancel)
         let delayed = try XCTUnwrap(writes.first { $0.startedAt < requested && $0.confirmedAt > cancelled })
+        let waited = try XCTUnwrap(delayed.departureWaitedAt)
+        XCTAssertGreaterThanOrEqual(waited, requested)
+        XCTAssertLessThan(waited, cancelled)
+        XCTAssertEqual(delayed.departureCancelledAt, cancelled)
         XCTAssertLessThan(delayed.distance(to: turn), 0.01)
         XCTAssertTrue(writes.contains { $0.startedAt > delayed.confirmedAt }, "Require a later accepted refresh")
         XCTAssertTrue(app.staticTexts["Arrived"].exists)
