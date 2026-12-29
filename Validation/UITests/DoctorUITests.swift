@@ -539,7 +539,31 @@ final class DoctorUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Trip recovery"].waitForExistence(timeout: 8))
         let resume = app.buttons["recovery.resume"]
         if !resume.waitForExistence(timeout: 3) || !resume.isHittable { app.collectionViews.firstMatch.swipeUp() }
-        ready(resume)
+        // The embedded recovery map makes each AX lookup expensive. Resolve
+        // existence and enabled state during the live hit test, as in Settings.
+        // Keep the original budget, including time spent on a slow first read.
+        let actionable = app.buttons.matching(identifier: "recovery.resume")
+            .matching(NSPredicate(format: "enabled == true")).element
+        let started = ProcessInfo.processInfo.systemUptime
+        let hit = NSPredicate(format: "hittable == true")
+        var reachable = hit.evaluate(with: actionable)
+        let remaining = 12 - (ProcessInfo.processInfo.systemUptime - started)
+        if !reachable, remaining > 0 {
+            let available = XCTNSPredicateExpectation(predicate: hit, object: actionable)
+            reachable = XCTWaiter.wait(for: [available], timeout: remaining) == .completed
+        }
+        let elapsed = ProcessInfo.processInfo.systemUptime - started
+        print("BOOKMARK_RESUME hittable=\(reachable) duration_s=\(elapsed)")
+        guard reachable, elapsed <= 12 else {
+            capture("bookmark-04-resume-timeout")
+            return XCTFail("Resume must be enabled and hittable within 12 seconds")
+        }
+        // Require a single unfiltered match and the same full-size target.
+        let target = try resume.snapshot()
+        XCTAssertTrue(target.isEnabled)
+        XCTAssertTrue(app.frame.contains(target.frame))
+        XCTAssertFalse(target.frame.isEmpty)
+        XCTAssertGreaterThanOrEqual(target.frame.maxY, target.frame.minY + 44)
         capture("bookmark-04-review")
         resume.tap()
         XCTAssertTrue(app.staticTexts["Following route"].waitForExistence(timeout: 12))
