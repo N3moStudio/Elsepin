@@ -74,6 +74,33 @@ final class TripResumePolicyTests: XCTestCase {
         XCTAssertFalse(policy.isEligible(checkpoint(), now: now.addingTimeInterval(-1)))
         XCTAssertFalse(policy.isEligible(checkpoint(), now: now.addingTimeInterval(86401)))
     }
+    func testCachedEligibilityRechecksChangedTripAndProgressBeforeConsumingIntent() {
+        let saved = checkpoint()
+        var validation = TripCheckpoint.ValidationCache()
+        XCTAssertTrue(validation.accepts(saved))
+        let policy = TripResumePolicy(defaults: defaults, validation: validation)
+        policy.setAllowed(true)
+        let changes: [(inout TripCheckpoint) -> Void] = [
+            { $0.trip.name = "" },
+            { $0.trip.points[1] = $0.trip.points[0] },
+            { $0.metres = -1 },
+            { $0.stops.arrive(RouteStop(name: "Unknown", metres: 0, waitSeconds: 5)) },
+            { $0.manualDriveMPH = 40 },
+            { $0.roadLimits = RoadSpeedProfile(date: 20260101, zones: [
+                .init(start: 0, end: 1e8, metresPerSecond: 10)
+            ]) }
+        ]
+        for change in changes {
+            var bad = saved
+            change(&bad)
+            XCTAssertFalse(policy.takeAttempt(bad, now: now, foreground: true, wifi: true, paired: true, busy: false))
+            XCTAssertTrue(policy.isEligible(saved, now: now))
+        }
+        XCTAssertFalse(policy.isEligible(saved, now: now.addingTimeInterval(86401)))
+        XCTAssertTrue(policy.takeAttempt(saved, now: now, foreground: true, wifi: true, paired: true, busy: false))
+        XCTAssertFalse(policy.isEligible(saved, now: now))
+    }
+
     func testConfirmedPlaybackMayCreateNewRecoveryIntentAfterAttempt() {
         let policy = TripResumePolicy(defaults: defaults)
         policy.setAllowed(true)

@@ -16,6 +16,8 @@
 
 **Library → Saved routes.** Check the open file and the published revision at load. Check again before editing, then install the staged file with the same protection. A changed file blocks the edit. Retain the draft while the user reloads, and require another Save. A reload alone never replays changes. The version check uses file identity and timestamps. A writer outside the app can still race the final rename. A confirmed clear can remove a damaged Library file but never a directory. An unchanged rename still checks the version and skips rewriting the file.
 
+**Recovery checks.** Reuse the validated length only for the same saved route. Recheck progress, limits, intent and expiry. Eligibility and display restoration avoid building geometry for each decision. Reading the checkpoint still runs at startup.
+
 **Interrupted trip.** Remember whether the trip in the private checkpoint is linked to Library. Resolve an older checkpoint only against a ready Library. If the older route is absent there, the next explicit save creates a new entry. New linked routes stay linked if their saved row disappears. The backup and Library formats are unchanged.
 
 **Storage.** Exclude the app’s pairing directory and files from backup on Apple platforms. After synchronous picker reads, remove only a matching private temporary copy. Exit from Dev Mode waits for map staging before removing that workspace’s copies. A saved map match can recover abandoned temporary folders while leaving ambiguous data alone. Removed one unused speed range formatter.

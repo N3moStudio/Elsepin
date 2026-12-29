@@ -5,7 +5,11 @@ import Foundation
 final class TripResumePolicy {
     private let defaults: UserDefaults
     private let key = "locus.tripRecoveryAutoResume"
-    init(defaults: UserDefaults) { self.defaults = defaults }
+    private var validation: TripCheckpoint.ValidationCache
+    init(defaults: UserDefaults, validation: TripCheckpoint.ValidationCache = .init()) {
+        self.defaults = defaults
+        self.validation = validation
+    }
     // Only the terminating process can establish that no write was in flight.
     // A kill between a native write and its acknowledgement leaves this absent.
     private let settledExitKey = "elsepin.settledRouteExit"
@@ -28,7 +32,7 @@ final class TripResumePolicy {
     }
 
     func isEligible(_ checkpoint: TripCheckpoint?, now: Date = Date()) -> Bool {
-        guard defaults.bool(forKey: key), let checkpoint, checkpoint.isValid else { return false }
+        guard defaults.bool(forKey: key), let checkpoint, validation.accepts(checkpoint) else { return false }
         let age = now.timeIntervalSince(checkpoint.savedAt)
         return age >= 0 && age <= 24 * 60 * 60
     }

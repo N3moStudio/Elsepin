@@ -9,7 +9,12 @@ final class TripRecoveryStore: ObservableObject {
         let linkedTrip: UUID?
     }
 
-    var resumePolicy: TripResumePolicy { TripResumePolicy(defaults: AppDataWorkspace.defaults) }
+    var resumePolicy: TripResumePolicy { TripResumePolicy(defaults: AppDataWorkspace.defaults, validation: validation) }
+    // Recheck progress and limits. Reuse only bounds from the same validated trip.
+    var validatedCheckpoint: TripCheckpoint? {
+        guard let checkpoint, validation.accepts(checkpoint) else { return nil }
+        return checkpoint
+    }
     @Published private(set) var checkpoint: TripCheckpoint?
     @Published private(set) var error: String?
     @Published var enabled = AppDataWorkspace.defaults.object(forKey: "locus.tripRecovery") as? Bool ?? true {

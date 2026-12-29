@@ -16,6 +16,8 @@ A failed deletion from Recent routes leaves the visit in place with a retry mess
 
 A saved route edit now checks the file version before writing. On conflict, reload and save again explicitly. A recovered trip that had never been saved can still get its first Library entry. Saving an unchanged name verifies the file without rewriting it.
 
+Recovery reuses validated route bounds when deciding whether to resume. It still checks each saved position, deadline and connection requirement.
+
 Speed edits on a steady trip can reuse the route’s sharp turns. The saved library reads both supported formats in a single parse. Switching Dev Mode leaves the load to the new root.
 
 Settings now finds Connection for Signing, Extensions and App Group. Doctor checks that the previous result is still valid when drawing the page. Search replies must still match the current workspace and location permission. Stretch speed and wipe reviews explain what’s estimated and what stays on the phone.

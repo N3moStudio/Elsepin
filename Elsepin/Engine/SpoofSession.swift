@@ -409,7 +409,7 @@ final class SpoofSession: ObservableObject {
         let settledExit = recovery.resumePolicy.consumeSettledExit()
         // Restore display state before any network attempt. The saved point is
         // not a new device confirmation, and the elapsed downtime is not travel.
-        if !SessionLifetime.shared.stopPending, let saved = recovery.checkpoint, saved.isValid, let plan = saved.recoveredRoute {
+        if !SessionLifetime.shared.stopPending, let saved = recovery.validatedCheckpoint, let plan = saved.recoveredRoute {
             recoveryAvailable = true
             restoreTripDisplay(saved, plan: plan)
             // A throttled checkpoint may predate the last native write. Only
@@ -527,8 +527,8 @@ final class SpoofSession: ObservableObject {
     }
 
     func resumeSavedTrip(pairing: PairingStore, wifiAvailable: Bool) -> Bool {
-        guard recoveryAvailable, let saved = recovery.checkpoint, saved.isValid,
-              let plan = saved.recoveredRoute, !isBusy, !routeActive, !stopInFlight else { return false }
+        guard recoveryAvailable, !isBusy, !routeActive, !stopInFlight,
+              let saved = recovery.validatedCheckpoint, let plan = saved.recoveredRoute else { return false }
         guard pairing.hasPairingFile, wifiAvailable || (TunnelConfig.provider.external && LocalDevVPN.hasMatchingInterface) else {
             lastError = "Turn on your local tunnel and check your saved pairing before resuming."
             return false
