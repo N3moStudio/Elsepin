@@ -171,12 +171,10 @@ struct RootView: View {
             openShortcutIfAllowed()
         }
         .task { await tripLibrary.loadIfNeeded() }
-        .onChange(of: tripLibrary.loadState) { _, _ in
-            publishWidgets()
-            openShortcutIfAllowed()
-        }
+        // nil while unavailable, then one ready snapshot even for an empty library.
+        .onChange(of: tripLibrary.isReady ? tripLibrary.trips : nil) { _, _ in publishWidgets() }
+        .onChange(of: tripLibrary.loadState) { _, _ in openShortcutIfAllowed() }
         .onChange(of: session.savedPins) { _, _ in publishWidgets() }
-        .onChange(of: tripLibrary.trips) { _, _ in publishWidgets() }
         .sheet(isPresented: $showSessionDetails) {
             NavigationStack { ConnectionDetailsView().toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { showSessionDetails = false } }
@@ -359,6 +357,9 @@ struct RootView: View {
 
     private func publishWidgets() {
         guard !reset.isResetting, tripLibrary.isReady, !DevModeController.shared.switching else { return }
+        #if ELSEPIN_UI_TESTING && targetEnvironment(simulator)
+        ValidationLibraryTrace.shared.record(trips: tripLibrary.trips.count)
+        #endif
         _ = HomeWidgetPublisher.publish(places: session.savedPins, trips: tripLibrary.trips)
     }
     private func showNotice(_ message: String) {

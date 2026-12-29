@@ -7,13 +7,14 @@ struct RouteTimingProfile {
     struct Sample { let metres: Double; let seconds: Double }
     let samples: [Sample]
     let approximatedTail: Bool
+    fileprivate let sharpCorners: [Double]?
     private let restart: RestartApproach?
     fileprivate var motion: RouteMotion? { restart?.motion }
     var seconds: Double { samples.last?.seconds ?? 0 }
 
     init(track: RouteTrack, mode: TravelMode, speed: Double, smooth: Bool,
          stops: [RouteStop], sections: [RouteTravelSection], limits: RoadSpeedProfile? = nil, pace: DriveTraffic.Pace? = nil,
-         preparedMotion: RouteMotion? = nil) {
+         preparedMotion: RouteMotion? = nil, preparedCorners: [Double]? = nil) {
         let speed = speed.isFinite && speed > 0 ? speed : mode.baseSpeed
         let sections = RouteTravelSection.valid(sections, length: track.length) ? sections : []
         let movementBoundaries: [Double] = zip(sections, sections.dropFirst()).compactMap { section, next in
@@ -39,16 +40,18 @@ struct RouteTimingProfile {
         var output = [Sample(metres: 0, seconds: 0)]
         if !smooth && pace == nil {
             restart = nil
+            let corners = preparedCorners ?? track.sharpCornerDistances
+            sharpCorners = corners
             // Cruise is normally exact. Closely spaced mandatory writes can
             // take longer than distance / speed even on a perfect connection.
-            var distance = 0.0, seconds = 0.0, vertex = 1
+            var distance = 0.0, seconds = 0.0, vertex = 0
             for boundary in intervals() {
                 let cruise = cruise(at: distance)
                 var lastCorner = distance
-                while vertex < track.points.count - 1, track.cumulative[vertex] < boundary {
+                while vertex < corners.count, corners[vertex] < boundary {
                     defer { vertex += 1 }
-                    let corner = track.cumulative[vertex]
-                    guard corner > distance, track.turnAngle(atVertex: vertex) >= RouteTrack.sharpTurnDegrees else { continue }
+                    let corner = corners[vertex]
+                    guard corner > distance else { continue }
                     let duration = (corner - lastCorner) / cruise
                     let floor = lastCorner == 0 ? MovementPlaybackClock.routeInterval : MovementPlaybackClock.minimumRouteInterval
                     if duration < floor {
@@ -66,6 +69,7 @@ struct RouteTimingProfile {
             samples = output; approximatedTail = false
             return
         }
+        sharpCorners = nil
         let motion = preparedMotion ?? RouteMotion(track: track)
         restart = RestartApproach(track: track, motion: motion, mode: mode, cruise: speed, sections: sections, boundaries: boundaries, limits: limits, pace: pace)
         var position = 0.0, elapsed = 0.0, velocity = 0.0
@@ -270,7 +274,8 @@ final class RouteTimingCache {
         if let previous, previous.key == key { return previous.profile }
         let profile = RouteTimingProfile(track: track, mode: mode, speed: speed, smooth: smooth,
             stops: stops, sections: sections, limits: limits, pace: pace,
-            preparedMotion: previous?.key.routeID == routeID ? previous?.profile.motion : nil)
+            preparedMotion: previous?.key.routeID == routeID ? previous?.profile.motion : nil,
+            preparedCorners: previous?.key.routeID == routeID ? previous?.profile.sharpCorners : nil)
         lock.lock(); stored = (key, profile); lock.unlock()
         return profile
     }

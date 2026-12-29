@@ -128,6 +128,72 @@ final class RouteTimingTests: XCTestCase {
         XCTAssertLessThan(estimate.seconds - profile(route).seconds, 10)
     }
 
+    func testUnsmoothedTimingWrapsBearingsAndKeepsOnlySharpDateLineCorners() throws {
+        // The first three segments are collinear across the date line. The two
+        // short right angles that follow require separate, paced writes.
+        let route = try track([
+            .init(latitude: 0, longitude: 179.99997), .init(latitude: 0, longitude: 179.99999),
+            .init(latitude: 0, longitude: -179.99999), .init(latitude: 0, longitude: -179.99997),
+            .init(latitude: 0.00001, longitude: -179.99997), .init(latitude: 0.00001, longitude: -179.99998)
+        ])
+        func timing(_ route: RouteTrack) -> RouteTimingProfile {
+            RouteTimingProfile(track: route, mode: .drive, speed: 32, smooth: false, stops: [], sections: [])
+        }
+        let result = timing(route)
+        XCTAssertEqual(result.samples.map(\.metres), [0, route.cumulative[3], route.cumulative[4], route.length])
+        XCTAssertEqual(result.samples.map(\.seconds), [0, 0.5, 0.75, 1])
+
+        // A small turn through north (349° to 11°) must not add a write.
+        let shallow = try track([
+            .init(latitude: 0, longitude: -179.999999), .init(latitude: 0.00001, longitude: 179.999999),
+            .init(latitude: 0.00002, longitude: -179.999999)
+        ])
+        XCTAssertLessThan(shallow.turnAngle(atVertex: 1), RouteTrack.sharpTurnDegrees)
+        XCTAssertEqual(timing(shallow).samples.map(\.metres), [0, shallow.length])
+        XCTAssertEqual(timing(shallow).seconds, 0.25)
+    }
+
+    func testUnsmoothedCornerCacheTracksSpeedEditsBoundariesAndRouteIdentity() throws {
+        let stairs = try track((0...256).map { i in
+            RoutePoint(latitude: Double(i / 2) * 0.00002, longitude: Double((i + 1) / 2) * 0.00002)
+        })
+        let cache = RouteTimingCache(), id = UUID()
+        func checked(_ speed: Double, stops: [RouteStop] = [], limits: RoadSpeedProfile? = nil) -> RouteTimingProfile {
+            let edited = cache.profile(routeID: id, track: stairs, mode: .drive, speed: speed, smooth: false,
+                                       stops: stops, sections: [], limits: limits)
+            let fresh = RouteTimingProfile(track: stairs, mode: .drive, speed: speed, smooth: false,
+                                           stops: stops, sections: [], limits: limits)
+            XCTAssertEqual(edited.samples.map(\.metres), fresh.samples.map(\.metres))
+            XCTAssertEqual(edited.samples.map(\.seconds), fresh.samples.map(\.seconds))
+            return edited
+        }
+        XCTAssertEqual(stairs.sharpCornerDistances, Array(stairs.cumulative.dropFirst().dropLast()))
+        let fast = checked(35)
+        XCTAssertEqual(fast.samples.map(\.metres), stairs.cumulative)
+        XCTAssertEqual(fast.seconds, 64.25)
+        for speed in [2.0, 6, 12, 32, 5, 21, 3, 35] { _ = checked(speed) }
+        XCTAssertEqual(checked(2).seconds, stairs.length / 2, accuracy: 0.000001)
+
+        let edge = stairs.cumulative[64]
+        let stop = RouteStop(name: "Pause", metres: stairs.cumulative[128], waitSeconds: 30)
+        let limits = RoadSpeedProfile(date: 20261212, zones: [.init(start: 0, end: edge, metresPerSecond: 4)])
+        let capped = checked(35, stops: [stop], limits: limits)
+        XCTAssertGreaterThan(capped.seconds, fast.seconds)
+        for boundary in [edge, stop.metres] {
+            XCTAssertEqual(capped.samples.filter { $0.metres == boundary }.count, 1)
+        }
+
+        // Same speed and options on both routes. Only the route identity changes.
+        XCTAssertEqual(checked(35).seconds, fast.seconds)
+        let straight = try track([.init(latitude: 0, longitude: 0), .init(latitude: 0, longitude: 0.01)])
+        XCTAssertTrue(straight.sharpCornerDistances.isEmpty)
+        let next = cache.profile(routeID: UUID(), track: straight, mode: .drive, speed: 35,
+                                 smooth: false, stops: [], sections: [])
+        XCTAssertEqual(next.samples.map(\.metres), [0, straight.length])
+        XCTAssertEqual(next.seconds, straight.length / 35)
+        XCTAssertEqual(checked(35).samples.map(\.metres), stairs.cumulative)
+    }
+
     func testCachedTurnsFollowTheRouteAndRespectNewStopsAndTraffic() throws {
         let corner = try track([.init(latitude: 0, longitude: 0), .init(latitude: 0, longitude: 0.01),
                                 .init(latitude: 0.01, longitude: 0.01)])

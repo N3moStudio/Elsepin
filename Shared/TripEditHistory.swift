@@ -42,13 +42,22 @@ struct TripLibraryDocument: Codable, Equatable {
         return grouped.allSatisfy { ids.contains($0.key) && $0.value.count <= Self.historyLimit }
     }
 
+    /// Legacy arrays and versioned documents share one parse of the input.
+    private struct StoredDocument: Decodable {
+        let value: TripLibraryDocument
+        init(from decoder: Decoder) throws {
+            let root = try decoder.singleValueContainer()
+            if let legacy = try? root.decode([SavedTrip].self) {
+                value = TripLibraryDocument(trips: legacy)
+            } else {
+                value = try root.decode(TripLibraryDocument.self)
+            }
+        }
+    }
+
     static func decode(_ data: Data) throws -> Self {
         guard data.count <= maximumBytes else { throw CocoaError(.fileReadTooLarge) }
-        let decoder = JSONDecoder()
-        let value: Self
-        if let legacy = try? decoder.decode([SavedTrip].self, from: data) {
-            value = Self(trips: legacy)
-        } else { value = try decoder.decode(Self.self, from: data) }
+        let value = try JSONDecoder().decode(StoredDocument.self, from: data).value
         guard value.isValid else { throw CocoaError(.fileReadCorruptFile) }
         return value
     }

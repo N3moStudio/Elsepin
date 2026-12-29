@@ -19,7 +19,9 @@ inside a delayed write. A TripLibrary instance captures its workspace generation
 and rejects mutations after switching, including shared-trash operations.
 
 After switching, reload session/preferences/trash, recreate editor/planner drafts,
-clear incoming actions and rebuild widget snapshots. Stop/Teleport/Start retain
+clear incoming actions and rebuild the personal snapshot after the new library
+is ready. Avoid a synchronous second read during the switch. A failed load must
+never replace the saved routes with an empty placeholder. Stop/Teleport/Start retain
 the same real connection checks and explicit confirmation. No fixture grants a
 green provider result or starts playback. Synthetic routes are drawn examples,
 not road-verified directions. Cloud checks still require configured helpers;

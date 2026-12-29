@@ -59,9 +59,8 @@ final class DevModeController: ObservableObject {
             session.reloadDataWorkspace()
             RecentlyDeletedStore.shared.reloadWorkspace()
             enabled = value
-            // Destroy open drafts/planners, not the engine or pairing controller.
+            // Recreate the root and drafts. Only its ready personal library may publish.
             revision = UUID()
-            _ = HomeWidgetPublisher.publish(places: session.savedPins, trips: TripLibrary().trips)
             DeveloperLogStore.shared.record("demo_workspace_changed", ["enabled": String(value)])
         } catch {
             self.error = "Couldn't prepare the demo data. Your real data was kept. Free some storage and try again."

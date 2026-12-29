@@ -4,9 +4,9 @@ import XCTest
 final class SettingsEntryUITests: XCTestCase {
     private let app = XCUIApplication()
 
-    private func launch(offlineUpdateCheck: Bool = false) {
+    private func launch(offlineUpdateCheck: Bool = false, traceLibrary: Bool = false) {
         continueAfterFailure = false
-        app.launchArguments = ["--elsepin-ui-test", "--guided-capture"]
+        app.launchArguments = ["--elsepin-ui-test", traceLibrary ? "--trace-library-ready" : "--guided-capture"]
         if offlineUpdateCheck { app.launchArguments.append("--offline-update-check") }
         app.launchEnvironment["ELSEPIN_TEST_SCENARIO"] = "home-professional-demo"
         app.launch()
@@ -55,6 +55,52 @@ final class SettingsEntryUITests: XCTestCase {
         bar.buttons.firstMatch.tap()
         XCTAssertTrue(bar.waitForNonExistence(timeout: 5))
         XCTAssertTrue(app.navigationBars[parent].waitForExistence(timeout: 5))
+    }
+
+    func testSwitchingDemoLoadsPersonalLibraryOnceAndRestoresRoutes() {
+        launch(traceLibrary: true)
+        defer { app.terminate() }
+        let banner = app.staticTexts["validation.banner"]
+        func library(_ report: String, shows: String, hides: String, captureAs: String) {
+            let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", report), object: banner)
+            XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 12), .completed)
+            openTab("Library")
+            func route(_ name: String) -> XCUIElement {
+                app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch
+            }
+            XCTAssertTrue(route(shows).waitForExistence(timeout: 8))
+            XCTAssertTrue(route(shows).isHittable)
+            XCTAssertFalse(route(hides).exists)
+            XCTAssertFalse(app.buttons["session.stop"].exists)
+            XCTAssertEqual(banner.value as? String, report, "Expected one ready event per workspace")
+            capture(captureAs)
+        }
+        func switchMode(enable: Bool, prefix: String) {
+            openTab("Settings")
+            let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Diagnostics")).firstMatch
+            open(row, title: "Diagnostics", captureAs: prefix + "-settings")
+            open(app.buttons["Dev Mode"], title: "Dev Mode", captureAs: prefix + "-diagnostics")
+            let control = app.switches["settings.devMode"].firstMatch
+            XCTAssertTrue(control.waitForExistence(timeout: 6))
+            let thumb = control.descendants(matching: .switch).firstMatch
+            let toggle = thumb.exists ? thumb : control
+            XCTAssertEqual(toggle.value as? String, enable ? "0" : "1")
+            XCTAssertTrue(toggle.isHittable)
+            capture(prefix + "-switch")
+            toggle.coordinate(withNormalizedOffset: CGVector(dx: toggle.frame.width > 100 ? 0.9 : 0.5, dy: 0.5)).tap()
+            if enable {
+                let confirm = app.alerts["Use demo data?"].buttons["Enable Dev Mode"]
+                XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+                confirm.tap()
+            }
+            XCTAssertTrue(app.navigationBars["Dev Mode"].waitForNonExistence(timeout: 10))
+        }
+        let saved = "Riverside walk", demo = "Terrace to the lake"
+        library("personal-1", shows: saved, hides: demo, captureAs: "switch-01-original")
+        switchMode(enable: true, prefix: "switch-02")
+        library("personal-1,demo-6", shows: demo, hides: saved, captureAs: "switch-03-demo")
+        switchMode(enable: false, prefix: "switch-04")
+        library("personal-1,demo-6,personal-1", shows: saved, hides: demo, captureAs: "switch-05-restore")
     }
 
     func testDevModeCancelKeepsSavedLibrary() {

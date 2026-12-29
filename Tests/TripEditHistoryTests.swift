@@ -19,6 +19,33 @@ final class TripEditHistoryTests: XCTestCase {
         XCTAssertEqual(try TripLibraryDocument.decode(migrated.encoded()), migrated)
     }
 
+    func testStoredShapesKeepUnicodeAndHistoryAcrossSupportedEncodings() throws {
+        let original = trip("Café 榕")
+        var edited = original
+        edited.name = "Garden"
+        let legacy = TripLibraryDocument(trips: [original])
+        let current = try legacy.updating(to: [edited], reason: .name, now: date)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted]
+        for (bytes, expected) in [(try encoder.encode([original]), legacy), (try encoder.encode(current), current)] {
+            let padded = " \n" + String(decoding: bytes, as: UTF8.self) + "\t"
+            let utf16 = try XCTUnwrap(padded.data(using: .utf16LittleEndian))
+            XCTAssertEqual(try TripLibraryDocument.decode(Data([0xff, 0xfe]) + utf16), expected)
+            XCTAssertEqual(try TripLibraryDocument.decode(Data(padded.utf8)), expected)
+        }
+    }
+
+    func testStoredShapesRejectCorruptionBeforePublication() throws {
+        let original = trip()
+        let duplicate = [original, original]
+        let orphan = TripRevision(replacedAt: date, reason: .name, trip: original)
+        let invalid = TripLibraryDocument(trips: [], revisions: [orphan])
+        for data in [try JSONEncoder().encode(duplicate), try JSONEncoder().encode(invalid),
+                     Data("[]{}".utf8), Data("[{}]".utf8)] {
+            XCTAssertThrowsError(try TripLibraryDocument.decode(data))
+        }
+    }
+
     func testDiskReadDistinguishesMissingValidAndNewlyCorruptLibrary() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

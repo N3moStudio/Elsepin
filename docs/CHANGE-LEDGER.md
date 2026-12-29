@@ -14,7 +14,11 @@
 
 **Pause and Resume.** Each tap carries the intended action and the route worker and pause state it was drawn for. Replaying the same action in a controlled Swift probe previously reversed the first tap. It now has no effect. The next valid tap can still act immediately.
 
-**Checks so far.** On Linux, 128 focused Swift tests passed in six groups, along with 40 simulated connection cases and five sampler checks. Cancelling during the retry delay failed the new assertion before the fix. A controlled observer probe reproduced the extra energy samples before the change and preserved both session snapshots and all four counters afterwards. No device pairing, power or phone responsiveness result is implied. Native results pending.
+**Library.** Decode a current document or a legacy array in one parse. Keep the byte limit and validation. One readiness observer handles both empty and populated loads. Switching Dev Mode no longer opens a throwaway library before the new workspace loads. In 20 paired reads of a synthetic 9.53 MB current document, the median paired saving was 32 ms. The legacy format showed no clear improvement. Large edits can still block during encoding.
+
+**Travel time.** Reuse sharp turn distances only on the same immutable track with smooth movement off and no traffic pace. Recompute timing when targets, stops and limits change. Optimized Swift probes matched 76,471 samples across 140 synthetic profiles, including manual edits, arrival offsets and route replacement. These are Linux measurements. Frame rate and phone latency still need device evidence.
+
+**Checks so far.** On Linux, 148 focused Swift tests passed in eight groups, along with 40 simulated connection cases and five sampler checks. Cancelling during the retry delay failed the new assertion before the fix. A controlled observer probe reproduced the extra energy samples before the change and preserved both session snapshots and all four counters afterwards. No device pairing, power or phone responsiveness result is implied. Native results pending.
 
 ## Build 173 · Joystick and route jump
 

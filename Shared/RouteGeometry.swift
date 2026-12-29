@@ -116,7 +116,27 @@ struct RouteTrack: Sendable {
     static let sharpTurnDegrees = 60.0
 
     func turnAngle(atVertex index: Int) -> Double {
-        abs(RoutePoint.longitudeDelta(segmentCourse(endingAt: index + 1) - segmentCourse(endingAt: index)))
+        Self.turnAngle(from: segmentCourse(endingAt: index), to: segmentCourse(endingAt: index + 1))
+    }
+
+    /// Distances stay fixed when the target changes. Reuse the outgoing
+    /// bearing as the next incoming one while scanning a dense track.
+    var sharpCornerDistances: [Double] {
+        guard points.count > 2 else { return [] }
+        var distances: [Double] = []
+        var incoming = segmentCourse(endingAt: 1)
+        for vertex in 1..<(points.count - 1) {
+            let outgoing = segmentCourse(endingAt: vertex + 1)
+            if Self.turnAngle(from: incoming, to: outgoing) >= Self.sharpTurnDegrees {
+                distances.append(cumulative[vertex])
+            }
+            incoming = outgoing
+        }
+        return distances
+    }
+
+    private static func turnAngle(from incoming: Double, to outgoing: Double) -> Double {
+        abs(RoutePoint.longitudeDelta(outgoing - incoming))
     }
 
     private func segmentEnd(at metres: Double) -> Int {

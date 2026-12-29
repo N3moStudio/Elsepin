@@ -86,6 +86,35 @@ private actor ValidationLibraryReadGate {
     func finishLoading() async { await gate.release() }
 }
 
+/// Count ready callbacks from the actual root. Never inspect private contents
+/// or require a signed widget. The demo publisher itself continues to skip work.
+@MainActor
+final class ValidationLibraryTrace: ObservableObject {
+    static let shared = ValidationLibraryTrace()
+    let enabled = ProcessInfo.processInfo.arguments.contains("--trace-library-ready")
+    @Published private(set) var reports: [String] = []
+
+    func record(trips: Int) {
+        guard enabled else { return }
+        let source = AppDataWorkspace.shared.isDemo ? "demo" : "personal"
+        reports.append("\(source)-\(trips)")
+    }
+}
+
+struct ValidationWorkspaceRoot: View {
+    @Binding var shortcut: ElsepinShortcut?
+    @Binding var details: Bool
+    @ObservedObject private var demo = DevModeController.shared
+    @EnvironmentObject private var reset: AppResetController
+
+    var body: some View {
+        // Mirror the production workspace identity, including a fresh deferred load.
+        RootView(incomingShortcut: $shortcut, incomingSessionDetails: $details)
+            .id(reset.revision.uuidString + demo.revision.uuidString)
+            .disabled(reset.isResetting || demo.switching)
+    }
+}
+
 struct ValidationDeferredLibraryRoot: View {
     @Binding var incomingShortcut: ElsepinShortcut?
     @Binding var incomingSessionDetails: Bool

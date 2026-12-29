@@ -797,6 +797,7 @@ private struct ValidationHost: View {
     @StateObject private var updates = ValidationUpdateFeed.controller()
     @StateObject private var reset = AppResetController()
     @StateObject private var library = TripLibrary()
+    @ObservedObject private var readyTrace = ValidationLibraryTrace.shared
     @State private var sharedFixtureSaved = false
     @State private var opensMapAfterWelcome = false
     @AppStorage(SetupGate.defaultsKey) private var setupComplete = false
@@ -824,6 +825,7 @@ private struct ValidationHost: View {
     @State private var checkpointSeeded = false
 
     private var bannerValue: String {
+        if readyTrace.enabled { return readyTrace.reports.joined(separator: ",") }
         if ValidationRecoveryTrace.seeding { return checkpointSeeded ? "checkpoint saved" : "pending" }
         if ValidationFixture.speedResetScope || ValidationFixture.routePausedStop { return speedResetSnapshot }
         if ValidationFixture.scenario == "home-solid-pin-layout", let held = session.simulated {
@@ -963,6 +965,9 @@ private struct ValidationHost: View {
             else if ValidationFixture.scenario == "deleted-selection" { NavigationStack { RecentlyDeletedView() } }
             else if showsWelcome {
                 FirstRunView { opensMapAfterWelcome = true }
+            }
+            else if readyTrace.enabled {
+                ValidationWorkspaceRoot(shortcut: $shortcut, details: $details)
             }
             else if ValidationFixture.scenario == "home-library-loading" {
                 ValidationDeferredLibraryRoot(incomingShortcut: $shortcut, incomingSessionDetails: $details)
