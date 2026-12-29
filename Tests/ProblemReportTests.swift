@@ -30,7 +30,7 @@ final class ProblemReportTests: XCTestCase {
         let report = PrivateProblemReport.render(context: context, buffer: buffer, category: .connection, uptime: 223,
                                                   notes: "Home 37.12,-122.5 pairing-secret")
         XCTAssertTrue(report.contains("Connection check ran late by 30 seconds or more"))
-        XCTAssertTrue(report.contains("No recent location reply"))
+        XCTAssertTrue(report.contains("No current location confirmation"))
         XCTAssertEqual(buffer.updateFailures, 1)
         for value in ["212.29", "222.29", "Home", "37.12", "pairing-secret", "refresh failed"] {
             XCTAssertFalse(report.contains(value))
@@ -44,20 +44,42 @@ final class ProblemReportTests: XCTestCase {
         XCTAssertTrue(buffer.events.isEmpty)
     }
 
+    func testUpdateDeadlineDoesNotBlameTheReplyWhenDeliveryMayBeLate() {
+        // The monitor sees session state. A receipt may still be waiting
+        // for delivery on the main actor, even after its deadline passes.
+        for (timedOut, pending, observation) in [
+            (false, true, "Location update still pending"),
+            (true, true, "Location update deadline passed"),
+            (true, false, "Location update deadline passed"),
+            (false, false, "No current location confirmation")
+        ] {
+            var buffer = DiagnosticBuffer(uptime: 0)
+            buffer.recordInterruption(refreshFailed: false, timedOut: timedOut, pending: pending,
+                                      scheduledCheck: 13, uptime: 28)
+            let report = PrivateProblemReport.render(context: context, buffer: buffer,
+                                                      category: .connection, uptime: 29, notes: "")
+            XCTAssertEqual(buffer.events.map(\.kind.text),
+                           ["Connection check ran late by 5 to under 30 seconds", observation])
+            XCTAssertTrue(report.contains("+28s  " + observation))
+            XCTAssertFalse(report.contains("Location reply"))
+            XCTAssertFalse(report.contains("Location refresh failed"))
+        }
+    }
+
     func testOnlyCoarseDelaysReachTheBoundedReport() {
         for (delay, expected) in [(0.99, nil), (1.0, .short), (4.9, .short), (5, .medium), (29.9, .medium),
                                   (30, .long), (300, .long), (-1, nil), (Double.nan, nil)] as [(Double, DiagnosticEventKind.Delay?)] {
             var buffer = DiagnosticBuffer(uptime: 0)
             buffer.recordInterruption(refreshFailed: false, timedOut: false, pending: true, scheduledCheck: 400 - delay, uptime: 400)
             let expectedEvents = expected.map { [DiagnosticEventKind.checkDelayed($0)] } ?? []
-            XCTAssertEqual(buffer.events.map(\.kind), expectedEvents + [.replyPending])
+            XCTAssertEqual(buffer.events.map(\.kind), expectedEvents + [.updatePending])
         }
         var buffer = DiagnosticBuffer(uptime: 0)
         for time in 50...150 {
             buffer.recordInterruption(refreshFailed: false, timedOut: true, pending: true, scheduledCheck: 10, uptime: Double(time))
         }
         XCTAssertEqual(buffer.events.count, DiagnosticBuffer.capacity)
-        XCTAssertEqual(buffer.events.last?.kind, .replyTimedOut)
+        XCTAssertEqual(buffer.events.last?.kind, .updateDeadlinePassed)
         XCTAssertEqual(buffer.updateFailures, 0)
     }
 

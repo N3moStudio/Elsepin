@@ -6,7 +6,7 @@ enum DiagnosticEventKind: Equatable {
     case opened, foreground, background, pairingAvailable, pairingMissing
     case phase(SessionPhase), route(JourneyState?), joystick(Bool), lowPower(Bool)
     case firstCommandSucceeded, commandsSucceeded, recordingResumed
-    case refreshFailed, replyPending, replyTimedOut, noRecentReply
+    case refreshFailed, updatePending, updateDeadlinePassed, noCurrentConfirmation
     case checkDelayed(Delay)
 
     enum Delay: String {
@@ -29,9 +29,9 @@ enum DiagnosticEventKind: Equatable {
         case .firstCommandSucceeded: return "First location command succeeded"
         case .commandsSucceeded: return "More location commands succeeded"
         case .refreshFailed: return "Location refresh failed"
-        case .replyPending: return "Location reply still pending"
-        case .replyTimedOut: return "Location reply timed out"
-        case .noRecentReply: return "No recent location reply"
+        case .updatePending: return "Location update still pending"
+        case .updateDeadlinePassed: return "Location update deadline passed"
+        case .noCurrentConfirmation: return "No current location confirmation"
         case .checkDelayed(let delay): return "Connection check ran late by " + delay.rawValue
         case .recordingResumed: return "Troubleshooting events enabled"
         }
@@ -62,8 +62,8 @@ struct DiagnosticBuffer {
         if kind == .phase(.disconnected) { updateFailures += 1 }
     }
 
-    // Record observations at the time of a failure. Neither an expired
-    // reply nor a delayed check establishes the cause of a disconnect.
+    // The session can still be awaiting delivery of a timely receipt.
+    // Describe the update state without attributing a delay to the device.
     mutating func recordInterruption(refreshFailed: Bool, timedOut: Bool, pending: Bool,
                                      scheduledCheck: TimeInterval?, uptime: TimeInterval) {
         if let scheduledCheck, scheduledCheck.isFinite, scheduledCheck >= 0 {
@@ -71,7 +71,7 @@ struct DiagnosticBuffer {
             if delay >= 1 { record(.checkDelayed(delay < 5 ? .short : delay < 30 ? .medium : .long), uptime: uptime) }
         }
         let kind: DiagnosticEventKind = refreshFailed ? .refreshFailed :
-            timedOut ? .replyTimedOut : pending ? .replyPending : .noRecentReply
+            timedOut ? .updateDeadlinePassed : pending ? .updatePending : .noCurrentConfirmation
         record(kind, uptime: uptime)
     }
 

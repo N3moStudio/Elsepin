@@ -8,7 +8,7 @@ In Mode & speed, inserting a stop exactly at the only speed change now updates R
 
 Smooth playback and its preview now carry speed across a zero-second stop in the same mode. The drive-through and earlier map follow decisions are approved. Native playback timing is being checked separately.
 
-The optional short report describes late checks and missing, pending or timed-out replies separately from refresh failures. No extra polling or change to the map.
+The optional short report separates a late check, pending update, missed deadline or lack of current confirmation from a failed refresh. No extra polling or change to the map.
 
 Held-location refreshes now check the original receipt on the writer. Validation covers a delayed callback, an expired request, starting a second route during a refresh and cancelling that departure.
 
