@@ -1,4 +1,5 @@
 #if ELSEPIN_UI_TESTING
+import AppIntents
 import SwiftUI
 import WidgetKit
 
@@ -76,9 +77,17 @@ struct ValidationWidgetRegistration: View {
     private var details: String {
         guard let installed else { return "pending" }
         if installed.isEmpty { return "none" }
+        let library = WidgetLibrary.read()
         return installed.map { info in
             let first = installed.firstIndex { $0.id == info.id } ?? -1
-            return "\(info.kind)/\(info.family)/#\(first)"
+            let row = "\(info.kind)/\(info.family)/#\(first)"
+            guard info.kind == SavedWidget.kind else { return row }
+            guard let intent = info.widgetConfigurationIntent(of: SavedWidgetConfiguration.self) else {
+                return row + "/no-intent"
+            }
+            guard let id = intent.preset?.id else { return row + "/unset" }
+            guard let preset = library?.savedWidget(id: id) else { return row + "/unresolved" }
+            return row + (preset.name == "Weekend" ? "/preset-matched" : "/other")
         }.joined(separator: ", ")
     }
 

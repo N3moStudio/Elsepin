@@ -2966,6 +2966,7 @@ final class ElsepinFlowUITests: XCTestCase {
         func verifyRegistration(_ stage: String) {
             let registered = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
                 registration.exists && registration.label == "Shared widget data ready" && installed.count == before + 1
+                    && (stage != "Weekend" || registrationDetails().contains("/preset-matched"))
             }, object: nil)
             let result = XCTWaiter.wait(for: [registered], timeout: 20)
             // Log before asserting, since this suite stops on its first failure.
@@ -3064,7 +3065,8 @@ final class ElsepinFlowUITests: XCTestCase {
         if custom {
             // An empty placeholder already counts as an icon. Require the
             // extension to render the unconfigured layout before leaving Home.
-            let instruction = widget.staticTexts["Hold this widget and choose Edit Widget to select a saved layout."]
+            let instruction = widget.staticTexts.matching(NSPredicate(format: "label == %@",
+                "Hold this widget and choose Edit Widget to select a saved layout.")).firstMatch
             let loaded = instruction.waitForExistence(timeout: 22)
             if !loaded { snapshot("my-system-install-incomplete") }
             XCTAssertTrue(loaded, "The installed widget did not load its saved layout instructions")
@@ -3110,15 +3112,21 @@ final class ElsepinFlowUITests: XCTestCase {
             snapshot("my-system-05-chosen")
             spring.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.81)).tap()
             let cedar = widget.buttons["Preview pin, Cedar Point"]
-            XCTAssertTrue(cedar.waitForExistence(timeout: 22))
+            let loadedInTime = cedar.waitForExistence(timeout: 22)
             snapshot("my-system-06-configured")
-            XCTAssertTrue(cedar.exists, "Home Screen has not loaded the selected layout")
+            let stillVisible = cedar.exists
+            let returnedToHome = !chosen.exists && widget.isHittable
             XCTAssertEqual(widgets.count, homeCount + 1)
-            // Verify the persisted selection from a fresh host without reseeding.
+            // Even a missing tile needs a second observation. Did WidgetKit
+            // actually save a matching selection? Keep the original deadline.
+            print("WIDGET_TILE inTime=\(loadedInTime) visible=\(stillVisible)")
             app.terminate()
             app.launch()
             verifyRegistration("Weekend")
             capture("my-system-07-registered")
+            XCTAssertTrue(returnedToHome, "The editor must dismiss back to the installed widget")
+            XCTAssertTrue(loadedInTime, "Home Screen missed the 22-second deadline for Cedar Point")
+            XCTAssertTrue(stillVisible, "Home Screen has not loaded the selected layout")
         }
     }
 
