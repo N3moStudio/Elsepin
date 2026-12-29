@@ -4842,9 +4842,16 @@ final class ElsepinFlowUITests: XCTestCase {
         captureLayout("map-icons-moving-suv", app.screenshot())
         closeMarkerUsagePicker()
         let marker = app.descendants(matching: .any)["map.movingLocationMarker"].firstMatch
-        let moving = XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "exists == true AND label == %@ AND value == %@", "Moving location marker", "SUV"),
-            object: marker)
+        // Keep each wait on a single annotation snapshot. Check existence,
+        // label and SUV value together within the same five-second deadline.
+        func suvMarker(_ label: String) -> XCTNSPredicateExpectation {
+            XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                guard let state = try? marker.snapshot() else { return false }
+                return state.identifier == "map.movingLocationMarker"
+                    && state.label == label && state.value as? String == "SUV"
+            }, object: nil)
+        }
+        let moving = suvMarker("Moving location marker")
         let movingResult = await XCTWaiter.fulfillment(of: [moving], timeout: 5)
         XCTAssertEqual(movingResult, .completed, "Expected the active map annotation after choosing SUV")
         XCTAssertEqual(marker.value as? String, "SUV")
@@ -4853,9 +4860,7 @@ final class ElsepinFlowUITests: XCTestCase {
         capture("01-moving-narrow-light")
         app.buttons["session.pause"].tap()
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier == 'session.pause' AND label CONTAINS 'Resume'")).firstMatch.waitForExistence(timeout: 10))
-        let pausedMarker = XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "label == %@", "Paused route location marker"), object: marker
-        )
+        let pausedMarker = suvMarker("Paused route location marker")
         let pausedResult = await XCTWaiter.fulfillment(of: [pausedMarker], timeout: 5)
         XCTAssertEqual(pausedResult, .completed)
         XCTAssertEqual(marker.value as? String, "SUV")
@@ -4863,9 +4868,7 @@ final class ElsepinFlowUITests: XCTestCase {
         capture("02-paused-narrow-light")
         app.buttons["session.pause"].tap()
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier == 'session.pause' AND label CONTAINS 'Pause'")).firstMatch.waitForExistence(timeout: 10))
-        let resumed = XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "exists == true AND label == %@ AND value == %@", "Moving location marker", "SUV"),
-            object: marker)
+        let resumed = suvMarker("Moving location marker")
         let resumedResult = await XCTWaiter.fulfillment(of: [resumed], timeout: 5)
         XCTAssertEqual(resumedResult, .completed)
         captureLayout("map-icons-resumed-suv", app.screenshot())
@@ -4921,11 +4924,19 @@ final class ElsepinFlowUITests: XCTestCase {
         // sweep finishes while XCTest is waiting for the tap to return.
         sweep.tap()
         let deadline = ProcessInfo.processInfo.systemUptime + 25
-        let result = routeControlReadback(timeout: 25, read: { sweep.value as? String ?? "" },
-                                          until: { !["", "ready", "running"].contains($0) })
-        XCTAssertLessThanOrEqual(ProcessInfo.processInfo.systemUptime, deadline, "Last sweep report: \(result)")
+        var lastRead = 0.0
+        let report = routeControlReadback(timeout: 25, read: {
+            lastRead = ProcessInfo.processInfo.systemUptime
+            return sweep.value as? String ?? ""
+        }, until: { !["", "ready", "running"].contains($0) })
+        let received = ProcessInfo.processInfo.systemUptime
+        print("SPEED_SWEEP_TIMING deadline=\(deadline) last_read=\(lastRead) received=\(received) report=\(report)")
+        XCTAssertLessThanOrEqual(received, deadline, "Last sweep report: \(report)")
+        let parts = report.split(separator: "|", maxSplits: 1, omittingEmptySubsequences: false)
+        let result = String(parts.first ?? "")
         XCTAssertFalse(["ready", "running"].contains(result))
         let advances = try XCTUnwrap(Int(result), result)
+        XCTAssertEqual(parts.count, 2, "Missing in-app speed sweep timing")
         print("ELSEPIN_SPEED_SWEEP acknowledged_advances=\(advances)")
         XCTAssertGreaterThanOrEqual(advances, 2, "Repeated speed edits stalled route writes")
         var expected = original

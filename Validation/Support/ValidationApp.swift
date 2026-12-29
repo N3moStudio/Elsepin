@@ -951,22 +951,36 @@ private struct ValidationHost: View {
     @MainActor private func runSpeedSweep() async -> String {
         guard let id = session.activeRoute?.id, session.journey?.state == .paused,
               var previous = session.journey?.travelledMetres else { return "not paused" }
+        // Share the same uptime clock as XCTest. Keep the loop free of
+        // extra UI publications, logging and accessibility reads.
+        let clock = ProcessInfo.processInfo
+        let started = clock.systemUptime
+        var resumeAt = 0.0, maxEdit = 0.0, maxWake = 0.0, firstAdvance = 0.0
         var advances = 0
         for index in 0..<48 {
-            if index == 8 { session.applyRoutePause(session.routePauseRequest) }
+            if index == 8 {
+                resumeAt = clock.systemUptime
+                session.applyRoutePause(session.routePauseRequest)
+            }
             let target = Double(10 + index)
+            let before = clock.systemUptime
             session.setManualDriveMPH(target, routeID: id)
+            let after = clock.systemUptime
+            maxEdit = max(maxEdit, after - before)
             do { try await Task.sleep(for: .milliseconds(100)) } catch { return "cancelled" }
+            maxWake = max(maxWake, clock.systemUptime - after)
             guard session.activeRoute?.id == id, session.isSpoofing, session.activeRoute?.manualDriveMPH == target,
                   let metres = session.journey?.travelledMetres else { return "lost drive or edit" }
             if index < 8 {
                 guard session.routePaused, metres == previous else { return "moved while paused" }
             } else if metres > previous {
+                if advances == 0 { firstAdvance = clock.systemUptime }
                 advances += 1
             }
             previous = metres
         }
-        return String(advances)
+        return "\(advances)|started=\(started) resumed=\(resumeAt) first_advance=\(firstAdvance) " +
+            "max_set=\(maxEdit) max_sleep_return=\(maxWake) finished=\(clock.systemUptime)"
     }
 
     private func checkSavedAddressRefresh() {
