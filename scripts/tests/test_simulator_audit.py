@@ -52,6 +52,57 @@ class AuditTests(unittest.TestCase):
         self.assertEqual(len(methods), len(set(methods)))
         self.assertFalse(any("LargestText" in case for case in methods))
 
+    def test_swift_preflight_respects_shared_files_and_mismatched_class_names(self):
+        screens.check_swift_selection("AppResetTests/testSuccessfulResetRunsEachStageOnce")
+        method = "testEveryThemeMatchesItsPaletteAndAnOverrideIsLocal"
+        screens.check_swift_selection("WidgetStyleTests/" + method)
+        screens.check_swift_selection("MapLocationSymbolTests/testHeldMarkerRemainsHeldWhileMapOptionsBlockCustomization")
+        for selector in ("WidgetLocationTests/" + method, "UnknownTests/testMissing", "WidgetStyleTests/.*"):
+            with self.subTest(selector=selector), self.assertRaises(ValueError):
+                screens.check_swift_selection(selector)
+
+    def test_focused_batch_preflight(self):
+        ordered = screens.selection("planner")
+        self.assertEqual(screens.focused_selection(",".join(ordered)), ordered)
+        gallery = "ElsepinFlowUITests/testMyWidgetFromHomeScreenGallery"
+        self.assertEqual(screens.focused_selection(ordered[0] + "," + gallery), [ordered[0], gallery])
+        for bad in ("", ordered[0] + ",", ",".join([ordered[0]] * 2), "../" + ordered[0],
+                    "UnknownUITests/testMissing", "DoctorUITests/testMissing",
+                    gallery + ",ElsepinFlowUITests/testSmallLocationNameOnlyFromHomeScreenGallery",
+                    "AreaSearchUITests/testLiveMapKitSearchInNewYorkAndBoston",
+                    "ElsepinFlowUITests/testRecordLockForSystemUninstall",
+                    "ElsepinFlowUITests/testFreshSystemInstallationOpensWelcome"):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                screens.focused_selection(bad)
+
+    def test_focused_run_requires_every_case_to_start_and_pass_once(self):
+        with TemporaryDirectory() as temp:
+            folder = Path(temp)
+            first, second, extra = screens.selection("planner")[:3]
+            requested = [first, second]
+            record = folder / "selected-tests.txt"
+            record.write_text("\n".join(requested) + "\n")
+            log = folder / "ui-tests.log"
+            def line(case, event):
+                suite, test = case.split("/")
+                return f"Test Case '-[ElsepinValidationUITests.{suite} {test}]' {event}.\n"
+            def passed(case):
+                return line(case, "started") + line(case, "passed")
+            log.write_text(passed(second) + passed(first))
+            screens.check_results(folder, expected=requested)
+            for bad in ("", line(second, "started"), line(second, "passed"),
+                        line(second, "started") + line(second, "skipped"),
+                        line(second, "started") + line(second, "failed") + passed(second),
+                        line(second, "started") + passed(second), passed(second) * 2,
+                        passed(extra) + passed(second)):
+                with self.subTest(bad=bad), self.assertRaises(ValueError):
+                    log.write_text(passed(first) + bad)
+                    screens.check_results(folder, expected=requested)
+            record.write_text(first + "\n")
+            log.write_text(passed(first))
+            with self.assertRaisesRegex(ValueError, "differs"):
+                screens.check_results(folder, expected=requested)
+
     def test_compiled_out_selection_and_final_failure_are_reported(self):
         with TemporaryDirectory() as temp:
             root = Path(temp)

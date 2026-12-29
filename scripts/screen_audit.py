@@ -121,6 +121,55 @@ def selection(suite):
     return result
 
 
+def test_methods(code):
+    return re.findall(r"^\s*(?:@MainActor\s+)?func\s+(test\w+)\s*\(", code, re.MULTILINE)
+
+
+def check_swift_selection(value):
+    """Swift test classes can share a file or declare methods in extensions."""
+    if not re.fullmatch(r"[A-Za-z0-9_]+Tests/test[A-Za-z0-9_]+", value):
+        raise ValueError("Expected one Swift Class/testMethod")
+    suite, method = value.split("/")
+    for path in (ROOT / "Tests").glob("*.swift"):
+        code = path.read_text(encoding="utf-8")
+        if method not in code:
+            continue
+        parts = re.split(r"^(?:final\s+)?(?:class|extension)\s+(\w+Tests)\b", code, flags=re.MULTILINE)
+        for name, body in zip(parts[1::2], parts[2::2]):
+            if name == suite and method in test_methods(body):
+                return
+    raise ValueError(f"Unknown Swift test {value}")
+
+
+def focused_selection(value):
+    """Reject a bad batch before it occupies a Mac. Never expand a selector."""
+    requested = value.split(",")
+    if len(set(requested)) != len(requested):
+        raise ValueError("Duplicate UI test in the selection")
+    if sum(case.endswith("FromHomeScreenGallery") for case in requested) > 1:
+        raise ValueError("Each Home Screen installation needs a fresh simulator")
+    methods = {}
+    for case in requested:
+        if not re.fullmatch(r"[A-Za-z0-9_]+UITests/test[A-Za-z0-9_]+", case):
+            raise ValueError("Expected a comma-separated list of Class/testMethod entries")
+        suite, name = case.split("/")
+        if suite not in methods:
+            path = ROOT / "Validation/UITests" / f"{suite}.swift"
+            if not path.is_file():
+                raise ValueError(f"Unknown UI test class {suite}")
+            code = path.read_text(encoding="utf-8")
+            if not re.search(rf"\bclass\s+{suite}\b", code):
+                raise ValueError(f"Missing UI test class {suite}")
+            methods[suite] = test_methods(code)
+        if methods[suite].count(name) != 1:
+            raise ValueError(f"Unknown or ambiguous UI test {case}")
+        if case == "AreaSearchUITests/testLiveMapKitSearchInNewYorkAndBoston":
+            raise ValueError("The live search adapter requires the single focus")
+        if name in ("testRecordLockForSystemUninstall", "testFreshSystemInstallationOpensWelcome"):
+            raise ValueError("The uninstall and reinstall checks require the phone-legal focus")
+    return requested
+
+
 def sites():
     result = {}
     for path in sorted((ROOT / "Elsepin").rglob("*.swift")):
@@ -140,7 +189,7 @@ def report(directory):
             "unobserved": sorted(known[key] for key in known.keys() - seen)}
 
 
-def attempts(directory):
+def attempts(directory, *, strict=False):
     """Keep partial results, including unfinished retries, even if Xcode hung."""
     selected = (directory / "selected-tests.txt").read_text().splitlines()
     if not selected or any(not re.fullmatch(r"\w+UITests/test\w+", test) for test in selected):
@@ -156,11 +205,15 @@ def attempts(directory):
                 suite, name, result = match.groups()
                 history = results.get(f"{suite}/{name}")
                 if history is None:
+                    if strict:
+                        raise ValueError(f"Unexpected XCTest result for {suite}/{name}")
                     continue
                 if result == "started":
                     history.append("incomplete")
                 elif history and history[-1] == "incomplete":
                     history[-1] = result
+                elif strict:
+                    raise ValueError(f"XCTest result without a matching start for {suite}/{name}")
                 else:
                     history.append(result)
     return results
@@ -174,8 +227,15 @@ def record_outcomes(directory):
         print(f"- `{test}` — {' → '.join(history) or 'no result'}")
 
 
-def check_results(directory):
+def check_results(directory, *, expected=None):
     """Xcode silently ignores -only-testing selectors absent from a compiled bundle."""
+    if expected is not None:
+        if (directory / "selected-tests.txt").read_text().splitlines() != expected:
+            raise ValueError("The recorded selection differs from the request")
+        for test, states in attempts(directory, strict=True).items():
+            if states != ["passed"]:
+                raise ValueError(f"{test} requires a single clean pass, got {states}")
+        return
     histories = attempts(directory)
     selected = set(histories)
     outcomes = {name: states[-1] for name, states in histories.items() if states and states[-1] != "incomplete"}
@@ -195,9 +255,21 @@ if __name__ == "__main__":
     action.add_argument("--suite", choices=JOURNEYS)
     action.add_argument("--appearances", type=Path)
     action.add_argument("--check-results", type=Path)
+    action.add_argument("--selected-ui", help="Check exact comma-separated UI methods before dispatch")
     action.add_argument("--outcomes", type=Path)
+    parser.add_argument("--results", type=Path, help="Also verify every requested --selected-ui method passed once")
+    parser.add_argument("--swift-test", help="Check the optional companion Swift method")
     args = parser.parse_args()
-    if args.check_results:
+    if (args.results or args.swift_test) and args.selected_ui is None:
+        parser.error("--results and --swift-test require --selected-ui")
+    if args.swift_test:
+        check_swift_selection(args.swift_test)
+    if args.selected_ui is not None:
+        methods = focused_selection(args.selected_ui)
+        if args.results:
+            check_results(args.results, expected=methods)
+        print(*methods, sep="\n")
+    elif args.check_results:
         check_results(args.check_results)
     elif args.outcomes:
         record_outcomes(args.outcomes)

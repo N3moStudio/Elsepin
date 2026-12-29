@@ -17,6 +17,14 @@ git checkout main
 
 For a scoped simulator check use **Validate Elsepin (no IPA)** with `ui_focus=selected-ui` and a nonempty comma-separated list of `Class/testMethod` entries in `ui_test`. This mode runs the named UI methods once. Use `swift_test` for an optional exact Swift method. Inspect the first failure and screenshots before a recheck. Leave `validate_device` off for this narrow path. Full validation and other presets retain their existing coverage.
 
+Group compatible checks into one dispatch so they share the compile and simulator startup. Keep each Home Screen installation on a fresh simulator. Run timing probes separately from checks that change device state. Use the same model, runtime and configuration when comparing measurements. Before dispatch, run this check locally with the same selectors.
+
+```sh
+python3 scripts/screen_audit.py --selected-ui="$UI_TEST" --swift-test="$SWIFT_TEST"
+```
+
+Omit the Swift argument when unused. A short Linux job repeats the selection check before requesting a simulator. A focused UI pass requires exactly one start and one pass per requested method. Preserve every attempt, screenshot and missing capture. A startup retry is limited to a recognized failure before any test starts. Focused runs use the pinned upstream XcodeGen archive and verify its SHA-256 before extraction. The build log includes the Xcode timing summary.
+
 ## Build 131
 
 The default branch is `main`. Run **Source checks** for repository checks.

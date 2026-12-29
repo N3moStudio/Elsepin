@@ -37,6 +37,8 @@ class ReviewTests(unittest.TestCase):
             self.assertIn(text, page)
         self.assertNotIn("tree.txt", page)
         self.assertEqual(page.count("<img "), 2)
+        self.assertEqual(page.count('loading="lazy" decoding="async"'), 2)
+        self.assertIn((self.frames / "first<tap>.jpg").resolve().as_uri(), page)
 
     def test_before_and_after_do_not_reuse_first_pass_as_recheck(self):
         self.manifest([("before.png", 1)])

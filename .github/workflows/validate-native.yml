@@ -42,6 +42,23 @@ on:
 permissions:
   contents: read
 jobs:
+  check-selection:
+    if: inputs.ui_focus == 'selected-ui'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            scripts
+            Tests
+            Validation/UITests
+      - name: Check exact UI and Swift selections before requesting a Mac
+        env:
+          UI_TEST: ${{ inputs.ui_test }}
+          SWIFT_TEST: ${{ inputs.swift_test }}
+        run: python3 scripts/screen_audit.py --selected-ui="$UI_TEST" --swift-test="$SWIFT_TEST"
   wireguard:
     if: inputs.ui_focus != 'selected-ui' || inputs.validate_device
     name: WireGuard profile and local connection
@@ -176,7 +193,8 @@ jobs:
           path: .build/validation-evidence
           retention-days: 7
   simulator:
-    if: inputs.ui_focus != 'transport'
+    needs: check-selection
+    if: "!cancelled() && inputs.ui_focus != 'transport' && (inputs.ui_focus != 'selected-ui' || needs.check-selection.result == 'success')"
     runs-on: ${{ inputs.simulator_runner || 'xcode-27' }}
     strategy:
       fail-fast: false
@@ -187,7 +205,7 @@ jobs:
       # route, tolerances and deadline as the Debug checks.
       SIMULATOR_CONFIGURATION: ${{ (inputs.ui_focus == 'recovery-130' || inputs.ui_focus == 'single' || inputs.ui_focus == 'selected-ui') && (contains(inputs.ui_test, 'testConfirmedRoutePlaybackTracksSelectedPaceAndResume') || contains(inputs.ui_test, 'testRouteRestartsMovementClockAfterTimedStop') || (inputs.ui_focus == 'selected-ui' && (contains(inputs.ui_test, 'testContinuousSpeedEditsHoldWhilePausedAndAdvanceAfterResume') || contains(inputs.ui_test, 'DriveModeUITests/testManualSpeedAndReturnToLimits'))) || contains(inputs.ui_test, 'testLargeInterruptedCheckpointRelaunchAndDiscard') || contains(inputs.ui_test, 'testLargeTripLibraryRenamePreservesOrderedHistory')) && 'Release' || 'Debug' }}
       ELSEPIN_VALIDATE_TUNNEL_CONTROLS: ${{ (inputs.ui_focus == 'phone-connections' || contains(inputs.ui_test, 'ElsepinFlowUITests/testDirectWiFiFixture') || contains(inputs.ui_test, 'ElsepinFlowUITests/testBuiltInVPN') || contains(inputs.ui_test, 'ElsepinFlowUITests/testBuiltInTunnel')) && '1' || '0' }}
-      VALIDATE_HOME_WIDGET: ${{ matrix.suite == 'other' || inputs.ui_focus == 'screen-audit' || inputs.ui_focus == 'device-audit' || inputs.ui_focus == 'recovery-130' || inputs.ui_focus == 'phone-polish' || inputs.ui_focus == 'phone-regression-127' || inputs.ui_focus == 'widgets' || startsWith(inputs.ui_test, 'MapShareUITests/') || startsWith(inputs.ui_test, 'LockWidgetUITests/') || startsWith(inputs.ui_test, 'MyWidgetUITests/') || (inputs.ui_test == 'ElsepinFlowUITests/testWidgetFromHomeScreenGallery' || inputs.ui_test == 'ElsepinFlowUITests/testMyWidgetFromHomeScreenGallery' || contains(inputs.ui_test, 'ElsepinFlowUITests/testSmallLocationNameOnlyFromHomeScreenGallery')) }}
+      VALIDATE_HOME_WIDGET: ${{ matrix.suite == 'other' || inputs.ui_focus == 'screen-audit' || inputs.ui_focus == 'device-audit' || inputs.ui_focus == 'recovery-130' || inputs.ui_focus == 'phone-polish' || inputs.ui_focus == 'phone-regression-127' || inputs.ui_focus == 'widgets' || contains(inputs.ui_test, 'MapShareUITests/') || contains(inputs.ui_test, 'LockWidgetUITests/') || contains(inputs.ui_test, 'MyWidgetUITests/') || contains(inputs.ui_test, 'FromHomeScreenGallery') }}
       VALIDATE_WIREGUARD_PROFILE: ${{ matrix.suite == 'onboarding' || matrix.suite == 'flows' || inputs.ui_focus == 'wireguard' || contains(inputs.ui_test, 'ElsepinFlowUITests/testWireGuardProfileExport') }}
     # Leave room after XCTest for a small results upload and the full capture.
     # The step deadline must expire before GitHub cancels the whole runner.
@@ -219,14 +237,30 @@ jobs:
           grep -Eq 'Executed 1 test(s)?, with 0 failures' .build-selected-test.log
       - name: Prepare isolated simulator project
         env:
+          UI_FOCUS: ${{ inputs.ui_focus }}
           ELSEPIN_LIVE_SEARCH: ${{ inputs.ui_focus == 'single' && inputs.ui_test == 'AreaSearchUITests/testLiveMapKitSearchInNewYorkAndBoston' && '1' || '0' }}
           VALIDATION_DEVICE_MODEL: ${{ inputs.simulator_model != 'Automatic' && inputs.simulator_model || '' }}
           VALIDATION_RUNTIME_VERSION: ${{ inputs.simulator_runtime }}
         run: |
+          set -euo pipefail
           if ! xcrun --sdk iphonesimulator metal --version; then
             xcodebuild -downloadComponent MetalToolchain
           fi
-          brew install xcodegen xcbeautify
+          if [[ "$UI_FOCUS" == selected-ui ]]; then
+            # Homebrew builds XcodeGen from source on Intel. The upstream
+            # universal archive includes both the executable and its presets.
+            tools=$(mktemp -d "$RUNNER_TEMP/elsepin-tools.XXXXXX")
+            curl -fsSL --proto '=https' --retry 2 --max-time 90 \
+              https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip -o "$tools/tool.zip"
+            echo "85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  $tools/tool.zip" | shasum -a 256 -c -
+            unzip -q "$tools/tool.zip" -d "$tools"
+            test -x "$tools/xcodegen/bin/xcodegen"
+            export PATH="$tools/xcodegen/bin:$PATH"
+            xcodegen --version
+            command -v xcbeautify >/dev/null || brew install xcbeautify
+          else
+            brew install xcodegen xcbeautify
+          fi
           python3 -m venv .build/validation-venv
           .build/validation-venv/bin/pip install 'PyYAML==6.0.2'
           .build/validation-venv/bin/python scripts/make_validation_project.py
@@ -246,7 +280,7 @@ jobs:
           xcodebuild -project ElsepinValidation.xcodeproj -scheme Elsepin -configuration "$SIMULATOR_CONFIGURATION" \
             -destination "platform=iOS Simulator,id=$VALIDATION_SIMULATOR" \
             -derivedDataPath .build/simulator-validation \
-            -parallel-testing-enabled NO "${signing[@]}" build-for-testing \
+            -parallel-testing-enabled NO -showBuildTimingSummary "${signing[@]}" build-for-testing \
             2>&1 | tee .build/simulator-evidence/simulator-build.log | xcbeautify
       - name: Check backup format and import rules
         if: inputs.ui_focus == 'backups'
@@ -293,7 +327,7 @@ jobs:
           UI_FOCUS: ${{ inputs.ui_focus }}
           UI_TEST: ${{ inputs.ui_test }}
           SIMULATOR_SUITE: ${{ matrix.suite }}
-          TEST_RUNNER_ELSEPIN_HOME_WIDGET: ${{ (inputs.ui_test == 'ElsepinFlowUITests/testWidgetFromHomeScreenGallery' || inputs.ui_test == 'ElsepinFlowUITests/testMyWidgetFromHomeScreenGallery' || contains(inputs.ui_test, 'ElsepinFlowUITests/testSmallLocationNameOnlyFromHomeScreenGallery')) && '1' || '' }}
+          TEST_RUNNER_ELSEPIN_HOME_WIDGET: ${{ contains(inputs.ui_test, 'FromHomeScreenGallery') && '1' || '' }}
           TEST_RUNNER_ELSEPIN_LIVE_MAP: ${{ contains(inputs.ui_test, 'DriveModeUITests/testLiveStateMapDownloadAndReopen') && '1' || '' }}
           TEST_RUNNER_ELSEPIN_LIVE_CYCLING: ${{ contains(inputs.ui_test, 'ElsepinFlowUITests/testLiveAppleCyclingDirections') && '1' || '' }}
           TEST_RUNNER_ELSEPIN_REAL_UNINSTALL: ${{ inputs.ui_focus == 'phone-legal' && '1' || '' }}
@@ -561,8 +595,11 @@ jobs:
                   print(f"Timed out: simctl {' '.join(args[:2])}", flush=True)
                   return None
           for attempt_number in range(1, 4):
-              simctl(["boot", udid], 60)
-              simctl(["bootstatus", udid, "-b"], 300)
+              # Focused checks just verified startup. Reboot only on setup
+              # recovery. Keep the final readiness check before XCTest.
+              if attempt_number > 1 or os.environ["UI_FOCUS"] != "selected-ui":
+                  simctl(["boot", udid], 60)
+                  simctl(["bootstatus", udid, "-b"], 300)
               result = simctl(["install", udid, app], 240)
               if result is not None and result.returncode == 0:
                   # A cold simulator can shut down between install and privacy setup.
@@ -570,8 +607,9 @@ jobs:
                   grant = simctl(["privacy", udid, "grant", "location-always", "com.n3mostudio.elsepin.validation"], 120)
                   if grant is not None and grant.returncode == 0:
                       break
-              print(f"Simulator setup attempt {attempt_number} failed, retrying.", flush=True)
-              time.sleep(10)
+              if attempt_number < 3:
+                  print(f"Simulator setup attempt {attempt_number} failed, retrying.", flush=True)
+                  time.sleep(10)
           else:
               raise SystemExit("Simulator install or location grant failed after 3 attempts")
           PY
@@ -647,7 +685,9 @@ jobs:
             python3 scripts/validation_startup.py || exit 1
             run_simulator_journeys || exit 1
           fi
-          if [[ -s .build/simulator-evidence/selected-tests.txt ]]; then
+          if [[ "$UI_FOCUS" == selected-ui ]]; then
+            python3 scripts/screen_audit.py --selected-ui="$UI_TEST" --results .build/simulator-evidence
+          elif [[ -s .build/simulator-evidence/selected-tests.txt ]]; then
             python3 scripts/screen_audit.py --check-results .build/simulator-evidence
           fi
       - name: Save XCTest outcomes before exporting screenshots
