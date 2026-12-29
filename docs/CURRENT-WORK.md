@@ -24,11 +24,11 @@ Speed edits on a steady trip can reuse the route’s sharp turns. The saved libr
 
 Settings now finds Connection for Signing, Extensions and App Group. Doctor checks that the previous result is still valid when drawing the page. Search replies must still match the current workspace and location permission. Stretch speed and wipe reviews explain what’s estimated and what stays on the phone.
 
-Route Follow can recenter earlier if a confirmed point is moving toward an edge at normal power. Zoom and steering controls stay as they are.
+Route Follow can recenter earlier at normal power. The close 45 and 90 mph simulator traces still lost sight of the car with an animated correction. Check immediate catch-up at risk of crossing an edge. Zoom, energy limits and manual control are unchanged.
 
-The first native group found a cramped import review row. The count now belongs to the group label. Check the expanded list and persistence before calling the import flow verified.
+The first native group found a cramped import review row. The count now belongs to the group label. The expanded list, import, duplicate check and restoration through Recently Deleted passed on recheck.
 
-The held marker and joystick now share a caption layer. Check the handoff, label readability and long press in the simulator.
+The held marker and joystick now share a caption layer. The iPhone 17 Pro Max simulator showed one caption through the handoff. The symbol change, Stop, signing search, reset copy and speed estimate checks passed.
 
 Reviewed the affected Swift rules with synthetic data. Native checks and device behavior are separate. See [the change ledger](CHANGE-LEDGER.md) for scope and remaining checks. Build 173 is the last packaged revision.
 

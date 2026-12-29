@@ -138,6 +138,20 @@ enum ValidationFixture {
                 "map-pins", "route-camera"].contains(scenario)
     }
     static var routeSeekResult: String? { ProcessInfo.processInfo.environment["ELSEPIN_TEST_SEEK_RESULT"] }
+    // Compare actions requested by SwiftUI with the independently sampled
+    // MapKit viewport. Only the synthetic tight-turn route enables this trace.
+    @MainActor private(set) static var cameraDecisions: [String] = []
+
+    @MainActor static func recordCameraDecision(_ action: MapViewportSafety.RouteFollow, metres: Double, interval: Double) {
+        guard cameraDecisions.count < 120, (0...5_000).contains(metres), tightTurns else { return }
+        let kind = switch action {
+        case .hold: "h"
+        case .animate: "a"
+        case .recenter: "r"
+        }
+        cameraDecisions.append("\(Int(metres.rounded()))\(kind)\(Int(interval))")
+    }
+
     static var tightTurns: Bool { scenario == "route-tight-turns" }
     static var tightTurnSpeed: Double {
         let configured = ProcessInfo.processInfo.environment["ELSEPIN_TEST_TIGHT_TURN_MPH"].flatMap(Double.init)
@@ -1146,6 +1160,7 @@ private struct ValidationHost: View {
                     }
                     if ValidationFixture.tightTurns {
                         Text("Route capture").accessibilityLabel(String(routeTurnPages.count))
+                            .accessibilityValue(routeTurnPages.isEmpty ? "" : ValidationFixture.cameraDecisions.joined(separator: ","))
                             .accessibilityIdentifier("validation.turnCapture")
                         HStack(spacing: 0) {
                             ForEach(routeTurnPages.indices, id: \.self) { page in

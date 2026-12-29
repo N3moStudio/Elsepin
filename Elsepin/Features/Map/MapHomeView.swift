@@ -1952,17 +1952,23 @@ struct MapHomeView: View {
         let elapsed = Date().timeIntervalSince(lastCameraUpdate)
         let interval = DisplayEnergyPolicy.cameraInterval(lowPower: session.mapLowPower,
             thermallyLimited: thermallyLimited, reducedResources: reducedResources)
-        let due = MapViewportSafety.shouldFollowRoute(following: followMovement, positionedByUser: position.positionedByUser,
+        let action = MapViewportSafety.routeFollow(following: followMovement, positionedByUser: position.positionedByUser,
             elapsed: elapsed, interval: interval, size: mapSize, visibleRect: visibleMapRect) {
             guard !session.routePaused, !session.routeStopping,
                   session.isSpoofing, session.journey?.state == .moving, let coordinate = session.simulated else { return nil }
             return proxy.convert(coordinate, to: .named("routeMap"))
         }
-        if due { centerOnLocation(preserveRouteZoom: true, earlyCorrection: elapsed < interval) }
+        #if ELSEPIN_UI_TESTING
+        if DeveloperLogObserver.shared.routeTurnCaptureActive {
+            ValidationFixture.recordCameraDecision(action, metres: current, interval: interval)
+        }
+        #endif
+        guard action != .hold else { return }
+        centerOnLocation(preserveRouteZoom: true, immediate: action == .recenter, earlyCorrection: elapsed < interval)
     }
 
     private func centerOnLocation(userInitiated: Bool = false, preserveRouteZoom: Bool = false,
-                                  snapToRouteStart: Bool = false, earlyCorrection: Bool = false) {
+                                  immediate: Bool = false, earlyCorrection: Bool = false) {
         guard visualUpdatesEnabled else { return }
         if session.joystickActive, let coordinate = session.simulated, let camera = sketchViewport.camera {
             centerJoystick(on: coordinate, camera: camera)
@@ -1985,7 +1991,7 @@ struct MapHomeView: View {
         } else {
             detail = routeDetailPosition(coordinate)
         }
-        if reduceMotion || snapToRouteStart {
+        if reduceMotion || immediate {
             var transaction = Transaction(animation: nil)
             transaction.disablesAnimations = true
             withTransaction(transaction) { position = detail }

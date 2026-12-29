@@ -463,6 +463,11 @@ final class ElsepinRouteSeekUITests: XCTestCase {
             }, object: nil)
             XCTAssertEqual(XCTWaiter.wait(for: [recorded], timeout: 30), .completed)
             let pageCount = try XCTUnwrap(Int(capture.label))
+            if let decisions = capture.value as? String, !decisions.isEmpty,
+               decisions.count <= 840, decisions.allSatisfy({ "0123456789,har".contains($0) }) {
+                let line = "ROUTE_CAMERA \(captureName) \(decisions)\n"
+                FileHandle.standardError.write(Data(line.utf8))
+            }
             XCTAssertTrue((1...24).contains(pageCount))
             var pages: [String] = []
             for index in 0..<pageCount {

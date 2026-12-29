@@ -165,6 +165,70 @@ final class MapViewportSafetyTests: XCTestCase {
         XCTAssertTrue(follows(0.5, marker: CGPoint(x: 220, y: 580)))
     }
 
+    func testCloseRouteFollowDoesNotAccumulateInterruptedPans() {
+        // Build 174, 300 m north-up. After the bends, 1 m projects to about
+        // 6 pt. Model the observed failure: successive animations never
+        // settle, so only a direct recenter can advance the camera.
+        let drive45 = [(4723, 43), (5627, 58), (6268, 74), (7439, 95), (8164, 112),
+                       (9042, 125), (9615, 141), (10406, 155), (11056, 170), (11822, 183)]
+        let drive90 = [(3588, 65), (3997, 86), (4894, 117), (5390, 142), (6182, 169),
+                       (6677, 194), (7876, 237), (8561, 270), (9325, 296), (10096, 332),
+                       (10758, 353), (11168, 375), (12029, 404)]
+        let size = CGSize(width: 440, height: 956)
+        let visible = CGRect(x: 0, y: 162, width: 440, height: 553)
+        for steps in [drive45, drive90] {
+            var (time, center) = steps[0]
+            for ((_, previous), (now, metres)) in zip(steps, steps.dropFirst()) {
+                let marker = CGPoint(x: 220 + Double(metres - center) * 6, y: 478)
+                let action = MapViewportSafety.routeFollow(following: true, positionedByUser: false,
+                    elapsed: Double(now - time) / 1000, interval: 1, size: size, visibleRect: visible) { marker }
+                // Only an individual step wider than half the screen can
+                // miss on arrival. It must get an immediate correction.
+                if marker.x >= size.width {
+                    XCTAssertEqual(center, previous)
+                    XCTAssertGreaterThanOrEqual(CGFloat(metres - previous) * 6, size.width / 2)
+                    XCTAssertEqual(action, .recenter)
+                }
+                if action != .hold { time = now }
+                if action == .recenter { center = metres }
+                XCTAssertLessThanOrEqual(CGFloat(metres - center) * 6, (size.width / 2 - 24) / 2)
+            }
+        }
+    }
+
+    func testRouteFollowUsesOneProjectionAndKeepsNormalPans() {
+        let size = CGSize(width: 440, height: 956)
+        let visible = CGRect(x: 0, y: 162, width: 440, height: 553)
+        var projections = 0
+        func action(_ elapsed: Double, x: CGFloat = 404, follow: Bool = true,
+                    pan: Bool = false, interval: Double = 1) -> MapViewportSafety.RouteFollow {
+            MapViewportSafety.routeFollow(following: follow, positionedByUser: pan,
+                elapsed: elapsed, interval: interval, size: size, visibleRect: visible) {
+                projections += 1
+                return CGPoint(x: x, y: 478)
+            }
+        }
+        XCTAssertEqual(action(1.5, follow: false), .hold)
+        XCTAssertEqual(action(1.5, pan: true), .hold)
+        XCTAssertEqual(action(0.29), .hold)
+        for interval in [2.0, 3.0] {
+            XCTAssertEqual(action(interval - 0.01, interval: interval), .hold)
+            XCTAssertEqual(action(interval, interval: interval), .animate)
+        }
+        XCTAssertEqual(projections, 0)
+        XCTAssertEqual(action(0.5, x: 238), .hold)
+        XCTAssertEqual(action(1.1, x: 238), .animate)
+        XCTAssertEqual(action(0.5), .recenter)
+        XCTAssertEqual(action(1.1), .recenter)
+        // The same displacement can require different responses at
+        // different rates. A large stale offset always needs correction.
+        XCTAssertEqual(action(0.5, x: 304), .recenter)
+        XCTAssertEqual(action(0.9, x: 304), .animate)
+        XCTAssertEqual(action(1.4, x: 304), .animate)
+        XCTAssertEqual(action(12, x: 404), .recenter)
+        XCTAssertEqual(projections, 8)
+    }
+
     func testJoystickAnticipatesAnEdgeFromConfirmedScreenMotion() {
         let size = CGSize(width: 400, height: 800)
         let visible = CGRect(x: 0, y: 140, width: 400, height: 460)
