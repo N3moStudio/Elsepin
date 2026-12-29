@@ -68,6 +68,12 @@ final class PlannerPolishUITests: XCTestCase {
         checkTarget(preview)
         XCTAssertTrue(list.frame.contains(focus) && list.frame.contains(preview))
         XCTAssertLessThan(focus.maxX, preview.minX)
+        // VoiceOver still reported Preview when the visible label collapsed
+        // to a 57 × 91 pt icon. Require room for the caption in a single row.
+        XCTAssertGreaterThanOrEqual(preview.width, 70, "\(preview)")
+        XCTAssertEqual(preview.height, 44, accuracy: 1)
+        XCTAssertEqual(focus.height, preview.height, accuracy: 1)
+        XCTAssertEqual(focus.midY, preview.midY, accuracy: 1)
         func reveal(_ label: String) -> XCUIElement {
             let button = app.buttons[label]
             for _ in 0..<8 {

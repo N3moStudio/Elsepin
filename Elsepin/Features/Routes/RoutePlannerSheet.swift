@@ -999,13 +999,8 @@ struct RoutePlannerSheet: View {
                     }
                 }
             } label: {
-                // Let ViewThatFits measure the whole caption. The automatic
-                // list label can collapse to its symbol in a constrained row.
-                HStack(spacing: 5) {
-                    Image(systemName: overview ? "map" : "scope")
-                    Text(overview ? title : "Show " + title.lowercased())
-                }
-                .font(.caption.weight(.semibold))
+                previewCaption(overview ? title : "Show " + title.lowercased(),
+                               symbol: overview ? "map" : "scope")
             }.buttonStyle(PlannerMapControlStyle())
                 .accessibilityLabel("Show \(title)")
                 .accessibilityHint("Moves the preview map only")
@@ -1013,9 +1008,19 @@ struct RoutePlannerSheet: View {
         }
     }
 
+    // A list can collapse an adaptive Label to its symbol. Give both
+    // controls a measurable text width before ViewThatFits chooses a row.
+    private func previewCaption(_ title: String, symbol: String) -> some View {
+        HStack(spacing: 5) {
+            Image(systemName: symbol)
+            Text(title)
+        }
+        .font(.caption.weight(.semibold))
+    }
+
     private var practicePreviewButton: some View {
         Button { showPractice = true } label: {
-            Label("Preview", systemImage: "play.fill").font(.caption.weight(.semibold))
+            previewCaption("Preview", symbol: "play.fill")
         }.buttonStyle(PlannerMapControlStyle())
             .accessibilityLabel("Preview without changing location")
     }
