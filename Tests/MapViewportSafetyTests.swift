@@ -91,6 +91,80 @@ final class MapViewportSafetyTests: XCTestCase {
         XCTAssertFalse(MapViewportSafety.validCamera(latitude: 0, longitude: 181, distance: 100, pitch: 0, heading: 0))
         XCTAssertFalse(MapViewportSafety.validCamera(latitude: 0, longitude: 0, distance: 0, pitch: 0, heading: 0))
     }
+    func testRouteFollowAfterTheSecondBendReplaysAccepted45And90MPHPositions() {
+        // Milliseconds and rounded metres from the build 169 300 m Follow
+        // traces. The final stretch heads east at about six points/metre.
+        let drive45 = [(4520, 28), (5011, 41), (5741, 53), (6394, 69), (7522, 89),
+                       (8233, 106), (8989, 118), (9958, 140), (10893, 157)]
+        let drive90 = [(2132, 28), (2827, 51), (3316, 76), (4010, 99), (4443, 121), (5104, 143),
+                       (5675, 171), (6531, 200), (7286, 236), (7963, 258), (8785, 296),
+                       (9601, 324), (10075, 348), (10822, 373), (11221, 394), (11993, 420)]
+        let size = CGSize(width: 440, height: 956)
+        let visible = CGRect(x: 0, y: 162, width: 440, height: 553)
+        func replay(_ steps: [(Int, Int)], zoom: Double, early: Bool) -> (outside: [Int], centers: [Int]) {
+            var (time, center) = steps[0]
+            var outside = [Int](), centers = [Int]()
+            for (now, metres) in steps.dropFirst() {
+                // Measure the arrival before updating the camera. Assume a
+                // requested camera move settles by the next acknowledgement.
+                let marker = CGPoint(x: 220 + Double(metres - center) * 6 * 300 / zoom, y: 478)
+                if !visible.contains(marker) { outside.append(metres) }
+                let elapsed = Double(now - time) / 1000
+                if MapViewportSafety.shouldFollowRoute(following: true, positionedByUser: false,
+                    elapsed: elapsed, interval: 1, size: size, visibleRect: visible, project: { early ? marker : nil }) {
+                    (time, center) = (now, metres)
+                    centers.append(metres)
+                }
+            }
+            return (outside, centers)
+        }
+        for steps in [drive45, drive90] {
+            XCTAssertFalse(replay(steps, zoom: 300, early: false).outside.isEmpty)
+            let close = replay(steps, zoom: 300, early: true)
+            // A single delayed acknowledgement can span more than half
+            // the viewport. The camera can only act on a confirmed point.
+            let singleStepOvershoots = zip(steps, steps.dropFirst()).compactMap { a, b in
+                (b.1 - a.1) * 6 >= 220 ? b.1 : nil
+            }
+            XCTAssertEqual(close.outside, singleStepOvershoots)
+            XCTAssertTrue(close.outside.allSatisfy { close.centers.contains($0) })
+            for zoom in [1050.0, 5000.0] {
+                XCTAssertEqual(replay(steps, zoom: zoom, early: true).centers,
+                               replay(steps, zoom: zoom, early: false).centers)
+            }
+        }
+    }
+
+    func testRouteFollowPreservesPansAndPowerLimitsAndSkipsUnneededProjections() {
+        let size = CGSize(width: 440, height: 956)
+        let visible = CGRect(x: 0, y: 162, width: 440, height: 553)
+        var projections = 0
+        func follows(_ time: Double, follow: Bool = true, pan: Bool = false, interval: Double = 1,
+                     marker: CGPoint? = CGPoint(x: 366, y: 478)) -> Bool {
+            MapViewportSafety.shouldFollowRoute(following: follow, positionedByUser: pan,
+                elapsed: time, interval: interval, size: size, visibleRect: visible) {
+                projections += 1
+                return marker
+            }
+        }
+        XCTAssertFalse(follows(3, follow: false))
+        XCTAssertFalse(follows(3, pan: true))
+        XCTAssertFalse(follows(0.29))
+        XCTAssertTrue(follows(1))
+        for interval in [2.0, 3.0] {
+            XCTAssertFalse(follows(interval - 0.01, interval: interval))
+            XCTAssertTrue(follows(interval, interval: interval))
+        }
+        XCTAssertEqual(projections, 0)
+        XCTAssertFalse(follows(0.5, marker: nil))
+        XCTAssertFalse(follows(0.5, marker: CGPoint(x: CGFloat.nan, y: 0)))
+        XCTAssertFalse(follows(0.5, marker: CGPoint(x: 228, y: 472)))
+        XCTAssertTrue(follows(0.5))
+        XCTAssertTrue(follows(0.5, marker: CGPoint(x: 55, y: 478)))
+        XCTAssertTrue(follows(0.5, marker: CGPoint(x: 220, y: 350)))
+        XCTAssertTrue(follows(0.5, marker: CGPoint(x: 220, y: 580)))
+    }
+
     func testJoystickAnticipatesAnEdgeFromConfirmedScreenMotion() {
         let size = CGSize(width: 400, height: 800)
         let visible = CGRect(x: 0, y: 140, width: 400, height: 460)

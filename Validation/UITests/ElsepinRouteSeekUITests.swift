@@ -471,7 +471,6 @@ final class ElsepinRouteSeekUITests: XCTestCase {
                 pages.append(page.label)
             }
             let samples = pages.joined(separator: "\n")
-            try attachTightTurnMeasurement(samples, mph: fixture.mph, zoom: fixture.zoom, camera: cameraMode)
             let viewportTrace = XCTAttachment(string: samples)
             viewportTrace.name = captureName + "-viewport"
             viewportTrace.lifetime = .keepAlways
@@ -480,6 +479,7 @@ final class ElsepinRouteSeekUITests: XCTestCase {
             screenshot.name = captureName + "-map"
             screenshot.lifetime = .keepAlways
             add(screenshot)
+            try attachTightTurnMeasurement(samples, mph: fixture.mph, zoom: fixture.zoom, camera: cameraMode)
             app.terminate()
         }
     }
@@ -540,6 +540,34 @@ final class ElsepinRouteSeekUITests: XCTestCase {
         for (index, offset) in stride(from: 0, to: encoded.count, by: chunkSize).enumerated() {
             let chunk = String(decoding: encoded[offset..<min(offset + chunkSize, encoded.count)], as: UTF8.self)
             FileHandle.standardError.write(Data("ELSEPIN_TIGHT_TURN_CHUNK \(fixture) \(index + 1)/\(chunks) \(chunk)\n".utf8))
+        }
+        guard mph == 45 || mph == 90 else { return }
+        let screen = CGRect(origin: .zero, size: app.frame.size)
+        let afterBends = viewports.filter { $0[1] > 28 }
+        XCTAssertGreaterThanOrEqual(afterBends.count, 3, "\(fixture): missing post-turn measurements")
+        let expectedZoom = zoom == "wide" ? 5_000 : 300
+        XCTAssertTrue(afterBends.allSatisfy { abs($0[5] - expectedZoom) <= 5 && $0[6] % 360 == 0 },
+                      "\(fixture): lost the selected zoom or north-up orientation")
+        func outside(_ sample: [Int]) -> Bool {
+            !screen.contains(CGPoint(x: sample[2], y: sample[3]))
+        }
+        let misses = viewports.filter(outside)
+        print("ROUTE_FOLLOW \(fixture) samples=\(viewports.count) outside=\(misses.count)")
+        guard camera == "follow" else {
+            if zoom == "close" {
+                XCTAssertFalse(misses.isEmpty, "\(fixture): fixed camera unexpectedly followed the drive")
+            }
+            return
+        }
+        XCTAssertFalse(zip(viewports, viewports.dropFirst()).contains { outside($0.0) && outside($0.1) },
+                       "\(fixture): confirmed marker stayed outside the screen across samples")
+        for sample in misses {
+            // A slow reply can cover more than half a close viewport in one
+            // step. Any additional offset means the camera was already behind.
+            // Both progress and center offset are logged in rounded metres.
+            let step = try XCTUnwrap(writes.last { $0[2] == sample[1] }, "\(fixture): unmatched off-screen sample")
+            XCTAssertLessThanOrEqual(sample[4], step[2] - step[1] + 1,
+                "\(fixture): camera lagged by more than one accepted step at \(sample[1]) m")
         }
     }
 }

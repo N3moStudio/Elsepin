@@ -4,6 +4,8 @@
 
 **Build 174.** Keep the compact controls, palette, mode and speed layout and existing wait controls. In Settings → Connection Doctor, the one-second delay is still Checking. Retrying begins when the second check starts. Only then can a cancelled check report that it retried. In Import & export and Recently Deleted, keep valid stored area names unchanged. New and renamed areas still use the editor limit.
 
+**Route Follow.** At normal power, move the map sooner near an edge during a close drive. Center on the last accepted point. Keep the current zoom and selected orientation. Manual panning still wins, and the longer energy-saving camera intervals stay in force.
+
 **Search and connection status.** Keep the usual Connection row and subtitle for Settings searches for Signing, Extensions and App Group. Use the existing expired or setup-changed message when the displayed verification is no longer valid. Show the restaurant explanation only with the accepted restaurant results.
 
 **Estimates and local data.** The Stretch speed suggestion is optional. Explain that matching limits on both sides can still differ from the limit in the gap. Name retained copies of speed maps in What you keep for both data wipes. Keep the existing confirmation steps.

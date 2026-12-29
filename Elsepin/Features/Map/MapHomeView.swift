@@ -523,10 +523,12 @@ struct MapHomeView: View {
                 displayedJoystickPoint = active ? session.simulated.map { RoutePoint($0) } : nil
                 joystickMarkerOffsets.send(.zero)
             }
-            .onChange(of: session.journey?.travelledMetres) { _, _ in
-                guard DeveloperLogObserver.shared.routeTurnCaptureActive, let camera = sketchViewport.camera else { return }
-                recordRouteTurnViewport(proxy: proxy, center: camera.centerCoordinate,
-                                        distance: camera.centerCoordinateDistance, heading: camera.heading)
+            .onChange(of: session.journey?.travelledMetres) { previous, current in
+                if DeveloperLogObserver.shared.routeTurnCaptureActive, let camera = sketchViewport.camera {
+                    recordRouteTurnViewport(proxy: proxy, center: camera.centerCoordinate,
+                                            distance: camera.centerCoordinateDistance, heading: camera.heading)
+                }
+                followRouteProgress(from: previous, to: current, proxy: proxy)
             }
             .onChange(of: selection) { (_: RouteSeek?, value: RouteSeek?) in
                 routeSelectionChanged(value, proxy: proxy)
@@ -1065,12 +1067,6 @@ struct MapHomeView: View {
             if session.journey == nil, routeOverview == nil, position == initialPosition || !position.positionedByUser {
                 showRouteOverview(returningTo: routeDetailPosition(route.track.point(at: 0).coordinate))
             }
-        }
-        .onChange(of: session.journey?.travelledMetres) { _, _ in
-            guard visualUpdatesEnabled, followMovement, session.routeActive, selection == nil, !markerDragging,
-                  !session.routeJumping, session.routeSeekCompletion == nil,
-                  Date().timeIntervalSince(lastCameraUpdate) >= DisplayEnergyPolicy.cameraInterval(lowPower: session.mapLowPower, thermallyLimited: thermallyLimited, reducedResources: reducedResources) else { return }
-            centerOnLocation(preserveRouteZoom: true)
         }
         .onChange(of: session.routeSeekCompletion, initial: true) { _, _ in revealAcknowledgedJump() }
         .onChange(of: session.routeJumping) { _, jumping in
@@ -1938,7 +1934,24 @@ struct MapHomeView: View {
         }
     }
 
-    private func centerOnLocation(userInitiated: Bool = false, preserveRouteZoom: Bool = false, snapToRouteStart: Bool = false) {
+    private func followRouteProgress(from previous: Double?, to current: Double?, proxy: MapProxy) {
+        guard let previous, let current, current > previous, visualUpdatesEnabled,
+              session.routeActive, routeOverview == nil, selection == nil, !markerDragging,
+              !session.routeJumping, session.routeSeekCompletion == nil else { return }
+        let elapsed = Date().timeIntervalSince(lastCameraUpdate)
+        let interval = DisplayEnergyPolicy.cameraInterval(lowPower: session.mapLowPower,
+            thermallyLimited: thermallyLimited, reducedResources: reducedResources)
+        let due = MapViewportSafety.shouldFollowRoute(following: followMovement, positionedByUser: position.positionedByUser,
+            elapsed: elapsed, interval: interval, size: mapSize, visibleRect: visibleMapRect) {
+            guard !session.routePaused, !session.routeStopping,
+                  session.isSpoofing, session.journey?.state == .moving, let coordinate = session.simulated else { return nil }
+            return proxy.convert(coordinate, to: .named("routeMap"))
+        }
+        if due { centerOnLocation(preserveRouteZoom: true, earlyCorrection: elapsed < interval) }
+    }
+
+    private func centerOnLocation(userInitiated: Bool = false, preserveRouteZoom: Bool = false,
+                                  snapToRouteStart: Bool = false, earlyCorrection: Bool = false) {
         guard visualUpdatesEnabled else { return }
         if session.joystickActive, let coordinate = session.simulated, let camera = sketchViewport.camera {
             centerJoystick(on: coordinate, camera: camera)
@@ -1967,7 +1980,7 @@ struct MapHomeView: View {
             withTransaction(transaction) { position = detail }
         }
         else {
-            let motion: Animation = userInitiated ? .easeOut(duration: 0.25) : .linear(duration: 0.4)
+            let motion: Animation = userInitiated || earlyCorrection ? .easeOut(duration: 0.25) : .linear(duration: 0.4)
             withAnimation(motion) { position = detail }
         }
     }

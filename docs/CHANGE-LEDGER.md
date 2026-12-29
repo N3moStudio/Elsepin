@@ -26,6 +26,8 @@
 
 **Stretch speed and wiping data.** An optional estimate explicitly says the actual limit could differ. Both destructive wipe reviews mention the downloaded and imported road maps that remain. Map storage, erasure and speed selection are unchanged.
 
+**Route Follow.** Between ordinary camera updates, use the confirmed point’s position on the visible map to recenter sooner during a close drive. Keep camera zoom, manual browsing, the low power and thermal intervals, and the existing jump and overview protections. Replaying the 300 m post-turn traces from Build 169 gave 0 of 11 outside arrivals at 45 mph and 1 of 17 at 90 mph, previously 1 and 8 respectively. A single 38 m step exceeded half the viewport width. This is a projection model. The adjustment can move the camera more often and needs simulator and phone review.
+
 **Checks so far.** On Linux, 159 distinct focused Swift tests passed, along with 40 simulated connection cases and five sampler checks. Cancelling during the retry delay failed the new assertion before the fix. A controlled observer probe reproduced the extra energy samples before the change and preserved both session snapshots and all four counters afterwards. No device pairing, power or phone responsiveness result is implied. Native results pending.
 
 ## Build 173 · Joystick and route jump

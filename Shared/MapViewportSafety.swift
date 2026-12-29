@@ -37,6 +37,29 @@ enum MapViewportSafety {
                       width: size.width * scale, height: size.height * scale)
     }
 
+    /// Ask for a projection only between ordinary camera updates. A close drive
+    /// can cross most of the remaining screen in one accepted location change.
+    static func shouldFollowRoute(following: Bool, positionedByUser: Bool,
+                                  elapsed: TimeInterval, interval: TimeInterval,
+                                  size: CGSize, visibleRect: CGRect, project: () -> CGPoint?) -> Bool {
+        guard following, !positionedByUser, elapsed.isFinite, interval.isFinite, interval > 0 else { return false }
+        if elapsed >= interval { return true }
+        // Keep the longer power and thermal intervals intact. Let a 0.25 s
+        // correction complete before another accepted point can request one.
+        guard interval == 1, elapsed >= 0.30, size.width.isFinite, size.height.isFinite,
+              size.width > 0, size.height > 0, !visibleRect.isNull else { return false }
+        let visible = CGRect(origin: .zero, size: size).intersection(visibleRect)
+        let center = CGPoint(x: size.width / 2, y: size.height / 2)
+        guard visible.width > 96, visible.height > 96, visible.insetBy(dx: 48, dy: 48).contains(center),
+              let marker = project(), marker.x.isFinite, marker.y.isFinite else { return false }
+        // Reserve the badge radius and leave room for two comparable steps.
+        // This only advances the camera timing. Its target remains the confirmed point.
+        let safe = visible.insetBy(dx: 24, dy: 24)
+        let margin = CGPoint(x: center.x + 3 * (marker.x - center.x),
+                             y: center.y + 3 * (marker.y - center.y))
+        return !safe.contains(margin)
+    }
+
     /// Map-local points account for the current heading and zoom. Look one
     /// delivered movement ahead so the camera recenters before a fast marker
     /// reaches the reserved space, including at close zoom.
