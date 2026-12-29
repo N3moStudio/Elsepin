@@ -55,6 +55,25 @@ struct LocationWidgetConfiguration: WidgetConfigurationIntent {
     static var description = IntentDescription("Preview a place or route start. Medium widgets can also open the full route.")
     @Parameter(title: "Saved place or route start") var destination: WidgetPinEntity?
     @Parameter(title: "Theme", default: .settings) var theme: WidgetThemeIntentValue
+    @Parameter(title: "Name only", default: false) var nameOnly: Bool
+
+    static var parameterSummary: some ParameterSummary {
+        Switch(.widgetFamily) {
+            Case(.systemSmall) {
+                Summary {
+                    \.$destination
+                    \.$theme
+                    \.$nameOnly
+                }
+            }
+            DefaultCase {
+                Summary {
+                    \.$destination
+                    \.$theme
+                }
+            }
+        }
+    }
 }
 
 struct FavoriteConfiguration: WidgetConfigurationIntent {
@@ -73,6 +92,7 @@ private struct HomeEntry: TimelineEntry {
     let content: HomeWidgetContent
     let theme: HomeWidgetTheme
     let url: URL?
+    var nameOnly = false
     let appearance = ElsepinWidgetAppearance.read()
     static let fallback = URL(string: "shift://session")
     static var preview: WidgetLibrary {
@@ -89,7 +109,8 @@ private struct HomeEntry: TimelineEntry {
         let identifier = configuration?.destination?.id
         let pin = preview ? value?.pinDestinations.last : value?.pinDestination(id: identifier)
         return HomeEntry(content: .location(pin, configured: identifier != nil),
-                         theme: resolve(configuration?.theme, value), url: pin?.url)
+                         theme: resolve(configuration?.theme, value), url: pin?.url,
+                         nameOnly: configuration?.nameOnly == true)
     }
 
     static func favorite(_ configuration: FavoriteConfiguration?, preview: Bool) -> HomeEntry {
@@ -146,9 +167,10 @@ private struct WidgetEntryView: View {
     let entry: HomeEntry
     @Environment(\.widgetFamily) private var family
     var body: some View {
-        HomeWidgetCard(content: entry.content, theme: entry.theme, style: entry.appearance.style, family: family)
+        let content = entry.content.displayed(in: family, nameOnly: entry.nameOnly)
+        HomeWidgetCard(content: content, theme: entry.theme, style: entry.appearance.style, family: family)
             .containerBackground(for: .widget) {
-                HomeWidgetSurface(theme: entry.theme, style: entry.appearance.style, illustration: entry.content.illustrated)
+                HomeWidgetSurface(theme: entry.theme, style: entry.appearance.style, illustration: content.illustrated)
             }
             .widgetURL(entry.url)
     }

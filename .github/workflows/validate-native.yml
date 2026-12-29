@@ -187,7 +187,7 @@ jobs:
       # route, tolerances and deadline as the Debug checks.
       SIMULATOR_CONFIGURATION: ${{ (inputs.ui_focus == 'recovery-130' || inputs.ui_focus == 'single' || inputs.ui_focus == 'selected-ui') && (contains(inputs.ui_test, 'testConfirmedRoutePlaybackTracksSelectedPaceAndResume') || contains(inputs.ui_test, 'testRouteRestartsMovementClockAfterTimedStop') || (inputs.ui_focus == 'selected-ui' && contains(inputs.ui_test, 'testContinuousSpeedEditsHoldWhilePausedAndAdvanceAfterResume')) || contains(inputs.ui_test, 'testLargeInterruptedCheckpointRelaunchAndDiscard') || contains(inputs.ui_test, 'testLargeTripLibraryRenamePreservesOrderedHistory')) && 'Release' || 'Debug' }}
       ELSEPIN_VALIDATE_TUNNEL_CONTROLS: ${{ (inputs.ui_focus == 'phone-connections' || contains(inputs.ui_test, 'ElsepinFlowUITests/testDirectWiFiFixture') || contains(inputs.ui_test, 'ElsepinFlowUITests/testBuiltInVPN') || contains(inputs.ui_test, 'ElsepinFlowUITests/testBuiltInTunnel')) && '1' || '0' }}
-      VALIDATE_HOME_WIDGET: ${{ matrix.suite == 'other' || inputs.ui_focus == 'screen-audit' || inputs.ui_focus == 'device-audit' || inputs.ui_focus == 'recovery-130' || inputs.ui_focus == 'phone-polish' || inputs.ui_focus == 'phone-regression-127' || inputs.ui_focus == 'widgets' || startsWith(inputs.ui_test, 'MapShareUITests/') || startsWith(inputs.ui_test, 'LockWidgetUITests/') || startsWith(inputs.ui_test, 'MyWidgetUITests/') || (inputs.ui_test == 'ElsepinFlowUITests/testWidgetFromHomeScreenGallery' || inputs.ui_test == 'ElsepinFlowUITests/testMyWidgetFromHomeScreenGallery') }}
+      VALIDATE_HOME_WIDGET: ${{ matrix.suite == 'other' || inputs.ui_focus == 'screen-audit' || inputs.ui_focus == 'device-audit' || inputs.ui_focus == 'recovery-130' || inputs.ui_focus == 'phone-polish' || inputs.ui_focus == 'phone-regression-127' || inputs.ui_focus == 'widgets' || startsWith(inputs.ui_test, 'MapShareUITests/') || startsWith(inputs.ui_test, 'LockWidgetUITests/') || startsWith(inputs.ui_test, 'MyWidgetUITests/') || (inputs.ui_test == 'ElsepinFlowUITests/testWidgetFromHomeScreenGallery' || inputs.ui_test == 'ElsepinFlowUITests/testMyWidgetFromHomeScreenGallery' || contains(inputs.ui_test, 'ElsepinFlowUITests/testSmallLocationNameOnlyFromHomeScreenGallery')) }}
       VALIDATE_WIREGUARD_PROFILE: ${{ matrix.suite == 'onboarding' || matrix.suite == 'flows' || inputs.ui_focus == 'wireguard' || contains(inputs.ui_test, 'ElsepinFlowUITests/testWireGuardProfileExport') }}
     # Leave room after XCTest for a small results upload and the full capture.
     # The step deadline must expire before GitHub cancels the whole runner.
@@ -293,7 +293,7 @@ jobs:
           UI_FOCUS: ${{ inputs.ui_focus }}
           UI_TEST: ${{ inputs.ui_test }}
           SIMULATOR_SUITE: ${{ matrix.suite }}
-          TEST_RUNNER_ELSEPIN_HOME_WIDGET: ${{ (inputs.ui_test == 'ElsepinFlowUITests/testWidgetFromHomeScreenGallery' || inputs.ui_test == 'ElsepinFlowUITests/testMyWidgetFromHomeScreenGallery') && '1' || '' }}
+          TEST_RUNNER_ELSEPIN_HOME_WIDGET: ${{ (inputs.ui_test == 'ElsepinFlowUITests/testWidgetFromHomeScreenGallery' || inputs.ui_test == 'ElsepinFlowUITests/testMyWidgetFromHomeScreenGallery' || contains(inputs.ui_test, 'ElsepinFlowUITests/testSmallLocationNameOnlyFromHomeScreenGallery')) && '1' || '' }}
           TEST_RUNNER_ELSEPIN_LIVE_MAP: ${{ contains(inputs.ui_test, 'DriveModeUITests/testLiveStateMapDownloadAndReopen') && '1' || '' }}
           TEST_RUNNER_ELSEPIN_LIVE_CYCLING: ${{ contains(inputs.ui_test, 'ElsepinFlowUITests/testLiveAppleCyclingDirections') && '1' || '' }}
           TEST_RUNNER_ELSEPIN_REAL_UNINSTALL: ${{ inputs.ui_focus == 'phone-legal' && '1' || '' }}
@@ -689,7 +689,7 @@ jobs:
             -parallel-testing-enabled NO -test-timeouts-enabled YES -only-testing:ElsepinValidationUITests/ElsepinFlowUITests/testFreshSystemInstallationOpensWelcome \
             CODE_SIGNING_ALLOWED=NO test-without-building 2>&1 | tee .build/simulator-evidence/reinstall-check.log | xcbeautify
       - name: Confirm the installed Share extension and all five widget kinds
-        if: inputs.ui_focus == 'widgets' || inputs.ui_focus == 'recovery-130' || inputs.ui_focus == 'phone-polish' || inputs.ui_focus == 'phone-regression-127'
+        if: (success() && (inputs.ui_focus == 'widgets' || inputs.ui_focus == 'recovery-130' || inputs.ui_focus == 'phone-polish' || inputs.ui_focus == 'phone-regression-127')) || (!cancelled() && contains(inputs.ui_test, '/testSmallLocationNameOnly'))
         run: |
           set -euo pipefail
           host=$(xcrun simctl get_app_container "$VALIDATION_SIMULATOR" com.n3mostudio.elsepin.validation app)
@@ -706,7 +706,7 @@ jobs:
           expected = {
               "ElsepinSavedWidget": ("SavedWidgetConfiguration", {"preset"}),
               "ElsepinLockWidget": ("LockShortcutConfiguration", {"destination", "routeAction", "showName"}),
-              "ElsepinLocationWidget": ("LocationWidgetConfiguration", {"destination", "theme"}),
+              "ElsepinLocationWidget": ("LocationWidgetConfiguration", {"destination", "theme", "nameOnly"}),
               "ElsepinFavoriteWidget": ("FavoriteConfiguration", {"theme"}),
               "ElsepinLibraryWidget": ("ShortcutsConfiguration", {"theme", "layout"}),
           }

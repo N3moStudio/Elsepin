@@ -2953,19 +2953,33 @@ final class ElsepinFlowUITests: XCTestCase {
         capture(solid ? "16-idle-solid-tray-spacing" : "17-idle-glass-tray-spacing")
     }
     func testWidgetFromHomeScreenGallery() throws {
-        try verifyWidgetInSystemGallery(custom: false)
+        try verifyWidgetInSystemGallery(.shortcuts)
     }
     func testMyWidgetFromHomeScreenGallery() throws {
-        try verifyWidgetInSystemGallery(custom: true)
+        try verifyWidgetInSystemGallery(.custom)
     }
-    private func verifyWidgetInSystemGallery(custom: Bool) throws {
+    func testSmallLocationNameOnlyFromHomeScreenGallery() throws {
+        try verifyWidgetInSystemGallery(.location)
+    }
+    private enum GalleryWidget: String {
+        case shortcuts = "LocusLibrary", custom = "ElsepinSavedWidget", location = "ShiftLocation"
+        var title: String {
+            switch self {
+            case .shortcuts: return "Saved shortcuts"
+            case .custom: return "My widget"
+            case .location: return "Location shortcut"
+            }
+        }
+    }
+    private func verifyWidgetInSystemGallery(_ selection: GalleryWidget) throws {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["ELSEPIN_HOME_WIDGET"] == "1")
         launch("widget-home-screen", narrow: false)
         let registration = app.staticTexts["validation.widgetInstall"]
         let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "Shared widget data ready"),
                                               object: registration)
         XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 12), .completed)
-        let kind = custom ? "ElsepinSavedWidget" : "LocusLibrary"
+        let kind = selection.rawValue
+        let custom = selection == .custom
         let installed = app.staticTexts.matching(NSPredicate(format: "label == %@", "Installed · " + kind))
         let before = installed.count
         func registrationDetails() -> String {
@@ -3049,7 +3063,7 @@ final class ElsepinFlowUITests: XCTestCase {
         snapshot("home-widget-06-detail")
         guard add.exists, add.isHittable else { return XCTFail("No Add Widget in gallery") }
         // Select the intended widget kind even if iOS reorders the gallery.
-        let saved = spring.buttons[custom ? "Elsepin, My widget" : "Elsepin, Saved shortcuts"]
+        let saved = spring.buttons["Elsepin, " + selection.title]
         for page in 1...7 {
             if saved.exists && saved.isHittable { break }
             let start = spring.coordinate(withNormalizedOffset: CGVector(dx: 0.77, dy: 0.58))
@@ -3080,6 +3094,13 @@ final class ElsepinFlowUITests: XCTestCase {
             let loaded = instruction.waitForExistence(timeout: 22)
             if !loaded { snapshot("my-system-install-incomplete") }
             XCTAssertTrue(loaded, "The installed widget did not load its saved layout instructions")
+        } else if selection == .location {
+            XCTAssertEqual(widget.frame.width, widget.frame.height, accuracy: 4, "Choose the small widget")
+            let prompt = widget.staticTexts["Choose a location"]
+            let loaded = prompt.waitForExistence(timeout: 22)
+            snapshot("location-system-01-unconfigured")
+            XCTAssertTrue(loaded)
+            XCTAssertTrue(widget.staticTexts["Edit Widget"].exists)
         }
         snapshot("home-widget-07-installed")
         // A suspended validation host may have been reclaimed while editing Home.
@@ -3088,7 +3109,7 @@ final class ElsepinFlowUITests: XCTestCase {
         app.activate()
         verifyRegistration("Add")
         capture("home-widget-08-registered")
-        if custom {
+        if custom || selection == .location {
             // Return to Home normally. Killing the host here can invalidate the
             // widget's remote accessibility tree while SpringBoard is editing.
             XCUIDevice.shared.press(.home)
@@ -3098,16 +3119,53 @@ final class ElsepinFlowUITests: XCTestCase {
             widget.press(forDuration: 1.0)
             let editWidget = spring.buttons["Edit Widget"].firstMatch
             _ = editWidget.waitForExistence(timeout: 6)
-            snapshot("my-system-02-menu")
+            snapshot(custom ? "my-system-02-menu" : "location-system-02-menu")
             guard editWidget.exists && editWidget.isHittable else { return XCTFail("No Edit Widget action") }
             editWidget.tap()
             guard editWidget.waitForNonExistence(timeout: 8) else {
-                snapshot("my-system-edit-menu-still-open")
+                snapshot(custom ? "my-system-edit-menu-still-open" : "location-system-edit-menu-still-open")
                 return XCTFail("Edit Widget did not dismiss the Home Screen menu")
             }
             // SpringBoard exposes the label as inert text and the value as a separate button.
             let field = spring.buttons["Choose"].firstMatch
             _ = field.waitForExistence(timeout: 8)
+            if selection == .location {
+                snapshot("location-system-03-edit")
+                let toggle = spring.switches["Name only"].firstMatch
+                XCTAssertTrue(toggle.waitForExistence(timeout: 6) && toggle.isHittable)
+                XCTAssertEqual(toggle.value as? String, "0")
+                XCTAssertTrue(field.isHittable)
+                field.tap()
+                let route = spring.descendants(matching: .any).matching(NSPredicate(
+                    format: "label CONTAINS[c] 'Riverside Walk'")).firstMatch
+                XCTAssertTrue(route.waitForExistence(timeout: 15) && route.isHittable)
+                snapshot("location-system-04-options")
+                route.tap()
+                let selected = spring.buttons["Riverside Walk"].firstMatch
+                XCTAssertTrue(selected.waitForExistence(timeout: 6))
+                XCTAssertEqual(toggle.value as? String, "0")
+                toggle.tap()
+                XCTAssertEqual(toggle.value as? String, "1")
+                snapshot("location-system-05-chosen")
+                spring.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.81)).tap()
+                let name = widget.staticTexts["Riverside Walk"]
+                let loaded = name.waitForExistence(timeout: 22)
+                snapshot("location-system-06-configured")
+                XCTAssertTrue(loaded)
+                XCTAssertFalse(selected.exists)
+                XCTAssertTrue(widget.isHittable)
+                XCTAssertEqual(widgets.count, homeCount + 1)
+                XCTAssertEqual(widget.staticTexts.count, 1)
+                XCTAssertFalse(widget.staticTexts["Preview start pin"].exists)
+                widget.tap()
+                XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10))
+                XCTAssertTrue(app.buttons["simple.route"].waitForExistence(timeout: 10))
+                XCTAssertTrue(app.staticTexts["Oak Terrace"].waitForExistence(timeout: 6))
+                XCTAssertFalse(app.buttons["session.stop"].exists)
+                capture("location-system-07-preview")
+                verifyRegistration("Route start")
+                return
+            }
             snapshot("my-system-03-edit")
             guard field.exists && field.isHittable else { return XCTFail("No Saved widget picker") }
             field.tap()

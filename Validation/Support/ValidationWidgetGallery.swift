@@ -32,6 +32,8 @@ struct ValidationWidgetGallery: View {
                             } else {
                                 Text("Widget snapshot unavailable")
                             }
+                        } else if ProcessInfo.processInfo.arguments.contains("--name-only-gallery") {
+                            nameExamples(place: items[0], route: route)
                         } else {
                             standardExamples(items: items, all: all, route: route)
                         }
@@ -46,6 +48,31 @@ struct ValidationWidgetGallery: View {
                 }
             }
         }
+    }
+
+    @ViewBuilder private func nameExamples(place: WidgetLibraryItem, route: WidgetLibraryItem) -> some View {
+        let pin = HomeWidgetContent.location(WidgetPinDestination(place), configured: true)
+        let trip = HomeWidgetContent.location(WidgetPinDestination(route), configured: true)
+        HStack(spacing: 16) {
+            small(pin, theme: .apricot, nameOnly: false, id: "pin")
+            small(pin, theme: .apricot, nameOnly: true, id: "pinName")
+        }
+        HStack(spacing: 16) {
+            small(trip, theme: .lagoon, nameOnly: false, id: "trip")
+            small(trip, theme: .lagoon, nameOnly: true, id: "tripName")
+        }
+        HStack(spacing: 16) {
+            small(.location(nil, configured: false), theme: .porcelain, nameOnly: true, id: "empty")
+            small(.location(nil, configured: true), theme: .dusk, nameOnly: true, id: "removed")
+        }
+        panel(trip.displayed(in: .systemMedium, nameOnly: true), theme: .porcelain)
+    }
+
+    private func small(_ content: HomeWidgetContent, theme: HomeWidgetTheme, nameOnly: Bool, id: String) -> some View {
+        panel(content.displayed(in: .systemSmall, nameOnly: nameOnly), theme: theme, family: .systemSmall)
+            .frame(width: 158)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("example." + id)
     }
 
     @ViewBuilder private func standardExamples(items: [WidgetLibraryItem], all: [WidgetLibraryItem],

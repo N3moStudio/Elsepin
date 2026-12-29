@@ -32,7 +32,7 @@ The held marker and joystick now share a caption layer. The iPhone 17 Pro Max si
 
 A stationary joystick can refresh in the foreground while Settings or Library is open. Returning to Map cancels further stationary updates before steering resumes. A local stress check exercised the writer while the main thread was blocked. The original freeze still has no identified cause.
 
-Keep the current My widgets editor. A name-only option for the small Location shortcut is a proposal and has no effect on existing widgets.
+The small Location shortcut has an optional Name only switch in iOS Edit Widget. It defaults to off. Keep the My widgets editor, medium route actions and preview-only tap behavior. Simulator checks are pending.
 
 An extension that has no profile can now find one dedicated Elsepin group listed by the app. The operating system still has to grant that extension access. Other group names stay ineligible. The simulator can test the widget flow separately from real phone signing.
 

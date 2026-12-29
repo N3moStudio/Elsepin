@@ -64,11 +64,22 @@ struct WidgetStreetPattern: View {
 enum HomeWidgetContent {
     case favorite(WidgetLibraryItem?)
     case location(WidgetPinDestination?, configured: Bool)
+    case locationName(WidgetPinDestination)
     case shortcuts([WidgetLibraryItem], layout: HomeWidgetLayout, available: Bool)
 
+    // Resizing can preserve the small widget's intent. Keep the medium route
+    // actions, and the setup and recovery prompts for unresolved destinations.
+    func displayed(in family: WidgetFamily, nameOnly: Bool) -> Self {
+        guard nameOnly, family == .systemSmall, case .location(let pin?, _) = self,
+              !pin.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return self }
+        return .locationName(pin)
+    }
+
     var illustrated: Bool {
-        if case .shortcuts = self { return false }
-        return true
+        switch self {
+        case .shortcuts, .locationName: return false
+        case .favorite, .location: return true
+        }
     }
 }
 
@@ -93,6 +104,14 @@ struct HomeWidgetCard: View {
             case .favorite(let item):
                 single(item, symbol: "star.fill", action: item?.kind == "trip" ? "Review route" : "Preview pin",
                        empty: "Choose a favorite")
+            case .locationName(let pin):
+                Text(verbatim: pin.title)
+                    .font(.system(.title2, design: .rounded).weight(.semibold))
+                    .multilineTextAlignment(.center)
+                    .lineLimit(3).minimumScaleFactor(0.75).truncationMode(.tail)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .accessibilityHint(pin.isRoute ? "Previews the start of this route." : "Previews this pin.")
+                    .privacySensitive()
             case .location(let destination, let configured):
                 if let pin = destination, pin.isRoute, (family == .systemMedium || family == .systemLarge), let url = pin.item.url {
                     route(pin, review: url)

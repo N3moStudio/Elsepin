@@ -2,6 +2,23 @@ import XCTest
 @testable import SessionPresentation
 
 final class WidgetLocationTests: XCTestCase {
+    func testLocationShortcutFollowsRenamesWithoutChangingItsPreviewOrReusingDeletedNames() throws {
+        for kind in ["place", "trip"] {
+            let original = WidgetLibraryItem(id: UUID(), title: "Home", kind: kind)
+            let selected = try XCTUnwrap(WidgetPinDestination(original))
+            let renamed = WidgetLibraryItem(id: original.id, title: "Riverside Park West", kind: kind)
+            let other = WidgetLibraryItem(id: UUID(), title: original.title, kind: kind)
+            var updated = WidgetLibrary(items: [other], availableItems: [other, renamed])
+            let destination = try XCTUnwrap(updated.pinDestination(id: selected.id))
+            XCTAssertEqual(destination.title, renamed.title)
+            XCTAssertEqual(destination.url, selected.url)
+            XCTAssertEqual(ElsepinShortcut(url: destination.url),
+                           ElsepinShortcut(kind: kind == "trip" ? .tripStart : .place, id: original.id))
+            updated.availableItems = [other]
+            XCTAssertNil(updated.pinDestination(id: selected.id))
+        }
+    }
+
     func testEachWidgetCanResolveItsOwnLocationBeyondSharedFour() throws {
         let all = (0..<8).map { WidgetLibraryItem(id: UUID(), title: "Place \($0)", kind: "place") }
         let value = WidgetLibrary(items: Array(all.prefix(4)), availableItems: all)
