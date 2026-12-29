@@ -2,6 +2,10 @@
 
 ## Build 174 · Import, route and connection checks
 
+**Map → Joystick → Settings or Library.** In the [Intel check](https://github.com/N3moStudio/Elsepin/actions/runs/52443480488), the app detected a stale point at 19.51 s while changing Follow. There was no outstanding request. With the joystick idle on another tab in the foreground, the existing stationary writer now refreshes just the confirmed position on the selected schedule. A return to Map closes its permission and waits for any admitted request before moving. Stop still revokes immediately. An expired or failed refresh cannot restore a session. The in-app layout and the evidence lifetime are unchanged.
+
+**Local joystick verification.** Twenty targeted checks passed. In a Swift harness with the production scheduling methods and a simulated writer, holding the UI until the old receipt was 19.52 s old left a valid 9.45 s receipt. Queued and admitted replies, a failed request and 120 rapid tab changes exercised the handoff. The simulator test now also requires an unchanged point, live session, original generation and valid receipt after Settings. This protects against missing updates while away. The cause of the underlying simulator slowdown remains uncertain.
+
 **Bookmark and SUV validation.** [The Intel comparison](https://github.com/N3moStudio/Elsepin/actions/runs/52443480488) reported a 43.999999999999986 pt bookmark height and an SUV only after the five-second observation ended. Read the same window frame for containment and a bottom edge at least 44 points below its top. The SUV check queries the identifier, label and value together immediately and rejects late replies. Recheck label and value at all three states. Neither change alters the app or extends a deadline.
 
 **Settings → Import & export and Library → Recently Deleted.** An older valid area name can exceed the current editor limit. Prepare merged areas, including geometry and conflicts, before writing any imported routes. Check the source workspace and area list again when committing. An unsuccessful trip save leaves areas untouched. This does not make two independent stores crash-atomic.
@@ -70,7 +74,7 @@
 
 **System gallery → My widget.** The [earlier simulator attempt](https://github.com/N3moStudio/Elsepin/actions/runs/52032673744) did not establish installation or persistence after Edit Widget. Check the real system gallery with a disposable library. Record the 22-second tile deadline and preserve that result through the host relaunch. Require both the Cedar Point tile and a matching saved layout from WidgetCenter, along with the original single-install count. No personal signing materials participate in this check.
 
-**Checks so far.** On Linux, 291 distinct focused Swift tests passed across these revisions, along with 40 simulated connection cases and five sampler checks. Cancelling during the retry delay failed the new assertion before the fix. A controlled observer probe reproduced the extra energy samples before the change and preserved both session snapshots and all four counters afterwards. No device pairing, power or phone responsiveness result is implied. Native results pending.
+**Checks so far.** On Linux, 296 distinct focused Swift tests passed across these revisions, along with 40 simulated connection cases and five sampler checks. Cancelling during the retry delay failed the new assertion before the fix. A controlled observer probe reproduced the extra energy samples before the change and preserved both session snapshots and all four counters afterwards. No device pairing, power or phone responsiveness result is implied. Native results pending.
 
 ## Build 173 · Joystick and route jump
 

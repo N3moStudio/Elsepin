@@ -1701,7 +1701,17 @@ final class ElsepinFlowUITests: XCTestCase {
         try verifyMap(name: "joystick-minimized-after-diagonal-steering", minimized: true)
         confirmStop()
 
-        let parts = settingsTrace.split(separator: ";", omittingEmptySubsequences: false)
+        let reports = settingsTrace.split(separator: "#", omittingEmptySubsequences: false)
+        guard reports.count == 2 else { return XCTFail("Missing joystick return evidence") }
+        let held = reports[1].split(separator: "|").compactMap { Int($0) }
+        guard held.count == 6 else { return XCTFail("Incomplete joystick return evidence") }
+        print("JOYSTICK_RETURN elapsed_ms=\(held[0]) age_ms=\(held[1]) limit_ms=\(held[2]) refreshed=\(held[3]) stationary=\(held[4]) active=\(held[5])")
+        XCTAssertGreaterThanOrEqual(held[1], 0)
+        XCTAssertLessThan(held[1], held[2], "Map returned with stale evidence")
+        if held[0] >= held[2] { XCTAssertEqual(held[3], 1, "The previous receipt has expired") }
+        XCTAssertEqual(held[4], 1, "Settings must not move a released joystick")
+        XCTAssertEqual(held[5], 1, "Settings must preserve the live session")
+        let parts = reports[0].split(separator: ";", omittingEmptySubsequences: false)
         guard parts.count == 2 else { return XCTFail("Missing joystick Settings phase report") }
         let times = parts[0].split(separator: "|").compactMap { Int($0) }
         guard times.count == 7 else { return XCTFail("Missing joystick Settings timing evidence") }

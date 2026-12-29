@@ -275,7 +275,13 @@ final class SpoofSession: ObservableObject {
     let activity = SessionActivityController.shared
     private var sessionID = UUID()
     private var epoch = 0 {
-        didSet { closePausedRefresh(); monitorSchedule.pausedRefreshID = nil; forgetTeleports() }
+        didSet {
+            closePausedRefresh()
+            idleJoystickWorker?.cancel()
+            idleJoystickWorker = nil
+            monitorSchedule.pausedRefreshID = nil
+            forgetTeleports()
+        }
     }
     private var lastOrdinaryTeleport: RoutePoint?
     private var undoExpiry: Task<Void, Never>?
@@ -347,6 +353,8 @@ final class SpoofSession: ObservableObject {
     private var monitorTask: Task<Void, Never>?
     private let monitorSchedule = SessionMonitorSchedule()
     private var joystickTask: Task<Void, Never>?
+    private var joystickOffMap = false
+    private var idleJoystickWorker: Task<Void, Never>?
     private var joystickNudging = false
     private var joystickContext: (pairing: PairingStore, ticket: Int)?
     private var routeTask: Task<Void, Never>?
@@ -1144,9 +1152,10 @@ final class SpoofSession: ObservableObject {
             nudgeEnded?()
             return
         }
+        guard !joystickOffMap else { nudgeEnded?(); return }
         if let nudgeEnded {
             // Never queue a step behind another command or resume it after a reconnect.
-            guard joystickTask == nil, context.ticket == epoch, isSpoofing, !isBusy,
+            guard joystickTask == nil, idleJoystickWorker == nil, context.ticket == epoch, isSpoofing, !isBusy,
                   !sendInFlight, context.pairing.hasPairingFile else {
                 nudgeEnded()
                 return
@@ -1163,7 +1172,7 @@ final class SpoofSession: ObservableObject {
                 let interval = MovementPlaybackClock.joystickInterval
                 do { try await Task.sleep(for: .seconds(interval)) } catch { return }
                 guard let self, !Task.isCancelled, joystickActive, context.ticket == epoch,
-                      isSpoofing, !isBusy, !sendInFlight, routeConnection.revision == revision,
+                      isSpoofing, !isBusy, !sendInFlight, idleJoystickWorker == nil, routeConnection.revision == revision,
                       context.pairing.hasPairingFile, context.pairing.revision == pairingID,
                       travelMode == mode, cruiseSpeed(for: mode) == cruise else { return }
                 _ = await sendJoystickStep(vector, cruise: cruise, elapsed: interval,
@@ -1185,6 +1194,8 @@ final class SpoofSession: ObservableObject {
         joystickSpeedOverride = nil
         cancelJoystickInput()
         joystickContext = nil
+        joystickOffMap = false
+        closeIdleJoystickRefresh()
     }
 
     @discardableResult
@@ -2084,7 +2095,11 @@ final class SpoofSession: ObservableObject {
             if activeWriteID == writeID {
                 activeWriteID = nil
                 sendInFlight = false
-                if ticket == epoch { operationStartedAt = nil }
+                if ticket == epoch {
+                    operationStartedAt = nil
+                    // The tab may have changed while the last write was in flight.
+                    if joystickOffMap { startIdleJoystickRefresh() }
+                }
             }
             #if ELSEPIN_UI_TESTING && targetEnvironment(simulator)
             if let heartbeat, ValidationFixture.heartbeatCase != nil,
@@ -2273,7 +2288,7 @@ final class SpoofSession: ObservableObject {
         var cruise = cruiseSpeed(for: mode)
         defer { if !Task.isCancelled { joystickTask = nil } }
         while !Task.isCancelled, joystickActive, ticket == epoch {
-            if !isSpoofing || sendInFlight {
+            if !isSpoofing || sendInFlight || idleJoystickWorker != nil {
                 await routeConnection.wait(after: routeConnection.revision)
                 clock.reset(now: ProcessInfo.processInfo.systemUptime)
                 continue
@@ -2284,7 +2299,7 @@ final class SpoofSession: ObservableObject {
                 do { try await Task.sleep(for: .seconds(delay), tolerance: .milliseconds(8)) } catch { return }
             }
             guard !Task.isCancelled, joystickActive, ticket == epoch else { return }
-            guard isSpoofing, !sendInFlight, connectionRevision == routeConnection.revision else {
+            guard isSpoofing, !sendInFlight, idleJoystickWorker == nil, connectionRevision == routeConnection.revision else {
                 clock.reset(now: ProcessInfo.processInfo.systemUptime)
                 continue
             }
@@ -2332,20 +2347,65 @@ final class SpoofSession: ObservableObject {
         if let id = monitorSchedule.pausedRefreshID { SessionLifetime.shared.closeRefresh(id) }
     }
 
-    // Map and menu presentation can occupy the main thread for longer than
-    // the evidence window. Only a settled, foreground Pause may hand its
-    // immutable point to the writer. A seek or Resume joins it before moving.
-    private func waitWhilePaused(after revision: UInt64, pairing: PairingStore) async {
-        let gate = SessionLifetime.shared
-        let interval = connectionCheckInterval
-        guard appActive, !routeStopping, !stopInFlight, !sendInFlight, !isBusy,
-              sessionRequested, pendingSeek == nil, !Task.isCancelled, let point = simulated,
-              let confirmed = lastConfirmedAt,
-              let id = gate.pauseWrites(writeToken, confirmed: confirmed,
-                  next: lastAttemptAt.addingTimeInterval(interval), seconds: preferences.connectionCheckSeconds) else {
-            await routeControls.wait(after: revision)
-            return
+    // A tab transition can keep the main actor busy longer than the evidence
+    // window. Only the last confirmed point may be refreshed away from Map.
+    func joystickMapTabChanged(isSelected: Bool) {
+        let leaving = !isSelected
+        guard joystickActive, joystickOffMap != leaving else { return }
+        joystickOffMap = leaving
+        if isSelected {
+            closeIdleJoystickRefresh()
+        } else {
+            cancelJoystickInput()
+            startIdleJoystickRefresh()
         }
+    }
+
+    private func startIdleJoystickRefresh() {
+        guard joystickOffMap, joystickActive, appActive, !terminating,
+              joystickTask == nil, joystickVector == .zero, !joystickNudging,
+              idleJoystickWorker == nil, monitorSchedule.pausedRefreshID == nil,
+              !isBusy, !stopInFlight, !sendInFlight, !routeStopping,
+              journey == nil, routeTask == nil, pendingSeek == nil, isSpoofing,
+              let context = joystickContext, context.ticket == epoch, context.pairing.hasPairingFile,
+              let point = simulated, let confirmed = lastConfirmedAt,
+              let id = SessionLifetime.shared.pauseWrites(writeToken, confirmed: confirmed,
+                  next: lastAttemptAt.addingTimeInterval(connectionCheckInterval),
+                  seconds: preferences.connectionCheckSeconds, owner: .idleJoystick) else { return }
+        let worker = stationaryRefresh(id, point: point, pairing: context.pairing, interval: connectionCheckInterval)
+        idleJoystickWorker = worker
+        Task { [weak self] in
+            await worker.value
+            self?.finishIdleJoystickRefresh(id)
+        }
+    }
+
+    private func closeIdleJoystickRefresh() {
+        guard let worker = idleJoystickWorker, let id = monitorSchedule.pausedRefreshID else { return }
+        let gate = SessionLifetime.shared
+        gate.closeRefresh(id)
+        worker.cancel()
+        // A sleeping worker can release immediately. An admitted request
+        // retains the slot until the native writer replies or we revoke it.
+        if gate.pausedRefresh(id)?.started == nil { finishIdleJoystickRefresh(id) }
+    }
+
+    private func finishIdleJoystickRefresh(_ id: UUID) {
+        guard idleJoystickWorker != nil, monitorSchedule.pausedRefreshID == id else { return }
+        let gate = SessionLifetime.shared
+        gate.closeRefresh(id)
+        checkEvidence() // Merge the writer's actual receipt before releasing the slot.
+        guard monitorSchedule.pausedRefreshID == id else { return }
+        monitorSchedule.releasePausedRefresh(id, in: gate)
+        idleJoystickWorker = nil
+        routeConnection.signal()
+        // The user may have changed the interval or reopened Settings during a write.
+        startIdleJoystickRefresh()
+    }
+
+    private func stationaryRefresh(_ id: UUID, point: CLLocationCoordinate2D,
+                                   pairing: PairingStore, interval: TimeInterval) -> Task<Void, Never> {
+        let gate = SessionLifetime.shared
         monitorSchedule.pausedRefreshID = id
         reportedRefreshAttempts = 0
         let endpoint = TunnelConfig.targetIP
@@ -2357,7 +2417,7 @@ final class SpoofSession: ObservableObject {
                 self.checkEvidence()
             }
         }
-        let refresh = Task.detached(priority: .userInitiated) {
+        return Task.detached(priority: .userInitiated) {
             while !Task.isCancelled, let state = gate.pausedRefresh(id), !state.closing {
                 let delay = state.next.timeIntervalSinceNow
                 if delay > 0 {
@@ -2385,6 +2445,23 @@ final class SpoofSession: ObservableObject {
                 if !accepted { return }
             }
         }
+    }
+
+    // Map and menu presentation can occupy the main thread for longer than
+    // the evidence window. Only a settled, foreground Pause may hand its
+    // immutable point to the writer. A seek or Resume joins it before moving.
+    private func waitWhilePaused(after revision: UInt64, pairing: PairingStore) async {
+        let gate = SessionLifetime.shared
+        let interval = connectionCheckInterval
+        guard appActive, !routeStopping, !stopInFlight, !sendInFlight, !isBusy,
+              sessionRequested, pendingSeek == nil, !Task.isCancelled, let point = simulated,
+              let confirmed = lastConfirmedAt,
+              let id = gate.pauseWrites(writeToken, confirmed: confirmed,
+                  next: lastAttemptAt.addingTimeInterval(interval), seconds: preferences.connectionCheckSeconds) else {
+            await routeControls.wait(after: revision)
+            return
+        }
+        let refresh = stationaryRefresh(id, point: point, pairing: pairing, interval: interval)
         // Slider samples also signal routeControls. A speed edit does not
         // change the held point and must not starve a due acknowledgement.
         var observed = revision
@@ -2539,6 +2616,7 @@ final class SpoofSession: ObservableObject {
             if !status.isDropped {
                 monitorTask?.cancel(); monitorTask = nil
                 startMonitor(pairing: pairing)
+                startIdleJoystickRefresh()
             }
         }
         updateLocationTracking()
@@ -2557,6 +2635,7 @@ final class SpoofSession: ObservableObject {
         appActive = false
         // A manual tap waiting for a refresh cannot start travel after leaving the app.
         if nextRoutePlan?.automatically == false { cancelNextDeparture() }
+        closeIdleJoystickRefresh()
         closePausedRefresh()
         routeControls.signal()
         reliability.setAppActive(false, configuration: reliabilityConfiguration)
@@ -2611,6 +2690,7 @@ final class SpoofSession: ObservableObject {
 
     func connectionCheckIntervalChanged() {
         closePausedRefresh()
+        closeIdleJoystickRefresh()
         routeControls.signal()
         // Wake promptly when a shorter interval is selected, without overlapping writes.
         monitorTask?.cancel(); monitorTask = nil

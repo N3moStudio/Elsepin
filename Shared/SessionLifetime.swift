@@ -115,11 +115,12 @@ final class SessionLifetime: @unchecked Sendable {
         now.addingTimeInterval(-max(0, uptime - acceptedUptime))
     }
 
-    // A foreground pause can span slow map or menu presentation. Delegate the
-    // existing writer slot to one stationary refresh loop. Never give this loop
-    // the parent token, so queued writes cannot follow a seek or Resume.
+    // Delegate the existing writer slot to a single stationary refresh. Its
+    // child token cannot be used after a seek, Resume or return to steering.
     struct PausedRefresh: Sendable {
+        enum Owner: Sendable { case pausedRoute, idleJoystick, heartbeat }
         let id = UUID()
+        let owner: Owner
         let interval: TimeInterval
         var lifetime: TimeInterval
         var confirmed: Date
@@ -127,7 +128,6 @@ final class SessionLifetime: @unchecked Sendable {
         var started: Date?
         var attempts = 0
         var admitted = false
-        var heartbeat = false
         var closing = false
         var failed = false
 
@@ -137,10 +137,11 @@ final class SessionLifetime: @unchecked Sendable {
         }
     }
 
-    func pauseWrites(_ token: UUID, confirmed: Date, next: Date, seconds: Int) -> UUID? {
+    func pauseWrites(_ token: UUID, confirmed: Date, next: Date, seconds: Int,
+                     owner: PausedRefresh.Owner = .pausedRoute) -> UUID? {
         lock.lock(); defer { lock.unlock() }
         guard !terminating, beforeAutoStop, writeToken == token, firstWriteDeadline == nil, paused == nil else { return nil }
-        let refresh = PausedRefresh(interval: TimeInterval(SessionTiming.checkSeconds(seconds)),
+        let refresh = PausedRefresh(owner: owner, interval: TimeInterval(SessionTiming.checkSeconds(seconds)),
             lifetime: SessionTiming.evidenceLifetime(checkSeconds: seconds), confirmed: confirmed, next: next)
         guard refresh.fresh(at: Date()) else { return nil }
         paused = refresh
@@ -151,12 +152,12 @@ final class SessionLifetime: @unchecked Sendable {
         lock.withLock { paused?.id == id ? paused : nil }
     }
 
-    func startRefresh(_ id: UUID, now: Date = Date(), heartbeat: Bool = false) -> Bool {
+    func startRefresh(_ id: UUID, now: Date = Date()) -> Bool {
         lock.lock(); defer { lock.unlock() }
         guard !terminating, beforeAutoStop, let state = paused, state.id == id,
-              !state.closing, !state.failed, !state.heartbeat, state.started == nil,
+              !state.closing, !state.failed, state.started == nil,
+              state.owner != .heartbeat || state.attempts == 0,
               now >= state.next, state.fresh(at: now) else { return false }
-        paused?.heartbeat = heartbeat
         paused?.started = now
         paused?.attempts += 1
         return true
@@ -182,15 +183,17 @@ final class SessionLifetime: @unchecked Sendable {
     // deadlines as a paused refresh, without starting a second refresh loop.
     func beginHeartbeat(_ token: UUID, previous: Date?, seconds: Int, now: Date = Date()) -> UUID? {
         guard let previous,
-              let id = pauseWrites(token, confirmed: previous, next: now, seconds: seconds) else { return nil }
-        guard startRefresh(id, now: now, heartbeat: true) else { releaseRefresh(id); return nil }
+              let id = pauseWrites(token, confirmed: previous, next: now, seconds: seconds, owner: .heartbeat) else { return nil }
+        guard startRefresh(id, now: now) else { releaseRefresh(id); return nil }
         return id
     }
 
-    // A cadence change may shorten a pending heartbeat, never prolong one.
+    // A shorter interval takes effect before an off-map writer can submit
+    // its next refresh, including when it is still sleeping.
     func limitHeartbeat(to seconds: Int) {
         lock.lock(); defer { lock.unlock() }
-        guard let state = paused, state.heartbeat, state.started != nil else { return }
+        guard let state = paused, state.owner == .idleJoystick ||
+            (state.owner == .heartbeat && state.started != nil) else { return }
         paused?.lifetime = min(SessionTiming.evidenceLifetime(checkSeconds: seconds), state.lifetime)
     }
 
@@ -201,7 +204,7 @@ final class SessionLifetime: @unchecked Sendable {
         lock.lock(); defer { lock.unlock() }
         guard writeToken == token else { return nil }
         if !terminating, beforeAutoStop, let state = paused, id == state.id,
-           state.heartbeat, state.started == nil, !state.failed, !state.closing,
+           state.owner == .heartbeat, state.started == nil, !state.failed, !state.closing,
            // Use the policy in force at acceptance for the old evidence.
            // A subsequent cadence change only affects the new stamp's age.
            SessionTiming.isFresh(previous, now: state.confirmed, lifetime: state.lifetime),
