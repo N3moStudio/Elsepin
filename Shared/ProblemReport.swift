@@ -6,6 +6,14 @@ enum DiagnosticEventKind: Equatable {
     case opened, foreground, background, pairingAvailable, pairingMissing
     case phase(SessionPhase), route(JourneyState?), joystick(Bool), lowPower(Bool)
     case firstCommandSucceeded, commandsSucceeded, recordingResumed
+    case refreshFailed, replyPending, replyTimedOut, noRecentReply
+    case checkDelayed(Delay)
+
+    enum Delay: String {
+        case short = "1 to under 5 seconds"
+        case medium = "5 to under 30 seconds"
+        case long = "30 seconds or more"
+    }
 
     var text: String {
         switch self {
@@ -20,6 +28,11 @@ enum DiagnosticEventKind: Equatable {
         case .lowPower(let enabled): return "Low Power Mode: \(enabled ? "on" : "off")"
         case .firstCommandSucceeded: return "First location command succeeded"
         case .commandsSucceeded: return "More location commands succeeded"
+        case .refreshFailed: return "Location refresh failed"
+        case .replyPending: return "Location reply still pending"
+        case .replyTimedOut: return "Location reply timed out"
+        case .noRecentReply: return "No recent location reply"
+        case .checkDelayed(let delay): return "Connection check ran late by " + delay.rawValue
         case .recordingResumed: return "Troubleshooting events enabled"
         }
     }
@@ -47,6 +60,19 @@ struct DiagnosticBuffer {
         events.append(DiagnosticEvent(elapsedSeconds: Int(elapsed), kind: kind))
         if events.count > Self.capacity { events.removeFirst(events.count - Self.capacity) }
         if kind == .phase(.disconnected) { updateFailures += 1 }
+    }
+
+    // Record observations at the time of a failure. Neither an expired
+    // reply nor a delayed check establishes the cause of a disconnect.
+    mutating func recordInterruption(refreshFailed: Bool, timedOut: Bool, pending: Bool,
+                                     scheduledCheck: TimeInterval?, uptime: TimeInterval) {
+        if let scheduledCheck, scheduledCheck.isFinite, scheduledCheck >= 0 {
+            let delay = uptime - scheduledCheck
+            if delay >= 1 { record(.checkDelayed(delay < 5 ? .short : delay < 30 ? .medium : .long), uptime: uptime) }
+        }
+        let kind: DiagnosticEventKind = refreshFailed ? .refreshFailed :
+            timedOut ? .replyTimedOut : pending ? .replyPending : .noRecentReply
+        record(kind, uptime: uptime)
     }
 
     mutating func commandSucceeded(uptime: TimeInterval) {

@@ -23,6 +23,44 @@ final class ProblemReportTests: XCTestCase {
         XCTAssertFalse(report.contains("pairing-secret"))
     }
 
+    func testDisconnectDistinguishesAnOverdueCheckFromAFailedRefreshWithoutRawData() {
+        var buffer = DiagnosticBuffer(uptime: 0)
+        buffer.recordInterruption(refreshFailed: false, timedOut: false, pending: false, scheduledCheck: 10, uptime: 222.29137)
+        buffer.record(.phase(.disconnected), uptime: 222.29137)
+        let report = PrivateProblemReport.render(context: context, buffer: buffer, category: .connection, uptime: 223,
+                                                  notes: "Home 37.12,-122.5 pairing-secret")
+        XCTAssertTrue(report.contains("Connection check ran late by 30 seconds or more"))
+        XCTAssertTrue(report.contains("No recent location reply"))
+        XCTAssertEqual(buffer.updateFailures, 1)
+        for value in ["212.29", "222.29", "Home", "37.12", "pairing-secret", "refresh failed"] {
+            XCTAssertFalse(report.contains(value))
+        }
+
+        buffer.clear(uptime: 500)
+        buffer.recordInterruption(refreshFailed: true, timedOut: false, pending: false, scheduledCheck: nil, uptime: 510)
+        XCTAssertEqual(buffer.events.map(\.kind), [.refreshFailed])
+        XCTAssertEqual(buffer.updateFailures, 0)
+        buffer.clear(uptime: 600)
+        XCTAssertTrue(buffer.events.isEmpty)
+    }
+
+    func testOnlyCoarseDelaysReachTheBoundedReport() {
+        for (delay, expected) in [(0.99, nil), (1.0, .short), (4.9, .short), (5, .medium), (29.9, .medium),
+                                  (30, .long), (300, .long), (-1, nil), (Double.nan, nil)] as [(Double, DiagnosticEventKind.Delay?)] {
+            var buffer = DiagnosticBuffer(uptime: 0)
+            buffer.recordInterruption(refreshFailed: false, timedOut: false, pending: true, scheduledCheck: 400 - delay, uptime: 400)
+            let expectedEvents = expected.map { [DiagnosticEventKind.checkDelayed($0)] } ?? []
+            XCTAssertEqual(buffer.events.map(\.kind), expectedEvents + [.replyPending])
+        }
+        var buffer = DiagnosticBuffer(uptime: 0)
+        for time in 50...150 {
+            buffer.recordInterruption(refreshFailed: false, timedOut: true, pending: true, scheduledCheck: 10, uptime: Double(time))
+        }
+        XCTAssertEqual(buffer.events.count, DiagnosticBuffer.capacity)
+        XCTAssertEqual(buffer.events.last?.kind, .replyTimedOut)
+        XCTAssertEqual(buffer.updateFailures, 0)
+    }
+
     func testUnexpectedVersionStringsCannotInjectPrivateData() {
         var modified = context
         modified.version = "1.6.0\nHome: 37.12,-122.5"

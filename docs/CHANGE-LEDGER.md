@@ -8,6 +8,8 @@
 
 **Setup and diagnostics.** Count a retry only when the second attempt starts. A stale helper response cannot release the next check. Routine snapshots no longer split the energy intervals. Only the validation app times the joystick menu, tab and first opportunity to draw the connection row. A long stall can trigger a filtered main thread sample.
 
+**Problem report.** The existing short in-memory report can distinguish a pending or timed-out reply from a failed refresh. On a disconnect it can record a late check in one of three ranges. These are observations only. No location, name, error text or precise delay is added. Disabling short events clears them.
+
 **Holding a location.** A repeated refresh of the same confirmed point must still be valid on the serial writer. Reject expired permission before sending. If acceptance was timely but the screen is busy, use the original receipt time. A late or missing acknowledgement cannot extend the connection. Keep the paused loop separate. This cannot prevent a long main-thread stall without a pending acknowledgement.
 
 **Where to? → Recent routes.** Delete only the selected visit. Wait for queued saves and verify the file before removing a row. If an earlier local save failed, retry against its known previous bytes. Preserve a later visit or another writer’s replacement. Show one inline warning if retry is needed. Disabling history also clears unreadable route history and summaries. A failed clear keeps recording off for trips and remains visible in Privacy & history and affected backup imports until cleanup succeeds.

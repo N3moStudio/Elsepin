@@ -261,6 +261,8 @@ Start in mph, offer km/h. The quick minus and plus buttons change by one display
 
 **Saved routes.** On an edit conflict show “Saved routes changed. Your edit hasn’t been saved.” and the existing load retry. If a write may already have succeeded, say only “Saved routes changed.” Preserve the draft, including any unsaved path edits, while retrying. Save again only after the user chooses to.
 
+**Short reports.** Keep disconnect details inside the existing event list. Use fixed descriptions. A late check alone cannot identify the cause of a disconnect.
+
 **Recent route deletion.** Keep the visit visible until the file is saved. If a deletion fails, show one warning in Recent routes and let the same swipe retry. Never delete the saved route. Keep Clear recent pins & routes available after an incomplete opt-out.
 
 **Wording after build 149.** Save recent pins & routes is on when the app keeps history. Keep recents shows the retention period. Require confirmation before turning off saving and clearing history. Keep saved places and trips. **Import & export → Settings & library** is the combined backup. **Include My widgets** stays optional. Use the on-accent foreground in the export confirmation. Under **Diagnostics → Log tools**, **Mark this moment** adds a local timestamp when recording is enabled. Only describe the saved timestamp after the write succeeds. Do not present a marker as a failure. Keep interactive Help headings distinct from disabled actions.

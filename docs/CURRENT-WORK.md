@@ -8,6 +8,8 @@ In Mode & speed, inserting a stop exactly at the only speed change now updates R
 
 Smooth playback and its preview now carry speed across a zero-second stop in the same mode. The drive-through and earlier map follow decisions are approved. Native playback timing is being checked separately.
 
+The optional short report describes late checks and missing, pending or timed-out replies separately from refresh failures. No extra polling or change to the map.
+
 Held-location refreshes now check the original receipt on the writer. Validation covers a delayed callback, an expired request, starting a second route during a refresh and cancelling that departure.
 
 A failed deletion from Recent routes leaves the visit in place with a retry message. Disabling recent history checks stored summaries and routes even when the old file is unreadable. A failed cleanup is remembered across launches.

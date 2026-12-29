@@ -62,6 +62,13 @@ final class SessionDiagnostics: ObservableObject {
         buffer.record(kind, uptime: ProcessInfo.processInfo.systemUptime)
     }
 
+    func recordInterruption(in session: SpoofSession, refreshFailed: Bool, timedOut: Bool,
+                            pending: Bool, scheduledCheck: TimeInterval?) {
+        guard recordingEnabled, observedSession == ObjectIdentifier(session) else { return }
+        buffer.recordInterruption(refreshFailed: refreshFailed, timedOut: timedOut, pending: pending,
+                                  scheduledCheck: scheduledCheck, uptime: ProcessInfo.processInfo.systemUptime)
+    }
+
     func clear() {
         buffer.clear(uptime: ProcessInfo.processInfo.systemUptime)
     }

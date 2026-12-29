@@ -2191,6 +2191,10 @@ final class SpoofSession: ObservableObject {
 #endif
             return .sent(acceptedAt: acceptedAt)
         case .failure(let error):
+            if heartbeat != nil {
+                SessionDiagnostics.shared.recordInterruption(in: self, refreshFailed: true, timedOut: false,
+                                                            pending: false, scheduledCheck: nil)
+            }
             reliability.failed(configuration: reliabilityConfiguration)
             requiresClear = SessionFailureRules.needsClear(previousLocationMayRemain: locationMayRemainBeforeAttempt,
                                                           failedBeforeWrite: error.failedBeforeWrite)
@@ -2377,12 +2381,13 @@ final class SpoofSession: ObservableObject {
         monitorTask = Task { [weak self] in
             while !Task.isCancelled {
                 guard let delay = self?.monitorDelay else { return }
+                let scheduled = ProcessInfo.processInfo.systemUptime + delay
                 #if ELSEPIN_UI_TESTING && targetEnvironment(simulator)
-                self?.nextEvidenceCheck = ProcessInfo.processInfo.systemUptime + delay
+                self?.nextEvidenceCheck = scheduled
                 #endif
                 do { try await self?.monitorSchedule.wait(for: delay) } catch { return }
                 guard let self else { return }
-                checkEvidence()
+                checkEvidence(scheduledCheck: scheduled)
                 RemoteFindMyController.shared.tick()
                 CompanionClient.shared.tick()
                 guard sessionRequested, !isBusy, !sendInFlight, !stopInFlight, !status.isDropped,
@@ -2420,7 +2425,7 @@ final class SpoofSession: ObservableObject {
             helperAt: [RemoteFindMyController.shared.nextWakeDate, CompanionClient.shared.nextWakeDate].compactMap { $0 }.min(), interval: connectionCheckInterval)
     }
 
-    private func checkEvidence(rejectedHeartbeat: Bool = false) {
+    private func checkEvidence(rejectedHeartbeat: Bool = false, scheduledCheck: TimeInterval? = nil) {
         guard !terminating, hasSession else { return }
         reliability.observe(configuration: reliabilityConfiguration)
         updatePowerState()
@@ -2452,6 +2457,9 @@ final class SpoofSession: ObservableObject {
             #endif
             if SessionLifetime.shared.heartbeatOrRevoke(writeToken, id: activeWriteID, previous: lastConfirmedAt,
                                                         lifetime: connectionEvidenceLifetime) != nil { return }
+            SessionDiagnostics.shared.recordInterruption(in: self, refreshFailed: refresh?.failed == true,
+                timedOut: timedOut, pending: !rejectedHeartbeat && (operationStartedAt != nil || refresh?.started != nil),
+                scheduledCheck: scheduledCheck)
             #if ELSEPIN_UI_TESTING && targetEnvironment(simulator)
             // Elapsed seconds only. Distinguish an overdue monitor from a pending write
             // without recording a place, route, query or device identifier.
