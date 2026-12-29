@@ -7,6 +7,7 @@ import Combine
 struct PlaceSearchResponse { let mapItems: [MKMapItem] }
 @MainActor final class PlaceSearchRequest {
     private let query: String
+    private let restaurantLookup: Bool
     private let requiredRegion: MKCoordinateRegion?
     private var cancelled = false
     private var pendingSlowResponse: CheckedContinuation<Void, Never>?
@@ -15,9 +16,15 @@ struct PlaceSearchResponse { let mapItems: [MKMapItem] }
     private(set) static var cacheProbeRequests = 0
     init(_ request: MKLocalSearch.Request) {
         query = request.naturalLanguageQuery ?? ""
+        restaurantLookup = false
         requiredRegion = request.regionPriority == .required ? request.region : nil
     }
     init(pointsOfInterest request: MKLocalPointsOfInterestRequest) {
+        // Resolving the fixture pin can make an unfiltered landmark request
+        // before the sheet opens. Only the filtered food fallback owns its retry.
+        restaurantLookup = request.pointOfInterestFilter.map {
+            $0.includes(.restaurant) && !$0.includes(.park)
+        } ?? false
         query = "poi"
         requiredRegion = nil
     }
@@ -48,7 +55,7 @@ struct PlaceSearchResponse { let mapItems: [MKMapItem] }
             case "food bank":
                 return .init(mapItems: [place("Food Bank East", 40.772), place("Food Bank West", 40.773)])
             case "food": return .init(mapItems: []) // Triggers the production restaurant fallback.
-            case "poi":
+            case "poi" where restaurantLookup:
                 Self.restaurantAttempts += 1
                 if Self.restaurantAttempts == 1 { throw URLError(.notConnectedToInternet) }
                 return .init(mapItems: [place("Test restaurant", 40.774)])
