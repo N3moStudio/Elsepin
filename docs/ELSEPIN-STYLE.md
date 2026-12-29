@@ -277,6 +277,9 @@ Start in mph, offer km/h. The quick minus and plus buttons change by one display
 
 ### Map and route planner
 
+- **Plan a route → Stops.** In a ready draft, use 8 pt gaps between places and their next movement rows and before Add stop. Keep the outer margins, 56 pt minimum row, 44 pt actions and 48 pt arrival menu. Keep the current spacing on a trip, in Next route and while loading or showing errors.
+- **Manual driving speed.** The draft, reorder sheet and VoiceOver show the manual target on driving legs. The leg editor still edits the original plan. When the current path keeps its manual target, label the value Planned speed and explain how to return to it. Walking and other travel modes keep their own targets.
+
 - **After review package 143.** When changing a place on a stored path or replacing saved directions, show **Keep current path** and the recalculation action together in a native alert. A popover can hide the cancel button. Keeping the path discards the new place and preserves both endpoints. No movement starts.
 
 - **Plan a route → Start → Drop a pin on map.** After package 143 the picker centers on the existing route start when available, with no pin selected until a tap. A fresh pin works without a previous drop, a pairing or device location. Keep taps local to the picker. Only **Use this pin** changes the draft. **Cancel** leaves the previous start alone. Offer **Use current pin** only when a preview pin exists.

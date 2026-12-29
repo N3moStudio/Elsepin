@@ -88,6 +88,11 @@ struct ManualDriveSpeed: Equatable {
 struct RouteLegChoice: Codable, Equatable {
     var mode: TravelMode
     var speedMPH: Double
+    /// A draft can have a temporary driving target even before it has any
+    /// explicit sections. Editors still read speedMPH to preserve the plan.
+    func displayedMPH(manualDrive: ManualDriveSpeed?) -> Double {
+        mode == .drive ? manualDrive?.mph ?? speedMPH : speedMPH
+    }
     var isValid: Bool { speedMPH.isFinite && mode.speedRangeMPH.contains(speedMPH) }
     static let destinationID = UUID(uuidString: "A6000000-0000-0000-0000-000000000001")!
 }

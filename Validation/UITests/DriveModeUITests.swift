@@ -133,12 +133,26 @@ final class DriveModeUITests: XCTestCase {
         // one matching button even when UIKit uses "speedometer" as its ID.
         let window = app.frame
         XCTAssertFalse(window.isEmpty || window.isInfinite)
+        let start = ProcessInfo.processInfo.systemUptime
         menu.tap()
-        let deadline = ProcessInfo.processInfo.systemUptime + 6
+        let returned = ProcessInfo.processInfo.systemUptime
+        let deadline = returned + 6
         let action = app.buttons.matching(NSPredicate(format: "label == %@", "Mode & speed")).element
         var row: CGRect?
+        var reads: [String] = []
         let state = routeControlReadback(timeout: 6, read: {
-            guard let button = try? action.snapshot() else { return "missing or ambiguous" }
+            let began = ProcessInfo.processInfo.systemUptime
+            guard began < deadline else { return "deadline reached between queries" }
+            defer { reads.append("finish=\(ProcessInfo.processInfo.systemUptime - returned)") }
+            let button: any XCUIElementSnapshot
+            do { button = try action.snapshot() }
+            catch {
+                let failure = error as NSError
+                let reason = "\(failure.domain) code=\(failure.code)"
+                reads.append(reason)
+                return reason
+            }
+            reads.append("snapshot=\(ProcessInfo.processInfo.systemUptime - began)")
             let frame = button.frame
             guard button.label == "Mode & speed", button.isEnabled, !frame.isEmpty,
                   !frame.isInfinite, window.contains(frame) else { return "disabled or outside window" }
@@ -147,7 +161,9 @@ final class DriveModeUITests: XCTestCase {
             row = frame
             return "ready"
         }, until: { $0 == "ready" })
-        guard let row, ProcessInfo.processInfo.systemUptime <= deadline else {
+        let finished = ProcessInfo.processInfo.systemUptime
+        print("DRIVE_MENU tap=\(returned - start) lookup=\(finished - returned) state=\(state) \(reads)")
+        guard let row, finished <= deadline else {
             capture("active-route-menu-missed")
             return XCTFail("Mode & speed missed the six-second deadline (\(state))")
         }
@@ -427,6 +443,24 @@ final class DriveModeUITests: XCTestCase {
         XCTAssertNotEqual(edited, planned)
         capture("speed-mode-02-manual")
         app.navigationBars["Road limits"].buttons.firstMatch.tap()
+        let incoming = app.buttons["Movement to Riverside Park"]
+        XCTAssertTrue(incoming.waitForExistence(timeout: 6) && incoming.isHittable)
+        let movement = incoming.value as? String ?? ""
+        XCTAssertTrue(movement == "Drive · \(edited)" || movement.hasPrefix("Drive · \(edited), "), movement)
+        capture("speed-mode-02b-target-in-draft")
+        incoming.tap()
+        let leg = app.navigationBars["Leg movement"]
+        XCTAssertTrue(leg.waitForExistence(timeout: 6))
+        XCTAssertTrue(app.staticTexts["Planned speed"].exists)
+        XCTAssertTrue(app.staticTexts[planned].exists)
+        XCTAssertTrue(app.staticTexts["Driving stays at \(edited) until you turn on Follow mapped limits."].exists)
+        capture("speed-mode-02c-preserved-plan")
+        let back = leg.buttons.matching(NSPredicate(format: "label != 'Done'")).firstMatch
+        XCTAssertTrue(back.isHittable)
+        back.tap()
+        XCTAssertTrue(leg.waitForNonExistence(timeout: 6))
+        XCTAssertTrue(incoming.waitForExistence(timeout: 6))
+        XCTAssertEqual(incoming.value as? String, movement)
         app.buttons["Show route"].tap()
         let start = app.buttons["Start route"]
         XCTAssertTrue(start.waitForExistence(timeout: 8))

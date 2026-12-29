@@ -583,6 +583,7 @@ struct RouteSectionChoiceSheet: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     let title: String
     let original: RouteLegChoice
+    let manualDriveMPH: Double?
     let onSave: (RouteLegChoice, RouteLegPathChoice) -> Void
     let keepsExactPath: Bool
     let hasPath: Bool
@@ -603,10 +604,17 @@ struct RouteSectionChoiceSheet: View {
         needsPathChoice && pathChoice == .recalculate && exceedsDirectionsStopLimit
     }
 
-    init(title: String, choice: RouteLegChoice, keepsExactPath: Bool = false, hasPath: Bool = true,
+    private var manualTarget: Double? {
+        guard mode == .drive, hasPath, !needsPathChoice || pathChoice == .keepCurrent else { return nil }
+        return manualDriveMPH
+    }
+
+    init(title: String, choice: RouteLegChoice, manualDriveMPH: Double? = nil,
+         keepsExactPath: Bool = false, hasPath: Bool = true,
          pathFamily: String? = nil, currentNetwork: RouteNetwork? = nil, exceedsDirectionsStopLimit: Bool = false,
          onSave: @escaping (RouteLegChoice, RouteLegPathChoice) -> Void) {
         self.title = title; original = choice; self.onSave = onSave
+        self.manualDriveMPH = manualDriveMPH
         self.keepsExactPath = keepsExactPath
         self.hasPath = hasPath
         self.pathFamily = pathFamily
@@ -635,11 +643,17 @@ struct RouteSectionChoiceSheet: View {
                     pathOptions
                     Divider()
                     HStack {
-                        Text("Speed").font(.subheadline.weight(.semibold))
+                        Text(manualTarget != nil ? "Planned speed" : "Speed")
+                            .font(.subheadline.weight(.semibold))
                         Spacer()
                         Text(preferences.speedUnit.formatted(mph: speed)).monospacedDigit()
                     }
                     SpeedSlider(mph: $speed, mode: mode)
+                    if let manualTarget {
+                        Text("Driving stays at \(preferences.speedUnit.formatted(mph: manualTarget)) until you turn on Follow mapped limits.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }.padding(20).frame(maxWidth: 600).frame(maxWidth: .infinity)
             }
             .elsepinScreen().loggedNavigationTitle("Leg movement").navigationBarTitleDisplayMode(.inline)
