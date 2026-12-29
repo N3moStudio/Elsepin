@@ -129,6 +129,7 @@ struct RouteTravelSection: Identifiable, Codable, Equatable {
     func hasSameMovement(as other: Self) -> Bool {
         mode == other.mode && speedMPH == other.speedMPH
     }
+    /// A speed change can end a constant-speed interval without requiring a stop.
     static func movementEnd(in sections: [Self], at metres: Double, length: Double) -> Double {
         guard let current = currentIndex(in: sections, at: metres) else { return length }
         for index in current..<(sections.count - 1) {
@@ -138,6 +139,14 @@ struct RouteTravelSection: Identifiable, Codable, Equatable {
         // Saved sections allow a small rounding difference at the destination.
         return length
     }
+    static func modeEnd(in sections: [Self], at metres: Double, length: Double) -> Double {
+        guard let current = currentIndex(in: sections, at: metres) else { return length }
+        for index in current..<(sections.count - 1) where sections[index].mode != sections[index + 1].mode {
+            return min(length, sections[index].endMetres)
+        }
+        return length
+    }
+
     /// Editors describe the incoming fragment of a leg, not the fragment that
     /// playback will enter after crossing its endpoint.
     static func incoming(in sections: [Self], endingAt metres: Double) -> Self? {

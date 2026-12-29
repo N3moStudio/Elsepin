@@ -12,6 +12,8 @@
 
 **Map → Mode & speed.** Use the current stops when comparing planned speeds within a leg. Keep this logic with route editing so the standalone road matcher still compiles. Two new cases failed before the change and passed afterwards. A separate offline test restored saved limits after removing the local speed map. No slider, manual target or speed limit change.
 
+**Passing a stop.** Smooth playback, the preview and the ETA now keep moving through speed-only changes. Resolve custom, mapped and planned targets on the correct side of each boundary. Steady playback still dispatches at speed changes. Keep an actual stop for waits, changes of mode and the destination. Preview speed reads zero at a smooth restart. A late manual reset keeps the normal braking rate even if the car cannot reach the slower target by the boundary.
+
 **Pause and Resume.** Each tap carries the intended action and the route worker and pause state it was drawn for. Replaying the same action in a controlled Swift probe previously reversed the first tap. It now has no effect. The next valid tap can still act immediately.
 
 **Library.** Decode a current document or a legacy array in one parse. Keep the byte limit and validation. One readiness observer handles both empty and populated loads. Switching Dev Mode no longer opens a throwaway library before the new workspace loads. In 20 paired reads of a synthetic 9.53 MB current document, the median paired saving was 32 ms. The legacy format showed no clear improvement. Large edits can still block during encoding.

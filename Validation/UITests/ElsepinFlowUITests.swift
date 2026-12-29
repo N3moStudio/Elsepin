@@ -6083,6 +6083,103 @@ final class ElsepinFlowUITests: XCTestCase {
         XCTAssertTrue(trip.waitForExistence(timeout: 8), "Deleting a summary must preserve the saved route.")
     }
 
+    func testDriveSpeedChangesRollThroughZeroWaitAndRestartAfterTimedStop() throws {
+        startSavedDrive("route-pace-speed-changes")
+        XCTAssertTrue(app.staticTexts["route.activeStatus"].waitForExistence(timeout: 10))
+        captureLayout("speed-changes-01-driving", app.screenshot())
+
+        // Keep AX traversal out of the three pass-through windows. Arrival at
+        // the timed stop is about 50 seconds into this straight drive.
+        observePlayback(for: 40)
+        let wait = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@",
+            "left · Test four-second stop")).firstMatch
+        let sawWait = wait.waitForExistence(timeout: 28)
+        captureLayout("speed-changes-02-timed-stop", app.screenshot())
+        let arrived = app.staticTexts["Arrived"].waitForExistence(timeout: 36)
+        captureLayout("speed-changes-03-arrival", app.screenshot())
+        let writes = try readPlaybackTrace(attachmentName: "speed-changes-adapter-confirmations")
+        let trace = app.staticTexts["validation.dwellClockTrace"].label
+        let evidence = XCTAttachment(string: trace)
+        evidence.name = "speed-changes-dwell-clock"
+        evidence.lifetime = .keepAlways
+        add(evidence)
+        XCTAssertTrue(sawWait)
+        XCTAssertTrue(arrived)
+        assertForegroundWait()
+        let clock = try JSONDecoder().decode(DwellDeparture.self, from: Data(trace.utf8))
+        let first = try XCTUnwrap(writes.first)
+        let last = try XCTUnwrap(writes.last)
+        XCTAssertEqual(first.latitude, 40.7700, accuracy: 0.000001)
+        XCTAssertEqual(last.latitude, 40.7778, accuracy: 0.000001)
+        XCTAssertTrue(writes.allSatisfy { abs($0.longitude + 73.981) < 0.000001 })
+        XCTAssertEqual(Set(writes.map(\.requestedLatencyMillis)), Set([20, 145]))
+
+        // The adapter alternates latencies. Use actual dispatch intervals for
+        // velocity, while retaining every accepted point and its reply time.
+        struct Tick { let from, to, mph, seconds: Double }
+        func distance(_ latitude: Double) -> Double { (latitude - 40.7700) * .pi / 180 * 6_371_000 }
+        let stop = distance(40.7760)
+        let finish = distance(40.7778)
+        var ticks: [Tick] = []
+        var previous = first
+        for write in writes.dropFirst() {
+            let from = distance(previous.latitude), to = distance(write.latitude)
+            XCTAssertGreaterThanOrEqual(write.startedAt, previous.confirmedAt)
+            XCTAssertGreaterThan(write.confirmedAt, write.startedAt)
+            XCTAssertGreaterThanOrEqual(to, from)
+            if to == from {
+                XCTAssertTrue(abs(to - stop) < 0.01 || abs(to - finish) < 0.01, "Unexpected held location at \(to) m")
+            } else {
+                let dispatch = try XCTUnwrap(write.dispatchAt)
+                XCTAssertLessThanOrEqual(dispatch, write.startedAt)
+                if let prior = previous.dispatchAt {
+                    let elapsed = dispatch - prior
+                    XCTAssertGreaterThan(elapsed, 0)
+                    ticks.append(Tick(from: from, to: to, mph: (to - from) / elapsed / 0.44704, seconds: elapsed))
+                }
+            }
+            previous = write
+        }
+
+        for (latitude, before, after) in [(40.7715, 35.0, 45.0), (40.7735, 45.0, 25.0), (40.7745, 25.0, 35.0)] {
+            let edge = distance(latitude)
+            let nearby = ticks.filter { $0.to > edge - 32 && $0.from < edge + 32 }
+            let slowest = try XCTUnwrap(nearby.map(\.mph).min())
+            let longest = try XCTUnwrap(nearby.map(\.seconds).max())
+            print("DRIVE_THROUGH before=\(before) after=\(after) min_mph=\(slowest) longest_dispatch_s=\(longest)")
+            XCTAssertTrue(nearby.contains { $0.from < edge && $0.to >= edge })
+            XCTAssertGreaterThanOrEqual(slowest, min(before, after) - 1)
+            XCTAssertLessThanOrEqual(longest, 1.5, "Stalled crossing. Inspect the dispatch and confirmation trace.")
+            // Require both cruises and an intermediate pace on the correct
+            // side of the boundary. An instant speed jump must also fail.
+            let approach = ticks.filter { $0.from >= edge - 95 && $0.to <= edge }
+            let exit = ticks.filter { $0.from >= edge && $0.to <= edge + 95 }
+            XCTAssertTrue(approach.contains { abs($0.mph - before) < 0.5 })
+            XCTAssertTrue(exit.contains { abs($0.mph - after) < 0.5 })
+            let ramp = before > after ? approach : exit
+            XCTAssertTrue(ramp.contains { $0.mph > min(before, after) + 1 && $0.mph < max(before, after) - 1 })
+        }
+
+        // The worker admits a stop within 1 cm. Pin the observation to the
+        // actual accepted position from which the movement clock restarted.
+        XCTAssertEqual(clock.fromMetres, stop, accuracy: 0.01)
+        let index = try XCTUnwrap(writes.firstIndex { abs(distance($0.latitude) - clock.fromMetres) < 0.00001 })
+        let arrival = writes[index]
+        let departure = try XCTUnwrap(writes.dropFirst(index + 1).first { arrival.distance(to: $0) > 0.01 })
+        XCTAssertGreaterThanOrEqual(clock.clockResetAt - arrival.confirmedAt, 3.95)
+        XCTAssertLessThan(clock.clockResetAt - arrival.confirmedAt, 8, "One four-second dwell must not repeat")
+        XCTAssertEqual(try XCTUnwrap(departure.dispatchAt), clock.dispatchAt, accuracy: 0.000001)
+        let elapsed = clock.dispatchAt - clock.clockResetAt
+        XCTAssertGreaterThanOrEqual(elapsed, 0.49)
+        XCTAssertLessThanOrEqual(elapsed, 1.5)
+        // Smooth drive accelerates from rest at 2.2 m/s² after a real wait.
+        XCTAssertEqual(clock.targetMetres - clock.fromMetres, 1.1 * elapsed * elapsed, accuracy: 0.01)
+        XCTAssertEqual(arrival.distance(to: departure), clock.targetMetres - clock.fromMetres, accuracy: 0.02)
+        XCTAssertTrue(ticks.contains { $0.from > stop && abs($0.mph - 45) < 0.5 })
+        confirmStop()
+        XCTAssertTrue(app.buttons["session.stop"].waitForNonExistence(timeout: 10))
+    }
+
     private func startSavedDrive(_ scenario: String) {
         launch(scenario, narrow: false, cellular: false)
         openLibrary()

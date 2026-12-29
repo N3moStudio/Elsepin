@@ -17,6 +17,86 @@ final class RouteTimingTests: XCTestCase {
         XCTAssertEqual(profile(route).remaining(from: route.length / 2), 20 * 60, accuracy: 0.001)
     }
 
+    func testDriveThroughChangesTargetWithoutRestartingAtAZeroWaitStop() throws {
+        let route = try track([.init(latitude: 0, longitude: 0), .init(latitude: 0, longitude: 0.02)])
+        let mid = route.length / 2
+        for (incoming, outgoing) in [(35.0, 45.0), (45.0, 25.0)] {
+            let sections = [RouteTravelSection(id: UUID(), startMetres: 0, endMetres: mid, mode: .drive, speedMPH: incoming),
+                            RouteTravelSection(id: UUID(), startMetres: mid, endMetres: route.length, mode: .drive, speedMPH: outgoing)]
+            func drive(_ wait: Double, smooth: Bool = true) -> RouteTimingProfile {
+                RouteTimingProfile(track: route, mode: .drive, speed: sections[0].metresPerSecond, smooth: smooth,
+                    stops: [RouteStop(name: "Via", metres: mid, waitSeconds: wait)], sections: sections)
+            }
+            let rolling = drive(0)
+            let stopped = drive(10)
+            let slower = min(incoming, outgoing) * 0.44704
+            XCTAssertGreaterThanOrEqual(rolling.previewPace(at: mid).speed, slower - 0.1)
+            XCTAssertLessThan(rolling.previewPace(at: mid).speed, slower + 1.6)
+            XCTAssertEqual(rolling.previewPace(at: mid + 400).speed, outgoing * 0.44704, accuracy: 0.001)
+            XCTAssertEqual(stopped.previewPace(at: mid).speed, 0)
+            XCTAssertLessThan(rolling.seconds, stopped.seconds - 2)
+            XCTAssertFalse(rolling.approximatedTail)
+            let steady = drive(0, smooth: false)
+            XCTAssertEqual(steady.seconds, mid / (incoming * 0.44704) + mid / (outgoing * 0.44704), accuracy: 0.001)
+            XCTAssertEqual(steady.remaining(from: mid), mid / (outgoing * 0.44704), accuracy: 0.001)
+            let turn = mid + 5
+            let start = try XCTUnwrap(rolling.metres(before: turn, leadSeconds: 6))
+            // Replaying from rest must cross B without a second acceleration from rest.
+            XCTAssertLessThan(start, mid - 30)
+            XCTAssertGreaterThan(start, mid - 50)
+        }
+    }
+
+    func testDriveThroughResolvesCustomGapAndMapAgainstTheIncomingPlan() throws {
+        let route = try track([.init(latitude: 0, longitude: 0), .init(latitude: 0, longitude: 0.02)])
+        let motion = RouteMotion(track: route)
+        let edge = 1200.0
+        let custom = 55 * 0.44704
+        for (before, after, mapped, expected) in [(25.0, 80.0, 70.0, 55.0), (80, 25, 70, 25), (80, 70, 30, 30)] {
+            let sections = [RouteTravelSection(id: UUID(), startMetres: 0, endMetres: edge, mode: .drive, speedMPH: before),
+                            RouteTravelSection(id: UUID(), startMetres: edge, endMetres: route.length, mode: .drive, speedMPH: after)]
+            let profile = RoadSpeedProfile(date: 20261212, zones: [
+                .init(start: edge, end: route.length, metresPerSecond: mapped * 0.44704)
+            ])
+            let limits = try XCTUnwrap(profile.settingPartMPH(55, for: .init(start: 500, end: edge, metresPerSecond: nil),
+                                                            length: route.length))
+            let target = motion.target(cruise: sections[0].metresPerSecond, position: edge - 1, stopAt: route.length,
+                                       mode: .drive, speed: custom, limits: limits, sections: sections)
+            XCTAssertEqual(target, expected * 0.44704, accuracy: 0.0001)
+            XCTAssertEqual(RouteTravelSection.modeEnd(in: sections, at: 0, length: route.length), route.length)
+            XCTAssertEqual(RouteTravelSection.movementEnd(in: sections, at: 0, length: route.length), edge)
+        }
+    }
+
+    func testLateResetBrakesGraduallyWhenTheNewTargetIsTooClose() throws {
+        let route = try track([.init(latitude: 0, longitude: 0), .init(latitude: 0, longitude: 0.02)])
+        let edge = 1200.0, walk = 1900.0
+        let sections = [RouteTravelSection(id: UUID(), startMetres: 0, endMetres: edge, mode: .drive, speedMPH: 45),
+                        RouteTravelSection(id: UUID(), startMetres: edge, endMetres: walk, mode: .drive, speedMPH: 25),
+                        RouteTravelSection(id: UUID(), startMetres: walk, endMetres: route.length, mode: .walk, speedMPH: 3)]
+        let motion = RouteMotion(track: route)
+        let stopAt = RouteTravelSection.modeEnd(in: sections, at: 0, length: route.length)
+        XCTAssertEqual(stopAt, walk)
+        var speed = 90 * 0.44704, position = edge - 18.97
+        let target = 25 * 0.44704
+        for tick in 0..<21 {
+            let current = try XCTUnwrap(RouteTravelSection.current(in: sections, at: position))
+            let desired = motion.target(cruise: current.metresPerSecond, position: position,
+                                        stopAt: stopAt, mode: .drive, speed: speed, seconds: 0.5, sections: sections)
+            XCTAssertEqual(desired, target, accuracy: 0.0001)
+            let step = RouteMotion.step(speed: speed, target: desired, remaining: stopAt - position,
+                                        mode: .drive, smooth: true, seconds: 0.5)
+            XCTAssertEqual(step.speed, max(target, speed - 3 * 0.5), accuracy: 0.0001)
+            position += step.metres
+            speed = step.speed
+            if tick == 0 { XCTAssertGreaterThan(position, edge) }
+        }
+        XCTAssertEqual(speed, target, accuracy: 0.0001)
+        let planned = RouteTimingProfile(track: route, mode: .drive, speed: sections[0].metresPerSecond, smooth: true,
+                                         stops: [], sections: sections)
+        XCTAssertEqual(planned.previewPace(at: walk).speed, 0, accuracy: 0.01)
+    }
+
     func testLeadTimeAcrossSpeedBoundaryAndNearStart() throws {
         let route = try track([.init(latitude: 0, longitude: 0), .init(latitude: 0, longitude: 0.01)])
         let boundary = route.length / 2

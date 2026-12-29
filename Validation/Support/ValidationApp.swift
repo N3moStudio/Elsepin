@@ -96,10 +96,35 @@ enum ValidationFixture {
     static var firstLaunch: Bool { scenario == "first-launch" }
     static var drawnRoute: Bool { scenario == "drawn-route" }
     static var routeReconnect: Bool { scenario == "route-reconnect" }
+    // The same drive exercises both existing observers. Neither changes the clock.
+    static var routeSpeedChanges: Bool { scenario == "route-pace-speed-changes" }
+
+    @MainActor private static func seedDriveSpeedChanges() {
+        let latitudes = [40.7700, 40.7715, 40.7735, 40.7745, 40.7760, 40.7778]
+        let points = latitudes.map { CLLocationCoordinate2D(latitude: $0, longitude: -73.981) }
+        var route = makeRoute(points, start: "Museum Mile", end: "Riverside Park")
+        let distances = route.track.cumulative
+        let speeds = [35.0, 45, 25, 35, 45]
+        let names = ["Garden", "Gallery", "Bridge", "Test four-second stop"]
+        let stops = names.indices.map {
+            RouteStop(name: names[$0], metres: distances[$0 + 1], waitSeconds: $0 == 3 ? 4 : 0)
+        }
+        route.stops = stops
+        route.travelSections = speeds.indices.map {
+            RouteTravelSection(id: $0 < stops.count ? stops[$0].id : RouteLegChoice.destinationID,
+                               startMetres: distances[$0], endMetres: distances[$0 + 1],
+                               mode: .drive, speedMPH: speeds[$0])
+        }
+        guard TripLibrary().save(route: route, name: paceTripName, mode: .drive,
+                                 speed: speeds[0], smooth: true, favorite: true) else {
+            preconditionFailure("Could not seed the saved drive with speed changes")
+        }
+    }
+
     static var routePace: Bool { scenario == "route-pace" || routePaceSteady || routePaceDwell || routeChain || routeLoop }
-    static var routePaceSteady: Bool { scenario == "route-pace-steady" || routeHeld }
+    static var routePaceSteady: Bool { scenario == "route-pace-steady" || routeHeld || routeSpeedChanges }
     static var routeHeld: Bool { scenario == "route-pace-held" }
-    static var routePaceDwell: Bool { scenario == "route-pace-dwell" || routePausedStop }
+    static var routePaceDwell: Bool { scenario == "route-pace-dwell" || routePausedStop || routeSpeedChanges }
     static var routePausedStop: Bool { scenario == "route-paused-stop" }
     static var routeLoop: Bool { scenario == "route-pace-loop" }
     static var routeChainOverlap: Bool { scenario == "route-pace-next-overlap" }
@@ -461,6 +486,8 @@ enum ValidationFixture {
                                      speed: 1.4, smooth: false, favorite: true) else {
                 preconditionFailure("Could not seed the disposable reconnect route")
             }
+        } else if routeSpeedChanges {
+            seedDriveSpeedChanges()
         } else if routePace {
             // Give the steady fixture time for the 23-second pace window
             // and native Pause/Resume interactions before arrival.

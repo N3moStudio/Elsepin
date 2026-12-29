@@ -295,6 +295,7 @@ struct RoadSpeedProfile: Codable, Equatable, Sendable {
     }
 
     func target(from position: Double, through end: Double, cruise: Double,
+                upcomingCruise: (Double) -> Double? = { _ in nil },
                 allowance: (Double, Double) -> Double) -> Double {
         var target = self.cruise(at: position, fallback: cruise)
         for index in firstIndex(after: position)..<zones.count {
@@ -302,7 +303,8 @@ struct RoadSpeedProfile: Codable, Equatable, Sendable {
             if zone.start > end { break }
             // Leaving a faster custom stretch restores the planned target,
             // even if the next mapped cap is higher. These edges are not stops.
-            let cap = min(cruise, zone.metresPerSecond)
+            let planned = zone.start <= position ? cruise : (upcomingCruise(zone.start) ?? cruise)
+            let cap = min(planned, zone.metresPerSecond)
             if cap < target {
                 let speed = zone.start <= position ? cap : allowance(zone.start - position, cap)
                 target = min(target, speed)
@@ -318,8 +320,9 @@ struct RoadSpeedProfile: Codable, Equatable, Sendable {
                 // A custom speed may exceed the driving speed. Do not brake
                 // to that fallback if another custom speed immediately follows.
                 let nextIsCustom = index + 1 < parts.count && parts[index + 1].start == part.end
-                if !nextIsCustom, part.end <= end, cruise < target {
-                    target = min(target, allowance(part.end - position, cruise))
+                if !nextIsCustom, part.end <= end {
+                    let planned = upcomingCruise(part.end) ?? cruise
+                    if planned < target { target = min(target, allowance(part.end - position, planned)) }
                 }
             }
         }

@@ -17,11 +17,13 @@ struct RouteTimingProfile {
          preparedMotion: RouteMotion? = nil, preparedCorners: [Double]? = nil) {
         let speed = speed.isFinite && speed > 0 ? speed : mode.baseSpeed
         let sections = RouteTravelSection.valid(sections, length: track.length) ? sections : []
-        let movementBoundaries: [Double] = zip(sections, sections.dropFirst()).compactMap { section, next in
-            section.hasSameMovement(as: next) ? nil : section.endMetres
+        var modeChanges: [Double] = [], speedChanges: [Double] = []
+        for (section, next) in zip(sections, sections.dropFirst()) {
+            if section.mode != next.mode { modeChanges.append(section.endMetres) }
+            else if section.speedMPH != next.speedMPH { speedChanges.append(section.endMetres) }
         }
         let boundaries = Array(Set(stops.filter { $0.waitSeconds > 0 && $0.isValid(length: track.length) }.map(\.metres)
-            + movementBoundaries + [track.length])).filter { $0 > 0 && $0 <= track.length }.sorted()
+            + modeChanges + [track.length])).filter { $0 > 0 && $0 <= track.length }.sorted()
         // Speed changes are not stops. Split only the constant-speed estimates
         // at these edges. Smooth playback brakes before a lower limit.
         func cruise(at distance: Double) -> Double {
@@ -33,8 +35,10 @@ struct RouteTimingProfile {
             return pace?.speed(at: distance, cruise: target, limit: limit) ?? min(target, limit ?? target)
         }
         func intervals() -> [Double] {
-            guard let limits else { return boundaries }
-            return Array(Set(boundaries + limits.customEdges + limits.zones.flatMap { [$0.start, $0.end] }))
+            if limits == nil && speedChanges.isEmpty { return boundaries }
+            var edges = boundaries + speedChanges
+            if let limits { edges += limits.customEdges + limits.zones.flatMap { [$0.start, $0.end] } }
+            return Array(Set(edges))
                 .filter { $0 > 0 && $0 <= track.length }.sorted()
         }
         var output = [Sample(metres: 0, seconds: 0)]
@@ -88,13 +92,15 @@ struct RouteTimingProfile {
             let nextTurn = turnIndex < motion.turns.count ? motion.turns[turnIndex].metres : end
             let change = currentMode == .drive
                 ? min(limits?.nextChange(after: position) ?? end, pace?.nextChange(after: position) ?? end) : end
-            let straight = min(end, nextTurn, change) - lookAhead - position
+            let nextSpeed = speedChanges.first { $0 > position + 0.001 } ?? end
+            let straight = min(end, nextTurn, change, nextSpeed) - lookAhead - position
             let capped = cruise(at: position)
             if abs(velocity - capped) < 0.000001, straight > capped {
                 elapsed += straight / capped
                 position += straight
             } else {
-                let target = motion.target(cruise: fallback, position: position, stopAt: end, mode: currentMode, speed: velocity, limits: limits, pace: pace)
+                let target = motion.target(cruise: fallback, position: position, stopAt: end, mode: currentMode,
+                                           speed: velocity, limits: limits, pace: pace, sections: sections)
                 let step = RouteMotion.step(speed: velocity, target: target, remaining: end - position,
                                             mode: currentMode, smooth: true)
                 guard step.metres > 0 else { break }
@@ -162,7 +168,9 @@ struct RouteTimingProfile {
         guard metres.isFinite, samples.count >= 2, let end = samples.last, metres < end.metres else {
             return (0, .finished)
         }
-        if metres <= 0, restart != nil { return (0, .accelerating) }
+        // The incoming sample averages the final braking tick. At the
+        // actual restart point the speed is zero, even after a short tick.
+        if let restart, metres <= 0 || restart.boundaries.contains(metres) { return (0, .accelerating) }
         func velocity(endingAt index: Int) -> Double {
             let a = samples[index - 1], b = samples[index]
             guard b.seconds > a.seconds else { return 0 }
@@ -230,7 +238,8 @@ struct RouteTimingProfile {
                     let section = RouteTravelSection.current(in: sections, at: position)
                     let mode = section?.mode ?? self.mode
                     let target = motion.target(cruise: section?.metresPerSecond ?? cruise,
-                                               position: position, stopAt: end, mode: mode, speed: velocity, limits: limits, pace: pace)
+                                               position: position, stopAt: end, mode: mode, speed: velocity, limits: limits,
+                                               pace: pace, sections: sections)
                     let step = RouteMotion.step(speed: velocity, target: target, remaining: end - position,
                                                 mode: mode, smooth: true)
                     position = track.nextWrite(from: position, toward: min(end, position + step.metres))

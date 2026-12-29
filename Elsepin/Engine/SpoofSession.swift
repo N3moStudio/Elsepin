@@ -1395,11 +1395,14 @@ final class SpoofSession: ObservableObject {
                 let smoothStep = currentSmoothMovement || pace != nil
                 let baseSpeed = cruiseSpeed(for: travelMode)
                 let cruiseBeforeWait = limits?.cruise(at: progress.travelledMetres, fallback: baseSpeed) ?? baseSpeed
+                let sections = routeSectionSettingsEnabled ? (activeRoute?.movementSections ?? plan.movementSections) : []
+                let change = smoothStep ? Double.infinity : RouteTravelSection.movementEnd(
+                    in: sections, at: progress.travelledMetres, length: plan.track.length)
                 let step = clock.routeStep(now: ProcessInfo.processInfo.systemUptime, track: plan.track,
                     from: progress.travelledMetres,
                     cruise: min(cruiseBeforeWait, limits?.limit(at: progress.travelledMetres) ?? cruiseBeforeWait),
                     smooth: smoothStep,
-                    speedChange: limits?.nextChange(after: progress.travelledMetres) ?? .infinity)
+                    speedChange: min(change, limits?.nextChange(after: progress.travelledMetres) ?? .infinity))
                 if step.delay > 0 {
                     do { try await Task.sleep(nanoseconds: UInt64((step.delay * 1_000_000_000).rounded(.up))) } catch { return }
                 }
@@ -1419,8 +1422,7 @@ final class SpoofSession: ObservableObject {
                 }
                 guard let current = journey else { return }
                 let routeStops = activeRoute?.playbackStops ?? plan.playbackStops
-                let sections = routeSectionSettingsEnabled ? (activeRoute?.movementSections ?? plan.movementSections) : []
-                let sectionEnd = RouteTravelSection.movementEnd(in: sections, at: current.travelledMetres, length: plan.track.length)
+                let sectionEnd = RouteTravelSection.modeEnd(in: sections, at: current.travelledMetres, length: plan.track.length)
                 let planned = cruiseSpeed(for: travelMode)
                 let cruise = limits?.cruise(at: current.travelledMetres, fallback: planned) ?? planned
                 let nextBoundary = stopProgress.nextMovementBoundary(in: routeStops)
@@ -1432,7 +1434,7 @@ final class SpoofSession: ObservableObject {
                 }
                 let desired = smoothStep
                     ? motion?.target(cruise: planned, position: current.travelledMetres, stopAt: stopAt, mode: travelMode,
-                                     speed: motionSpeed, seconds: elapsed, limits: limits, pace: pace) ?? cruise
+                                     speed: motionSpeed, seconds: elapsed, limits: limits, pace: pace, sections: sections) ?? cruise
                     : min(cruise, limits?.limit(at: current.travelledMetres) ?? cruise)
                 let movement = RouteMotion.step(speed: motionSpeed, target: desired,
                     remaining: max(0, stopAt - current.travelledMetres), mode: travelMode, smooth: smoothStep, seconds: elapsed)
@@ -1564,7 +1566,9 @@ final class SpoofSession: ObservableObject {
               let section = RouteTravelSection.current(in: route.movementSections, at: metres), section.id != appliedSectionID else { return }
         let previous = route.movementSections.first { $0.id == appliedSectionID }
         appliedSectionID = section.id
-        if let previous, section.hasSameMovement(as: previous) { return }
+        // The next dispatch reads the new planned speed. Keep momentum and the
+        // acknowledgement clock unless this was a change of travel mode.
+        if let previous, section.mode == previous.mode { return }
         travelMode = section.mode
         motionSpeed = 0
         speedRevision += 1

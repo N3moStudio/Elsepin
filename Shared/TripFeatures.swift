@@ -306,23 +306,46 @@ struct RouteMotion {
 
     func target(cruise: Double, position: Double, stopAt: Double, mode: TravelMode,
                 speed: Double = 0, seconds: Double = MovementPlaybackClock.routeInterval,
-                limits: RoadSpeedProfile? = nil, pace: DriveTraffic.Pace? = nil) -> Double {
+                limits: RoadSpeedProfile? = nil, pace: DriveTraffic.Pace? = nil,
+                sections: [RouteTravelSection] = []) -> Double {
         let braking = Self.braking(for: mode)
         let dt = MovementPlaybackClock.travelTime(for: seconds, interval: MovementPlaybackClock.routeInterval)
         // Choose a speed for the END of this tick. Include distance travelled
         // during this tick before reserving the remaining braking distance.
         func allowance(to distance: Double, at limit: Double) -> Double {
             let d = max(0, distance)
-            let square = limit * limit + 2 * braking * d
             let half = braking * dt / 2
+            // A late reset can leave the edge inside even our shortest
+            // possible step. Aim for its target now. step still bounds braking.
+            if d <= (speed - half) * dt { return limit }
+            let square = limit * limit + 2 * braking * d
             return max(limit, sqrt(max(0, square + half * half - braking * dt * speed)) - half)
         }
         let local = mode == .drive ? limits?.cruise(at: position, fallback: cruise) ?? cruise : cruise
         var target = min(local, allowance(to: stopAt - position, at: 0))
         let lookAhead = max(Self.lookAhead(cruise: local, mode: mode), local * local / (2 * braking) + 10 + local * dt)
+        let through = min(stopAt, position + lookAhead)
+        // Speed-only edges are rolling targets. Look through short legs so a
+        // later, lower target can also be reached without abrupt braking.
+        for (section, next) in zip(sections, sections.dropFirst()) {
+            let edge = section.endMetres
+            if edge > through || edge >= stopAt { break }
+            guard edge > position + 0.001, next.mode == mode, section.speedMPH != next.speedMPH else { continue }
+            var cap = next.metresPerSecond
+            if mode == .drive {
+                let planned = limits?.cruise(at: edge, fallback: cap) ?? cap
+                let limit = limits?.limit(at: edge)
+                cap = pace?.speed(at: edge, cruise: planned, limit: limit) ?? min(planned, limit ?? planned)
+            }
+            if cap < target { target = min(target, allowance(to: edge - position, at: cap)) }
+        }
         if mode == .drive, let limits {
-            target = min(target, limits.target(from: position, through: min(stopAt, position + lookAhead),
-                                               cruise: cruise, allowance: allowance))
+            target = min(target, limits.target(from: position, through: through, cruise: cruise,
+                upcomingCruise: { edge in
+                    guard edge < stopAt, let section = RouteTravelSection.current(in: sections, at: edge),
+                          section.mode == .drive else { return nil }
+                    return section.metresPerSecond
+                }, allowance: allowance))
         }
         if mode == .drive, let pace {
             target = min(target, pace.speed(at: position, cruise: local, limit: limits?.limit(at: position)))
