@@ -94,6 +94,16 @@ final class PersonalizationTests: XCTestCase {
         XCTAssertTrue(SettingsDestination.results(for: "no such preference").isEmpty)
     }
 
+    func testSigningHelpUsesConnectionWithoutAddingItToUnrelatedAppSearches() {
+        for query in ["Signing", "EXTENSIONS", "extension", "App Group", "app groups", "App Gr", "signing extensions"] {
+            XCTAssertEqual(SettingsDestination.results(for: query), [.connection], query)
+        }
+        XCTAssertEqual(SettingsDestination.results(for: "App"), [.appearance, .privacy, .remoteFindMy])
+        XCTAssertEqual(SettingsDestination.results(for: "App Lock"), [.privacy])
+        XCTAssertEqual(SettingsDestination.results(for: "Apple"), [.remoteFindMy])
+        XCTAssertTrue(SettingsDestination.results(for: "app group lock").isEmpty)
+    }
+
     func testSettingsSearchKeepsDirectoryOrderAsTheQueryChanges() {
         for item in SettingsDestination.allCases {
             XCTAssertTrue(SettingsDestination.results(for: item.title).contains(item), item.title)

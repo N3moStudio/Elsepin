@@ -11,6 +11,7 @@ struct PlaceSearchResponse { let mapItems: [MKMapItem] }
     private var cancelled = false
     private var pendingSlowResponse: CheckedContinuation<Void, Never>?
     private static var retryAttempts = 0
+    private static var restaurantAttempts = 0
     private(set) static var cacheProbeRequests = 0
     init(_ request: MKLocalSearch.Request) {
         query = request.naturalLanguageQuery ?? ""
@@ -36,6 +37,23 @@ struct PlaceSearchResponse { let mapItems: [MKMapItem] }
         if query == "retry" {
             Self.retryAttempts += 1
             if Self.retryAttempts <= 2 { throw URLError(.notConnectedToInternet) }
+        }
+        if ValidationFixture.scenario == "search-cache" {
+            func place(_ name: String, _ latitude: Double) -> MKMapItem {
+                let item = MKMapItem(placemark: MKPlacemark(coordinate: .init(latitude: latitude, longitude: -73.973)))
+                item.name = name
+                return item
+            }
+            switch query {
+            case "food bank":
+                return .init(mapItems: [place("Food Bank East", 40.772), place("Food Bank West", 40.773)])
+            case "food": return .init(mapItems: []) // Triggers the production restaurant fallback.
+            case "poi":
+                Self.restaurantAttempts += 1
+                if Self.restaurantAttempts == 1 { throw URLError(.notConnectedToInternet) }
+                return .init(mapItems: [place("Test restaurant", 40.774)])
+            default: break
+            }
         }
         // Deliberately return a stale response after cancellation. The production
         // view must reject it using its task/generation guards, not fixture timing.
@@ -129,8 +147,14 @@ extension PlaceSearchIntent {
     @Published private(set) var results: [PlaceSearchSuggestion] = []
     var query = "" {
         didSet {
-            guard ValidationFixture.enabled, query == "suggested" || query == "cache hint" else { results = []; return }
-            let values = query == "suggested" ? ["slow", "cafe"] : ["cache probe"]
+            guard ValidationFixture.enabled else { results = []; return }
+            let values: [String]
+            switch query {
+            case "suggested": values = ["slow", "cafe"]
+            case "cache hint": values = ["cache probe"]
+            case "food" where ValidationFixture.scenario == "search-cache": values = ["food bank"]
+            default: results = []; return
+            }
             results = values.map { value in
                 PlaceSearchSuggestion(label: .init(title: "Suggested \(value)", subtitle: "Test address")) {
                     let request = MKLocalSearch.Request()

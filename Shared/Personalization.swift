@@ -65,7 +65,7 @@ enum SettingsDestination: String, CaseIterable, Identifiable {
         case .tutorial: return "tour spotlight map guide onboarding help"
         case .minimizeMap: return "minimal hide display map layout controls quiet presets"
         case .updates: return "check force manual software update updates latest release version download"
-        case .connection: return "wifi wi-fi vpn wireguard localdevvpn pair pairing tunnel retry reconnect connection lost check clear doctor setup checklist"
+        case .connection: return "wifi wi-fi vpn wireguard localdevvpn pair pairing tunnel retry reconnect connection lost check clear doctor setup checklist signing extensions"
         case .appearance: return "text size interface layout scale spacing density smaller larger typography material frosted solid opaque transparency liquid glass panel theme light dark system style glacier afterhours porcelain ion ember bloom blueprint titanium prism jumpgate switchpath icon icons logo tinted"
         case .activity: return "lock screen lockscreen dynamic island hide location name progress timer"
         case .notifications: return "alert alerts warning warnings reminders sound"
@@ -88,7 +88,12 @@ enum SettingsDestination: String, CaseIterable, Identifiable {
     static func results(for query: String) -> [Self] {
         let terms = words(query)
         guard !terms.isEmpty else { return [] }
-        return directory.compactMap { matches(terms, in: $0.words) ? $0.item : nil }
+        // Treat App Group as a phrase. “App” alone should keep its existing results.
+        let appGroup = terms.contains("app") && terms.contains { "groups".hasPrefix($0) }
+        return directory.compactMap { entry in
+            let labels = appGroup && entry.item == .connection ? entry.words + ["app", "groups"] : entry.words
+            return matches(terms, in: labels) ? entry.item : nil
+        }
     }
 
     static func matches(_ query: String, in labels: String) -> Bool {

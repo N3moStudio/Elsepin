@@ -347,7 +347,20 @@ final class ElsepinFlowUITests: XCTestCase {
         let keptSetup = app.staticTexts["Device pairing, tunnel address and setup progress."]
         if !keptSetup.exists { app.swipeUp() }
         XCTAssertTrue(keptSetup.exists)
+        let keptMaps = app.staticTexts["Downloaded speed maps and copies imported from Files."]
+        if !keptMaps.isHittable { app.swipeUp() }
+        XCTAssertTrue(keptMaps.isHittable)
         capture("reset-review-keep-setup")
+        app.buttons["Cancel"].tap()
+        XCTAssertTrue(app.navigationBars["Wipe everything"].waitForExistence(timeout: 5))
+
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Wipe everything & restart setup")).firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["Confirm reset"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Device pairing, tunnel address and setup progress. You’ll need to set up Elsepin again."].exists)
+        if !keptMaps.isHittable { app.swipeUp() }
+        XCTAssertTrue(keptMaps.isHittable)
+        XCTAssertFalse(keptSetup.exists)
+        capture("reset-review-full")
         app.buttons["Cancel"].tap()
         XCTAssertTrue(app.navigationBars["Wipe everything"].waitForExistence(timeout: 5))
     }
@@ -7541,6 +7554,42 @@ final class ElsepinFlowUITests: XCTestCase {
         XCTAssertTrue(submit.isEnabled)
         XCTAssertTrue(app.staticTexts["Test cafe result for retry"].exists)
         capture("11-search-refocused")
+    }
+
+    func testRestaurantNoteOnlyAppearsWithAcceptedFallbackResults() {
+        launch("search-cache", narrow: false)
+        let field = app.textFields["route.searchField"]
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        field.tap()
+        field.typeText("food")
+        let suggestion = app.buttons["placeSearch.suggestion"].firstMatch
+        XCTAssertTrue(suggestion.waitForExistence(timeout: 5))
+        XCTAssertTrue(suggestion.label.contains("Suggested food bank"))
+        suggestion.tap()
+
+        let rows = app.buttons.matching(identifier: "placeSearch.result")
+        let note = app.staticTexts["Showing nearby restaurants."]
+        let offline = app.staticTexts["You’re offline. Reconnect to search the map."]
+        let submit = app.buttons["Search for “food”"]
+        func expectBankRows() {
+            XCTAssertTrue(rows.element(boundBy: 1).waitForExistence(timeout: 5))
+            XCTAssertTrue(rows.element(boundBy: 0).label.contains("Food Bank East"))
+            XCTAssertTrue(rows.element(boundBy: 1).label.contains("Food Bank West"))
+            XCTAssertFalse(note.exists)
+            XCTAssertTrue(submit.isHittable && submit.isEnabled)
+        }
+        expectBankRows()
+        capture("restaurant-01-suggestion")
+        submit.tap()
+        XCTAssertTrue(offline.waitForExistence(timeout: 5))
+        expectBankRows()
+        capture("restaurant-02-offline")
+        submit.tap()
+        XCTAssertTrue(note.waitForExistence(timeout: 5))
+        XCTAssertEqual(rows.count, 1)
+        XCTAssertTrue(rows.firstMatch.label.contains("Test restaurant"))
+        XCTAssertFalse(offline.exists || submit.exists || app.buttons["session.stop"].exists)
+        capture("restaurant-03-retry")
     }
 
     func testRepeatedPlaceSearchReusesProviderResponse() {

@@ -22,19 +22,15 @@ struct ConnectionDoctorView: View {
             acceptedClear: session.clearWasAccepted, postClear: session.postClearFix)
     }
     private var enabled: Bool { visible && scenePhase == .active }
-    private var verified: Bool {
-        if case .verified = connection.lifecycle.state { return true }
-        return false
-    }
     private var provider: DevelopmentProvider { TunnelConfig.provider }
-    private var providerStatus: String {
-        if verified && evidence.canProbe { return "Reached" }
+    private func providerStatus(_ state: SetupCheckLifecycle.State) -> String {
+        if case .verified = state, evidence.canProbe { return "Reached" }
         if provider == .directWiFi { return connection.directWiFiReady ? "Available" : "Check setup" }
         return connection.tunnelDetected ? "Tunnel detected" : "Not detected"
     }
-    private var serviceStatus: String {
+    private func serviceStatus(_ state: SetupCheckLifecycle.State) -> String {
         guard evidence.canProbe else { return "Skipped" }
-        switch connection.lifecycle.state {
+        switch state {
         case .checking: return connection.didRetry ? "Retrying…" : "Checking…"
         case .verified: return "Verified"
         case .failed: return "Unverified"
@@ -43,14 +39,15 @@ struct ConnectionDoctorView: View {
     }
 
     var body: some View {
+        let state = connection.doctorState(pairing: pairing, session: session)
         List {
             if evidence != .readyToCheck { history }
-            if evidence.canProbe { check }
+            if evidence.canProbe { check(state) }
             Section {
                 LabeledContent("Wi-Fi", value: connection.wifiAvailable.map { $0 ? "Connected" : "Unavailable" } ?? "Checking…")
-                LabeledContent(provider.rawValue, value: providerStatus)
-                LabeledContent("iPhone pairing", value: pairingStatus)
-                LabeledContent("Developer service", value: serviceStatus)
+                LabeledContent(provider.rawValue, value: providerStatus(state))
+                LabeledContent("iPhone pairing", value: pairingStatus(state))
+                LabeledContent("Developer service", value: serviceStatus(state))
                     .accessibilityIdentifier("doctor.service")
             } header: {
                 Text("Connection")
@@ -112,10 +109,11 @@ struct ConnectionDoctorView: View {
         }
     }
 
-    private var pairingStatus: String {
+    private func pairingStatus(_ state: SetupCheckLifecycle.State) -> String {
         if !pairing.hasPairingFile { return "Missing" }
         if connection.issue == .pairingRejected { return "Rejected" }
-        return verified && evidence.canProbe ? "Verified" : "File present"
+        if case .verified = state, evidence.canProbe { return "Verified" }
+        return "File present"
     }
 
     private var history: some View {
@@ -141,15 +139,15 @@ struct ConnectionDoctorView: View {
         }.elsepinSettingsRows()
     }
 
-    private var check: some View {
+    private func check(_ state: SetupCheckLifecycle.State) -> some View {
         Section {
             VStack(alignment: .leading, spacing: 6) {
                 if connection.checking {
                     ProgressView(connection.didRetry ? "Retrying once…" : "Checking the connection…")
-                } else if verified {
+                } else if case .verified = state {
                     Label("Developer service reached", systemImage: "checkmark.circle.fill")
                         .font(.headline).foregroundStyle(ElsepinTheme.statusGood)
-                } else if let issue = connection.issue {
+                } else if case .failed(let issue) = state {
                     Text(issue.title).font(.headline).accessibilityIdentifier("doctor.issue")
                     Text(issue.detail).elsepinSupportingText()
                 }

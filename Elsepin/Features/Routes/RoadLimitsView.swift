@@ -439,7 +439,7 @@ private struct StretchEditor: View {
                         VStack(alignment: .leading, spacing: 4) {
                             Text("Estimated speed · \(display)").font(.subheadline.weight(.medium))
                                 .accessibilityIdentifier("roadLimits.estimate")
-                            Text("The mapped limit is the same on both sides.").elsepinSupportingText(.footnote)
+                            Text("The limits on both sides match. The limit here could differ.").elsepinSupportingText(.footnote)
                             if unit.formatted(mph: mph ?? fallback) != display {
                                 Button("Use estimate") { mph = estimate }
                                     .buttonStyle(.bordered)

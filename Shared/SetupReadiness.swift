@@ -286,8 +286,11 @@ struct SetupCheckLifecycle: Equatable {
     }
 
     func isVerified(now: Date, prerequisite: SetupIssue?, configuration: SetupConfiguration? = nil) -> Bool {
-        guard prerequisite == nil, self.configuration == configuration,
-              case .verified(let date) = state else { return false }
+        prerequisite == nil && self.configuration == configuration && hasFreshVerification(at: now)
+    }
+
+    func hasFreshVerification(at now: Date) -> Bool {
+        guard case .verified(let date) = state else { return false }
         let age = now.timeIntervalSince(date)
         return age >= 0 && age < SetupReadiness.verificationLifetime
     }

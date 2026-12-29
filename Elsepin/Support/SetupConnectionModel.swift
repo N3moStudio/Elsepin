@@ -164,6 +164,14 @@ final class SetupConnectionModel: ObservableObject {
                                     configuration: configuration(provider: provider, revision: pairing.revision))
     }
 
+    /// The expiry task and pairing observers may run after a view update.
+    /// Recheck the success being displayed without starting another request.
+    func doctorState(pairing: PairingStore, session: SpoofSession, now: Date = Date()) -> SetupCheckLifecycle.State {
+        guard case .verified = lifecycle.state else { return lifecycle.state }
+        guard lifecycle.hasFreshVerification(at: now) else { return .failed(.verificationExpired) }
+        return canFinish(pairing: pairing, session: session, now: now) ? lifecycle.state : .failed(.configurationChanged)
+    }
+
     func transportDidChange() { invalidateIfNeeded(.configurationChanged) }
 
     func pairingDidChange() {

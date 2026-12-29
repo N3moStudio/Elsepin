@@ -128,11 +128,24 @@ enum LocationEngine {
         precondition(pairing.hasPairingFile == paired)
         precondition(model.canFinish(pairing: pairing,session: session) == (expect == nil && calls > 0), name)
         if expect == nil && calls > 0 {
+            // Render before the expiry task or the pairing observer has run.
+            guard case .verified(let issued) = model.lifecycle.state else { preconditionFailure(name) }
+            func shown(_ offset: TimeInterval) -> SetupCheckLifecycle.State {
+                model.doctorState(pairing: pairing, session: session, now: issued.addingTimeInterval(offset))
+            }
+            precondition(shown(0) == .verified(issued) && shown(59.99) == .verified(issued), name)
+            precondition(shown(60) == .failed(.verificationExpired), name)
+            precondition(shown(65) == .failed(.verificationExpired), name)
+            precondition(shown(-1) == .failed(.verificationExpired), name)
             // A previous success cannot authorize a changed pairing or an expired session.
             precondition(!model.canFinish(pairing: pairing, session: session, now: Date().addingTimeInterval(65)))
             pairing.revision = UUID()
             precondition(!model.canFinish(pairing: pairing, session: session))
+            precondition(shown(1) == .failed(.configurationChanged), name)
+        } else {
+            precondition(model.doctorState(pairing: pairing, session: session) == model.lifecycle.state, name)
         }
+        precondition(LocationEngine.requests.count == calls, name)
         model.stopMonitoring()
     }
     @MainActor static func main() async {

@@ -18,7 +18,15 @@
 
 **Travel time.** Reuse sharp turn distances only on the same immutable track with smooth movement off and no traffic pace. Recompute timing when targets, stops and limits change. Optimized Swift probes matched 76,471 samples across 140 synthetic profiles, including manual edits, arrival offsets and route replacement. These are Linux measurements. Frame rate and phone latency still need device evidence.
 
-**Checks so far.** On Linux, 148 focused Swift tests passed in eight groups, along with 40 simulated connection cases and five sampler checks. Cancelling during the retry delay failed the new assertion before the fix. A controlled observer probe reproduced the extra energy samples before the change and preserved both session snapshots and all four counters afterwards. No device pairing, power or phone responsiveness result is implied. Native results pending.
+**Settings → Connection.** Signing, Extensions and App Group now find the existing row. App and App Lock keep their previous matches. A single state feeds the Doctor’s success message and three status rows. A deterministic rendering check used one request and observed Verified at 59 seconds, Unverified at 60 seconds and a changed setup after replacing the pairing reference. It also rejected a future timestamp. The same checks previously kept showing Verified.
+
+**Map → Where to?** The restaurant explanation belongs to the accepted fallback results. Do not replace a current message with a late error or timeout from a previous workspace or access level. A controlled search harness checked 20 combinations with synthetic data.
+
+**Library → Favorites.** Read each identifier once for a custom order. A partial order still appends the first instance of each remaining favorite in library order. The empty order keeps its fast path.
+
+**Stretch speed and wiping data.** An optional estimate explicitly says the actual limit could differ. Both destructive wipe reviews mention the downloaded and imported road maps that remain. Map storage, erasure and speed selection are unchanged.
+
+**Checks so far.** On Linux, 159 distinct focused Swift tests passed, along with 40 simulated connection cases and five sampler checks. Cancelling during the retry delay failed the new assertion before the fix. A controlled observer probe reproduced the extra energy samples before the change and preserved both session snapshots and all four counters afterwards. No device pairing, power or phone responsiveness result is implied. Native results pending.
 
 ## Build 173 · Joystick and route jump
 

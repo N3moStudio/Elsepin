@@ -80,6 +80,9 @@ private struct AppResetReview: View {
                     if scope != .full {
                         Text("Device pairing, tunnel address and setup progress.")
                     }
+                    if scope.wipesData {
+                        Text("Downloaded speed maps and copies imported from Files.")
+                    }
                     Text("Exported files, helper server accounts, installed widgets and iOS settings.")
                 } header: {
                     Text("What you keep")

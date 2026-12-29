@@ -555,21 +555,26 @@ struct RoutePlaceSearchSheet: View {
     /// Broad categories use a short nearby query first, then Apple's POI index.
     /// The fallback explicitly labels broader results instead of claiming every restaurant is fast food.
     @MainActor private func response(_ operation: PlaceSearchRequest, text: String, region: MKCoordinateRegion?,
-                                     requiredArea: MKCoordinateRegion?, general: Bool) async throws -> PlaceSearchResponse {
+                                     requiredArea: MKCoordinateRegion?, general: Bool,
+                                     contextMatches: @MainActor () -> Bool) async throws -> (PlaceSearchResponse, String?) {
         var firstError: Error?
         do {
             let result = try await operation.start()
-            if !general || !result.mapItems.isEmpty { return result }
+            if !general || !result.mapItems.isEmpty { return (result, nil) }
         } catch { firstError = error }
         try Task.checkCancellation()
         guard general else { throw firstError ?? NSError(domain: MKErrorDomain, code: Int(MKError.Code.placemarkNotFound.rawValue)) }
+        guard contextMatches() else { throw CancellationError() }
+        // The prior rows can stay visible during a retry. Only their replacement owns this note.
+        let note: String?
         let fallback: PlaceSearchRequest
         if let category = PlaceSearchIntent.category(for: text), let region {
             let nearby = MKLocalPointsOfInterestRequest(coordinateRegion: region)
             nearby.pointOfInterestFilter = MKPointOfInterestFilter(including: category.mapCategories)
             fallback = PlaceSearchRequest(pointsOfInterest: nearby)
-            resultNote = category == .food ? "Showing nearby restaurants." : nil
+            note = category == .food ? "Showing nearby restaurants." : nil
         } else {
+            note = nil
             let wider = MKLocalSearch.Request()
             PlaceSearchRequest.configure(wider, query: text)
             if let region {
@@ -579,7 +584,7 @@ struct RoutePlaceSearchSheet: View {
             fallback = PlaceSearchRequest(wider)
         }
         activeSearch = fallback
-        return try await fallback.start()
+        return (try await fallback.start(), note)
     }
 
     private func resolve(suggestion: PlaceSearchSuggestion? = nil, makeRequest: () -> MKLocalSearch.Request) {
@@ -589,6 +594,9 @@ struct RoutePlaceSearchSheet: View {
         let region = requestedArea ?? nearbyRegion
         let workspace = AppDataWorkspace.shared.context.generation
         let access = session.verification.locationAccess
+        @MainActor func contextMatches() -> Bool {
+            workspace == AppDataWorkspace.shared.context.generation && access == session.verification.locationAccess
+        }
         // MapKit may implicitly bias a regionless request using the device's location.
         let key = region.flatMap { region -> PlaceSearchCacheKey? in
             guard region.searchBounds.isValid else { return nil }
@@ -622,13 +630,12 @@ struct RoutePlaceSearchSheet: View {
         DeveloperLogStore.shared.record("place_search_started", ["kind": suggestion == nil ? "general" : "suggestion"])
         searchTask = Task { @MainActor in
             do {
-                let response = try await self.response(search, text: fallbackName, region: region,
-                                                       requiredArea: requestedArea, general: suggestion == nil)
+                let (response, note) = try await self.response(search, text: fallbackName, region: region,
+                    requiredArea: requestedArea, general: suggestion == nil, contextMatches: contextMatches)
                 guard !Task.isCancelled, generation == searchGeneration else { return }
                 // Clear the completed task before user selection can cancel it.
                 finishSearch()
-                guard workspace == AppDataWorkspace.shared.context.generation,
-                      access == session.verification.locationAccess else { return }
+                guard contextMatches() else { return }
                 var seen = Set<PlaceSearchResult.ID>()
                 let matches = response.mapItems.compactMap { item -> PlaceSearchResult? in
                     let coordinate = item.placemark.coordinate
@@ -649,7 +656,7 @@ struct RoutePlaceSearchSheet: View {
                         : "No matches here. Enlarge the area or tap Reset."
                     return
                 }
-                let page = PlaceSearchPage(results: matches, note: resultNote)
+                let page = PlaceSearchPage(results: matches, note: note)
                 if let key, matches.count <= 40 {
                     Self.recentSearches.insert(page, for: key)
                 }
@@ -657,6 +664,7 @@ struct RoutePlaceSearchSheet: View {
             } catch {
                 guard !Task.isCancelled, generation == searchGeneration else { return }
                 finishSearch()
+                guard contextMatches() else { return }
                 self.error = PlaceSearchRequest.message(for: error)
                 DeveloperLogStore.shared.record("place_search_failed", ["domain": (error as NSError).domain, "code": String((error as NSError).code)])
             }

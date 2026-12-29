@@ -4,6 +4,10 @@
 
 **Build 174.** Keep the compact controls, palette, mode and speed layout and existing wait controls. In Settings → Connection Doctor, the one-second delay is still Checking. Retrying begins when the second check starts. Only then can a cancelled check report that it retried. In Import & export and Recently Deleted, keep valid stored area names unchanged. New and renamed areas still use the editor limit.
 
+**Search and connection status.** Keep the usual Connection row and subtitle for Settings searches for Signing, Extensions and App Group. Use the existing expired or setup-changed message when the displayed verification is no longer valid. Show the restaurant explanation only with the accepted restaurant results.
+
+**Estimates and local data.** The Stretch speed suggestion is optional. Explain that matching limits on both sides can still differ from the limit in the gap. Name retained copies of speed maps in What you keep for both data wipes. Keep the existing confirmation steps.
+
 > Start here in a new chat. Preserve Elsepin’s existing SwiftUI components, native type and compact spacing. Make the next useful action obvious. Carry out the current request only. Keep suggestions marked Held separate from requested work.
 
 ## 1 · Start here

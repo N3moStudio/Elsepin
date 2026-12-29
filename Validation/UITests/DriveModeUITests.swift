@@ -292,6 +292,8 @@ final class DriveModeUITests: XCTestCase {
         XCTAssertTrue(length.label.contains("mi long") || length.label.contains("ft long"), length.label)
         let number = app.staticTexts["roadLimits.stretchNumber"]
         let initial = number.label
+        // The first gap has no recorded speed before it.
+        XCTAssertFalse(app.staticTexts["roadLimits.estimate"].exists)
         app.buttons["Increase speed"].tap()
         let chosen = target.label
         XCTAssertNotEqual(chosen, fallback)
@@ -299,7 +301,13 @@ final class DriveModeUITests: XCTestCase {
         if !next.isHittable { app.swipeUp() }
         next.tap()
         XCTAssertNotEqual(number.label, initial)
+        // Only the middle gap has a matching recorded limit on both sides.
+        let estimate = app.staticTexts["roadLimits.estimate"]
+        XCTAssertTrue(estimate.waitForExistence(timeout: 5))
+        XCTAssertTrue(estimate.label.contains("25.0 mph"), estimate.label)
+        XCTAssertTrue(app.staticTexts["The limits on both sides match. The limit here could differ."].exists)
         XCTAssertEqual(target.label, fallback)
+        capture("road-limits-optional-estimate")
         app.buttons["Decrease speed"].tap()
         XCTAssertNotEqual(target.label, fallback)
         app.buttons["roadLimits.stretchReset"].tap()

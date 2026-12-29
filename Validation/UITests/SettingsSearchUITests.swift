@@ -4,6 +4,34 @@ import XCTest
 final class SettingsSearchUITests: XCTestCase {
     private let app = XCUIApplication()
 
+    func testSigningSearchOpensConnectionAndDoctor() {
+        continueAfterFailure = false
+        launchHistoryFixture()
+        defer { app.terminate() }
+        tap(app.tabBars.buttons["Settings"])
+        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
+        let search = app.searchFields.firstMatch
+        if !search.exists || !search.isHittable { app.collectionViews.firstMatch.swipeDown() }
+        tap(search)
+        search.typeText("App Group")
+        XCTAssertEqual(search.value as? String, "App Group")
+        let connection = app.buttons["settings.connection"]
+        ready(connection)
+        XCTAssertEqual(app.buttons.matching(identifier: "settings.connection").count, 1)
+        capture("settings-signing-01-result")
+        connection.tap()
+        XCTAssertTrue(app.navigationBars["Connection"].waitForExistence(timeout: 8))
+        let doctor = app.buttons["connection.doctor"]
+        reveal(doctor)
+        capture("settings-signing-02-connection")
+        doctor.tap()
+        XCTAssertTrue(app.navigationBars["Connection Doctor"].waitForExistence(timeout: 8))
+        let signing = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Extensions & signing")).firstMatch
+        reveal(signing)
+        capture("settings-signing-03-doctor")
+        XCTAssertFalse(app.buttons["session.stop"].exists)
+    }
+
     func testAppLockSearchAndCancelDeleteAllSavedPins() {
         continueAfterFailure = false
         app.launchArguments = ["--elsepin-ui-test", "--guided-capture", "--retained-library-item"]
