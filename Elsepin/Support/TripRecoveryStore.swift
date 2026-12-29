@@ -37,7 +37,87 @@ final class TripRecoveryStore: ObservableObject {
     private let pending = DispatchGroup()
     private var reloadingWorkspace = false
 
-    init() { reloadWorkspace() }
+    // Only the owner of the initial, hidden session defers its read. Explicit
+    // workspace reloads and post-write verification still take a fresh snapshot.
+    init(deferLaunchRead: Bool = false) {
+        if !deferLaunchRead { reloadWorkspace() }
+    }
+
+    private struct Snapshot: Sendable {
+        let value: TripCheckpoint
+        let validation: TripCheckpoint.ValidationCache
+        let revision: TripFileRevision
+        #if ELSEPIN_UI_TESTING && targetEnvironment(simulator)
+        let timing: (start: UInt64, decoded: UInt64, validated: UInt64, bytes: Int, onMain: Bool)
+        #endif
+    }
+
+    private nonisolated static func read(_ file: URL) throws -> Snapshot? {
+        #if ELSEPIN_UI_TESTING && targetEnvironment(simulator)
+        let start = DispatchTime.now().uptimeNanoseconds
+        #endif
+        return try TripFileRevision.read(from: file, maximumBytes: LibraryBackup.maximumBytes) { data, revision in
+            let value = try JSONDecoder().decode(TripCheckpoint.self, from: data)
+            #if ELSEPIN_UI_TESTING && targetEnvironment(simulator)
+            let decoded = DispatchTime.now().uptimeNanoseconds
+            #endif
+            var validation = TripCheckpoint.ValidationCache()
+            guard validation.accepts(value) else { throw BackupError.invalid }
+            #if ELSEPIN_UI_TESTING && targetEnvironment(simulator)
+            let timing = (start, decoded, DispatchTime.now().uptimeNanoseconds, data.count, Thread.isMainThread)
+            return Snapshot(value: value, validation: validation, revision: revision, timing: timing)
+            #else
+            return Snapshot(value: value, validation: validation, revision: revision)
+            #endif
+        }
+    }
+
+    @discardableResult
+    private func apply(_ result: Result<Snapshot?, Error>) -> Bool {
+        do {
+            guard let snapshot = try result.get() else { return false }
+            guard snapshot.revision.matches(file) else { throw BackupError.invalid }
+            #if ELSEPIN_UI_TESTING && targetEnvironment(simulator)
+            ValidationRecoveryTrace.active?.record(snapshot.timing)
+            #endif
+            validation = snapshot.validation
+            checkpoint = snapshot.value
+            return true
+        } catch {
+            self.error = "The saved trip checkpoint couldn't be read. Your saved library is unaffected."
+            return false
+        }
+    }
+
+    /// Start at session creation. A superseding save, discard, reset, reload,
+    /// Stop or retired workspace must win even if the worker has already finished.
+    func beginLaunchRead(ifCurrent: @escaping @MainActor @Sendable () -> Bool,
+                         completion: @escaping @MainActor @Sendable (Bool) -> Void) -> Bool {
+        guard enabled, AppDataWorkspace.defaults.bool(forKey: "locus.checkpointAvailable"),
+              !SessionLifetime.shared.stopPending else { return false }
+        let generation = AppDataWorkspace.shared.context.generation
+        let token = revision
+        let file = file
+        let pending = pending
+        pending.enter()
+        queue.async(qos: .userInitiated) { [weak self] in
+            let result = Result { try Self.read(file) }
+            DispatchQueue.main.async { [weak self] in
+                defer { pending.leave() }
+                guard let self, self.revision == token, generation == AppDataWorkspace.shared.context.generation,
+                      self.enabled, AppDataWorkspace.defaults.object(forKey: "locus.tripRecovery") as? Bool != false,
+                      AppDataWorkspace.defaults.bool(forKey: "locus.checkpointAvailable"),
+                      !SessionLifetime.shared.stopPending, ifCurrent() else {
+                    completion(false)
+                    return
+                }
+                self.revision = UUID()
+                completion(self.apply(result))
+            }
+        }
+        return true
+    }
+
     func finishPendingWrites() async {
         await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
             pending.notify(queue: queue) { continuation.resume() }
@@ -49,23 +129,8 @@ final class TripRecoveryStore: ObservableObject {
         reloadingWorkspace = true
         enabled = AppDataWorkspace.defaults.object(forKey: "locus.tripRecovery") as? Bool ?? true
         reloadingWorkspace = false
-        guard enabled, AppDataWorkspace.defaults.bool(forKey: "locus.checkpointAvailable"), FileManager.default.fileExists(atPath: file.path) else { return }
-        do {
-            #if ELSEPIN_UI_TESTING && targetEnvironment(simulator)
-            ValidationRecoveryTrace.active?.beganRead()
-            #endif
-            let size = try file.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
-            guard size <= LibraryBackup.maximumBytes else { throw BackupError.tooLarge }
-            let value = try JSONDecoder().decode(TripCheckpoint.self, from: Data(contentsOf: file))
-            #if ELSEPIN_UI_TESTING && targetEnvironment(simulator)
-            ValidationRecoveryTrace.active?.didDecode(bytes: size)
-            #endif
-            guard validation.accepts(value) else { throw BackupError.invalid }
-            #if ELSEPIN_UI_TESTING && targetEnvironment(simulator)
-            ValidationRecoveryTrace.active?.didValidate()
-            #endif
-            checkpoint = value
-        } catch { self.error = "The saved trip checkpoint couldn't be read. Your saved library is unaffected." }
+        guard enabled, AppDataWorkspace.defaults.bool(forKey: "locus.checkpointAvailable") else { return }
+        apply(Result { try Self.read(file) })
     }
 
     func resolveLegacyLink(in trips: [SavedTrip]) {

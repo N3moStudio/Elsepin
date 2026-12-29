@@ -256,7 +256,8 @@ final class SpoofSession: ObservableObject {
 
     let verification = LocationVerificationController()
     var remoteCheckSessionRequested: Bool { sessionRequested && !stopInFlight && !status.isDropped }
-    let recovery = TripRecoveryStore()
+    let recovery = TripRecoveryStore(deferLaunchRead: true)
+    @Published private(set) var preparingRecovery = false
     let reliability = ReliabilityRecorder()
     @Published private(set) var recoveryAvailable = false
     @Published private(set) var automaticRecoveryPending = false
@@ -379,6 +380,22 @@ final class SpoofSession: ObservableObject {
     }
 
     init() {
+        // Start the one-shot read before loading the other local collections.
+        // Keep the previous process's settled point single-use even on a slow launch.
+        let settledExit = recovery.resumePolicy.consumeSettledExit()
+        let launchEpoch = epoch
+        preparingRecovery = recovery.beginLaunchRead(ifCurrent: { [weak self] in
+            guard let self else { return false }
+            return self.epoch == launchEpoch && !self.terminating && !self.stopInFlight
+                && !self.sessionRequested && !self.routeActive && self.journey == nil && !self.pinIsPreview
+        }, completion: { [weak self] loaded in
+            guard let self, !self.terminating else { return }
+            if loaded { self.restoreLaunchTrip(settledExit: settledExit) }
+            #if ELSEPIN_UI_TESTING && targetEnvironment(simulator)
+            ValidationRecoveryTrace.complete(self)
+            #endif
+            self.preparingRecovery = false
+        })
         if let saved = AppDataWorkspace.defaults.object(forKey: EBikeSpeed.preferenceKey) as? Double {
             eBikeSpeedMPH = EBikeSpeed.clamped(saved)
         } else { eBikeSpeedMPH = UsualSpeedRules.value(for: .eBike, stored: usualSpeeds) }
@@ -406,19 +423,6 @@ final class SpoofSession: ObservableObject {
             DeveloperLogStore.shared.record("unfinished_session_on_launch", ["meaning": "Previous location may remain; old process connection is unavailable."])
             status = .unverified
         }
-        let settledExit = recovery.resumePolicy.consumeSettledExit()
-        // Restore display state before any network attempt. The saved point is
-        // not a new device confirmation, and the elapsed downtime is not travel.
-        if !SessionLifetime.shared.stopPending, let saved = recovery.validatedCheckpoint, let plan = saved.recoveredRoute {
-            recoveryAvailable = true
-            restoreTripDisplay(saved, plan: plan)
-            // A throttled checkpoint may predate the last native write. Only
-            // offer an automatic setup check if both records describe the same accepted point.
-            automaticRecoveryPending = !SessionLifetime.shared.stopPending && requiresClear &&
-                settledExit == plan.track.point(at: saved.metres) &&
-                simulated.map { RoutePoint($0) == settledExit } == true &&
-                recovery.resumePolicy.isEligible(saved)
-        }
         bootstrapPath.pathUpdateHandler = { [weak self] path in
             let available = path.status == .satisfied && path.usesInterfaceType(.wifi)
             Task { @MainActor in if self?.wifiAvailable != available { self?.wifiAvailable = available } }
@@ -440,6 +444,21 @@ final class SpoofSession: ObservableObject {
         }
         activity.sync(id: sessionID, snapshot: nil)
         refreshSavedPlaceRecoveryCounts()
+    }
+
+    private func restoreLaunchTrip(settledExit: RoutePoint?) {
+        // Restore display state before any network attempt. The saved point is
+        // not a new device confirmation, and the elapsed downtime is not travel.
+        if !SessionLifetime.shared.stopPending, let saved = recovery.validatedCheckpoint, let plan = saved.recoveredRoute {
+            recoveryAvailable = true
+            restoreTripDisplay(saved, plan: plan)
+            // A throttled checkpoint may predate the last native write. Only
+            // offer an automatic setup check if both records describe the same accepted point.
+            automaticRecoveryPending = !SessionLifetime.shared.stopPending && requiresClear &&
+                settledExit == plan.track.point(at: saved.metres) &&
+                simulated.map { RoutePoint($0) == settledExit } == true &&
+                recovery.resumePolicy.isEligible(saved)
+        }
     }
 
     func discardRecovery() {

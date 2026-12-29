@@ -4,6 +4,8 @@
 
 **Build 174.** Keep the compact controls, palette, mode and speed layout and existing wait controls. In Settings → Connection Doctor, the one-second delay is still Checking. Retrying begins when the second check starts. Only then can a cancelled check report that it retried. In Import & export and Recently Deleted, keep valid stored area names unchanged. New and renamed areas still use the editor limit.
 
+**Launch.** While reading an interrupted trip, keep the existing launch background until the map has the right position. Opening another app, locking content or receiving a file during launch must still work. Never flash a default map or start travel because a read completed.
+
 **Route Follow.** At normal power, move the map sooner near an edge during a close drive. Center on the last accepted point. Keep the current zoom and selected orientation. Manual panning still wins, and the longer energy-saving camera intervals stay in force.
 
 **Review import.** Keep each count in the disclosure label. Expanding Routes, Pins or Named areas must leave room for each item below the header. A screen reader should report the individual selection state.

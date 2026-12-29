@@ -72,6 +72,12 @@ struct ElsepinApp: App {
                     SessionDiagnostics.shared.recordAppActivity(isActive: false)
                 }
             }
+            .onChange(of: session.preparingRecovery) { _, loading in
+                guard !loading, !reset.isResetting, !demo.switching else { return }
+                session.refreshSessionSafety(pairing: pairing)
+                session.updateAutomaticRecovery(pairing: pairing, allowed: privacy.canOpenContent && showMap && scenePhase == .active)
+                drainIncoming()
+            }
             .onChange(of: preferences.appLockEnabled) { _, _ in privacy.preferencesChanged() }
             .onChange(of: preferences.hideInAppSwitcher) { _, _ in privacy.preferencesChanged() }
             .onChange(of: preferences.saveRecentLocations) { _, _ in session.refreshRecentHistory() }
@@ -153,13 +159,18 @@ struct ElsepinApp: App {
         session.becameActive(pairing: pairing)
         session.updateAutomaticRecovery(pairing: pairing, allowed: privacy.canOpenContent && showMap && scenePhase == .active && !reset.isResetting)
         session.refreshRecentHistory()
+        if !pendingImports.isEmpty { drainIncoming() }
     }
 
     // Keep the presentation shell separate from lifecycle observers so SwiftUI's
     // generic view type stays tractable for the native compiler.
     private var styledContent: some View {
         Group {
-            if showMap {
+            if session.preparingRecovery {
+                // Continue the system launch color. All lifecycle, privacy and
+                // incoming-event handlers remain installed outside this branch.
+                Color("LaunchBackground").ignoresSafeArea().accessibilityHidden(true)
+            } else if showMap {
                 RootView(incomingShortcut: $pendingShortcut, incomingSessionDetails: $notificationNavigation.pendingSessionDetails,
                          opensMapAfterWelcome: $opensMapAfterWelcome)
                     .preferredColorScheme(preferences.colorScheme)
@@ -239,11 +250,11 @@ struct ElsepinApp: App {
     }
 
     private func drainIncoming() {
-        guard !useRestriction.isLocked, privacy.canOpenContent, !reset.isResetting else { return }
+        guard !session.preparingRecovery, !useRestriction.isLocked, privacy.canOpenContent, !reset.isResetting else { return }
         // A later run-loop turn lets the map install its import receiver after
         // setup/unlock. Recheck access before processing each queued document.
         DispatchQueue.main.async {
-            guard !useRestriction.isLocked, privacy.canOpenContent, !reset.isResetting else { return }
+            guard !session.preparingRecovery, !useRestriction.isLocked, privacy.canOpenContent, !reset.isResetting else { return }
             while let index = pendingImports.firstIndex(where: { showMap || $0.url.pathExtension.lowercased() != "gpx" }) {
                 let item = pendingImports.remove(at: index)
                 handleIncoming(item.url)

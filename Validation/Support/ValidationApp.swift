@@ -1024,6 +1024,12 @@ private struct ValidationHost: View {
     }
 
     var body: some View {
+        if session.preparingRecovery {
+            Color("LaunchBackground").ignoresSafeArea().accessibilityHidden(true)
+        } else { loadedContent }
+    }
+
+    private var loadedContent: some View {
         Group {
             if ValidationFixture.scenario == "home-core-location-audit" { ValidationLocationAudit() }
             else if ValidationFixture.scenario == "home-screen-audit" { ValidationScreenCatalog(routes: false) }

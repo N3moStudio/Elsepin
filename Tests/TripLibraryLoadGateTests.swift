@@ -39,6 +39,35 @@ final class TripLibraryLoadGateTests: XCTestCase {
             savedAt: Date(timeIntervalSince1970: 1_700_000_000))
     }
 
+    func testBoundedSnapshotReadsEveryChunkAndRejectsAReplacementDuringDecode() throws {
+        try withFile { file in
+            let original = Data(repeating: 0x35, count: 1_048_576) + Data([0x71, 0x72])
+            let missing = try TripFileRevision.read(from: file, maximumBytes: original.count) { data, _ in
+                XCTFail("Missing files must not enter the decoder")
+                return data
+            }
+            XCTAssertNil(missing)
+            try original.write(to: file)
+            XCTAssertThrowsError(try TripFileRevision.read(from: file, maximumBytes: original.count - 1) { _, _ in
+                XCTFail("The byte cap is checked before decoding")
+            })
+            let complete = try TripFileRevision.read(from: file, maximumBytes: original.count) { data, revision in
+                XCTAssertTrue(revision.matches(file))
+                return data
+            }
+            XCTAssertEqual(complete, original)
+            let replacement = Data(repeating: 0x2a, count: original.count)
+            XCTAssertThrowsError(try TripFileRevision.read(from: file, maximumBytes: original.count) { data, _ in
+                XCTAssertEqual(data, original)
+                try replacement.write(to: file, options: .atomic)
+                return data
+            }) { error in
+                XCTAssertEqual(error as? TripLibraryLoadGate.AccessError, .fileChanged)
+            }
+            XCTAssertEqual(try Data(contentsOf: file), replacement)
+        }
+    }
+
     func testValidReplacementBeforeLoadCompletionDoesNotAuthorizeOldSnapshot() throws {
         try withFile { file in
             let workspace = UUID()

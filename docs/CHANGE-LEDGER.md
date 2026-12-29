@@ -4,6 +4,8 @@
 
 **Settings → Import & export and Library → Recently Deleted.** An older valid area name can exceed the current editor limit. Prepare merged areas, including geometry and conflicts, before writing any imported routes. Check the source workspace and area list again when committing. An unsuccessful trip save leaves areas untouched. This does not make two independent stores crash-atomic.
 
+**Interrupted trips.** Load a pending checkpoint on the existing serial queue at launch. Keep the launch background in place until recovery is decided. Hold incoming files until the map can accept them. Stop, discard, a new session, workspace changes, a replaced file or withdrawn consent invalidate a pending result. Count neither the time away nor the read as travel. Library and recovery reads accept short chunks and check file versions and size limits.
+
 **Map → Route details.** Undo compares the current stops with the snapshot at the acknowledged position. It keeps later edits, skips inserted waits already behind that point and preserves unspent time. Turning off traffic consumes the pending fraction of an ordinary wait once. A removed simulated delay no longer holds playback.
 
 **Setup and diagnostics.** Count a retry only when the second attempt starts. A stale helper response cannot release the next check. Routine snapshots no longer split the energy intervals. Only the validation app times the joystick menu, tab and first opportunity to draw the connection row. A long stall can trigger a filtered main thread sample.

@@ -48,6 +48,31 @@ enum TripFileRevision: Equatable, Sendable {
         return try Self(value)
     }
 
+    /// Read up to the size bound even when a read returns a partial chunk.
+    /// A decoded Library or checkpoint belongs only to this exact file version.
+    static func read<Value>(from file: URL, maximumBytes: Int,
+                            decode: (Data, Self) throws -> Value) throws -> Value? {
+        let revision = try TripFileRevision.at(file)
+        guard case .file(let stamp, _, _) = revision else { return nil }
+        guard stamp.size >= 0, stamp.size <= maximumBytes else { throw CocoaError(.fileReadTooLarge) }
+        let handle = try FileHandle(forReadingFrom: file)
+        defer { try? handle.close() }
+        guard try TripFileRevision.of(handle) == revision else { throw TripLibraryLoadGate.AccessError.fileChanged }
+        var data = Data()
+        data.reserveCapacity(Int(stamp.size))
+        while data.count <= maximumBytes {
+            let length = min(1_048_576, maximumBytes + 1 - data.count)
+            guard let chunk = try handle.read(upToCount: length), !chunk.isEmpty else { break }
+            data.append(chunk)
+        }
+        guard data.count == stamp.size else { throw TripLibraryLoadGate.AccessError.fileChanged }
+        let value = try decode(data, revision)
+        guard try TripFileRevision.of(handle) == revision, revision.matches(file) else {
+            throw TripLibraryLoadGate.AccessError.fileChanged
+        }
+        return value
+    }
+
     func matches(_ file: URL) -> Bool {
         (try? Self.at(file)) == self && (self == .missing || access(file.path, R_OK) == 0)
     }

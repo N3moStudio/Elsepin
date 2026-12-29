@@ -16,7 +16,7 @@ A failed deletion from Recent routes leaves the visit in place with a retry mess
 
 A saved route edit now checks the file version before writing. On conflict, reload and save again explicitly. A recovered trip that had never been saved can still get its first Library entry. Saving an unchanged name verifies the file without rewriting it.
 
-Recovery reuses validated route bounds when deciding whether to resume. It still checks each saved position, deadline and connection requirement.
+Interrupted trips now load on a background queue before the map opens. Recovery reuses validated route bounds and still checks the position, deadline and connection requirements.
 
 A bookmark saved on the interrupted map now stays linked to the same Library route through Resume and relaunch. The save does not authorize movement or refresh the recovery time.
 

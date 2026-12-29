@@ -420,6 +420,7 @@ final class DoctorUITests: XCTestCase {
         XCTAssertGreaterThan(validation, 0)
         XCTAssertGreaterThanOrEqual(try XCTUnwrap(fields["session_us"]), read + validation)
         XCTAssertGreaterThan(try XCTUnwrap(fields["bytes"]), 0)
+        XCTAssertEqual(fields["read_on_main"], 0, "Cold checkpoint work must stay off the main thread")
         XCTAssertEqual(fields["points"], 100_000)
         XCTAssertEqual(fields["zones"], 40_000)
         XCTAssertEqual(fields["stops"], 20)
