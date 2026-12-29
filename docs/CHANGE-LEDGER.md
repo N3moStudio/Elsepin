@@ -20,6 +20,8 @@
 
 **Interrupted trip.** Remember whether the trip in the private checkpoint is linked to Library. Resolve an older checkpoint only against a ready Library. If the older route is absent there, the next explicit save creates a new entry. New linked routes stay linked if their saved row disappears. The backup and Library formats are unchanged.
 
+**Saving before Resume.** Saving an interrupted route from the bookmark can assign it a new Library ID. Retain that link immediately and persist it on the checkpoint writer. Keep the saved time, accepted position, remaining wait and permission to check readiness unchanged. With synthetic files, three cases used to create a second row after the next explicit Save. Each kept one row after the fix. Eleven controls covered order, discard, old links, disabled recovery and mismatched identities. If writing the checkpoint fails, a later launch can still see an older link.
+
 **Storage.** Exclude the app’s pairing directory and files from backup on Apple platforms. After synchronous picker reads, remove only a matching private temporary copy. Exit from Dev Mode waits for map staging before removing that workspace’s copies. A saved map match can recover abandoned temporary folders while leaving ambiguous data alone. Removed one unused speed range formatter.
 
 **Map → Mode & speed.** Use the current stops when comparing planned speeds within a leg. Keep this logic with route editing so the standalone road matcher still compiles. Two new cases failed before the change and passed afterwards. A separate offline test restored saved limits after removing the local speed map. No slider, manual target or speed limit change.

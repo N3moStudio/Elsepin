@@ -72,6 +72,18 @@ final class TripRecoveryStore: ObservableObject {
         checkpoint?.resolveLegacyLink(in: trips)
     }
 
+    /// The interrupted route can be bookmarked before Resume. Publish the link
+    /// immediately for Resume, then save it on the normal, ordered writer for
+    /// relaunch. A bookmark cannot renew timestamps or grant recovery consent.
+    func linkInterruptedTrip(to id: UUID, replacing previousID: UUID?) {
+        guard enabled, var saved = validatedCheckpoint, saved.libraryID == previousID,
+              previousID != id else { return }
+        saved.trip.id = id
+        saved.linkedToLibrary = true
+        checkpoint = saved
+        persist(saved, unchanged: false, pauseID: nil)
+    }
+
     func shouldSave(force: Bool, now: Date = Date()) -> Bool {
         guard enabled else { return false }
         if force || now.timeIntervalSince(lastWrite) >= 10 { return true }
@@ -101,9 +113,13 @@ final class TripRecoveryStore: ObservableObject {
         let unchanged = !force && !resumeAutomatically && matchesSavedPause(value, pauseID: pauseID)
         guard unchanged || validation.accepts(value) else { return }
         resumePolicy.setAllowed(resumeAutomatically)
+        lastWrite = Date()
+        persist(value, unchanged: unchanged, pauseID: resumeAutomatically ? nil : pauseID)
+    }
+
+    private func persist(_ value: TripCheckpoint, unchanged: Bool, pauseID: PauseIdentity?) {
         let token = UUID()
         revision = token
-        lastWrite = Date()
         let file = file
         let workspace = AppDataWorkspace.shared.context
         let pending = pending; pending.enter()
@@ -123,7 +139,7 @@ final class TripRecoveryStore: ObservableObject {
                 Task { @MainActor [weak self] in
                     defer { pending.leave() }
                     guard let self, self.revision == token else { return }
-                    self.savedPause = resumeAutomatically ? nil : pauseID
+                    self.savedPause = pauseID
                     guard !reuse else { return }
                     if !workspace.defaults.bool(forKey: "locus.checkpointAvailable") {
                         workspace.defaults.set(true, forKey: "locus.checkpointAvailable")

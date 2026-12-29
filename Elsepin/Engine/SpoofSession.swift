@@ -684,7 +684,11 @@ final class SpoofSession: ObservableObject {
     /// never independent proof of the real GPS location.
     var realCoordinate: CLLocationCoordinate2D? { locationKeeper.lastKnownCoordinate }
     func rememberSavedTrip(_ id: UUID, routeID: UUID) {
-        if activeRoute?.id == routeID { activeSavedTripID = id }
+        guard activeRoute?.id == routeID else { return }
+        if restoredRouteAwaitingConnection {
+            recovery.linkInterruptedTrip(to: id, replacing: activeSavedTripID)
+        }
+        activeSavedTripID = id
     }
     func setMapLocationNeeded(_ needed: Bool) {
         mapLocationNeeded = needed

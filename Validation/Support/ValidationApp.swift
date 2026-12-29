@@ -57,6 +57,9 @@ enum ValidationFixture {
     static var dark: Bool { ProcessInfo.processInfo.arguments.contains("--dark") }
     static var fallback: Bool { ProcessInfo.processInfo.arguments.contains("--accessibility-fallback") }
     static var routeIdentityScenario: Bool { scenario.hasPrefix("route-identity-") }
+    static var bookmarkRecovery: Bool {
+        enabled && scenario == "home-local-vpn-no-url" && ProcessInfo.processInfo.arguments.contains("--bookmark-recovery")
+    }
     @MainActor private(set) static var seededRouteID: UUID?
     static var readRoutesAfterRelaunch: Bool {
         routeIdentityScenario && ProcessInfo.processInfo.arguments.contains("--read-saved-routes")
@@ -404,6 +407,8 @@ enum ValidationFixture {
             catch { preconditionFailure("Could not seed disposable Files GPX: \(error)") }
         }
         if firstLaunch || drawnRoute || scenario == "hold-relaunch", ProcessInfo.processInfo.arguments.contains("--preserve-everyday-test-data") { return }
+        // Keep the interrupted route. This scenario also supplies synthetic Wi-Fi for manual Resume.
+        if bookmarkRecovery { return }
         // The validation bundle has its own sandbox and no App Group entitlement.
         // Each launch resets fixture data, except when a relaunch checks a saved preference.
         if scenario == "home-professional-demo", ProcessInfo.processInfo.arguments.contains("--preserve-favorites") { return }
@@ -887,8 +892,14 @@ private struct ValidationHost: View {
     @State private var pinAddressReport = ""
     @State private var stalePinDraft: PinDraft?
     @State private var checkpointSeeded = false
+    @State private var bookmarkOnDisk = "pending"
+    private var bookmarkKey: String? {
+        guard ValidationFixture.bookmarkRecovery else { return nil }
+        return (session.activeSavedTripID?.uuidString ?? "-") + (session.routeActive ? "/active" : "/interrupted")
+    }
 
     private var bannerValue: String {
+        if ValidationFixture.bookmarkRecovery { return bookmarkOnDisk }
         if ValidationFixture.heartbeatCase != nil { return session.validationHeartbeatReport }
         if readyTrace.enabled { return readyTrace.reports.joined(separator: ",") }
         if ValidationRecoveryTrace.seeding { return checkpointSeeded ? "checkpoint saved" : "pending" }
@@ -1058,6 +1069,15 @@ private struct ValidationHost: View {
                 Text("SIMULATOR TEST DATA")
                     .accessibilityIdentifier("validation.banner")
                     .accessibilityValue(bannerValue)
+                    .task(id: bookmarkKey) {
+                        guard let bookmarkKey else { return }
+                        // Read both files afresh. Neither the visible star nor an in-memory update proves durability.
+                        await session.recovery.finishPendingWrites()
+                        guard !Task.isCancelled else { return }
+                        let checkpoint = TripRecoveryStore().validatedCheckpoint?.libraryID?.uuidString ?? "-"
+                        let matches = TripLibrary().trips.filter { $0.name == "Riverside Walk" }
+                        bookmarkOnDisk = bookmarkKey + "/" + checkpoint + "/" + matches.map { $0.id.uuidString }.joined(separator: ",")
+                    }
                 if ValidationFixture.routeIdentityScenario || ValidationFixture.routePausedStop {
                     Button("Read route library") {
                         routeLibrarySnapshot = ValidationFixture.storedRoutes()
