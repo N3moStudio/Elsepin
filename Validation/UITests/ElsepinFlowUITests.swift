@@ -3158,8 +3158,16 @@ final class ElsepinFlowUITests: XCTestCase {
                 let selected = spring.buttons["Riverside Walk"].firstMatch
                 XCTAssertTrue(selected.waitForExistence(timeout: 6))
                 XCTAssertEqual(toggle.value as? String, "0")
-                toggle.tap()
-                XCTAssertEqual(toggle.value as? String, "1")
+                // SpringBoard exposes the whole row as a switch on iOS 26.
+                // Tap its visible trailing control once, or center a standalone switch.
+                XCTAssertTrue(toggle.isHittable)
+                let frame = toggle.frame
+                let x: CGFloat = frame.width > 100 ? 0.9 : 0.5
+                toggle.coordinate(withNormalizedOffset: CGVector(dx: x, dy: 0.5)).tap()
+                let value = toggle.value as? String
+                print("WIDGET_NAME_ONLY frame=\(frame) tapX=\(x) value=\(value ?? "missing")")
+                if value != "1" { snapshot("location-system-05-switch-missed") }
+                XCTAssertEqual(value, "1")
                 snapshot("location-system-05-chosen")
                 spring.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.81)).tap()
                 let name = widget.staticTexts["Riverside Walk"]
