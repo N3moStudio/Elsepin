@@ -134,12 +134,13 @@ final class ElsepinFlowUITests: XCTestCase {
                         resetWelcomeInstallationLock: Bool = false, seedLegacyWelcomeLock: Bool = false, routeBrowserFixture: Bool = false,
                         simpleDrive: Bool = false, missingPairing: Bool = false, extendedUndo: Bool = false, pairingUIFixture: Bool = false,
                         prepareHold: Bool = false, starredSavedRoute: Bool = false,
-                        previewDirection: String? = nil, readRoutePoints: Bool = false) {
+                        previewDirection: String? = nil, readRoutePoints: Bool = false, heartbeatCase: String? = nil) {
         app = XCUIApplication()
         app.launchArguments = ["--elsepin-ui-test"]
         if starredSavedRoute { app.launchArguments.append("--starred-saved-route") }
         if pairingUIFixture { app.launchArguments.append("--pairing-ui-fixture") }
         if prepareHold { app.launchArguments.append("--prepare-held-session") }
+        if let heartbeatCase { app.launchEnvironment["ELSEPIN_HELD_HEARTBEAT"] = heartbeatCase }
         if extendedUndo { app.launchArguments += ["-locus.teleportUndoSeconds", "30"] }
         if missingPairing { app.launchArguments.append("--missing-pairing-fixture") }
         if simpleDrive { app.launchArguments.append("--tour-simple") }
@@ -1982,6 +1983,53 @@ final class ElsepinFlowUITests: XCTestCase {
         XCTAssertNotEqual(coordinate.label, "none")
         XCTAssertEqual(app.staticTexts["validation.pinCommand"].label, "No location sent")
         capture("32-pin-lower-edge-adjustment")
+    }
+
+    func testHeldHeartbeatExpiredBeforeAdmissionCannotRevive() throws {
+        try verifyHeartbeat(expired: true)
+    }
+
+    func testHeldHeartbeatAcceptedBeforeDelayedCallbackStaysConnected() throws {
+        try verifyHeartbeat(expired: false)
+    }
+
+    private func verifyHeartbeat(expired: Bool) throws {
+        let scenario = expired ? "expired" : "delayed"
+        launch("held-location", narrow: false, cellular: false, prepareHold: true, heartbeatCase: scenario)
+        let teleport = app.buttons["Teleport"]
+        XCTAssertTrue(teleport.waitForExistence(timeout: 10))
+        teleport.tap()
+        let held = app.staticTexts["Holding location"]
+        XCTAssertTrue(held.waitForExistence(timeout: 10))
+        captureLayout("heartbeat-\(scenario)-01-holding", app.screenshot())
+
+        // The monitor releases the transport, not XCTest. The snapshot is frozen
+        // after the callback so a later ordinary heartbeat cannot mask a duplicate.
+        let evidence = app.staticTexts.matching(NSPredicate(format: "identifier == %@ AND value BEGINSWITH %@",
+            "validation.banner", "heartbeat ")).firstMatch
+        guard evidence.waitForExistence(timeout: 40) else { return XCTFail("No heartbeat callback evidence") }
+        let trace = try XCTUnwrap(evidence.value as? String)
+        print("HELD_HEARTBEAT \(scenario) \(trace)")
+        let expected = "heartbeat stale=true lost=\(expired) refused=\(expired)"
+            + " attempts=2 accepted=\(expired ? 1 : 2) stamp=true sameEpoch=\(!expired) parentOpen=\(!expired)"
+            + " phase=\(expired ? "disconnected" : "active")"
+        XCTAssertEqual(trace, expected)
+
+        let stop = app.buttons["session.stop"]
+        let retry = app.buttons["Retry connection"]
+        let status = app.buttons["map.connectionStatus"]
+        XCTAssertEqual(status.label, expired ? "Connection lost" : "Location update sent")
+        XCTAssertEqual(retry.exists, expired)
+        XCTAssertEqual(held.exists, !expired)
+        XCTAssertTrue(stop.isHittable)
+        captureLayout("heartbeat-\(scenario)-02-after-callback", app.screenshot())
+        confirmStop()
+        let cleared = app.buttons.matching(NSPredicate(
+            format: "identifier == %@ AND label == %@", "map.connectionStatus", "Clear request accepted"))
+        XCTAssertTrue(cleared.firstMatch.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["map.whereTo"].waitForExistence(timeout: 10))
+        XCTAssertFalse(held.exists || stop.exists || retry.exists || app.buttons["map.retryClear"].exists)
+        captureLayout("heartbeat-\(scenario)-03-cleared", app.screenshot())
     }
 
     func testHeldLocationMarkerChangesSymbolWithoutPreparingOrSendingAnotherLocation() {
@@ -5940,6 +5988,40 @@ final class ElsepinFlowUITests: XCTestCase {
         XCTAssertGreaterThan(moving.count, 3, "The return should progress through confirmed points")
         XCTAssertLessThan(origin.distance(to: last), origin.distance(to: turn) - 3)
         print("ROUTE_CHAIN \(name) held=\(tappedAt - turn.confirmedAt) departure=\(first.startedAt - tappedAt) returnWrites=\(moving.count)")
+        confirmStop()
+        XCTAssertTrue(app.buttons["session.stop"].waitForNonExistence(timeout: 10))
+    }
+
+    func testCancelPendingManualDepartureDuringHeldRefresh() throws {
+        let name = "chain-cancel-during-refresh"
+        let beforeStart = startOutbound(name: name, departureChoice: .manual, holdRefresh: true)
+        let start = app.buttons["Start next route"]
+        let cancel = app.buttons["Cancel next route"]
+        let release = app.buttons["validation.releaseRouteSeekWrite"]
+        XCTAssertTrue(start.waitForExistence(timeout: 20))
+        XCTAssertTrue(release.waitForExistence(timeout: 18))
+        XCTAssertTrue(start.isEnabled && start.isHittable)
+        let requested = ProcessInfo.processInfo.systemUptime
+        start.tap()
+        cancel.tap()
+        let cancelled = ProcessInfo.processInfo.systemUptime
+        XCTAssertTrue(release.isHittable)
+        release.tap()
+        XCTAssertTrue(cancel.waitForNonExistence(timeout: 5))
+        XCTAssertFalse(start.exists)
+        captureLayout("\(name)-05-cancelled", app.screenshot())
+        observePlayback(for: 17)
+        let writes = try readPlaybackTrace(attachmentName: "\(name)-after-next-refresh")
+        assertForegroundWait()
+        let turn = try checkHeldAtRiverside(writes, after: beforeStart)
+        let delayed = try XCTUnwrap(writes.first { $0.startedAt < requested && $0.confirmedAt > cancelled })
+        XCTAssertLessThan(delayed.distance(to: turn), 0.01)
+        XCTAssertTrue(writes.contains { $0.startedAt > delayed.confirmedAt }, "Require a later accepted refresh")
+        XCTAssertTrue(app.staticTexts["Arrived"].exists)
+        XCTAssertEqual(app.staticTexts["route.destinationName"].label, "Riverside Park")
+        XCTAssertFalse(start.exists || cancel.exists || app.buttons["session.pause"].exists)
+        XCTAssertTrue(app.buttons["session.stop"].isHittable)
+        captureLayout("\(name)-06-still-held", app.screenshot())
         confirmStop()
         XCTAssertTrue(app.buttons["session.stop"].waitForNonExistence(timeout: 10))
     }

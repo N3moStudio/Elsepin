@@ -136,6 +136,7 @@ final class SpoofSession: ObservableObject {
         }
     }
     #if ELSEPIN_UI_TESTING && targetEnvironment(simulator)
+    @Published private(set) var validationHeartbeatReport = ""
     var validationSessionIsForeground: Bool { appActive }
     private(set) var validationFirstWait: (foreground: Bool, seconds: TimeInterval)?
 
@@ -2009,7 +2010,8 @@ final class SpoofSession: ObservableObject {
     private enum CommandResult: Equatable { case sent(acceptedAt: TimeInterval), busy, invalidated, failed }
 
     private func apply(_ coordinate: CLLocationCoordinate2D, pairing: PairingStore, markRecent: Bool, ticket: Int,
-                       confirmedName: SessionSpotName? = nil, trace: RouteDiagnosticAttempt? = nil) async -> CommandResult {
+                       confirmedName: SessionSpotName? = nil, trace: RouteDiagnosticAttempt? = nil,
+                       refreshHeldPoint: Bool = false) async -> CommandResult {
         guard ticket == epoch, sessionRequested, !stopInFlight, !Task.isCancelled else {
             trace?.record("invalidated_before_write"); return .invalidated
         }
@@ -2018,10 +2020,23 @@ final class SpoofSession: ObservableObject {
             return .invalidated
         }
         guard !sendInFlight else { return .busy }
-        let writeID = UUID()
+        let gate = SessionLifetime.shared
+        let heartbeat: UUID?
+        if refreshHeldPoint, status == .active {
+            guard let id = gate.beginHeartbeat(writeToken, previous: lastConfirmedAt,
+                                               seconds: preferences.connectionCheckSeconds) else {
+                checkEvidence()
+                return .invalidated
+            }
+            heartbeat = id
+        } else {
+            heartbeat = nil
+        }
+        let writeID = heartbeat ?? UUID()
         activeWriteID = writeID
         sendInFlight = true
         defer {
+            if let heartbeat { gate.releaseRefresh(heartbeat) }
             // An old command still owns the physical write slot until it
             // finishes, even when a queued user command has changed epochs.
             if activeWriteID == writeID {
@@ -2029,6 +2044,13 @@ final class SpoofSession: ObservableObject {
                 sendInFlight = false
                 if ticket == epoch { operationStartedAt = nil }
             }
+            #if ELSEPIN_UI_TESTING && targetEnvironment(simulator)
+            if let heartbeat, ValidationFixture.heartbeatCase != nil,
+               let report = ValidationHeldHeartbeat.report(heartbeat, session: self, attempts: diagnosticWriteCount,
+                   sameEpoch: ticket == epoch, parentOpen: gate.acceptsWrite(writeToken)) {
+                validationHeartbeatReport = report
+            }
+            #endif
         }
         operationStartedAt = Date()
         lastAttemptAt = Date()
@@ -2047,10 +2069,14 @@ final class SpoofSession: ObservableObject {
         let pairingPath = pairing.pairingPath
         func send() async -> Result<TimeInterval, LocationEngineError> {
             await LocationEngine.set(latitude: coordinate.latitude, longitude: coordinate.longitude,
-                                     pairingPath: pairingPath, deviceIP: endpoint, writeToken: token,
-                                     explicit: explicit, checkInterval: connectionCheckInterval)
+                                     pairingPath: pairingPath, deviceIP: endpoint, writeToken: heartbeat ?? token,
+                                     explicit: explicit, checkInterval: connectionCheckInterval, heartbeat: heartbeat != nil)
         }
         var result = await send()
+        if let heartbeat {
+            guard activeWriteID == heartbeat, ticket == epoch else { return .invalidated }
+            if case .failure = result { gate.revokeWrites(token) }
+        }
         // Retry only a requested bootstrap that failed before sending anything.
         // A failed native location write is ambiguous and must never be replayed.
         if explicit, case .failure(let error) = result, error.canRetryOpening,
@@ -2084,7 +2110,17 @@ final class SpoofSession: ObservableObject {
         if isBusy { isBusy = false }
         switch result {
         case .success(let acceptedAt):
-            let confirmedAt = SessionLifetime.confirmationDate(at: acceptedAt)
+            let confirmedAt: Date
+            if let heartbeat {
+                guard let stamp = gate.heartbeatOrRevoke(token, id: heartbeat, previous: lastConfirmedAt,
+                                                         lifetime: connectionEvidenceLifetime) else {
+                    checkEvidence(rejectedHeartbeat: true)
+                    return .invalidated
+                }
+                confirmedAt = stamp
+            } else {
+                confirmedAt = SessionLifetime.confirmationDate(at: acceptedAt)
+            }
             locationMayRemainBeforeAttempt = true
             if reopenedWithoutConnection { reopenedWithoutConnection = false }
             let changed = status != .active
@@ -2347,7 +2383,7 @@ final class SpoofSession: ObservableObject {
                           !self.status.isDropped, self.shouldRefreshHeldLocation,
                           Date().timeIntervalSince(self.lastAttemptAt) >= self.connectionCheckInterval,
                           let current = self.simulated else { return }
-                    _ = await self.apply(current, pairing: pairing, markRecent: false, ticket: ticket)
+                    _ = await self.apply(current, pairing: pairing, markRecent: false, ticket: ticket, refreshHeldPoint: true)
                 }
             }
         }
@@ -2370,7 +2406,7 @@ final class SpoofSession: ObservableObject {
             helperAt: [RemoteFindMyController.shared.nextWakeDate, CompanionClient.shared.nextWakeDate].compactMap { $0 }.min(), interval: connectionCheckInterval)
     }
 
-    private func checkEvidence() {
+    private func checkEvidence(rejectedHeartbeat: Bool = false) {
         guard !terminating, hasSession else { return }
         reliability.observe(configuration: reliabilityConfiguration)
         updatePowerState()
@@ -2391,8 +2427,17 @@ final class SpoofSession: ObservableObject {
             if reliability.running { reliability.confirmed(configuration: reliabilityConfiguration) }
             publishActivity(force: false)
         }
-        if openingDeadline == nil, (timedOut || stale || refresh?.failed == true), sessionRequested, !status.isDropped {
-            SessionLifetime.shared.revokeWrites(writeToken)
+        if openingDeadline == nil, (timedOut || stale || refresh?.failed == true || rejectedHeartbeat), sessionRequested, !status.isDropped {
+            #if ELSEPIN_UI_TESTING && targetEnvironment(simulator)
+            let checkedWrite = activeWriteID
+            defer {
+                if ValidationFixture.heartbeatCase != nil {
+                    ValidationHeldHeartbeat.monitorFinished(id: checkedWrite, stale: stale, dropped: status.isDropped)
+                }
+            }
+            #endif
+            if SessionLifetime.shared.heartbeatOrRevoke(writeToken, id: activeWriteID, previous: lastConfirmedAt,
+                                                        lifetime: connectionEvidenceLifetime) != nil { return }
             #if ELSEPIN_UI_TESTING && targetEnvironment(simulator)
             // Elapsed seconds only. Distinguish an overdue monitor from a pending write
             // without recording a place, route, query or device identifier.

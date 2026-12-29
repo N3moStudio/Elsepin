@@ -73,6 +73,12 @@ final class SessionPreferences: ObservableObject {
     }
     @Published var connectionAlerts: Bool { didSet { save(connectionAlerts, "connectionAlerts") } }
     @Published var connectionCheckSeconds: Int {
+        willSet {
+            // A queued writer can reach admission before SwiftUI observes the stepper.
+            if injectedDefaults == nil, newValue < connectionCheckSeconds {
+                SessionLifetime.shared.limitHeartbeat(to: newValue)
+            }
+        }
         didSet {
             let bounded = SessionTiming.checkSeconds(connectionCheckSeconds)
             if bounded != connectionCheckSeconds { connectionCheckSeconds = bounded }

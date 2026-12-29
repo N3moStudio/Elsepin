@@ -852,6 +852,7 @@ private struct ValidationHost: View {
     @State private var checkpointSeeded = false
 
     private var bannerValue: String {
+        if ValidationFixture.heartbeatCase != nil { return session.validationHeartbeatReport }
         if readyTrace.enabled { return readyTrace.reports.joined(separator: ",") }
         if ValidationRecoveryTrace.seeding { return checkpointSeeded ? "checkpoint saved" : "pending" }
         if ValidationFixture.speedResetScope || ValidationFixture.routePausedStop { return speedResetSnapshot }

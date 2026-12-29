@@ -8,6 +8,8 @@
 
 **Setup and diagnostics.** Count a retry only when the second attempt starts. A stale helper response cannot release the next check. Routine snapshots no longer split the energy intervals. Only the validation app times the joystick menu, tab and first opportunity to draw the connection row. A long stall can trigger a filtered main thread sample.
 
+**Holding a location.** A repeated refresh of the same confirmed point must still be valid on the serial writer. Reject expired permission before sending. If acceptance was timely but the screen is busy, use the original receipt time. A late or missing acknowledgement cannot extend the connection. Keep the paused loop separate. This cannot prevent a long main-thread stall without a pending acknowledgement.
+
 **Storage.** Exclude the app’s pairing directory and files from backup on Apple platforms. After synchronous picker reads, remove only a matching private temporary copy. Exit from Dev Mode waits for map staging before removing that workspace’s copies. A saved map match can recover abandoned temporary folders while leaving ambiguous data alone. Removed one unused speed range formatter.
 
 **Map → Mode & speed.** Use the current stops when comparing planned speeds within a leg. Keep this logic with route editing so the standalone road matcher still compiles. Two new cases failed before the change and passed afterwards. A separate offline test restored saved limits after removing the local speed map. No slider, manual target or speed limit change.

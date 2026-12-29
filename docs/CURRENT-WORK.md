@@ -8,6 +8,8 @@ In Mode & speed, inserting a stop exactly at the only speed change now updates R
 
 Smooth playback and its preview now carry speed across a zero-second stop in the same mode. The drive-through and earlier map follow decisions are approved. Native playback timing is being checked separately.
 
+Held-location refreshes now check the original receipt on the writer. Validation covers a delayed callback, an expired request, starting a second route during a refresh and cancelling that departure.
+
 Speed edits on a steady trip can reuse the route’s sharp turns. The saved library reads both supported formats in a single parse. Switching Dev Mode leaves the load to the new root.
 
 Settings now finds Connection for Signing, Extensions and App Group. Doctor checks that the previous result is still valid when drawing the page. Search replies must still match the current workspace and location permission. Stretch speed and wipe reviews explain what’s estimated and what stays on the phone.

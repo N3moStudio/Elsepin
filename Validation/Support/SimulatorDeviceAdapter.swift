@@ -15,6 +15,52 @@ extension ValidationFixture {
     static var welcomePairing: Bool {
         enabled && firstLaunch && ProcessInfo.processInfo.arguments.contains("--welcome-pairing-fixture")
     }
+    static let heartbeatCase: String? = {
+        guard enabled, scenario == "held-location",
+              let name = ProcessInfo.processInfo.environment["ELSEPIN_HELD_HEARTBEAT"],
+              ["expired", "delayed"].contains(name) else { return nil }
+        return name
+    }()
+}
+
+// Hold only the first real monitor write. The actual expiry decision wakes it.
+// A timeout can only produce failed evidence, never a successful shortcut.
+@MainActor
+enum ValidationHeldHeartbeat {
+    private static let release = RouteWakeSignal()
+    private static var held: UUID?
+    private static var expectedStamp: Date?
+    private static var sawExpiredEvidence = false
+    private static var monitorDropped = false
+    private static var refused = false
+
+    static func hold(_ id: UUID) async {
+        guard held == nil else { return }
+        held = id
+        expectedStamp = SessionLifetime.shared.pausedRefresh(id)?.confirmed
+        await release.wait(after: 0, timeout: 25)
+    }
+
+    static func monitorFinished(id: UUID?, stale: Bool, dropped: Bool) {
+        guard let held, held == id, release.revision == 0 else { return }
+        sawExpiredEvidence = stale
+        monitorDropped = dropped
+        release.signal()
+    }
+
+    static func refusedAdmission(_ id: UUID) {
+        if held == id { refused = true }
+    }
+
+    static func report(_ id: UUID, session: SpoofSession, attempts: Int,
+                       sameEpoch: Bool, parentOpen: Bool) -> String? {
+        guard held == id else { return nil }
+        let originalStamp = expectedStamp != nil && expectedStamp == session.lastConfirmedAt
+        return "heartbeat stale=\(sawExpiredEvidence) lost=\(monitorDropped) refused=\(refused)"
+            + " attempts=\(attempts) accepted=\(LocationEngine.validationAcceptedWrites)"
+            + " stamp=\(originalStamp) sameEpoch=\(sameEpoch) parentOpen=\(parentOpen)"
+            + " phase=\(session.effectivePhase.rawValue)"
+    }
 }
 
 /// Expose the release control only while the adapter is holding the write.
@@ -39,6 +85,7 @@ final class ValidationRouteSeekWrite: ObservableObject {
 enum LocationEngine {
     private static let lock = NSLock()
     private static var acceptedWrites = 0
+    static var validationAcceptedWrites: Int { lock.withLock { acceptedWrites } }
     private static var reconnectFailureSent = false
     private static var setupAttempts = 0
     private static func transientSetupReply() -> SetupIssue? {
@@ -162,7 +209,8 @@ enum LocationEngine {
         return .serviceUnavailable
     }
     static func set(latitude: Double, longitude: Double, pairingPath: String, deviceIP: String,
-                    writeToken: UUID, explicit: Bool = false, checkInterval: TimeInterval = 10) async -> Result<TimeInterval, LocationEngineError> {
+                    writeToken: UUID, explicit: Bool = false, checkInterval: TimeInterval = 10,
+                    heartbeat: Bool = false) async -> Result<TimeInterval, LocationEngineError> {
         guard ValidationFixture.enabled else { return .failure(.notActive) }
         if ValidationFixture.directWiFiTest && (TunnelConfig.provider != .directWiFi || deviceIP != "192.0.2.40") {
             return .failure(.tunnelUnreachable)
@@ -200,9 +248,17 @@ enum LocationEngine {
         try? await Task.sleep(for: .milliseconds(latency))
         // Fail after one accepted test command so recovery includes a location
         // that may remain, rather than the separate never-started case.
-        guard SessionLifetime.shared.admitWrite(writeToken) else { return .failure(.notActive) }
+        if heartbeat, ValidationFixture.heartbeatCase == "expired" { await ValidationHeldHeartbeat.hold(writeToken) }
+        guard SessionLifetime.shared.admitWrite(writeToken) else {
+            if heartbeat, ValidationFixture.heartbeatCase != nil { await ValidationHeldHeartbeat.refusedAdmission(writeToken) }
+            return .failure(.notActive)
+        }
         if shouldFailWrite(explicit: explicit) { return .failure(.tunnelUnreachable) }
         let acceptedAt = ProcessInfo.processInfo.systemUptime
+        if heartbeat {
+            _ = SessionLifetime.shared.finishRefresh(writeToken, acceptedAt: SessionLifetime.confirmationDate(at: acceptedAt))
+            if ValidationFixture.heartbeatCase == "delayed" { await ValidationHeldHeartbeat.hold(writeToken) }
+        }
         if observePlayback {
             recordPlaybackWrite(PlaybackWrite(latitude: latitude, longitude: longitude,
                 startedAt: startedAt, confirmedAt: acceptedAt, requestedLatencyMillis: latency))

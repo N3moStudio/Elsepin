@@ -121,12 +121,13 @@ final class SessionLifetime: @unchecked Sendable {
     struct PausedRefresh: Sendable {
         let id = UUID()
         let interval: TimeInterval
-        let lifetime: TimeInterval
+        var lifetime: TimeInterval
         var confirmed: Date
         var next: Date
         var started: Date?
         var attempts = 0
         var admitted = false
+        var heartbeat = false
         var closing = false
         var failed = false
 
@@ -150,10 +151,12 @@ final class SessionLifetime: @unchecked Sendable {
         lock.withLock { paused?.id == id ? paused : nil }
     }
 
-    func startRefresh(_ id: UUID, now: Date = Date()) -> Bool {
+    func startRefresh(_ id: UUID, now: Date = Date(), heartbeat: Bool = false) -> Bool {
         lock.lock(); defer { lock.unlock() }
         guard !terminating, beforeAutoStop, let state = paused, state.id == id,
-              !state.closing, !state.failed, state.started == nil, now >= state.next, state.fresh(at: now) else { return false }
+              !state.closing, !state.failed, !state.heartbeat, state.started == nil,
+              now >= state.next, state.fresh(at: now) else { return false }
+        paused?.heartbeat = heartbeat
         paused?.started = now
         paused?.attempts += 1
         return true
@@ -173,6 +176,41 @@ final class SessionLifetime: @unchecked Sendable {
         paused?.confirmed = acceptedAt
         paused?.next = started.addingTimeInterval(state.interval)
         return true
+    }
+
+    // One held-point heartbeat uses the same exclusive admission and native
+    // deadlines as a paused refresh, without starting a second refresh loop.
+    func beginHeartbeat(_ token: UUID, previous: Date?, seconds: Int, now: Date = Date()) -> UUID? {
+        guard let previous,
+              let id = pauseWrites(token, confirmed: previous, next: now, seconds: seconds) else { return nil }
+        guard startRefresh(id, now: now, heartbeat: true) else { releaseRefresh(id); return nil }
+        return id
+    }
+
+    // A cadence change may shorten a pending heartbeat, never prolong one.
+    func limitHeartbeat(to seconds: Int) {
+        lock.lock(); defer { lock.unlock() }
+        guard let state = paused, state.heartbeat, state.started != nil else { return }
+        paused?.lifetime = min(SessionTiming.evidenceLifetime(checkSeconds: seconds), state.lifetime)
+    }
+
+    // Decide under the writer lock so a recorded reply cannot race revocation.
+    // Only the pending one-shot write may bridge a delayed main-actor callback.
+    func heartbeatOrRevoke(_ token: UUID, id: UUID?, previous: Date?, lifetime: TimeInterval,
+                           now: Date = Date()) -> Date? {
+        lock.lock(); defer { lock.unlock() }
+        guard writeToken == token else { return nil }
+        if !terminating, beforeAutoStop, let state = paused, id == state.id,
+           state.heartbeat, state.started == nil, !state.failed, !state.closing,
+           // Use the policy in force at acceptance for the old evidence.
+           // A subsequent cadence change only affects the new stamp's age.
+           SessionTiming.isFresh(previous, now: state.confirmed, lifetime: state.lifetime),
+           SessionTiming.isFresh(state.confirmed, now: now, lifetime: min(lifetime, state.lifetime)) {
+            return state.confirmed
+        }
+        writeToken = nil
+        paused = nil
+        return nil
     }
 
     func closeRefresh(_ id: UUID) {

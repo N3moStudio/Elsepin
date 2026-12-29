@@ -15,6 +15,166 @@ final class SessionLifetimeTests: XCTestCase {
         defaults.removePersistentDomain(forName: suite)
     }
 
+    func testHeartbeatNeverStartsOnExpiredEvidenceOrAfterAnotherOwnerTakesOver() throws {
+        let gate = SessionLifetime(defaults: defaults)
+        let token = gate.beginWrites()
+        let start = Date()
+        XCTAssertNil(gate.beginHeartbeat(token, previous: nil, seconds: 10, now: start))
+        XCTAssertNil(gate.beginHeartbeat(token, previous: start.addingTimeInterval(-17), seconds: 10, now: start))
+        XCTAssertTrue(gate.admitWrite(token), "A direct explicit write retains its existing gate")
+        let id = try XCTUnwrap(gate.beginHeartbeat(token, previous: start.addingTimeInterval(-10), seconds: 10, now: start))
+        XCTAssertFalse(gate.acceptsWrite(token))
+        XCTAssertNil(gate.pauseWrites(token, confirmed: start, next: start, seconds: 10))
+        let replacement = gate.beginWrites()
+        XCTAssertFalse(gate.admitWrite(id))
+        XCTAssertNil(gate.heartbeatOrRevoke(token, id: id, previous: start, lifetime: 17))
+        XCTAssertTrue(gate.admitWrite(replacement))
+        let clear = gate.requestStop()
+        XCTAssertNil(gate.beginHeartbeat(replacement, previous: start, seconds: 10))
+        XCTAssertTrue(gate.acceptsClear(clear))
+    }
+
+    func testHeartbeatAdmissionAndNativeReplyObserveBothDeadlines() throws {
+        for seconds in [3, 10, 15] {
+            let gate = SessionLifetime(defaults: defaults)
+            let token = gate.beginWrites()
+            let start = Date()
+            let previous = start.addingTimeInterval(-Double(seconds))
+            let id = try XCTUnwrap(gate.beginHeartbeat(token, previous: previous, seconds: seconds, now: start))
+            let state = try XCTUnwrap(gate.pausedRefresh(id))
+            XCTAssertTrue(state.fresh(at: start.addingTimeInterval(6.999)))
+            XCTAssertFalse(state.fresh(at: start.addingTimeInterval(7)))
+            XCTAssertTrue(gate.admitWrite(id))
+            XCTAssertFalse(gate.admitWrite(id))
+            XCTAssertFalse(gate.finishRefresh(id, acceptedAt: start.addingTimeInterval(7)))
+            XCTAssertNil(gate.heartbeatOrRevoke(token, id: id, previous: previous, lifetime: Double(seconds + 7),
+                                               now: start.addingTimeInterval(8)))
+            XCTAssertFalse(gate.admitWrite(token))
+        }
+        let gate = SessionLifetime(defaults: defaults)
+        let token = gate.beginWrites()
+        let late = Date().addingTimeInterval(-12.01)
+        let queued = try XCTUnwrap(gate.beginHeartbeat(token, previous: late, seconds: 15, now: late))
+        XCTAssertFalse(gate.admitWrite(queued), "Expired while queued for the native writer")
+        let next = gate.beginWrites()
+        let start = Date()
+        let id = try XCTUnwrap(gate.beginHeartbeat(next, previous: start, seconds: 15, now: start))
+        XCTAssertTrue(gate.admitWrite(id))
+        XCTAssertFalse(gate.finishRefresh(id, acceptedAt: start.addingTimeInterval(12)))
+        XCTAssertNil(gate.heartbeatOrRevoke(next, id: id, previous: start, lifetime: 22, now: start.addingTimeInterval(13)))
+        XCTAssertFalse(gate.acceptsWrite(next))
+    }
+
+    func testTimelyHeartbeatBridgesDelayedCallbackOnlyUntilActualStampExpires() throws {
+        for seconds in [3, 10, 15] {
+            let lifetime = Double(seconds + 7)
+            for monitorFirst in [false, true] {
+                let gate = SessionLifetime(defaults: defaults)
+                let token = gate.beginWrites()
+                let start = Date()
+                let previous = start.addingTimeInterval(-Double(seconds))
+                let id = try XCTUnwrap(gate.beginHeartbeat(token, previous: previous, seconds: seconds, now: start))
+                let stamp = start.addingTimeInterval(0.06)
+                XCTAssertTrue(gate.admitWrite(id))
+                XCTAssertTrue(gate.finishRefresh(id, acceptedAt: stamp))
+                XCTAssertFalse(gate.startRefresh(id, now: start.addingTimeInterval(20)), "One-shot only")
+                let callback = start.addingTimeInterval(8)
+                if monitorFirst {
+                    XCTAssertEqual(gate.heartbeatOrRevoke(token, id: id, previous: previous, lifetime: lifetime, now: callback), stamp)
+                    XCTAssertFalse(gate.acceptsWrite(token), "Evidence does not release the write slot")
+                }
+                XCTAssertEqual(gate.heartbeatOrRevoke(token, id: id, previous: previous, lifetime: lifetime, now: callback), stamp)
+                gate.releaseRefresh(id)
+                XCTAssertFalse(gate.admitWrite(id))
+                XCTAssertTrue(gate.admitWrite(token))
+            }
+            let gate = SessionLifetime(defaults: defaults)
+            let token = gate.beginWrites()
+            let start = Date()
+            let id = try XCTUnwrap(gate.beginHeartbeat(token, previous: start, seconds: seconds, now: start))
+            XCTAssertTrue(gate.admitWrite(id))
+            XCTAssertTrue(gate.finishRefresh(id, acceptedAt: start))
+            XCTAssertNil(gate.heartbeatOrRevoke(token, id: id, previous: start, lifetime: lifetime,
+                                               now: start.addingTimeInterval(lifetime)))
+            XCTAssertFalse(gate.acceptsWrite(token))
+        }
+    }
+
+    func testMissingWrongOrWithdrawnHeartbeatCannotKeepSessionAlive() throws {
+        for reason in ["missing", "wrongID", "stop", "expiry", "noAdmission", "termination"] {
+            let gate = SessionLifetime(defaults: defaults)
+            let token = gate.beginWrites()
+            let start = Date()
+            let previous = start.addingTimeInterval(-10)
+            let id = try XCTUnwrap(gate.beginHeartbeat(token, previous: previous, seconds: 10, now: start))
+            if reason != "noAdmission" { XCTAssertTrue(gate.admitWrite(id)) }
+            if reason != "missing" {
+                XCTAssertEqual(gate.finishRefresh(id, acceptedAt: start.addingTimeInterval(1)), reason != "noAdmission")
+            }
+            if reason == "stop" { gate.requestStop() }
+            if reason == "termination" { XCTAssertTrue(gate.beginTermination()) }
+            if reason == "expiry" { gate.updateAutoStop(Date.distantPast, for: token) }
+            XCTAssertNil(gate.heartbeatOrRevoke(token, id: reason == "wrongID" ? UUID() : id,
+                                               previous: previous, lifetime: 17,
+                                               now: start.addingTimeInterval(8)), reason)
+            XCTAssertFalse(gate.acceptsWrite(token), reason)
+            XCTAssertFalse(gate.finishRefresh(id, acceptedAt: start.addingTimeInterval(1)), reason)
+        }
+    }
+
+    func testQueuedHeartbeatCannotOutliveShortenedCadenceOrBorrowPausedEvidence() throws {
+        let gate = SessionLifetime(defaults: defaults)
+        let token = gate.beginWrites()
+        let previous = Date().addingTimeInterval(-11)
+        let id = try XCTUnwrap(gate.beginHeartbeat(token, previous: previous, seconds: 10))
+        gate.limitHeartbeat(to: 3)
+        gate.limitHeartbeat(to: 15)
+        XCTAssertFalse(gate.admitWrite(id), "The shorter evidence window closed before admission")
+        XCTAssertNil(gate.heartbeatOrRevoke(token, id: id, previous: previous, lifetime: 22))
+        XCTAssertFalse(gate.acceptsWrite(token))
+
+        let resumed = gate.beginWrites()
+        let paused = try XCTUnwrap(gate.pauseWrites(resumed, confirmed: previous, next: Date(), seconds: 10))
+        gate.limitHeartbeat(to: 3)
+        XCTAssertTrue(gate.startRefresh(paused))
+        XCTAssertTrue(gate.admitWrite(paused))
+        XCTAssertTrue(gate.finishRefresh(paused, acceptedAt: Date()))
+        XCTAssertNil(gate.heartbeatOrRevoke(resumed, id: paused, previous: previous, lifetime: 17))
+    }
+
+    func testHeartbeatShorterCadenceBeforeAcceptanceRejectsLateReply() throws {
+        let gate = SessionLifetime(defaults: defaults)
+        let token = gate.beginWrites()
+        let start = Date()
+        let previous = start.addingTimeInterval(-10)
+        let id = try XCTUnwrap(gate.beginHeartbeat(token, previous: previous, seconds: 10, now: start))
+        XCTAssertTrue(gate.admitWrite(id))
+        gate.limitHeartbeat(to: 3)
+        XCTAssertFalse(gate.finishRefresh(id, acceptedAt: start.addingTimeInterval(0.06)))
+        XCTAssertNil(gate.heartbeatOrRevoke(token, id: id, previous: previous, lifetime: 10,
+                                           now: start.addingTimeInterval(0.1)))
+        XCTAssertFalse(gate.acceptsWrite(token))
+    }
+
+    func testHeartbeatShorterCadenceAfterAcceptanceNeverRejudgesPreviousEvidence() throws {
+        let gate = SessionLifetime(defaults: defaults)
+        let token = gate.beginWrites()
+        let start = Date()
+        let previous = start.addingTimeInterval(-10)
+        let id = try XCTUnwrap(gate.beginHeartbeat(token, previous: previous, seconds: 10, now: start))
+        XCTAssertTrue(gate.admitWrite(id))
+        let accepted = start.addingTimeInterval(0.06)
+        XCTAssertTrue(gate.finishRefresh(id, acceptedAt: accepted))
+        gate.limitHeartbeat(to: 3)
+        XCTAssertEqual(gate.heartbeatOrRevoke(token, id: id, previous: previous, lifetime: 10,
+                                             now: start.addingTimeInterval(0.1)), accepted)
+        XCTAssertEqual(gate.heartbeatOrRevoke(token, id: id, previous: previous, lifetime: 10,
+                                             now: accepted.addingTimeInterval(9.999)), accepted)
+        XCTAssertNil(gate.heartbeatOrRevoke(token, id: id, previous: previous, lifetime: 10,
+                                           now: accepted.addingTimeInterval(10)))
+        XCTAssertFalse(gate.acceptsWrite(token))
+    }
+
     func testMainThreadDelayDoesNotRenewConnectionEvidence() {
         let now = Date()
         let confirmation = SessionLifetime.confirmationDate(at: 100, now: now, uptime: 118)

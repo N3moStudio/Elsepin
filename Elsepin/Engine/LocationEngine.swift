@@ -226,7 +226,8 @@ enum LocationEngine {
     }
 
     static func set(latitude: Double, longitude: Double, pairingPath: String, deviceIP: String,
-                    writeToken: UUID, explicit: Bool = false, checkInterval: TimeInterval = 10) async -> Result<TimeInterval, LocationEngineError> {
+                    writeToken: UUID, explicit: Bool = false, checkInterval: TimeInterval = 10,
+                    heartbeat: Bool = false) async -> Result<TimeInterval, LocationEngineError> {
         await withCheckedContinuation { continuation in
             queue.async {
                 guard SessionLifetime.shared.acceptsWrite(writeToken) else {
@@ -238,7 +239,13 @@ enum LocationEngine {
                     return setLocked(latitude: latitude, longitude: longitude)
                 }
                 // Capture acceptance on the writer queue before resuming the UI.
-                continuation.resume(returning: result.map { _ in ProcessInfo.processInfo.systemUptime })
+                continuation.resume(returning: result.map { _ in
+                    let uptime = ProcessInfo.processInfo.systemUptime
+                    if heartbeat {
+                        _ = SessionLifetime.shared.finishRefresh(writeToken, acceptedAt: SessionLifetime.confirmationDate(at: uptime))
+                    }
+                    return uptime
+                })
             }
         }
     }
