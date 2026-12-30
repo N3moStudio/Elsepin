@@ -205,7 +205,8 @@ final class ElsepinFlowUITests: XCTestCase {
             start.tap()
         }
     }
-    private func capture(_ name: String, layoutEvidence: String? = nil, screen: Bool = false) {
+    @discardableResult
+    private func capture(_ name: String, layoutEvidence: String? = nil, screen: Bool = false) -> XCUIScreenshot {
         let screenshot = screen ? XCUIScreen.main.screenshot() : app.screenshot()
         let attachment = XCTAttachment(screenshot: screenshot)
         attachment.name = name; attachment.lifetime = .keepAlways
@@ -213,6 +214,7 @@ final class ElsepinFlowUITests: XCTestCase {
         if let layoutEvidence { captureLayout(layoutEvidence, screenshot) }
         let tree = XCTAttachment(string: app.debugDescription)
         tree.name = name + "-accessibility-tree"; tree.lifetime = .keepAlways; add(tree)
+        return screenshot
     }
     private func captureLayout(_ name: String, _ image: XCUIScreenshot) {
         if name.hasPrefix("guided-") { assertNoDiagnosticBanner(in: image) }
@@ -4723,7 +4725,7 @@ final class ElsepinFlowUITests: XCTestCase {
         captureLayout("build-119-library-favorites", app.screenshot())
     }
 
-    func testRecentlyDeletedSelectAllCancelAndDeselectPreserveEveryItem() {
+    func testRecentlyDeletedSelectAllCancelAndDeselectPreserveEveryItem() throws {
         launch("home-native-library", narrow: false, guidedCapture: true, retainedLibraryItem: true)
         openLibrary()
         revealLayoutElement(app.buttons["library.recentlyDeleted"]).tap()
@@ -4744,7 +4746,7 @@ final class ElsepinFlowUITests: XCTestCase {
         XCTAssertTrue(restore.isEnabled && restore.isHittable && delete.isEnabled && delete.isHittable)
         XCTAssertGreaterThanOrEqual(delete.frame.height, 44)
         XCTAssertFalse(restore.frame.intersects(delete.frame))
-        capture("all-library-items-selected")
+        let active = capture("all-library-items-selected")
         delete.tap()
         let alert = app.alerts.firstMatch
         XCTAssertTrue(alert.waitForExistence(timeout: 5))
@@ -4760,7 +4762,41 @@ final class ElsepinFlowUITests: XCTestCase {
             XCTAssertTrue(item.exists && !item.isSelected)
         }
         XCTAssertFalse(restore.isEnabled || delete.isEnabled)
-        capture("all-library-items-deselected")
+        let inactive = capture("all-library-items-deselected")
+        // Both controls used to look identical after Deselect All despite
+        // reporting Disabled. Compare the same labels in the two captures.
+        let context = CIContext()
+        let window = app.frame
+        func contrast(_ shot: XCUIScreenshot, in frame: CGRect) throws -> Int {
+            let image = try XCTUnwrap(CIImage(image: shot.image))
+            guard !window.isEmpty, !frame.isEmpty, window.contains(frame) else {
+                XCTFail("The action should fit above the bottom tabs")
+                return 0
+            }
+            let scale = image.extent.width / window.width
+            let region = CGRect(x: (frame.minX - window.minX) * scale,
+                                y: (window.maxY - frame.maxY) * scale,
+                                width: frame.width * scale, height: frame.height * scale).integral
+            let width = Int(region.width), height = Int(region.height)
+            var pixels = [UInt8](repeating: 0, count: width * height * 4)
+            context.render(image, toBitmap: &pixels, rowBytes: width * 4, bounds: region,
+                           format: .RGBA8, colorSpace: CGColorSpace(name: CGColorSpace.sRGB))
+            var low = 255, high = 0
+            for i in stride(from: 0, to: pixels.count, by: 4) {
+                let level = (Int(pixels[i]) + Int(pixels[i + 1]) + Int(pixels[i + 2])) / 3
+                low = min(low, level)
+                high = max(high, level)
+            }
+            return high - low
+        }
+        for button in [restore, delete] {
+            let frame = button.frame
+            XCTAssertGreaterThanOrEqual(frame.height, 44)
+            let on = try contrast(active, in: frame)
+            let off = try contrast(inactive, in: frame)
+            XCTAssertGreaterThan(off, 20, "A disabled action should remain visible")
+            XCTAssertGreaterThan(on - off, 30, "A disabled action should be visibly quieter")
+        }
         select.tap()
         XCTAssertTrue(all.waitForNonExistence(timeout: 5))
     }

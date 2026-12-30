@@ -163,6 +163,7 @@ struct RecentlyDeletedView: View {
 
     private func selectionActions(_ items: [DeletedLibraryItem]) -> some View {
         let selected = items.filter { selection.ids.contains($0.id) }
+        let canAct = !selected.isEmpty && bin.canEdit
         return VStack(spacing: 0) {
             if !selected.isEmpty {
                 Text("\(selected.count) selected")
@@ -181,7 +182,8 @@ struct RecentlyDeletedView: View {
                 }
                 .accessibilityIdentifier("recentlyDeleted.deleteSelected")
             }
-            .disabled(selected.isEmpty || !bin.canEdit)
+            .disabled(!canAct)
+            .opacity(canAct ? 1 : 0.4)
         }
         .font(.subheadline.weight(.semibold))
         .frame(maxWidth: .infinity, alignment: .leading)
