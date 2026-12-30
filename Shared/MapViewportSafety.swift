@@ -117,6 +117,7 @@ enum MapViewportSafety {
     /// Project confirmed points on the same map, newest first. Two receipts
     /// can arrive while the camera is still showing the original point.
     static func followBadge(target: RoutePoint, previous: RoutePoint?, intermediate: RoutePoint? = nil,
+                            snappedCenter: RoutePoint? = nil,
                             size: CGSize, visibleRect: CGRect,
                             project: (RoutePoint) -> CGPoint?) -> BadgePlacement? {
         func placement(_ point: RoutePoint) -> BadgePlacement? {
@@ -125,8 +126,14 @@ enum MapViewportSafety {
             return BadgePlacement(point: point, screen: screen)
         }
         let incoming = placement(target)
-        guard previous != target, let (_, safe) = routeWindow(size: size, visibleRect: visibleRect),
-              incoming.map({ !safe.contains($0.screen) }) ?? true else { return incoming }
+        guard let (center, safe) = routeWindow(size: size, visibleRect: visibleRect) else { return incoming }
+        // During a nonanimated center change the old map and the new one
+        // can report projections in either order. Their shared anchor is
+        // the viewport center. Never apply this to a pan or another receipt.
+        if snappedCenter == target, incoming != nil {
+            return BadgePlacement(point: target, screen: center)
+        }
+        guard previous != target, incoming.map({ !safe.contains($0.screen) }) ?? true else { return incoming }
         if let intermediate, intermediate != target, intermediate != previous,
            let middle = placement(intermediate), safe.contains(middle.screen) { return middle }
         guard let previous, let old = placement(previous), safe.contains(old.screen) else { return incoming }

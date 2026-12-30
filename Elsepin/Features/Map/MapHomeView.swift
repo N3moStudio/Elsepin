@@ -2011,7 +2011,7 @@ struct MapHomeView: View {
             project: { proxy.convert(coordinate, to: .named("routeMap")) },
             previousAtTurn: { pointBeforeTurn(from: start, to: target, proxy: proxy) })
         if urgent || activeFollowBadge != nil {
-            updateFollowBadge(at: coordinate, from: start, route: route, proxy: proxy)
+            updateFollowBadge(at: coordinate, from: start, route: route, proxy: proxy, snapping: urgent)
         }
         guard urgent else { return }
         #if ELSEPIN_UI_TESTING
@@ -2027,26 +2027,25 @@ struct MapHomeView: View {
     // camera arrives. Once a close drive needs a correction, project the same
     // glyph over the map. Regular and manual drives keep native annotations.
     private func updateFollowBadge(at coordinate: CLLocationCoordinate2D, from start: Double,
-                                   route: PlannedRoute, proxy: MapProxy) {
+                                   route: PlannedRoute, proxy: MapProxy, snapping: Bool) {
         let point = RoutePoint(coordinate)
-        if let badge = activeFollowBadge {
-            guard badge.target != point || badge.placement?.point != point else { return }
-            // A matching progress event may repeat the receipt. Only a
-            // distinct receipt can advance the pending handoff.
-            if badge.target != point {
-                badge.intermediate = badge.target
-                badge.target = point
-            }
-            projectFollowBadge(badge, proxy: proxy)
-        } else {
-            let badge = FollowBadge(routeID: route.id, generation: session.commandGeneration, target: point)
-            projectFollowBadge(badge, proxy: proxy, initial: route.track.point(at: start))
+        let badge = activeFollowBadge ?? FollowBadge(routeID: route.id, generation: session.commandGeneration, target: point)
+        if badge.target != point {
+            badge.intermediate = badge.target
+            badge.target = point
+            badge.snappedCenter = nil
+        } else if badge.placement?.point == point, !snapping || badge.snappedCenter == point {
+            return
         }
+        if snapping { badge.snappedCenter = point }
+        let initial = badge.placement == nil ? route.track.point(at: start) : nil
+        projectFollowBadge(badge, proxy: proxy, initial: initial)
     }
 
     private func projectFollowBadge(_ badge: FollowBadge, proxy: MapProxy, initial: RoutePoint? = nil) {
         let next = MapViewportSafety.followBadge(target: badge.target, previous: badge.placement?.point ?? initial,
-            intermediate: badge.intermediate, size: mapSize, visibleRect: visibleMapRect) {
+            intermediate: badge.intermediate, snappedCenter: badge.snappedCenter,
+            size: mapSize, visibleRect: visibleMapRect) {
                 proxy.convert($0.coordinate, to: .named("routeMap"))
             }
         guard let next else {
@@ -2092,7 +2091,7 @@ struct MapHomeView: View {
         if recheck && action != .recenter { return }
         if canRecheckRouteFollow, action == .recenter || activeFollowBadge != nil,
            let route = session.activeRoute, let coordinate = session.simulated {
-            updateFollowBadge(at: coordinate, from: previous, route: route, proxy: proxy)
+            updateFollowBadge(at: coordinate, from: previous, route: route, proxy: proxy, snapping: action == .recenter)
         }
         #if ELSEPIN_UI_TESTING
         if DeveloperLogObserver.shared.routeTurnCaptureActive {
@@ -2661,6 +2660,7 @@ private struct RouteMapPressGesture: UIGestureRecognizerRepresentable {
     let generation: Int
     var target: RoutePoint
     var intermediate: RoutePoint?
+    var snappedCenter: RoutePoint?
     @Published var placement: MapViewportSafety.BadgePlacement?
 
     init(routeID: UUID, generation: Int, target: RoutePoint) {

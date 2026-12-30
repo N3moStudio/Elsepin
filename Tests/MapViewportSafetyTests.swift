@@ -306,6 +306,29 @@ final class MapViewportSafetyTests: XCTestCase {
         }
     }
 
+    func testImmediateCameraAndBadgeKeepOneCenterWhenOldAndNewProjectionsAlternate() throws {
+        let a = RoutePoint(latitude: 40, longitude: -73)
+        let b = RoutePoint(latitude: 40, longitude: -72.9996)
+        let size = CGSize(width: 440, height: 956)
+        let visible = CGRect(x: 0, y: 162, width: 440, height: 553)
+        let center = CGPoint(x: 220, y: 478)
+        // Right rim in the 170 m recording, then the opposite ordering.
+        for x: CGFloat in [450.4, 220, 450.4, 220, -37, 220] {
+            let placement = try XCTUnwrap(MapViewportSafety.followBadge(target: b, previous: b,
+                snappedCenter: b, size: size, visibleRect: visible) { point in
+                    XCTAssertEqual(point, b)
+                    return CGPoint(x: x, y: 478)
+                })
+            XCTAssertEqual(placement.point, b)
+            XCTAssertEqual(placement.screen, center)
+        }
+        let next = CGPoint(x: 253, y: 478)
+        XCTAssertEqual(MapViewportSafety.followBadge(target: b, previous: a,
+            snappedCenter: a, size: size, visibleRect: visible) { _ in next }?.screen, next)
+        XCTAssertNil(MapViewportSafety.followBadge(target: b, previous: b,
+            snappedCenter: b, size: size, visibleRect: visible) { _ in nil })
+    }
+
     func testFollowBadgeReprojectsThePreviousPointAndNeverInventsAScreenPosition() throws {
         let size = CGSize(width: 440, height: 956)
         let visible = CGRect(x: 0, y: 162, width: 440, height: 553)

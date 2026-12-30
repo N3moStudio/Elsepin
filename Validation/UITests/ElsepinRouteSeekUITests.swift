@@ -525,13 +525,14 @@ final class ElsepinRouteSeekUITests: XCTestCase {
             screenshot.name = captureName + "-map"
             screenshot.lifetime = .keepAlways
             add(screenshot)
-            // A projected point alone cannot prove that MapKit kept the
-            // route badge. Reuse this observation and inspect the image for
-            // overlap with the saved garden pin at wide zoom.
-            if fixture.zoom == "wide" {
+            // A good projected point can still coincide with a clipped car.
+            // Require the actual accessible badge in Follow at every zoom.
+            // Only a fixed close view is intended to let the car leave.
+            if fixture.zoom == "wide" || !fixture.fixed {
                 let badges = captured.filter { $0.identifier == "map.movingLocationMarker" }
                 XCTAssertEqual(badges.count, 1, captureName)
                 let badge = try XCTUnwrap(badges.first)
+                print("ROUTE_BADGE \(captureName) frame=\(badge.frame)")
                 XCTAssertFalse(badge.frame.isEmpty, captureName)
                 XCTAssertTrue(screen.frame.contains(badge.frame), captureName)
             }
