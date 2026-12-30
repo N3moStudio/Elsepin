@@ -856,14 +856,22 @@ jobs:
                   print(f'Disposable simulator {action} unavailable: {error}')
           PY
           fi
-      - uses: actions/upload-artifact@v7
+      - name: Upload simulator evidence
+        id: simulator_upload
+        uses: actions/upload-artifact@v7
         if: always()
-        with:
+        with: &simulator-evidence
           name: ${{ (inputs.ui_focus == 'screen-audit' || inputs.ui_focus == 'device-audit' || inputs.ui_focus == 'route-audit') && format('screen-check-{0}', matrix.suite) || matrix.suite == 'other' && 'simulator-document-evidence' || inputs.ui_focus == 'session-safety' && format('simulator-{0}-evidence', matrix.suite) || 'simulator-validation-evidence' }}
           path: |
             .build/simulator-evidence
             !.build/simulator-evidence/UI.xcresult/**
           retention-days: 7
+      - name: Recover missing evidence after a failed upload
+        # Retry only the transfer from this Mac. Keep the original failure
+        # visible and never rerun XCTest to recover a network error.
+        if: ${{ !cancelled() && steps.simulator_upload.outcome == 'failure' }}
+        uses: actions/upload-artifact@v7
+        with: *simulator-evidence
       - name: Share synthetic map crops and timing
         if: ${{ !cancelled() && hashFiles('.build/map-zoom-evidence/*') != '' }}
         uses: actions/upload-artifact@v7
