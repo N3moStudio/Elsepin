@@ -16,13 +16,14 @@ final class ElsepinRouteSeekUITests: XCTestCase {
         app.launchEnvironment["ELSEPIN_TEST_SCENARIO"] = scenario
         app.launch()
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-        for title in ["Allow", "Allow While Using App", "Allow Once"] {
-            let button = springboard.buttons[title]
-            if button.waitForExistence(timeout: 2) { button.tap() }
-        }
+        // Watch for any of the same system prompts while waiting for the
+        // app's actual permission callback. Warm launches need no delay.
+        let titles = ["Allow", "Allow While Using App", "Allow Once"]
+        let allow = springboard.alerts.buttons.matching(NSPredicate(format: "label IN %@", titles as NSArray)).firstMatch
+        if allow.exists && allow.isHittable { allow.tap() }
         let start = app.buttons["validation.start"]
         XCTAssertTrue(start.waitForExistence(timeout: 10))
-        requireValidationStart(start, timeout: 10)
+        requireValidationStart(start, timeout: 10, allowButton: allow)
         start.tap()
     }
 
@@ -298,11 +299,11 @@ final class ElsepinRouteSeekUITests: XCTestCase {
         let edited = try undoState { $0.paused && $0.state == "paused" && $0.mph == initial.mph + 1 }
         XCTAssertEqual(edited.metres, initial.metres, accuracy: 0.001)
 
+        let pan = prepareMapPan()
         _ = submitDistantJump(checkPendingStatus: true)
         // The receiver releases only after the pan settles. Check its stored
         // pre-acknowledgement reading, even when XCTest runs slowly.
-        let area = app.coordinate(withNormalizedOffset: CGVector(dx: 0.74, dy: 0.43))
-        area.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.27, dy: 0.43)))
+        pan()
         let browsed = try waitForCamera(.panned) { $0.revision > start.revision && abs($0.startOffset - start.startOffset) > 50
             && abs($0.acceptedStartOffset - start.acceptedStartOffset) < 0.05 }
         _ = try waitForCamera(.panPreserved) { $0.acceptedStartOffset > 700 && $0.acceptedOffset > 400
@@ -387,16 +388,26 @@ final class ElsepinRouteSeekUITests: XCTestCase {
             && $0.acceptedOffset < 80 && abs($0.zoom - detail.zoom) < 50 }
     }
 
+    // Resolve the width before a delayed write begins. Each fresh query
+    // during the drag competes with the app's real connection deadline.
+    private func prepareMapPan() -> () -> Void {
+        let width = app.frame.width
+        XCTAssertGreaterThan(width, 0)
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.74, dy: 0.43))
+        let end = start.withOffset(CGVector(dx: (0.27 - 0.74) * width, dy: 0))
+        return { start.press(forDuration: 0.05, thenDragTo: end) }
+    }
+
     func testNewMapPanWinsOverAcknowledgedJump() throws {
         openPausedRoute(outcome: "accept-after-pan")
         let start = try baselineCamera()
         capture("seek-01-paused")
+        let pan = prepareMapPan()
         _ = submitDistantJump(checkPendingStatus: true)
         // Capture the pending UI without an extra app query. The simulator
         // releases only when the map settles after the real drag below.
         let pendingFrame = XCUIScreen.main.screenshot()
-        let area = app.coordinate(withNormalizedOffset: CGVector(dx: 0.74, dy: 0.43))
-        area.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.27, dy: 0.43)))
+        pan()
         let frame = XCTAttachment(screenshot: pendingFrame)
         frame.name = "seek-02-pending-before-pan"
         frame.lifetime = .keepAlways
@@ -475,8 +486,8 @@ final class ElsepinRouteSeekUITests: XCTestCase {
                     nodes.append(contentsOf: children)
                     index += 1
                 }
-                guard nodes.contains(where: { $0.identifier == "validation.turnCapture" && (Int($0.label) ?? 0) > 0 })
-                else { return false }
+                guard let state = nodes.first(where: { $0.identifier == "validation.turnCapture" }),
+                      state.label.hasPrefix("Failed: ") || (Int(state.label) ?? 0) > 0 else { return false }
                 captured = nodes
                 return true
             }, object: nil)
@@ -490,6 +501,9 @@ final class ElsepinRouteSeekUITests: XCTestCase {
             XCTAssertFalse(screen.frame.isInfinite)
             let fields = captured.filter { $0.elementType == .staticText }
             let capture = try XCTUnwrap(fields.first { $0.identifier == "validation.turnCapture" })
+            if capture.label.hasPrefix("Failed: ") {
+                return XCTFail("\(captureName) \(capture.label)")
+            }
             let pageCount = try XCTUnwrap(Int(capture.label))
             if let decisions = capture.value as? String, !decisions.isEmpty,
                decisions.count <= 840, decisions.allSatisfy({ "0123456789,har".contains($0) }) {

@@ -3,8 +3,8 @@ import XCTest
 /// Watch for a late notification sheet throughout the existing setup window.
 /// Never start a timed route until the app receives the actual system callback.
 func requireValidationStart(_ start: XCUIElement, timeout: TimeInterval,
-                            file: StaticString = #filePath, line: UInt = #line) {
-    let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons["Allow"]
+                            allowButton: XCUIElement? = nil, file: StaticString = #filePath, line: UInt = #line) {
+    let allow = allowButton ?? XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons["Allow"]
     // Existence and enabled state must refer to the same button. Serial
     // remote queries were enough to exhaust the setup window on a busy Mac.
     let deadline = ProcessInfo.processInfo.systemUptime + timeout

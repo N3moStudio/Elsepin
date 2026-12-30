@@ -937,6 +937,7 @@ private struct ValidationHost: View {
     @State private var speedSliderTrace = "[]"
     @State private var speedSweepReport = "ready"
     @State private var routeTurnPages: [String] = []
+    @State private var routeTurnFailure: String?
     @State private var routeDwellTrace = "null"
     @State private var nativeGPXDiskReport = ""
     @State private var pinAddressReport = ""
@@ -1203,13 +1204,13 @@ private struct ValidationHost: View {
                             .accessibilityIdentifier("validation.dwellClockTrace")
                     }
                     if ValidationFixture.tightTurns {
-                        Text("Route capture").accessibilityLabel(String(routeTurnPages.count))
+                        Text("Route capture").accessibilityLabel(routeTurnFailure ?? String(routeTurnPages.count))
                             .accessibilityValue(routeTurnPages.isEmpty ? "" : ValidationFixture.cameraDecisions.joined(separator: ","))
                             .accessibilityIdentifier("validation.turnCapture")
-                            .onChange(of: routeTurnPages.isEmpty) { _, empty in
-                                // Signal readiness only. XCTest still has to collect
-                                // and check the real pages, marker, map and writes.
-                                guard !empty else { return }
+                            .onChange(of: !routeTurnPages.isEmpty || routeTurnFailure != nil) { _, finished in
+                                // Wake the reader for either terminal outcome. Only
+                                // complete, independently checked pages can pass.
+                                guard finished else { return }
                                 let event = CFNotificationName(rawValue: "com.n3mostudio.elsepin.validation.turn-captured" as CFString)
                                 CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), event, nil, nil, true)
                             }
@@ -1478,6 +1479,7 @@ private struct ValidationHost: View {
                         let log = Logger(subsystem: "com.n3mostudio.elsepin.validation", category: "RouteCapture")
                         guard DeveloperLogObserver.shared.startRouteTurnCapture(),
                               session.followRoute(ValidationFixture.route, pairing: pairing, smoothing: false) else {
+                            routeTurnFailure = "Failed: could not start turn capture or route"
                             log.error("Could not begin turn capture or start the route")
                             return
                         }
@@ -1490,10 +1492,13 @@ private struct ValidationHost: View {
                             let data = try await DeveloperLogStore.shared.export()
                             let pages = currentTightTurnPages(in: data)
                             log.notice("Export finished with \(pages.count) pages")
-                            routeTurnPages = pages
+                            if pages.isEmpty { routeTurnFailure = "Failed: no complete turn samples" }
+                            else { routeTurnPages = pages }
                         } catch is CancellationError {
+                            routeTurnFailure = "Failed: turn observation cancelled"
                             log.error("Observation cancelled")
                         } catch {
+                            routeTurnFailure = "Failed: turn export failed"
                             log.error("Observation export failed")
                         }
                         return
