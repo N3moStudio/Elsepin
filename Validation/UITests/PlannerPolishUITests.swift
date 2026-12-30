@@ -177,8 +177,19 @@ final class PlannerPolishUITests: XCTestCase {
         let destination = second.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.92))
         dragOrigin.press(forDuration: 0.65, thenDragTo: destination,
                          withVelocity: .slow, thenHoldForDuration: 0.35)
-        let enabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: apply)
-        XCTAssertEqual(XCTWaiter.wait(for: [enabled], timeout: 6), .completed)
+        // Start reading as soon as the drag ends. The predicate waiter deferred
+        // its first read, then spent the remaining budget describing the map.
+        // Keep the same six-second limit, including the cost of the AX read.
+        let started = ProcessInfo.processInfo.systemUptime
+        let enabled = apply.isEnabled || apply.wait(
+            for: \.isEnabled, toEqual: true,
+            timeout: max(0, 6 - (ProcessInfo.processInfo.systemUptime - started))
+        )
+        let elapsed = ProcessInfo.processInfo.systemUptime - started
+        print("DRAFT_APPLY enabled=\(enabled) elapsed=\(elapsed)")
+        XCTAssertTrue(enabled)
+        XCTAssertLessThanOrEqual(elapsed, 6)
+        XCTAssertTrue(app.staticTexts["Order changed. Tap Apply for new directions."].exists)
         capture("planner-03-reordered")
         apply.tap()
         let recalculate = app.buttons["Recalculate route"]

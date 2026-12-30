@@ -8,7 +8,7 @@ On `review/drive-traffic-and-route-ui`, a mixed backup now checks the selected a
 
 In a ready draft, the gaps between stops are tighter. Driving rows in the planner and Reorder show a manual speed immediately. The leg editor identifies the underlying planned speed. Live and next-route spacing stays the same.
 
-In Mode & speed, inserting a stop exactly at the only speed change now updates Restore to leg speeds. Manual targets stay in place. A stale tap on Pause or Resume cannot reverse the new state.
+In Mode & speed, inserting a stop exactly at the only speed change now updates Restore to leg speeds. Manual targets stay in place. In the [live check](https://github.com/N3moStudio/Elsepin/actions/runs/52658073773), 32 mph survived reopening. One Restore tap returned the plan to 30 mph and applied the local 25 mph limit. A stale tap on Pause or Resume cannot reverse the new state.
 
 Smooth playback and its preview now carry speed across a zero-second stop in the same mode. The drive-through and earlier map follow decisions are approved. Playback preserved motion across three speed changes. The separate timed stop and restart passed.
 
@@ -22,7 +22,7 @@ A saved route edit now checks the file version before writing. On conflict, relo
 
 Interrupted trips now load on a background queue before the map opens. Recovery reuses validated route bounds and still checks the position, deadline and connection requirements.
 
-A bookmark saved on the interrupted map kept its Library ID across relaunches. The manual Resume recheck is pending. The save does not authorize movement or refresh the recovery time. If the Library loads while the Save dialog is open, confirming keeps the original entry.
+A bookmark saved on the interrupted map kept its Library ID across relaunches. The [manual Resume recheck](https://github.com/N3moStudio/Elsepin/actions/runs/52658098058) passed with that same saved trip. The save does not authorize movement or refresh the recovery time. If the Library loads while the Save dialog is open, confirming keeps the original entry.
 
 Speed edits on a steady trip can reuse the route’s sharp turns. The saved library reads both supported formats in a single parse. Switching Dev Mode leaves the load to the new root.
 
@@ -38,7 +38,7 @@ A stationary joystick can refresh in the foreground while Settings or Library is
 
 The small Location shortcut has an optional Name only switch in iOS Edit Widget. It defaults to off. Keep the My widgets editor, medium route actions and preview-only tap behavior. The editor showed Riverside Walk and the switch on. Home still showed Choose a location. Both targets now have the intent type. The real Home Screen result still needs a recheck.
 
-An extension that has no profile can now find one dedicated Elsepin group listed by the app. The operating system still has to grant that extension access. Other group names stay ineligible. The simulator can test the widget flow separately from real phone signing.
+An extension that has no profile can now find one dedicated Elsepin group listed by the app. The operating system still has to grant that extension access. Other group names stay ineligible. Before packaging, the Release check verifies the two selection queries in both targets. Only a signed installation can verify access to the group on a particular phone.
 
 Reviewed the affected Swift rules with synthetic data. Native checks and device behavior are separate. See [the change ledger](CHANGE-LEDGER.md) for scope and remaining checks. Build 173 is the last packaged revision.
 
