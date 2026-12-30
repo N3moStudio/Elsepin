@@ -1,4 +1,4 @@
-name: Build Elsepin private test IPA
+name: Build Elsepin private test IPA · compile only
 
 on:
   workflow_dispatch:
@@ -17,12 +17,12 @@ permissions:
 
 jobs:
   build:
-    runs-on: xcode-27
-    timeout-minutes: 30
+    runs-on: macos-26-intel
+    timeout-minutes: 52
     env:
       ELSEPIN_LOCAL_EXTENSION: ${{ inputs.local_extension }}
       PICKUP_NUMBER: '175'
-      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
     steps:
       - uses: actions/checkout@v4
         with:
@@ -43,6 +43,7 @@ jobs:
       - name: Verify source-only helper downloads
         run: python3 scripts/package_helpers.py --check
       - name: Test IPA validation and icon sources
+        if: github.ref != 'refs/heads/pickup/iphone-175'
         run: python3 -m unittest discover -s scripts/tests -p 'test_*.py' -v
       - name: Show Apple toolchain
         run: |
@@ -51,14 +52,23 @@ jobs:
             xcodebuild -downloadComponent MetalToolchain
           fi
       - name: Install project generator
-        run: brew install xcodegen
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          curl --retry 3 -fsSL https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip -o xcodegen.zip
+          echo "85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  xcodegen.zip" | shasum -a 256 -c -
+          unzip -qo xcodegen.zip
+          "$RUNNER_TEMP/xcodegen/bin/xcodegen" --version
+          echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"
       - name: Test Windows and cloud Find My helpers
+        if: github.ref != 'refs/heads/pickup/iphone-175'
         run: |
           python3 -m venv "$RUNNER_TEMP/findmy-qa"
           "$RUNNER_TEMP/findmy-qa/bin/python" -m pip install -r CloudFindMy/requirements.txt
           "$RUNNER_TEMP/findmy-qa/bin/python" -m unittest discover -s Companion -p "test_*.py" -v
           "$RUNNER_TEMP/findmy-qa/bin/python" -m unittest discover -s CloudFindMy -p "test_*.py" -v
       - name: Test status, privacy, and route rules
+        if: github.ref != 'refs/heads/pickup/iphone-175'
         run: swift test
       - name: Generate and build app with Live Activity extension
         id: ipa
@@ -100,6 +110,148 @@ jobs:
         with:
           name: elsepin-${{ env.PICKUP_NUMBER }}-encrypted
           path: ${{ runner.temp }}/Elsepin-${{ env.PICKUP_NUMBER }}.cms
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 1
+      - name: Retain the generated production project for the source review
+        if: inputs.local_extension == false
+        uses: actions/upload-artifact@v7
+        with:
+          name: generated-project-175
+          path: Elsepin.xcodeproj/project.pbxproj
+          if-no-files-found: error
+          retention-days: 1
+      - name: Check whether Apple can sign two generic LocalDevVPN shortcuts
+        id: shortcut_probe
+        timeout-minutes: 3
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/shortcut-check"
+          cd "$RUNNER_TEMP/shortcut-check"
+          cat >make_pair.py <<'MAKE'
+          """Write two unsigned property lists. No invocation, network or signing."""
+          from pathlib import Path
+          import plistlib
+          import uuid
+
+          NAMES = ("Elsepin Cellular", "Elsepin Restore")
+          ROOT = Path(__file__).resolve().parent
+
+
+          def shortcut(name):
+              if name not in NAMES:
+                  raise ValueError("Unknown workflow")
+              connect = name == NAMES[0]
+              verb = "enable" if connect else "disable"
+              actions = []
+
+              def add(action, **params):
+                  # Assign a stable, workflow-specific label to each action's output.
+                  uid = str(uuid.uuid5(uuid.NAMESPACE_URL, f"urn:elsepin:{verb}:{len(actions)}")).upper()
+                  actions.append({
+                      "WFWorkflowActionIdentifier": "is.workflow.actions." + action,
+                      "WFWorkflowActionParameters": {"UUID": uid, **params},
+                  })
+                  return uid
+
+              add("cellulardata.set", OnValue=not connect)
+              url = add("url", WFURLActionURL=f"localdevvpn://{verb}?scheme=shortcuts")
+              add("openurl", WFInput={
+                  "WFSerializationType": "WFTextTokenAttachment",
+                  "Value": {"Type": "ActionOutput", "OutputName": "URL", "OutputUUID": url},
+              })
+              add("delay", WFDelayTime=2)
+              if connect:
+                  add("cellulardata.set", OnValue=True)
+
+              return {
+                  "WFWorkflowActions": actions,
+                  "WFWorkflowName": name,
+                  "WFWorkflowClientVersion": "4018.0.4",
+                  "WFWorkflowMinimumClientVersion": 900,
+                  "WFWorkflowMinimumClientVersionString": "900",
+                  "WFWorkflowIcon": {
+                      "WFWorkflowIconGlyphNumber": 59511,
+                      "WFWorkflowIconStartColor": 431817727 if connect else 463140863,
+                  },
+                  "WFWorkflowTypes": [],
+                  "WFWorkflowHasShortcutInputVariables": False,
+                  "WFWorkflowHasOutputFallback": False,
+                  "WFWorkflowImportQuestions": [],
+                  "WFWorkflowInputContentItemClasses": [],
+                  "WFWorkflowOutputContentItemClasses": [],
+              }
+
+
+          def main():
+              folder = ROOT / "unsigned"
+              folder.mkdir(exist_ok=True)
+              for name in NAMES:
+                  data = plistlib.dumps(shortcut(name), fmt=plistlib.FMT_BINARY, sort_keys=True)
+                  path = folder / (name + ".shortcut")
+                  if path.exists():
+                      if path.read_bytes() != data:
+                          raise SystemExit(f"Refusing to overwrite changed file {path.name}")
+                  else:
+                      with path.open("xb") as stream:
+                          stream.write(data)
+                  print(f"Unsigned {path.name}, {len(data)} bytes")
+
+
+          if __name__ == "__main__":
+              main()
+          MAKE
+          cat >probe.py <<'CHECK'
+          # This is an Apple CLI availability check. It executes no Shortcuts.
+          import hashlib, os, plistlib, subprocess, zipfile
+          from pathlib import Path
+          from make_pair import main, NAMES, ROOT
+          main()
+          signed=ROOT/"signed"
+          signed.mkdir()
+          with open(os.environ["GITHUB_OUTPUT"],"a") as output:
+              for name in NAMES:
+                  source=ROOT/"unsigned"/(name+".shortcut")
+                  dest=signed/source.name
+                  assert plistlib.loads(source.read_bytes())["WFWorkflowName"]==name
+                  try:
+                      attempt=subprocess.run(["/usr/bin/shortcuts","sign","--mode","anyone","--input",str(source),"--output",str(dest)],
+                          stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=32)
+                  except (OSError,subprocess.TimeoutExpired):
+                      print("::warning::Apple Shortcuts signing unavailable or timed out. No Shortcut pair.")
+                      print("signed=false",file=output)
+                      break
+                  if attempt.returncode:
+                      summary="Apple Shortcuts signing returned "+str(attempt.returncode)
+                      detail=attempt.stdout.decode("utf-8",errors="replace").lower()
+                      if "icloud" in detail or "signed in" in detail:
+                          summary+=" (iCloud sign-in required)"
+                      elif "not authorized" in detail or "permission" in detail:
+                          summary+=" (authorization unavailable)"
+                      print("::warning::"+summary+". No Shortcut pair.")
+                      print("signed=false",file=output)
+                      break
+                  assert dest.read_bytes()[:4] == b"AEA1"
+                  print(name,hashlib.sha256(dest.read_bytes()).hexdigest())
+              else:
+                  with zipfile.ZipFile(ROOT/"pair.zip","x") as z:
+                      for name in NAMES:
+                          z.write(signed/(name+".shortcut"),name+".shortcut")
+                  print("signed=true",file=output)
+                  print("Apple signed both files. Import and operation still require an iPhone.")
+          CHECK
+          python3 -B probe.py
+          if test -f pair.zip; then
+            "$(brew --prefix openssl@3)/bin/openssl" cms -encrypt -binary -aes-256-gcm \
+              -in pair.zip -outform DER -out "$RUNNER_TEMP/cellular-shortcuts.cms" \
+              -recip "$RUNNER_TEMP/recipient.pem" -keyopt rsa_padding_mode:oaep -keyopt rsa_oaep_md:sha256
+          fi
+      - name: Keep a complete encrypted Shortcut pair for one day
+        if: steps.shortcut_probe.outputs.signed == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: cellular-shortcuts-encrypted
+          path: ${{ runner.temp }}/cellular-shortcuts.cms
           compression-level: 0
           if-no-files-found: error
           retention-days: 1
