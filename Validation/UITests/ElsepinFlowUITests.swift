@@ -3099,7 +3099,12 @@ final class ElsepinFlowUITests: XCTestCase {
         let widget = widgets.firstMatch
         let onHomeScreen = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == true AND hittable == true"),
                                                      object: widget)
-        XCTAssertEqual(XCTWaiter.wait(for: [onHomeScreen], timeout: 8), .completed)
+        let installedResult = XCTWaiter.wait(for: [onHomeScreen], timeout: 8)
+        if installedResult != .completed {
+            print("WIDGET_HOME_MISSED kind=\(kind) state=\(spring.state.rawValue)")
+            snapshot("home-widget-install-missed")
+        }
+        XCTAssertEqual(installedResult, .completed)
         XCTAssertEqual(widgets.count, homeCount + 1)
         if custom {
             // An empty placeholder already counts as an icon. Require the

@@ -2,6 +2,9 @@ import Foundation
 #if os(iOS)
 import AppIntents
 import WidgetKit
+#if targetEnvironment(simulator)
+import OSLog
+#endif
 #endif
 
 /// Positions have a stable reading order. Changing the layout never changes the
@@ -202,11 +205,16 @@ struct SavedWidgetEntity: AppEntity {
 struct SavedWidgetQuery: EntityStringQuery {
     func entities(for identifiers: [String]) async throws -> [SavedWidgetEntity] {
         let library = WidgetLibrary.read()
-        return identifiers.compactMap { id in
+        let matches: [SavedWidgetEntity] = identifiers.compactMap { id in
             guard UUID(uuidString: id) != nil else { return nil }
             let widget = library?.savedWidget(id: id)
             return SavedWidgetEntity(id: id, name: widget?.name ?? "Widget unavailable")
         }
+        #if targetEnvironment(simulator)
+        let log = Logger(subsystem: "com.n3mostudio.elsepin.validation", category: "LocationWidget")
+        log.notice("saved query requested=\(identifiers.count) library=\(library != nil) returned=\(matches.count)")
+        #endif
+        return matches
     }
 
     func suggestedEntities() async throws -> [SavedWidgetEntity] {

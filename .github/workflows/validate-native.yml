@@ -774,7 +774,7 @@ jobs:
             -parallel-testing-enabled NO -test-timeouts-enabled YES -only-testing:ElsepinValidationUITests/ElsepinFlowUITests/testFreshSystemInstallationOpensWelcome \
             CODE_SIGNING_ALLOWED=NO test-without-building 2>&1 | tee .build/simulator-evidence/reinstall-check.log | xcbeautify
       - name: Confirm the installed Share extension and all five widget kinds
-        if: (success() && (inputs.ui_focus == 'widgets' || inputs.ui_focus == 'recovery-130' || inputs.ui_focus == 'phone-polish' || inputs.ui_focus == 'phone-regression-127')) || (!cancelled() && contains(inputs.ui_test, '/testSmallLocationNameOnly'))
+        if: (success() && (inputs.ui_focus == 'widgets' || inputs.ui_focus == 'recovery-130' || inputs.ui_focus == 'phone-polish' || inputs.ui_focus == 'phone-regression-127')) || (!cancelled() && contains(inputs.ui_test, 'FromHomeScreenGallery'))
         run: |
           set -euo pipefail
           host=$(xcrun simctl get_app_container "$VALIDATION_SIMULATOR" com.n3mostudio.elsepin.validation app)
@@ -784,35 +784,7 @@ jobs:
           ext="$host/PlugIns/ElsepinActivity.appex"
           test -x "$ext/ElsepinActivity"
           test "$(/usr/libexec/PlistBuddy -c 'Print :NSExtension:NSExtensionPointIdentifier' "$ext/Info.plist")" = com.apple.widgetkit-extension
-          python3 - "$ext" <<'PY' | tee .build/simulator-evidence/widget-install.log
-          import json, pathlib, sys
-          ext = pathlib.Path(sys.argv[1])
-          metadata = json.loads((ext / "Metadata.appintents/extract.actionsdata").read_bytes())
-          expected = {
-              "ElsepinSavedWidget": ("SavedWidgetConfiguration", {"preset"}),
-              "ElsepinLockWidget": ("LockShortcutConfiguration", {"destination", "routeAction", "showName"}),
-              "ElsepinLocationWidget": ("LocationWidgetConfiguration", {"destination", "theme", "nameOnly"}),
-              "ElsepinFavoriteWidget": ("FavoriteConfiguration", {"theme"}),
-              "ElsepinLibraryWidget": ("ShortcutsConfiguration", {"theme", "layout"}),
-          }
-          host = json.loads((ext.parent.parent / "Metadata.appintents/extract.actionsdata").read_bytes())
-          for widget in ("ElsepinLocationWidget", "ElsepinSavedWidget"):
-              intent, names = expected[widget]
-              if {p["name"] for p in host["actions"][intent]["parameters"]} != names:
-                  raise SystemExit(f"App cannot decode {intent} with the extension's parameters")
-              print("Host", intent, sorted(names))
-          # Swift can inline short kind strings as machine instructions. Inspect
-          # the deployed types and the actual Edit Widget parameters instead.
-          binaries = [ext / "ElsepinActivity", *ext.glob("*.debug.dylib")]
-          images = [path.read_bytes() for path in binaries]
-          for kind, (intent, names) in expected.items():
-              if not any(kind.encode() in image for image in images):
-                  raise SystemExit(f"Missing installed widget type {kind}")
-              actual = {p["name"] for p in metadata["actions"][intent]["parameters"]}
-              if actual != names:
-                  raise SystemExit(f"{intent} has unexpected options {actual}")
-              print(kind, intent, sorted(actual))
-          PY
+          python3 scripts/check_widget_install.py "$ext" | tee .build/simulator-evidence/widget-install.log
       - name: Export screenshots and test results
         if: always()
         timeout-minutes: 8
@@ -839,7 +811,16 @@ jobs:
           evidence = pathlib.Path('.build/simulator-evidence')
           with (evidence / 'simulator-errors.log').open('w') as log:
               try:
-                  subprocess.run(['xcrun', 'simctl', 'spawn', os.environ['VALIDATION_SIMULATOR'], 'log', 'show', '--last', '20m', '--style', 'compact', '--predicate', '((process == "ElsepinValidation" OR process == "SpringBoard" OR process CONTAINS[c] "fileprovider" OR process CONTAINS[c] "documentmanager") AND messageType == error) OR (subsystem == "com.n3mostudio.elsepin.validation" AND category == "LocationWidget")'], stdout=log, stderr=log, timeout=45)
+                  predicate = (
+                      '((process == "ElsepinValidation" OR process == "ElsepinActivity" OR process == "SpringBoard" '
+                      'OR process CONTAINS[c] "fileprovider" OR process CONTAINS[c] "documentmanager") '
+                      'AND (messageType == error OR messageType == fault)) '
+                      'OR (subsystem == "com.n3mostudio.elsepin.validation" '
+                      'AND category IN {"LocationWidget", "RouteCapture"})'
+                  )
+                  subprocess.run(['xcrun', 'simctl', 'spawn', os.environ['VALIDATION_SIMULATOR'],
+                                  'log', 'show', '--last', '20m', '--style', 'compact', '--predicate', predicate],
+                                 stdout=log, stderr=log, timeout=45)
               except subprocess.TimeoutExpired:
                   log.write('Simulator log collection timed out.\n')
           reports = pathlib.Path.home() / 'Library/Logs/DiagnosticReports'

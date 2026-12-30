@@ -2,6 +2,9 @@ import Foundation
 #if os(iOS)
 import AppIntents
 import WidgetKit
+#if targetEnvironment(simulator)
+import OSLog
+#endif
 #endif
 
 struct ElsepinShortcut: Equatable {
@@ -148,7 +151,12 @@ struct WidgetPinEntity: AppEntity {
 struct WidgetPinQuery: EntityStringQuery {
     func entities(for identifiers: [String]) async throws -> [WidgetPinEntity] {
         let library = WidgetLibrary.read()
-        return identifiers.compactMap { library?.pinDestination(id: $0) }.map(WidgetPinEntity.init)
+        let matches = identifiers.compactMap { library?.pinDestination(id: $0) }.map(WidgetPinEntity.init)
+        #if targetEnvironment(simulator)
+        let log = Logger(subsystem: "com.n3mostudio.elsepin.validation", category: "LocationWidget")
+        log.notice("location query requested=\(identifiers.count) library=\(library != nil) returned=\(matches.count)")
+        #endif
+        return matches
     }
     func suggestedEntities() async throws -> [WidgetPinEntity] {
         (WidgetLibrary.read()?.pinDestinations ?? []).map(WidgetPinEntity.init)
