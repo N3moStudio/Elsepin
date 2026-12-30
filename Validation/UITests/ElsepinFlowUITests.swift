@@ -3002,6 +3002,19 @@ final class ElsepinFlowUITests: XCTestCase {
             let result = XCTWaiter.wait(for: [registered], timeout: 20)
             // Log before asserting, since this suite stops on its first failure.
             print("WIDGET_REGISTRATION \(kind) \(stage) before=\(before) after=\(installed.count) configurations=\(registrationDetails())")
+            if result != .completed && stage == "Route start" {
+                // The same ID may have appeared with both its previous and new
+                // configuration. Record a fresh process separately. This cannot
+                // replace the live count, hide duplicates or change the verdict.
+                capture("location-system-live-count")
+                app.terminate()
+                app.launch()
+                let refreshed = XCTNSPredicateExpectation(
+                    predicate: NSPredicate(format: "label == 'Shared widget data ready'"), object: registration)
+                _ = XCTWaiter.wait(for: [refreshed], timeout: 6)
+                print("WIDGET_COLD_COUNT after=\(installed.count) configurations=\(registrationDetails())")
+                capture("location-system-cold-count")
+            }
             XCTAssertEqual(result, .completed,
                            "WidgetCenter must confirm one new \(kind) widget after \(stage)")
             XCTAssertEqual(installed.count, before + 1)
