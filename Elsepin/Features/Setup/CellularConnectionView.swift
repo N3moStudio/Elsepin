@@ -96,6 +96,11 @@ struct CellularConnectionView: View {
                     Button("Return to my VPN") { confirmation = .restore }
                         .elsepinRowAction().accessibilityIdentifier("cellular.restore")
                         .disabled(!canStart || awaitingClearFix)
+                    if checkData {
+                        Button("I checked Cellular Data", action: acknowledgeDataReminder)
+                            .elsepinRowAction().accessibilityIdentifier("cellular.checked-data")
+                            .accessibilityHint("Dismisses the reminder without checking the connection.")
+                    }
                 }
             } header: {
                 Text("Experimental")
@@ -171,6 +176,12 @@ struct CellularConnectionView: View {
             checkData = previousReminder
             phase = .unavailable
         }
+    }
+
+    private func acknowledgeDataReminder() {
+        guard phase.handoff == nil else { return }
+        checkData = false
+        if phase == .interrupted { phase = .idle }
     }
 
     private func receive(_ url: URL) {
