@@ -96,15 +96,18 @@ struct ValidationWidgetGallery: View {
 }
 struct ValidationWidgetRegistration: View {
     @Environment(\.scenePhase) private var phase
-    @State private var installed: [WidgetInfo]?
+    private struct Reading: Equatable {
+        let kinds: [String]
+        let details: String
+    }
+
+    @State private var installed: Reading?
 
     // Report every entry, including duplicates. Equivalence within one read
     // helps distinguish two configurations from two copies of the same ID.
     // Never publish the intent payload or compare IDs across host launches.
-    private var details: String {
-        guard let installed else { return "pending" }
+    private func details(for installed: [WidgetInfo], library: WidgetLibrary) -> String {
         if installed.isEmpty { return "none" }
-        let library = WidgetLibrary.read()
         return installed.map { info in
             let first = installed.firstIndex { $0.id == info.id } ?? -1
             let row = "\(info.kind)/\(info.family)/#\(first)"
@@ -114,7 +117,7 @@ struct ValidationWidgetRegistration: View {
                     return small + "/no-intent"
                 }
                 guard let id = intent.destination?.id else { return small + "/unset" }
-                guard let pin = library?.pinDestination(id: id) else { return small + "/unresolved" }
+                guard let pin = library.pinDestination(id: id) else { return small + "/unresolved" }
                 guard pin.isRoute, pin.title == "Riverside Walk" else { return small + "/other" }
                 return small + (intent.nameOnly ? "/route-name" : "/route-full")
             }
@@ -123,7 +126,7 @@ struct ValidationWidgetRegistration: View {
                 return row + "/no-intent"
             }
             guard let id = intent.preset?.id else { return row + "/unset" }
-            guard let preset = library?.savedWidget(id: id) else { return row + "/unresolved" }
+            guard let preset = library.savedWidget(id: id) else { return row + "/unresolved" }
             return row + (preset.name == "Weekend" ? "/preset-matched" : "/other")
         }.joined(separator: ", ")
     }
@@ -132,10 +135,10 @@ struct ValidationWidgetRegistration: View {
         VStack {
             Text(installed == nil ? "Checking widget registration" : "Shared widget data ready")
                 .accessibilityIdentifier("validation.widgetInstall")
-                .accessibilityValue(Text(details))
+                .accessibilityValue(Text(installed?.details ?? "pending"))
             if let installed {
-                ForEach(installed.indices, id: \.self) { index in
-                    Text("Installed · " + installed[index].kind)
+                ForEach(installed.kinds.indices, id: \.self) { index in
+                    Text("Installed · " + installed.kinds[index])
                 }
             }
         }
@@ -144,20 +147,25 @@ struct ValidationWidgetRegistration: View {
             .task(id: phase) {
                 installed = nil
                 guard phase == .active else { return }
-                // A single transient count cannot establish either a baseline
-                // or a successful Add/Edit. Poll for the entire XCTest wait.
-                var previous: [String]?
-                for _ in 0..<21 {
-                    guard !Task.isCancelled else { return }
+                // XCTest starts its deadline *after* it checks the deep link.
+                // Sample for as long as this fixture is visible and active. Require
+                // the entire redacted configuration to agree twice, not just size.
+                var previous: Reading?
+                while !Task.isCancelled {
                     let entries: [WidgetInfo]? = await withCheckedContinuation { continuation in
                         WidgetCenter.shared.getCurrentConfigurations { response in
                             continuation.resume(returning: try? response.get())
                         }
                     }
                     guard !Task.isCancelled else { return }
-                    let ready = WidgetLibrary.read()?.items.count == 4
-                    let current = ready ? entries?.map { "\($0.kind)/\($0.family)" }.sorted() : nil
-                    installed = current != nil && current == previous ? entries : nil
+                    let current: Reading?
+                    if let entries, let library = WidgetLibrary.read(), library.items.count == 4 {
+                        current = Reading(kinds: entries.map(\.kind), details: details(for: entries, library: library))
+                    } else {
+                        current = nil
+                    }
+                    let stable = current == previous ? current : nil
+                    if installed != stable { installed = stable }
                     previous = current
                     try? await Task.sleep(for: .seconds(1))
                 }
