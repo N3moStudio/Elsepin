@@ -43,6 +43,20 @@ class ValidationSimulatorTests(unittest.TestCase):
         self.assertEqual(files_preparation([settings, gpx, other, paste]), 'observe')
         self.assertEqual(files_preparation([settings]), 'observe')
 
+    def test_local_history_and_recovery_reviews_skip_only_unused_files_startup(self):
+        prefix = 'ElsepinBackupUITests/'
+        reviews = [prefix + name for name in (
+            'testHistoryImportExplainsClearingAndShorteningBeforeCancel',
+            'testUnreadableAreasProtectSessionAndAllowRouteOnlyRetry',
+            'testUnreadablePinsProtectSessionAndAllowRouteOnlyRetry',
+        )]
+        self.assertEqual(files_preparation(reviews), 'none')
+        for method in ('testLocalBackupCancelAndSaveCopyPreserveOriginal',
+                       'testReplaceBackupReopensTheNewSettings'):
+            self.assertEqual(files_preparation(reviews + [prefix + method]), 'warm')
+        observed = prefix + 'testSettingsExportFileSelectiveImportAndRelaunch'
+        self.assertEqual(files_preparation(reviews + [observed]), 'observe')
+
     def test_prefers_sdk_match_over_newer_device_specific_runtime(self):
         stable = self.runtime('27.1', 'iPhone 17')
         special = self.runtime('27.2', 'iPhone 19')

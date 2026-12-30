@@ -49,6 +49,11 @@ def files_preparation(methods):
         'testSolidTabsLeaveSettingsAndPastedBackupReviewReachable',
         'testDarkNarrowReviewGivesRoutesPinsAndAreasSeparateSelectionRows',
         'testMixedBackupPersistsRouteAndLegacyAreaThroughRecentlyDeleted',
+        'testHistoryImportExplainsClearingAndShorteningBeforeCancel',
+        # These two replace a file already owned by Elsepin, then paste a
+        # library selection. Save a Copy and provider-owned files still warm up.
+        'testUnreadableAreasProtectSessionAndAllowRouteOnlyRetry',
+        'testUnreadablePinsProtectSessionAndAllowRouteOnlyRetry',
         'testSelectiveWidgetImportLeavesUncheckedPinEmpty',
         'testCorruptionAfterLibraryOpenedBlocksTripExport',
     }

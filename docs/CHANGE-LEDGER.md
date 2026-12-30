@@ -4,6 +4,8 @@
 
 Inspected the 241 production Swift files by feature and parsed all 406 tracked Swift files at `ab5e27c`. Reproduced issues with disposable fixtures. Retained protocol callbacks, supported compatibility formats, measured UI choices and validation paths. Removed unused widget branding, a redundant control icon, a geometry helper and an unreferenced device checker. Keep the active permission lookup and sample history. The existing file handoff delegate is isolated to the main actor.
 
+**Test startup.** Skip launching Files only for the clipboard history review and the two in-app unreadable-list checks. The simulator still prepares Files for Save a Copy, system replacements and unknown backup checks. The settings round trip retains its independent file observer. Thirteen simulator-selection tests passed.
+
 **After cancellation.** The cellular data reminder previously stayed until another shortcut succeeded or the app was reset. Acknowledging it now clears just the reminder. A missing tunnel still has its own instructions. In the simulator screenshots, the small shortcut links were hard to read. Use the primary text color. Remove the repeated instruction below “Setup changed — check again”.
 
 **Stop and recovery.** Prevent setup checks, pairing removal, resets and workspace changes from discarding an unresolved clear. Keep repair, reconnect and Retry clear. Only a timely accepted write renews the moving or held session. Use its native receipt time even if the main thread is busy. Do not fill a failed interval on retry. Correct the timeline for accepted, unnecessary, failed and timed-out Stop responses. All eight simulated callback orders and all 50 setup scenarios passed locally. The real device service was not exercised.
