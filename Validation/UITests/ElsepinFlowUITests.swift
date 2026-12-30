@@ -6201,9 +6201,14 @@ final class ElsepinFlowUITests: XCTestCase {
             XCTAssertTrue(repeatTrip.waitForExistence(timeout: 5))
             captureLayout("\(name)-01a-arrival-choices", app.screenshot())
             repeatTrip.tap()
-            let changed = XCTNSPredicateExpectation(predicate: NSPredicate(
-                format: "label == %@", "At destination, Repeat this route"), object: arrivalMenu)
-            XCTAssertEqual(XCTWaiter.wait(for: [changed], timeout: 5), .completed)
+            // Sample immediately. A stalled accessibility query can return the
+            // right label too late, even on the first read.
+            let expected = "At destination, Repeat this route"
+            let deadline = ProcessInfo.processInfo.systemUptime + 5
+            let label = routeControlReadback(timeout: 5, read: { arrivalMenu.label }, until: { $0 == expected })
+            XCTAssertLessThanOrEqual(ProcessInfo.processInfo.systemUptime, deadline,
+                                     "Arrival menu missed five seconds. Last label was \(label)")
+            XCTAssertEqual(label, expected)
         }
         captureLayout("\(name)-01-return-plan", app.screenshot())
         use.tap()
