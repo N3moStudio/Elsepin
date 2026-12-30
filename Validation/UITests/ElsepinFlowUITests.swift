@@ -9826,6 +9826,7 @@ extension ElsepinFlowUITests {
         routeControl(app.buttons["Save changes"]).tap()
         let alert = app.alerts["Save trip"]
         XCTAssertTrue(alert.waitForExistence(timeout: 5))
+        XCTAssertTrue(alert.staticTexts["Saves the route, stops, travel modes and planned speeds. Manual speed is for this trip only."].exists)
         record("10a-save-while-manual")
         alert.buttons["Save"].tap()
         XCTAssertTrue(app.staticTexts["Trip saved with its place names and stops."].waitForExistence(timeout: 10))

@@ -738,8 +738,13 @@ struct RoutePlannerSheet: View {
     }
 
     private var tripNameMessage: String {
-        (canSaveTripName ? NameLimit.route.countHint(tripName) : NameLimit.route.feedback(tripName))
-            ?? "Saves the whole path from its start, travel mode, target speed, and all stops."
+        if let hint = canSaveTripName ? NameLimit.route.countHint(tripName) : NameLimit.route.feedback(tripName) {
+            return hint
+        }
+        if route?.manualDriveMPH != nil {
+            return "Saves the route, stops, travel modes and planned speeds. Manual speed is for this trip only."
+        }
+        return "Saves the whole path from its start, travel mode, target speed, and all stops."
     }
 
     private func renamePlace() {
