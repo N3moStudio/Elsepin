@@ -70,6 +70,23 @@ jobs:
       - name: Test status, privacy, and route rules
         if: github.ref != 'refs/heads/pickup/iphone-175'
         run: swift test
+      - name: Wait for Xcode startup to finish
+        timeout-minutes: 4
+        run: |
+          set -euo pipefail
+          for attempt in {1..90}; do
+            if pgrep -x xcodebuild >/dev/null; then
+              if [ "$attempt" = 1 ]; then echo "Another Xcode build is active. Waiting for it to finish."; fi
+              sleep 2
+            else
+              status=$?
+              if [ "$status" = 1 ]; then exit 0; fi
+              echo "Cannot check active Xcode builds" >&2
+              exit "$status"
+            fi
+          done
+          echo "Xcode is still busy. Leaving the other build alone." >&2
+          exit 1
       - name: Generate and build app with Live Activity extension
         id: ipa
         run: bash scripts/build-ipa.sh
