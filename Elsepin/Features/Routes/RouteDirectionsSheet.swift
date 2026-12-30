@@ -242,6 +242,12 @@ private struct ManeuverJumpReview: View {
                 .buttonStyle(ElsepinActionStyle())
                 .disabled(reason != nil)
                 .accessibilityIdentifier("directions.confirmJump")
+                #if ELSEPIN_UI_TESTING && targetEnvironment(simulator)
+                // Let the pan fixture synchronize with an actual paused refresh.
+                // Reading the receipt never renews it or changes either deadline.
+                .accessibilityValue(Text(verbatim: ValidationFixture.routeSeekResult == "accept-after-pan"
+                    ? String(session.lastConfirmedAt?.timeIntervalSinceReferenceDate ?? 0) : ""))
+                #endif
             }
             .padding(.horizontal, 20)
             .padding(.vertical, 12)

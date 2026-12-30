@@ -129,6 +129,27 @@ final class ElsepinRouteSeekUITests: XCTestCase {
         follow.tap()
     }
 
+    private func awaitPanBaseline(_ confirm: XCUIElement) {
+        // The paused receiver refreshes every 10s. A held write cannot refresh
+        // it and can otherwise begin with only 7s of evidence left. Start the
+        // deliberate hold just after a real receipt, before the tap. The live
+        // connection monitor and the command's 12s limit stay in force.
+        let start = ProcessInfo.processInfo.systemUptime
+        var age: TimeInterval?
+        let fresh = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            guard let state = try? confirm.snapshot(), state.isEnabled,
+                  let value = state.value as? String, let stamp = Double(value), stamp > 0 else { return false }
+            let elapsed = Date.timeIntervalSinceReferenceDate - stamp
+            age = elapsed
+            return (0...3).contains(elapsed)
+        }, object: nil)
+        let result = XCTWaiter.wait(for: [fresh], timeout: 12)
+        let waited = ProcessInfo.processInfo.systemUptime - start
+        let log = "SEEK_PAN_BASELINE waited=\(waited) receipt_age=\(age ?? -1)\n"
+        FileHandle.standardError.write(Data(log.utf8))
+        XCTAssertEqual(result, .completed, "Expected a recent paused acknowledgement before holding the jump")
+    }
+
     private func submitDistantJump(checkPendingStatus: Bool = false) -> XCUIElement {
         let directions = app.buttons["map.routeInstruction"]
         XCTAssertTrue(directions.waitForExistence(timeout: 10))
@@ -142,6 +163,9 @@ final class ElsepinRouteSeekUITests: XCTestCase {
         let enabled = XCTNSPredicateExpectation(predicate: ready, object: confirm)
         XCTAssertEqual(XCTWaiter.wait(for: [enabled], timeout: 10), .completed)
         XCTAssertEqual(confirm.label, "Jump before arrival")
+        if app.launchEnvironment["ELSEPIN_TEST_SEEK_RESULT"] == "accept-after-pan" {
+            awaitPanBaseline(confirm)
+        }
         confirm.tap()
         let release = app.buttons["validation.releaseRouteSeekWrite"]
         let deadline = ProcessInfo.processInfo.systemUptime + 10
