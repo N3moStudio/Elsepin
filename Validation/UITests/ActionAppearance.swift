@@ -4,7 +4,6 @@ import XCTest
 
 /// Enabled state alone cannot verify whether a disabled label still looks tappable.
 /// Compare the same button region in two screenshots of the same screen.
-@MainActor
 func assertActionDims(_ frame: CGRect, in window: CGRect, active: XCUIScreenshot, inactive: XCUIScreenshot) throws {
     let context = CIContext()
     func contrast(_ shot: XCUIScreenshot, in frame: CGRect) throws -> Int {
