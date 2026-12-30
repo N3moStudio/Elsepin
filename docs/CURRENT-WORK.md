@@ -1,12 +1,16 @@
 # Current work
 
-## Build 174 · Review in progress
+## Build 174 · Private phone test
+
+[Package 174](https://github.com/N3moStudio/Elsepin/actions/runs/52668672825) uses the reviewed source at `5080e2d` on `review/drive-traffic-and-route-ui`. The private pickup at `9b53e5a` changes only its workflow. Verified the app, both extensions and the generated project. The IPA needs device signing. Preserve all three targets and a dedicated Elsepin App Group when signing. Confirm group access on the actual phone in Settings → Connection Doctor → Extensions & signing.
+
+In the [focused review](../qa/NATIVE-RESULTS.md), 46 of 47 distinct checks passed across revisions. The remaining failure in that set is the small Home Screen widget on the iOS 26.5 simulator. An extra camera recording also exposed clipping at 90 mph. Pairing, restoration and post-signing access still need a phone.
 
 Use [focused validation](BUILDING.md#focused-simulator-checks) for changes and failures. Compatible cases can share one fresh build. Keep Home Screen installations separate and preserve the first failure. Linux checks the test names before requesting a Mac. The Mac checks its installed iOS version before creating the simulator. See the [timing and evidence notes](CHANGE-LEDGER.md).
 
 On `review/drive-traffic-and-route-ui`, a mixed backup now checks the selected areas before saving routes. Undo after a paused jump keeps new wait edits. Disabling traffic during a regular stop accounts for the active part of the wait once. Connection Doctor keeps showing Checking during the delay before its second attempt.
 
-In a ready draft, the gaps between stops are tighter. Driving rows in the planner and Reorder show a manual speed immediately. The leg editor identifies the underlying planned speed. Live and next-route spacing stays the same.
+In a ready draft, three gaps each measured 8 pt on both the full and narrow layouts. Reordering carried the correct waits through Apply and recalculation. Driving rows in the planner and Reorder show a manual speed immediately. The leg editor identifies the underlying planned speed. Live and next-route spacing stays the same.
 
 In Mode & speed, inserting a stop exactly at the only speed change now updates Restore to leg speeds. Manual targets stay in place. In the [live check](https://github.com/N3moStudio/Elsepin/actions/runs/52658073773), 32 mph survived reopening. One Restore tap returned the plan to 30 mph and applied the local 25 mph limit. A stale tap on Pause or Resume cannot reverse the new state.
 
@@ -28,7 +32,7 @@ Speed edits on a steady trip can reuse the route’s sharp turns. The saved libr
 
 Settings now finds Connection for Signing, Extensions and App Group. Doctor checks that the previous result is still valid when drawing the page. Search replies must still match the current workspace and location permission. Stretch speed and wipe reviews explain what’s estimated and what stays on the phone.
 
-In [both tight turns](https://github.com/N3moStudio/Elsepin/actions/runs/52470179560), the car stayed inside the screen at 45 and 90 mph with Follow on. The code rechecks a point near the edge at the 300 ms limit. Zoom, energy limits and manual control are unchanged. A new drawing order for a saved pin overlapping the car at wide zoom is under review.
+In [both tight turns](https://github.com/N3moStudio/Elsepin/actions/runs/52470179560), the car stayed inside the screen at 45 and 90 mph with Follow on. The code rechecks a point near the edge at the 300 ms limit. Zoom, energy limits and manual control are unchanged. The [wide 90 mph recheck](https://github.com/N3moStudio/Elsepin/actions/runs/52662267215) showed the entire car in front of the overlapping saved pin. One close projection put a rim past the edge before the immediate camera adjustment. The separate [Intel recording](https://github.com/N3moStudio/Elsepin/actions/runs/52692628217) showed later clipping at 90 mph. Correct the camera before the next phone package.
 
 The first native group found a cramped import review row. The count now belongs to the group label. The expanded list, import, duplicate check and restoration through Recently Deleted passed on recheck.
 
@@ -36,11 +40,11 @@ The held marker and joystick now share a caption layer. The iPhone 17 Pro Max si
 
 A stationary joystick can refresh in the foreground while Settings or Library is open. Returning to Map cancels further stationary updates before steering resumes. A local stress check exercised the writer while the main thread was blocked. On returning after 30.9 seconds away from the map, the last confirmation was 6.7 seconds old. Follow, steering and Stop passed. The original slowdown still has no identified cause.
 
-The small Location shortcut has an optional Name only switch in iOS Edit Widget. It defaults to off. Keep the My widgets editor, medium route actions and preview-only tap behavior. The editor showed Riverside Walk and the switch on. Home still showed Choose a location. Both targets now have the intent type. The real Home Screen result still needs a recheck.
+The small Location shortcut has an optional Name only switch in iOS Edit Widget. It defaults to off. Keep the My widgets editor, medium route actions and preview-only tap behavior. On [26.4.1 Release](https://github.com/N3moStudio/Elsepin/actions/runs/52665634041), Home showed Riverside Walk, one tap opened the right pin and the temporary duplicate count cleared. On [26.5 Release](https://github.com/N3moStudio/Elsepin/actions/runs/52665605123), the editor showed the choice, but the system rejected its identifier before Elsepin could look it up. Home still asked for a location. Confirm on a signed phone with a working shared group. Never guess a missing destination.
 
 An extension that has no profile can now find one dedicated Elsepin group listed by the app. The operating system still has to grant that extension access. Other group names stay ineligible. Before packaging, the Release check verifies the two selection queries in both targets. Only a signed installation can verify access to the group on a particular phone.
 
-Reviewed the affected Swift rules with synthetic data. Native checks and device behavior are separate. See [the change ledger](CHANGE-LEDGER.md) for scope and remaining checks. Build 173 is the last packaged revision.
+Reviewed the affected Swift rules with synthetic data. Native checks and device behavior are separate. See [the change ledger](CHANGE-LEDGER.md) for scope and remaining checks. The IPA still requires signing. Device pairing, physical location changes and restoration, energy and a long session on real hardware remain unverified.
 
 ## Build 173 · Joystick and route jump
 
