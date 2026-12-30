@@ -7,7 +7,7 @@ archive when cloning for development, run the following with the current GitHub
 clone URL.
 
 ```sh
-git clone --filter=blob:none --no-checkout https://github.com/N3moStudio/Elsepin-Releases.git Elsepin
+git clone --filter=blob:none --no-checkout https://github.com/N3moStudio/Elsepin.git Elsepin
 cd Elsepin
 git sparse-checkout set --no-cone '/*' '!/website/'
 git checkout main

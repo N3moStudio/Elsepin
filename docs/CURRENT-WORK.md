@@ -1,5 +1,11 @@
 # Current work
 
+## Build 174 · Private phone test
+
+The [review branch notes](https://github.com/N3moStudio/Elsepin/blob/3f89dbe580dac9df8d43f47e22f2bdca725dd04c/docs/CURRENT-WORK.md) cover the test IPA. The app on this branch and the published downloads are unchanged. See the [current decisions](https://github.com/N3moStudio/Elsepin/blob/3f89dbe580dac9df8d43f47e22f2bdca725dd04c/docs/ELSEPIN-STYLE.md), [change ledger](https://github.com/N3moStudio/Elsepin/blob/3f89dbe580dac9df8d43f47e22f2bdca725dd04c/docs/CHANGE-LEDGER.md) and [focused check results](https://github.com/N3moStudio/Elsepin/blob/3f89dbe580dac9df8d43f47e22f2bdca725dd04c/qa/NATIVE-RESULTS.md) before editing the app.
+
+The review covered 47 distinct simulator checks across revisions. Of these, 46 passed. The small Location shortcut kept its choice and opened the right pin on iOS 26.4.1. On 26.5 it lost the choice. A separate camera recording also showed clipping at 90 mph. Use a signed phone to check both extensions and the dedicated shared group before testing the widget. Pairing and location restoration remain phone checks.
+
 ## Build 173 · Joystick and route jump
 
 [Both tests passed first try](https://github.com/N3moStudio/Elsepin/actions/runs/52402548919) on the iPhone 17 Pro Max simulator with iOS 26.5. Only the two [build 172 failures](https://github.com/N3moStudio/Elsepin/actions/runs/52365919328) ran. Reviewed all 14 screenshots. The latest results across builds 167–173 for these 106 checks are 96 first try, 10 on retry and zero failures. The other 104 results come from earlier builds.
