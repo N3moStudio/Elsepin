@@ -6,6 +6,7 @@ import CoreFoundation
 import SwiftUI
 import MapKit
 import Network
+import OSLog
 import UIKit
 
 @MainActor
@@ -1201,6 +1202,13 @@ private struct ValidationHost: View {
                         Text("Route capture").accessibilityLabel(String(routeTurnPages.count))
                             .accessibilityValue(routeTurnPages.isEmpty ? "" : ValidationFixture.cameraDecisions.joined(separator: ","))
                             .accessibilityIdentifier("validation.turnCapture")
+                            .onChange(of: routeTurnPages.isEmpty) { _, empty in
+                                // Signal readiness only. XCTest still has to collect
+                                // and check the real pages, marker, map and writes.
+                                guard !empty else { return }
+                                let event = CFNotificationName(rawValue: "com.n3mostudio.elsepin.validation.turn-captured" as CFString)
+                                CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), event, nil, nil, true)
+                            }
                         HStack(spacing: 0) {
                             ForEach(routeTurnPages.indices, id: \.self) { page in
                                 Text(String(page + 1)).accessibilityLabel(routeTurnPages[page])
@@ -1463,15 +1471,27 @@ private struct ValidationHost: View {
                         session.changeTravelMode(.drive)
                         session.setSpeedMPH(ValidationFixture.tightTurnSpeed, for: .drive)
                         DeveloperLogStore.shared.setEnabled(true)
-                        DeveloperLogObserver.shared.startRouteTurnCapture()
-                        guard session.followRoute(ValidationFixture.route, pairing: pairing, smoothing: false) else { return }
+                        let log = Logger(subsystem: "com.n3mostudio.elsepin.validation", category: "RouteCapture")
+                        guard DeveloperLogObserver.shared.startRouteTurnCapture(),
+                              session.followRoute(ValidationFixture.route, pairing: pairing, smoothing: false) else {
+                            log.error("Could not begin turn capture or start the route")
+                            return
+                        }
                         // Collect independently of XCTest taps and accessibility snapshot latency.
+                        log.notice("Observation started")
                         do {
                             try await Task.sleep(for: .seconds(12))
                             DeveloperLogObserver.shared.finishRouteTurnCapture(reason: "validation_window")
+                            log.notice("Observation finished. Export requested")
                             let data = try await DeveloperLogStore.shared.export()
-                            routeTurnPages = currentTightTurnPages(in: data)
-                        } catch { return }
+                            let pages = currentTightTurnPages(in: data)
+                            log.notice("Export finished with \(pages.count) pages")
+                            routeTurnPages = pages
+                        } catch is CancellationError {
+                            log.error("Observation cancelled")
+                        } catch {
+                            log.error("Observation export failed")
+                        }
                         return
                     }
                     if ValidationFixture.scenario == "route-camera" {

@@ -434,6 +434,8 @@ final class ElsepinRouteSeekUITests: XCTestCase {
             let confirmedAt: Double
         }
         for fixture in fixtures {
+            let published = XCTDarwinNotificationExpectation(
+                notificationName: "com.n3mostudio.elsepin.validation.turn-captured")
             launch("route-tight-turns", environment: ["ELSEPIN_TEST_TIGHT_TURN_MPH": String(fixture.mph),
                 "ELSEPIN_TEST_TIGHT_TURN_CAMERA": fixture.zoom], fixedCamera: fixture.fixed)
             let cameraMode = fixture.fixed ? "fixed" : "follow"
@@ -442,7 +444,18 @@ final class ElsepinRouteSeekUITests: XCTestCase {
             // Read count, decisions, pages and bounds from one observation. A
             // second live label query alone has blocked the simulator for 32 s.
             let application = try XCTUnwrap(app)
-            let readyAt = ProcessInfo.processInfo.systemUptime + 12
+            let began = ProcessInfo.processInfo.systemUptime
+            let readyAt = began + 12
+            let deadline = began + 30
+            // A busy simulator can take longer to publish the completed
+            // export. Don't keep requesting full MapKit trees while it writes.
+            // This wait and all reads must fit the original 30 seconds.
+            let result = XCTWaiter.wait(for: [published], timeout: 30)
+            let notified = ProcessInfo.processInfo.systemUptime
+            print("ROUTE_CAPTURE \(captureName) signal_s=\(notified - began) state=\(result.rawValue)")
+            guard result == .completed, notified < deadline else {
+                return XCTFail("\(captureName) did not publish a capture within 30 seconds")
+            }
             var captured: [any XCUIElementSnapshot] = []
             let recorded = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
                 guard ProcessInfo.processInfo.systemUptime >= readyAt,
@@ -460,7 +473,11 @@ final class ElsepinRouteSeekUITests: XCTestCase {
                 captured = nodes
                 return true
             }, object: nil)
-            XCTAssertEqual(XCTWaiter.wait(for: [recorded], timeout: 30), .completed)
+            let remaining = max(0, deadline - ProcessInfo.processInfo.systemUptime)
+            XCTAssertEqual(XCTWaiter.wait(for: [recorded], timeout: remaining), .completed)
+            let finished = ProcessInfo.processInfo.systemUptime
+            print("ROUTE_CAPTURE \(captureName) elapsed_s=\(finished - began)")
+            XCTAssertLessThanOrEqual(finished, deadline, "\(captureName) late snapshot")
             let screen = try XCTUnwrap(captured.first)
             XCTAssertFalse(screen.frame.isEmpty)
             XCTAssertFalse(screen.frame.isInfinite)
