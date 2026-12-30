@@ -456,6 +456,9 @@ struct MapHomeView: View {
         mapWithGestures(proxy)
             .onMapCameraChange(frequency: .onEnd) { context in
                 guard visualUpdatesEnabled else { return }
+                if let badge = activeFollowBadge, badge.placement?.point != badge.target {
+                    projectFollowBadge(badge, proxy: proxy)
+                }
                 if let settlement = jumpCameraSettlement {
                     let offset = RoutePoint(context.camera.centerCoordinate).distance(to: settlement.destination)
                     if offset <= 80, abs(context.camera.distance - settlement.zoom) <= 50 {
@@ -652,7 +655,7 @@ struct MapHomeView: View {
         session.updateJoystickMapHeading(camera.heading)
         updateMarkerProjection(proxy)
         sketchViewport.record(camera)
-        activeFollowBadge?.project(proxy, size: mapSize, visible: visibleMapRect)
+        if let badge = activeFollowBadge { projectFollowBadge(badge, proxy: proxy) }
         if session.joystickActive { DeveloperLogObserver.shared.observedJoystickCameraChange() }
     }
 
@@ -2027,14 +2030,26 @@ struct MapHomeView: View {
                                    route: PlannedRoute, proxy: MapProxy) {
         let point = RoutePoint(coordinate)
         if let badge = activeFollowBadge {
-            guard badge.target != point else { return }
+            guard badge.target != point || badge.placement?.point != point else { return }
             badge.target = point
-            badge.project(proxy, size: mapSize, visible: visibleMapRect)
+            projectFollowBadge(badge, proxy: proxy)
         } else {
             let badge = FollowBadge(routeID: route.id, generation: session.commandGeneration, target: point)
-            badge.project(proxy, size: mapSize, visible: visibleMapRect, initial: route.track.point(at: start))
-            if badge.placement != nil { followBadge = badge }
+            projectFollowBadge(badge, proxy: proxy, initial: route.track.point(at: start))
         }
+    }
+
+    private func projectFollowBadge(_ badge: FollowBadge, proxy: MapProxy, initial: RoutePoint? = nil) {
+        let next = MapViewportSafety.followBadge(target: badge.target, previous: badge.placement?.point ?? initial,
+            size: mapSize, visibleRect: visibleMapRect) { proxy.convert($0.coordinate, to: .named("routeMap")) }
+        guard let next else {
+            // A replaced map may temporarily project neither coordinate.
+            // Let the native annotation take over until the next correction.
+            followBadge = nil
+            return
+        }
+        if next != badge.placement { badge.placement = next }
+        if followBadge !== badge { followBadge = badge }
     }
 
     private func pointBeforeTurn(from start: Double, to metres: Double, proxy: MapProxy) -> CGPoint? {
@@ -2637,18 +2652,12 @@ private struct RouteMapPressGesture: UIGestureRecognizerRepresentable {
     let routeID: UUID
     let generation: Int
     var target: RoutePoint
-    @Published private(set) var placement: MapViewportSafety.BadgePlacement?
+    @Published var placement: MapViewportSafety.BadgePlacement?
 
     init(routeID: UUID, generation: Int, target: RoutePoint) {
         self.routeID = routeID
         self.generation = generation
         self.target = target
-    }
-
-    func project(_ proxy: MapProxy, size: CGSize, visible: CGRect, initial: RoutePoint? = nil) {
-        let next = MapViewportSafety.followBadge(target: target, previous: placement?.point ?? initial,
-            size: size, visibleRect: visible) { proxy.convert($0.coordinate, to: .named("routeMap")) }
-        if let next, next != placement { placement = next }
     }
 }
 
