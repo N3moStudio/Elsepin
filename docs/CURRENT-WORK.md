@@ -4,7 +4,7 @@
 
 On `review/drive-traffic-and-route-ui`, the optional cellular shortcut is still in Connection. After an interruption, check Cellular Data in iPhone Settings and clear the reminder in Elsepin. Confirm Stop before resetting. Pairing repair and Retry clear stay available. A manual driving speed stays temporary when saving a planned trip. Editing the next trip keeps its route and its link to the library. If pins or areas fail to load, preserve the original, omit that category from import and use a settings-only export. Recently Deleted now restores pins and routes in batches. No change to the Ultra Compact layout.
 
-[Implementation evidence](CHANGE-LEDGER.md) and [native checks](../qa/NATIVE-RESULTS.md) are separate. Phone-only checks include signing, actual widget data sharing, VPN switching, connection recovery, smooth motion and location restoration.
+See the [follow-up audit](../qa/POST-CELLULAR-AUDIT.md), [change ledger](CHANGE-LEDGER.md) and [native checks](../qa/NATIVE-RESULTS.md). Phone-only checks include signing, actual widget data sharing, VPN switching, connection recovery, smooth motion and location restoration.
 
 ## Build 176 · Cellular with LocalDevVPN
 
