@@ -47,7 +47,7 @@ The figures below are from isolated optimized Swift tests on Linux using disposa
 
 A Mac previously had to compile a separate Swift package for each individually requested Swift regression. With a focused simulator job, enter all related method names in `swift_test`, separated by commas. [Building](../docs/BUILDING.md) explains the selection. The Mac still checks one start and one pass per method and rejects unexpected methods, skipped cases and a different final total. This changes the work requested from future Macs. Already queued jobs keep their original selection.
 
-The local SwiftPM check ran exactly the two requested methods from different classes. Three historical Mac records passed individually. A synthetic combination passed with the correct total and failed with a mismatched total. These checks demonstrate selection and result handling. Elapsed time on a hosted Mac varies.
+The local SwiftPM check ran exactly the two requested methods from different classes. Three historical Mac records passed individually. A synthetic combination passed with the correct total and failed with a mismatched total. These checks demonstrate selection and result handling. A disconnected Mac blocked five UI checks in one job. New focused runs upload the UI evidence before starting the optional Swift step. Its timeout is 20 minutes. The workflow passed actionlint. A local shell replay of this step with sample log output rejected a compiler failure, missing or duplicate events, additional tests, missing output and a bad selection. Elapsed time on a hosted Mac varies.
 
 ## Test boundaries
 

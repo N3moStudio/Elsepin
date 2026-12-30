@@ -23,7 +23,7 @@ Group compatible checks into one dispatch so they share the compile and simulato
 python3 scripts/screen_audit.py --selected-ui="$UI_TEST" --swift-test="$SWIFT_TEST"
 ```
 
-Omit the Swift argument when unused. The Swift package runs in Debug, including when the simulator uses a Release app. Each requested Swift method must start and pass once in the Mac log, even with full device validation. A focused Swift run also rejects extra methods or a different final test count. Run the cache timing benchmark separately with `swift test -c release --filter PlaceSearchCacheTests/testReleaseKeyConstructionAndFullCacheLookupLatency`.
+Omit the Swift argument when unused. For focused runs without device validation, the Mac uploads the simulator evidence before it runs the selected Swift methods. The Swift step still runs if a UI check fails. Its 20-minute limit includes package compilation. A timeout or failure in either part keeps the run red. The Swift package runs in Debug, including when the simulator uses a Release app. Each requested Swift method must start and pass once in the Mac log, even with full device validation. A focused Swift run also rejects extra methods or a different final test count. Run the cache timing benchmark separately with `swift test -c release --filter PlaceSearchCacheTests/testReleaseKeyConstructionAndFullCacheLookupLatency`.
 
 The Linux check confirms that the requested test names are valid. Wait for the simulator job to see iOS results. The summary separates the approximate wait for a Mac, setup time and durations reported by XCTest. A single retry list contains only the methods still missing a clean pass. Diagnose those first. If the requested and recorded selections differ, review the log before choosing a recheck.
 

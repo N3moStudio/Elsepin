@@ -255,15 +255,6 @@ jobs:
       - name: Portable Swift regressions
         if: "!inputs.validate_device && inputs.ui_focus != 'selected-ui'"
         run: swift test
-      - name: Run the requested Swift methods in one build alongside selected UI tests
-        if: inputs.ui_focus == 'selected-ui' && !inputs.validate_device && inputs.swift_test != ''
-        env:
-          SWIFT_TEST: ${{ inputs.swift_test }}
-        run: |
-          set -euo pipefail
-          pattern=$(python3 scripts/screen_audit.py --selected-swift="$SWIFT_TEST")
-          swift test --filter "$pattern" 2>&1 | tee .build-selected-test.log
-          python3 scripts/screen_audit.py --selected-swift="$SWIFT_TEST" --results .build-selected-test.log
       - name: Prepare isolated simulator project
         env:
           UI_FOCUS: ${{ inputs.ui_focus }}
@@ -367,7 +358,7 @@ jobs:
         run: |
           set -o pipefail
           if [[ "$UI_FOCUS" == selected-ui && -n "${MAC_PICKUP:-}" ]]; then
-            echo "Mac setup before the UI step took $(($(date +%s) - MAC_PICKUP)) seconds, including any selected Swift test." >> "$GITHUB_STEP_SUMMARY"
+            echo "Mac setup before the UI step took $(($(date +%s) - MAC_PICKUP)) seconds." >> "$GITHUB_STEP_SUMMARY"
           fi
           test_selection=()
           # Use exclusions only for class-wide runs that also exclude individual methods.
@@ -894,3 +885,17 @@ jobs:
           path: .build/guided-screenshots/*.png
           retention-days: 7
           if-no-files-found: error
+      - name: Run the requested Swift methods in one build alongside selected UI tests
+        # Save simulator results first. A failed UI method must not skip this
+        # independent check, and either failure still fails the job.
+        if: ${{ !cancelled() && inputs.ui_focus == 'selected-ui' && !inputs.validate_device && inputs.swift_test != '' }}
+        timeout-minutes: 20
+        env:
+          SWIFT_TEST: ${{ inputs.swift_test }}
+        run: |
+          set -euo pipefail
+          started=$(date +%s)
+          pattern=$(python3 scripts/screen_audit.py --selected-swift="$SWIFT_TEST")
+          swift test --filter "$pattern" 2>&1 | tee .build-selected-test.log
+          python3 scripts/screen_audit.py --selected-swift="$SWIFT_TEST" --results .build-selected-test.log
+          echo "Swift package build and selected checks took $(($(date +%s) - started)) seconds." >> "$GITHUB_STEP_SUMMARY"
