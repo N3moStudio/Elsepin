@@ -1487,23 +1487,34 @@ final class ElsepinFlowUITests: XCTestCase {
         let application = try XCTUnwrap(app)
         func checkMarker(_ expected: String) throws -> Int {
             let ids: Set<String> = ["map.heldLocationMarker", "map.movingLocationMarker", "map.lastKnownLocationMarker"]
+            // Sample immediately. An AX read can take longer than the whole
+            // wait, so check its completion time even when the marker matches.
+            let start = ProcessInfo.processInfo.systemUptime
+            var reads = 0
+            var elapsed: TimeInterval
             var markers: [String] = []
-            var generation: Int?
-            let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-                guard let screen = try? application.snapshot(), !screen.frame.isEmpty, !screen.frame.isInfinite else { return false }
-                var nodes: [any XCUIElementSnapshot] = [screen]
-                markers = []
-                generation = nil
-                while let node = nodes.popLast() {
-                    if ids.contains(node.identifier) { markers.append(node.identifier) }
-                    if node.identifier == "validation.commandGeneration" { generation = Int(node.label) }
-                    nodes.append(contentsOf: node.children)
+            var generations: [String] = []
+            repeat {
+                reads += 1
+                markers.removeAll(keepingCapacity: true)
+                generations.removeAll(keepingCapacity: true)
+                if let screen = try? application.snapshot(), !screen.frame.isEmpty, !screen.frame.isInfinite {
+                    var nodes: [any XCUIElementSnapshot] = [screen]
+                    while let node = nodes.popLast() {
+                        if ids.contains(node.identifier) { markers.append(node.identifier) }
+                        if node.identifier == "validation.commandGeneration" { generations.append(node.label) }
+                        nodes.append(contentsOf: node.children)
+                    }
                 }
-                return markers.contains(expected)
-            }, object: nil)
-            XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 5), .completed)
+                elapsed = ProcessInfo.processInfo.systemUptime - start
+                print("JOYSTICK_MARKER expected=\(expected) read=\(reads) elapsed_s=\(elapsed) markers=\(markers) generations=\(generations)")
+                if markers.contains(expected) || elapsed >= 5 { break }
+                RunLoop.current.run(until: Date().addingTimeInterval(0.25))
+            } while ProcessInfo.processInfo.systemUptime - start < 5
+            XCTAssertLessThanOrEqual(elapsed, 5)
             XCTAssertEqual(markers, [expected])
-            return try XCTUnwrap(generation)
+            XCTAssertEqual(generations.count, 1)
+            return try XCTUnwrap(generations.first.flatMap { Int($0) })
         }
         let generation = try checkMarker("map.heldLocationMarker")
         XCTAssertTrue(held.isHittable)
