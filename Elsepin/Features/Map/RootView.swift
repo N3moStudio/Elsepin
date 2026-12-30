@@ -1427,7 +1427,7 @@ struct BottomControlsView: View {
                 }
                 .font(.subheadline.weight(.medium))
                 Text("Reconnecting keeps the trip paused.")
-                    .font(.footnote).foregroundStyle(.secondary)
+                    .font(.footnote)
             } else {
                 Text("The last simulated location may still be set.")
                     .font(.subheadline).foregroundStyle(.secondary)

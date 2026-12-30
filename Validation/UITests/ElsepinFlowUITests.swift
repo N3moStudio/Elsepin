@@ -5873,14 +5873,14 @@ final class ElsepinFlowUITests: XCTestCase {
 
     // Read only after the timing-sensitive action. These fixtures start with
     // either a four-second or 45-second stop, long enough for a full interval.
-    private func assertForegroundWait(proveRefresh: Bool = false, file: StaticString = #filePath, line: UInt = #line) {
+    private func assertForegroundWait(expectedRefresh: String? = nil, file: StaticString = #filePath, line: UInt = #line) {
         let sample = app.staticTexts["validation.playbackTrace"].value as? String ?? "missing"
         print("STOP_WAIT_FIRST_INTERVAL " + sample)
         XCTAssertTrue(["foreground/1.0", "foreground/2.0"].contains(sample),
                       "Expected foreground cadence, received \(sample)", file: file, line: line)
-        if proveRefresh {
+        if let expectedRefresh {
             let writer = app.staticTexts["validation.dwellClockTrace"].value as? String
-            XCTAssertEqual(writer, "timed", "Expected the timed stop to own the refresh", file: file, line: line)
+            XCTAssertEqual(writer, expectedRefresh, "Expected the stationary writer at \(expectedRefresh)", file: file, line: line)
         }
     }
 
@@ -6620,7 +6620,7 @@ final class ElsepinFlowUITests: XCTestCase {
         XCTAssertTrue(arrivalBudget > 0 && app.staticTexts["Arrived"].waitForExistence(timeout: arrivalBudget),
                       "The route did not visibly arrive within 12 seconds of the timed-stop state")
         let writes = try readPlaybackTrace(attachmentName: "90mph-timed-stop-and-turn-adapter-confirmations")
-        assertForegroundWait(proveRefresh: true)
+        assertForegroundWait(expectedRefresh: "timed,arrived")
         let arrivalIndex = try XCTUnwrap(writes.firstIndex {
             abs($0.latitude - 40.7705) < 0.000001 && abs($0.longitude + 73.981) < 0.000001
         })
@@ -6683,6 +6683,24 @@ final class ElsepinFlowUITests: XCTestCase {
     }
 
     func testDriveSpeedChangesRollThroughZeroWaitAndRestartAfterTimedStop() throws {
+        // Wake on the transition so repeated AX snapshots cannot stall the
+        // drive. Require the visible status within the same total deadline.
+        func sawStatus(after event: XCTDarwinNotificationExpectation, timeout: TimeInterval,
+                       matching predicate: NSPredicate) -> Bool {
+            let deadline = ProcessInfo.processInfo.systemUptime + timeout
+            guard XCTWaiter.wait(for: [event], timeout: timeout) == .completed,
+                  ProcessInfo.processInfo.systemUptime < deadline else { return false }
+            let status = app.staticTexts.matching(predicate).firstMatch
+            if !status.exists {
+                let remaining = deadline - ProcessInfo.processInfo.systemUptime
+                guard remaining > 0, status.waitForExistence(timeout: remaining) else { return false }
+            }
+            return ProcessInfo.processInfo.systemUptime <= deadline
+        }
+        let waiting = XCTDarwinNotificationExpectation(
+            notificationName: "com.n3mostudio.elsepin.validation.speed-waiting")
+        let arrival = XCTDarwinNotificationExpectation(
+            notificationName: "com.n3mostudio.elsepin.validation.speed-arrived")
         startSavedDrive("route-pace-speed-changes")
         XCTAssertTrue(app.staticTexts["route.activeStatus"].waitForExistence(timeout: 10))
         captureLayout("speed-changes-01-driving", app.screenshot())
@@ -6690,11 +6708,11 @@ final class ElsepinFlowUITests: XCTestCase {
         // Keep AX traversal out of the three pass-through windows. Arrival at
         // the timed stop is about 50 seconds into this straight drive.
         observePlayback(for: 40)
-        let wait = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@",
-            "left · Test four-second stop")).firstMatch
-        let sawWait = wait.waitForExistence(timeout: 28)
+        let sawWait = sawStatus(after: waiting, timeout: 28, matching: NSPredicate(
+            format: "identifier == 'route.activeStatus' AND label CONTAINS %@", "left · Test four-second stop"))
         captureLayout("speed-changes-02-timed-stop", app.screenshot())
-        let arrived = app.staticTexts["Arrived"].waitForExistence(timeout: 36)
+        let arrived = sawStatus(after: arrival, timeout: 36, matching: NSPredicate(
+            format: "identifier == 'route.activeStatus' AND label == 'Arrived'"))
         captureLayout("speed-changes-03-arrival", app.screenshot())
         let writes = try readPlaybackTrace(attachmentName: "speed-changes-adapter-confirmations")
         let trace = app.staticTexts["validation.dwellClockTrace"].label
@@ -6704,7 +6722,7 @@ final class ElsepinFlowUITests: XCTestCase {
         add(evidence)
         XCTAssertTrue(sawWait)
         XCTAssertTrue(arrived)
-        assertForegroundWait(proveRefresh: true)
+        assertForegroundWait(expectedRefresh: "timed,arrived")
         let clock = try JSONDecoder().decode(DwellDeparture.self, from: Data(trace.utf8))
         let first = try XCTUnwrap(writes.first)
         let last = try XCTUnwrap(writes.last)
@@ -7067,6 +7085,12 @@ final class ElsepinFlowUITests: XCTestCase {
         XCTAssertFalse(destination.label.isEmpty)
         XCTAssertTrue(remaining.label.contains("left"))
         let distanceBeforeRetry = remaining.label
+        let cue = app.staticTexts["Reconnecting keeps the trip paused."]
+        XCTAssertTrue(cue.exists)
+        let hintFrame = cue.frame
+        XCTAssertFalse(hintFrame.isEmpty)
+        XCTAssertTrue(app.frame.contains(hintFrame))
+        XCTAssertLessThanOrEqual(hintFrame.maxY, retry.frame.minY)
         capture("saved-route-connection-lost")
         retry.tap()
         let review = app.alerts["Reconnect here?"]
@@ -9748,7 +9772,7 @@ extension ElsepinFlowUITests {
         // Include a real held-location refresh at the default ten-second interval.
         observePlayback(for: 11)
         let held = try readPlaybackTrace(attachmentName: "paused-stop-held-confirmations")
-        assertForegroundWait(proveRefresh: true)
+        assertForegroundWait(expectedRefresh: "timed")
         XCTAssertGreaterThan(held.count, paused.count)
         XCTAssertTrue(held.dropFirst(paused.count).allSatisfy { museum.distance(to: $0) < 0.01 })
         XCTAssertTrue(resume.isHittable && resume.isEnabled)
@@ -9822,6 +9846,7 @@ extension ElsepinFlowUITests {
         let remaining = heldThrough - ProcessInfo.processInfo.systemUptime
         if remaining > 0 { observePlayback(for: remaining) }
         let after = try readPlaybackTrace(attachmentName: "paused-stop-arrived-drive-confirmations")
+        assertForegroundWait(expectedRefresh: "timed,arrived")
         XCTAssertGreaterThan(after.count, completed.count)
         XCTAssertTrue(after.dropFirst(completed.count).allSatisfy { destination.distance(to: $0) < 0.01 })
         XCTAssertTrue(arrived.exists && stop.isHittable)

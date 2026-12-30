@@ -118,7 +118,7 @@ final class SessionLifetime: @unchecked Sendable {
     // Delegate the existing writer slot to a single stationary refresh. Its
     // child token cannot be used after a seek, Resume or return to steering.
     struct PausedRefresh: Sendable {
-        enum Owner: Sendable { case pausedRoute, timedStop, idleJoystick, heartbeat }
+        enum Owner: Sendable { case pausedRoute, timedStop, arrivedRoute, idleJoystick, heartbeat }
         let id = UUID()
         let owner: Owner
         let interval: TimeInterval
@@ -199,12 +199,16 @@ final class SessionLifetime: @unchecked Sendable {
         return id
     }
 
-    // A shorter interval applies even while a timed stop or off-map writer
-    // is sleeping, before the UI has delivered the settings change.
+    // A shorter interval applies even while a stationary writer is
+    // sleeping, before the UI has delivered the settings change.
     func limitHeartbeat(to seconds: Int) {
         lock.lock(); defer { lock.unlock() }
-        guard let state = paused, state.owner == .idleJoystick || state.owner == .timedStop ||
-            (state.owner == .heartbeat && state.started != nil) else { return }
+        guard let state = paused else { return }
+        switch state.owner {
+        case .pausedRoute: return
+        case .heartbeat where state.started == nil: return
+        case .heartbeat, .idleJoystick, .timedStop, .arrivedRoute: break
+        }
         paused?.lifetime = min(SessionTiming.evidenceLifetime(checkSeconds: seconds), state.lifetime)
     }
 
