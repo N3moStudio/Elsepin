@@ -3,6 +3,19 @@ from scripts.sample_route_open import main_thread, opening, opening_joystick_set
 
 
 class RouteOpenTests(unittest.TestCase):
+    def test_arrival_only_during_the_final_status_wait(self):
+        method = "testDriveSpeedChangesRollThroughZeroWaitAndRestartAfterTimedStop"
+        header = f"Test Case '-[Suite {method}]' started.\n"
+        before = header + "Added attachment named 'speed-changes-01-driving'\n"
+        waiting = before + "Added attachment named 'speed-changes-02-timed-stop'\n"
+        self.assertIsNone(sample_phase(before, 40))
+        self.assertIsNone(sample_phase(waiting, 24.99))
+        self.assertEqual(sample_phase(waiting, 25), "drive-arrival")
+        self.assertIsNone(sample_phase(waiting.replace(method, method + "Other"), 35))
+        for end in ["DRIVE_STATUS arrival wake=", "Added attachment named 'speed-changes-03-arrival'",
+                    "Tear Down", "error: -[Suite failed]", "Test Case '-[Suite testElse]' started.", header]:
+            self.assertIsNone(sample_phase(waiting + end, 35))
+
     def test_stalled_tab_menu_before_a_joystick_settings_tap(self):
         method = "testCloseJoystickCameraFollowsDiagonalSteeringAfterPanInBothTrayStates"
         header = f"Test Case '-[Suite {method}]' started.\n"

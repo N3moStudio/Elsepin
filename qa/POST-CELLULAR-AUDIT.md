@@ -1,4 +1,4 @@
-# Elsepin 2.7.9 (177) · Follow-up audit after cellular setup
+# Elsepin 2.7.9 (177 and 178) · Follow-up audit after cellular setup
 
 The starting point was [build 176](https://github.com/N3moStudio/Elsepin/tree/ab5e27c) on the development branch. The [screen results](NATIVE-RESULTS.md) distinguish what ran on a simulator from the local checks below. The [change ledger](../docs/CHANGE-LEDGER.md) records the implementation. This is a focused regression pass on an app-wide review.
 
@@ -47,6 +47,14 @@ The simulator observes each transition before querying the visible status, keepi
 
 We ran both versions of the scheduler with the same artificial 6.327-second delay, monotonic clock and simulated collaborators. The earlier code took 21.330 seconds. Sleeping only until the original deadline took 15.014 seconds. Changing the route, losing the connection or canceling blocked departure. The 30-second stale limit still applies. This replay demonstrates a timing fault but cannot establish how much of the original delay came from that fault.
 
+## Pausing and starting the next trip
+
+In the [five route checks](https://github.com/N3moStudio/Elsepin/actions/runs/52822332246), one Pause tap landed during the museum wait. The transition closed the timed confirmation task before its replacement could take over. The last receipt was 17.180 seconds old when the connection dropped with 221 ft left. The two controls then offered Reconnect and Stop. A replay blocking the main actor immediately after Pause or while joining the previous task reproduced the gap. Keeping the same task alive through both Pause and Skip wait preserved the point and froze the countdown in both cases. Resume, Jump, Stop, app inactivity and replacing a session still close the task.
+
+A separate manual return passed its original test. Its trace showed that the write already in progress finished 0.023 seconds after departure began waiting. Another 40.264 seconds passed before the next trip sent its origin. The old code checked the deadline when scheduling the route but left its first command unbounded. Carry the earlier of the existing 12-second operation deadline and the original due time plus 30 seconds through to the serial writer. Only admission of the first command consumes that deadline. If the deadline expires during the existing retry delay, finish the failure and leave Stop available. In nine controlled cases, an expired attempt did not send another point, Stop remained in control and a replacement session ignored the earlier reply.
+
+The End check timed out before it could tap Pause. Reading the entire moving map took 17 seconds. Read the unique button by identifier and title, still requiring its enabled state, complete on-screen bounds, an actual hit target and the original 10 seconds. The separate multi-speed drive passed all three crossing and clock checks, but its Arrived label was late to verify. Capture the notification and label timings separately. Only sample the simulator’s main thread after 25 seconds of silence following the timed-stop capture. Keep the original 36-second limit.
+
 ## Measured work
 
 The figures below are from isolated optimized Swift tests on Linux using disposable data. They measure specific code paths. They do not predict iPhone screen latency, network performance or battery life.
@@ -60,7 +68,7 @@ The figures below are from isolated optimized Swift tests on Linux using disposa
 
 ## Verification on Linux
 
-* **646 distinct Swift tests in 61 suites passed** across the focused checks. We counted each class and method pair once. This includes the final import warning tests and the helper, saved widget, speed, directions and route timing cases exercised together against the integrated rules. The isolated storage pass of 199 and helper checks of 37 overlap with these cases.
+* **1,157 distinct Swift tests in 114 suites passed** across local checks and revisions. The first focused set covered 646 checks. A build 178 filter also matched the test module name and ran 1,152 portable tests. One of those could not find its sample in the isolated workspace. It passed when given the repository’s original GPX files. Five earlier recovery tests ran separately. We counted each class and method pair once. This includes the final import warning tests and the helper, saved widget, speed, directions and route timing cases exercised together against the integrated rules. The isolated storage pass of 199 and helper checks of 37 overlap with these cases.
 * **Setup and engine.** The connection model passed 50 scenarios. The session harness replayed a delayed completion on each side of the receipt deadline, with the expiry monitor both first and last, for held and moving locations. No simulator result here proves a real clear.
 * **Widgets.** Two temporary workspaces each passed the same 391 checks. All eight combinations of App Lock and the personal and demo visibility choices were exercised. A separate four-process test kept personal pin and preset IDs through a damaged read, then recognized deliberate deletion. The shared folder and WidgetCenter were test doubles. Twenty synthetic accessibility snapshots checked that a missing row, a duplicate or a choice on another widget cannot confirm a new selection. Eight paired snapshots also checked whether the selection reverted between reads.
 * **Tools and helpers.** Offline runs passed 14 Windows helper tests, 25 cloud helper tests, eight cross-language payloads and 40 tests of simulator preparation, method selection and packaging in the initial pass. After strengthening validation, 41 focused checks of test selection, results, icons and IPA contents passed. The two groups overlap. The archive check initially caught an outdated export. Both embedded ZIPs were regenerated and compared with their manifests. The Rust route index passed 11 tests and an additional timing probe with 100,000 points.

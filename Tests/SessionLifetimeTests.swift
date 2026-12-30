@@ -257,6 +257,67 @@ final class SessionLifetimeTests: XCTestCase {
     }
 
     @MainActor
+    func testTimedStopPauseAndSkipKeepTheSameWriterAcrossADelayedWake() throws {
+        let gate = SessionLifetime(defaults: defaults)
+        let token = gate.beginWrites()
+        let due = Date()
+        let previous = due.addingTimeInterval(-10)
+        let wake = previous.addingTimeInterval(17.18)
+        let id = try XCTUnwrap(gate.pauseWrites(token, confirmed: previous, next: due,
+                                                seconds: 10, owner: .timedStop))
+        let monitor = SessionMonitorSchedule()
+        monitor.pausedRefreshID = id
+
+        monitor.stopWaitChanged(paused: true, in: gate)
+        XCTAssertFalse(try XCTUnwrap(gate.pausedRefresh(id)).fresh(at: wake))
+        XCTAssertTrue(gate.startRefresh(id, now: due))
+        XCTAssertTrue(gate.admitWrite(id))
+        // Skip wait while a confirmation is in flight. Only Resume may move.
+        monitor.stopWaitChanged(paused: true, in: gate)
+        XCTAssertTrue(gate.finishRefresh(id, acceptedAt: due))
+        let writer = try XCTUnwrap(gate.pausedRefresh(id))
+        XCTAssertTrue(writer.fresh(at: wake))
+        XCTAssertFalse(writer.fresh(at: due.addingTimeInterval(17)))
+        XCTAssertFalse(writer.closing)
+        XCTAssertFalse(gate.admitWrite(token))
+        XCTAssertTrue(gate.startRefresh(id, now: writer.next))
+
+        monitor.stopWaitChanged(paused: false, in: gate)
+        XCTAssertTrue(try XCTUnwrap(gate.pausedRefresh(id)).closing)
+        XCTAssertFalse(gate.admitWrite(id))
+        XCTAssertFalse(gate.finishRefresh(id, acceptedAt: nil, invalidated: true))
+        XCTAssertFalse(try XCTUnwrap(gate.pausedRefresh(id)).failed)
+        monitor.releasePausedRefresh(id, in: gate)
+        XCTAssertNil(monitor.pausedRefreshID)
+        XCTAssertTrue(gate.admitWrite(token))
+    }
+
+    @MainActor
+    func testStopWaitChangeCannotCloseTheArrivalWriter() throws {
+        let gate = SessionLifetime(defaults: defaults)
+        let token = gate.beginWrites()
+        let monitor = SessionMonitorSchedule()
+        let now = Date()
+        let stop = try XCTUnwrap(gate.pauseWrites(token, confirmed: now, next: now,
+                                                  seconds: 10, owner: .timedStop))
+        monitor.pausedRefreshID = stop
+        monitor.stopWaitChanged(paused: false, in: gate)
+        XCTAssertFalse(gate.startRefresh(stop))
+        monitor.releasePausedRefresh(stop, in: gate)
+        XCTAssertTrue(gate.admitWrite(token))
+        let arrival = try XCTUnwrap(gate.pauseWrites(token, confirmed: now, next: now,
+                                                     seconds: 10, owner: .arrivedRoute))
+        monitor.pausedRefreshID = arrival
+        monitor.stopWaitChanged(paused: false, in: gate)
+        monitor.releasePausedRefresh(stop, in: gate)
+        XCTAssertEqual(monitor.pausedRefreshID, arrival)
+        XCTAssertFalse(gate.startRefresh(stop))
+        XCTAssertTrue(gate.startRefresh(arrival))
+        XCTAssertTrue(gate.admitWrite(arrival))
+        XCTAssertTrue(gate.finishRefresh(arrival, acceptedAt: Date()))
+    }
+
+    @MainActor
     func testTimedStopJoinsTheWriteBeforeMovementAndCannotReviveAfterStop() throws {
         for stop in [false, true] {
             let gate = SessionLifetime(defaults: defaults)

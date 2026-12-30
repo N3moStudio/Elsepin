@@ -40,6 +40,16 @@ def opening_speed_menu(text):
 
 
 def sample_phase(text, quiet):
+    if quiet >= 25:
+        case = text.rsplit("Test Case '", 1)[-1]
+        header = case.partition("\n")[0]
+        drive = "testDriveSpeedChangesRollThroughZeroWaitAndRestartAfterTimedStop"
+        # Exclude the planned 40-second observation before the timed stop.
+        if (drive + "]'" in header and "started" in header
+                and "Added attachment named 'speed-changes-02-timed-stop'" in case
+                and not any(end in case for end in ("DRIVE_STATUS arrival", "speed-changes-03-arrival",
+                                                    "Tear Down", "error: -"))):
+            return "drive-arrival"
     if quiet >= 8 and opening_speed_menu(text):
         return "drive-menu"
     if quiet >= 15:

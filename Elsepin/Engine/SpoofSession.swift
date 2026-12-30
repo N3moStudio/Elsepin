@@ -146,12 +146,15 @@ final class SpoofSession: ObservableObject {
     #if ELSEPIN_UI_TESTING && targetEnvironment(simulator)
     @Published private(set) var validationHeartbeatReport = ""
     var validationSessionIsForeground: Bool { appActive }
-    private(set) var validationFirstWait: (foreground: Bool, seconds: TimeInterval, timedRefresh: Bool)?
+    private(set) var validationFirstWait: (foreground: Bool, seconds: TimeInterval, timedRefreshID: UUID?)?
     var validationRefreshPhases: String {
-        guard validationFirstWait?.timedRefresh == true else { return "none" }
-        guard let writer = pausedRefresh, writer.owner == .arrivedRoute,
-              !writer.closing, !writer.failed, writer.fresh(at: Date()) else { return "timed" }
-        return "timed,arrived"
+        guard let first = validationFirstWait?.timedRefreshID else { return "none" }
+        guard let writer = pausedRefresh, !writer.closing, !writer.failed,
+              writer.fresh(at: Date()) else { return "timed" }
+        if routePaused, stopProgress.currentID == nil, writer.owner == .timedStop, writer.id == first {
+            return "timed,paused"
+        }
+        return writer.owner == .arrivedRoute && writer.id != first ? "timed,arrived" : "timed"
     }
 
     /// Expire only the simulator's last acknowledgment. The normal monitor must
@@ -170,7 +173,7 @@ final class SpoofSession: ObservableObject {
     #endif
     private var waitRevision = 0 {
         didSet {
-            if pausedRefresh?.owner == .timedStop { closePausedRefresh() }
+            monitorSchedule.stopWaitChanged(paused: routePaused, in: .shared)
             stopInterval = nil
             routeControls.signal()
         }
@@ -1247,6 +1250,7 @@ final class SpoofSession: ObservableObject {
 
     @discardableResult
     func startPreparedRoute(_ prepared: PreparedRoute, pairing: PairingStore,
+                            departureDeadline: TimeInterval? = nil,
                             onStarted: @escaping () -> Void = {}) -> Bool {
         DeveloperLogStore.shared.record("start_route_tapped")
         guard pairing.hasPairingFile else {
@@ -1268,7 +1272,8 @@ final class SpoofSession: ObservableObject {
         changeTravelMode(prepared.mode, keepCurrentPath: true)
         setSpeedMPH(prepared.speedMPH, for: prepared.mode)
         arrivalChoice = prepared.arrival
-        let started = followRoute(prepared.route, pairing: pairing, smoothing: prepared.smoothMovement)
+        let started = followRoute(prepared.route, pairing: pairing, smoothing: prepared.smoothMovement,
+                                  departureDeadline: departureDeadline)
         if started {
             nextRoutePlan = prepared.nextRoute
             // Queuing a worker is not confirmation that it reached the phone.
@@ -1284,13 +1289,14 @@ final class SpoofSession: ObservableObject {
     }
 
     @discardableResult
-    func followRoute(_ plan: PlannedRoute, pairing: PairingStore, smoothing: Bool? = nil) -> Bool {
+    func followRoute(_ plan: PlannedRoute, pairing: PairingStore, smoothing: Bool? = nil,
+                     departureDeadline: TimeInterval? = nil) -> Bool {
         guard pairing.hasPairingFile, plan.supports(travelMode), !isBusy,
               !stopInFlight, !routeStopping, !routeActive else { return false }
         cancelRoute()
         routeSmoothMovement = smoothing ?? smoothMovement
         stopJoystick()
-        guard beginSession(pairing: pairing) else { return false }
+        guard beginSession(pairing: pairing, departureDeadline: departureDeadline) else { return false }
         activeRoute = plan
         routeSectionSettingsEnabled = !plan.travelSections.isEmpty
         sectionSpeedOverrides = [:]
@@ -1966,16 +1972,17 @@ final class SpoofSession: ObservableObject {
         scheduleNextRoute(after: source.id, pairing: pairing, manual: true)
     }
 
-    private func departIfReady(pairing: PairingStore) -> Bool {
+    private func departIfReady(pairing: PairingStore, deadline: TimeInterval) -> Bool {
         guard let next = nextRoutePlan, let source = activeRoute,
               journey?.state == .arrived, !routeActive, !isBusy, !sendInFlight,
               !stopInFlight, effectivePhase == .active, next.begins(at: source),
-              let simulated, RoutePoint(simulated).distance(to: RoutePoint(next.route.origin.coordinate)) <= 5 else {
+              let simulated, RoutePoint(simulated).distance(to: RoutePoint(next.route.origin.coordinate)) <= 5,
+              ProcessInfo.processInfo.systemUptime < deadline else {
             return false
         }
         // Consume before Start; failure or retry cannot launch the queue twice.
         cancelNextRoute()
-        return startPreparedRoute(next.prepared, pairing: pairing)
+        return startPreparedRoute(next.prepared, pairing: pairing, departureDeadline: deadline)
     }
 
     private func scheduleNextRoute(after routeID: UUID, pairing: PairingStore, manual: Bool = false) {
@@ -1997,7 +2004,7 @@ final class SpoofSession: ObservableObject {
             // at the deadline. Await its signal instead of treating that normal
             // overlap as connection loss, while retaining the bounded deadline.
             while self.sendInFlight {
-                let remaining = due + 30 - ProcessInfo.processInfo.systemUptime
+                let remaining = due + NextRouteTiming.maximumLateness - ProcessInfo.processInfo.systemUptime
                 guard remaining > 0 else { break }
                 let revision = self.routeConnection.revision
                 #if ELSEPIN_UI_TESTING && targetEnvironment(simulator)
@@ -2011,11 +2018,13 @@ final class SpoofSession: ObservableObject {
             let atOrigin = self.simulated.map {
                 RoutePoint($0).distance(to: RoutePoint(next.route.origin.coordinate)) <= 5
             } ?? false
-            let decision = NextRouteTiming.decision(now: ProcessInfo.processInfo.systemUptime, due: due,
+            let now = ProcessInfo.processInfo.systemUptime
+            let decision = NextRouteTiming.decision(now: now, due: due,
                 connected: self.effectivePhase == .active,
                 sameRoute: self.activeRoute?.id == routeID && self.journey?.state == .arrived, atOrigin: atOrigin)
             self.nextRouteTask = nil
-            guard decision == .start, self.departIfReady(pairing: pairing) else {
+            let deadline = NextRouteTiming.firstWriteDeadline(due: due, startingAt: now)
+            guard decision == .start, self.departIfReady(pairing: pairing, deadline: deadline) else {
                 self.cancelNextRoute()
                 self.lastError = "The next route was cancelled because its connection or timing changed. Your current location was not moved by this plan."
                 return
@@ -2024,7 +2033,8 @@ final class SpoofSession: ObservableObject {
         }
     }
 
-    private func beginSession(pairing: PairingStore, boundOpening: Bool = false) -> Bool {
+    private func beginSession(pairing: PairingStore, boundOpening: Bool = false,
+                              departureDeadline: TimeInterval? = nil) -> Bool {
         guard !terminating, !stopInFlight else { return false }
         guard !clearUnconfirmed else {
             lastError = "Retry the pending clear before starting another session."
@@ -2043,7 +2053,7 @@ final class SpoofSession: ObservableObject {
         openingDeadline = nil
         let openingLimit = SessionTiming.operationDeadline
         writeToken = SessionLifetime.shared.beginWrites(
-            deadline: boundOpening ? ProcessInfo.processInfo.systemUptime + openingLimit : nil,
+            deadline: boundOpening ? ProcessInfo.processInfo.systemUptime + openingLimit : departureDeadline,
             autoStop: autoStopDeadline)
         locationMayRemainBeforeAttempt = requiresClear || sendInFlight || clearUnconfirmed
         clearUnconfirmed = false
@@ -2170,6 +2180,10 @@ final class SpoofSession: ObservableObject {
         let token = writeToken
         let endpoint = TunnelConfig.targetIP
         let pairingPath = pairing.pairingPath
+        @MainActor func ownsCommand() -> Bool {
+            ticket == epoch && token == writeToken && activeWriteID == writeID &&
+                sessionRequested && !stopInFlight && !status.isDropped
+        }
         func send() async -> Result<TimeInterval, LocationEngineError> {
             await LocationEngine.set(latitude: coordinate.latitude, longitude: coordinate.longitude,
                                      pairingPath: pairingPath, deviceIP: endpoint, writeToken: heartbeat ?? token,
@@ -2183,13 +2197,14 @@ final class SpoofSession: ObservableObject {
         // Retry only a requested bootstrap that failed before sending anything.
         // A failed native location write is ambiguous and must never be replayed.
         if explicit, case .failure(let error) = result, error.canRetryOpening,
-           ticket == epoch, sessionRequested, !stopInFlight, !Task.isCancelled {
+           ownsCommand(), !Task.isCancelled {
             status = .reconnecting
             publishActivity(force: true, checkpoint: false)
             do { try await Task.sleep(for: .seconds(1)) } catch { return .invalidated }
-            guard ticket == epoch, sessionRequested, !stopInFlight,
-                  SessionLifetime.shared.acceptsWrite(token) else { return .invalidated }
-            result = await send()
+            guard ownsCommand() else { return .invalidated }
+            // A queued departure can expire during the retry delay. Finish
+            // the original failure so the current session leaves reconnecting.
+            if gate.acceptsWrite(token) { result = await send() }
         }
         if trace != nil || DeveloperLogStore.shared.enabled {
             var details = ["id": writeID.uuidString, "duration_ms": String(Int(Date().timeIntervalSince(commandStart) * 1000)),
@@ -2202,7 +2217,7 @@ final class SpoofSession: ObservableObject {
             trace?.record("write_result", ["write": writeID.uuidString, "result": details["result"] ?? "unknown",
                                           "current_operation": details["current_operation"] ?? "unknown"])
         }
-        guard ticket == epoch, sessionRequested else { return .invalidated }
+        guard ownsCommand() else { return .invalidated }
         if let deadline = autoStopDeadline, Date() >= deadline {
             refreshSessionSafety(pairing: pairing)
             return .invalidated
@@ -2515,8 +2530,8 @@ final class SpoofSession: ObservableObject {
         return (id, stationaryRefresh(id, point: point, pairing: pairing))
     }
 
-    // Keep the same writer across countdown ticks and slider edits. The
-    // route worker still owns the wait, and joins any write before moving.
+    // Pausing freezes the countdown. Even after Skip wait the same point
+    // needs confirmations until Resume. Join the writer before moving.
     private func waitAtRoutePoint(after revision: UInt64, pairing: PairingStore, stopID: UUID? = nil) async {
         guard !Task.isCancelled else { return }
         let ticket = epoch, worker = routeWorkerID
@@ -2524,20 +2539,20 @@ final class SpoofSession: ObservableObject {
         let refresh = startStationaryRefresh(pairing: pairing, owner: stopID == nil ? .pausedRoute : .timedStop)
         var observed = revision
         repeat {
-            if let stopID {
+            if let stopID, !routePaused {
                 publishActivity(force: false)
                 let interval = DisplayEnergyPolicy.stopWaitInterval(remaining: stopProgress.remainingSeconds,
                     foreground: appActive, constrained: lowPower)
                 #if ELSEPIN_UI_TESTING && targetEnvironment(simulator)
                 if validationFirstWait == nil {
-                    validationFirstWait = (appActive, interval, pausedRefresh?.owner == .timedStop)
+                    validationFirstWait = (appActive, interval, pausedRefresh?.owner == .timedStop ? refresh?.id : nil)
                 }
                 #endif
                 stopInterval = (stopID, ProcessInfo.processInfo.systemUptime, interval, appActive)
                 await routeControls.wait(after: observed, timeout: interval)
                 guard !Task.isCancelled, ticket == epoch, worker == routeWorkerID else { break }
                 settleStopInterval()
-                guard stopProgress.currentID == stopID, !routePaused, pendingSeek == nil,
+                guard (routePaused || stopProgress.currentID == stopID), pendingSeek == nil,
                       appActive, effectivePhase == .active else { break }
             } else {
                 await routeControls.wait(after: observed)

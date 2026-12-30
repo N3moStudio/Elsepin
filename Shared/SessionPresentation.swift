@@ -87,6 +87,13 @@ final class SessionMonitorSchedule {
         try Task.checkCancellation()
     }
 
+    // Pause and Skip wait while paused leave the confirmed point unchanged.
+    // Closing its writer here would make renewal depend on a UI wake-up.
+    func stopWaitChanged(paused: Bool, in gate: SessionLifetime) {
+        guard !paused, let id = pausedRefreshID, gate.pausedRefresh(id)?.owner == .timedStop else { return }
+        gate.closeRefresh(id)
+    }
+
     func releasePausedRefresh(_ id: UUID, in gate: SessionLifetime) {
         guard pausedRefreshID == id else { return }
         // Stop can revoke the writer before its final callback. Retire only

@@ -1,6 +1,8 @@
 # Elsepin · Design and decisions
 
-**N3mo Studio · 30 December 2026 · Review source 2.7.9 (177)**
+**N3mo Studio · 30 December 2026 · Review source 2.7.9 (178)**
+
+**Build 178.** Map → Pause during a timed stop freezes the countdown. Skip wait while paused still leaves the route paused. Confirm the same point until Resume or a different action takes ownership. If a queued trip can no longer start on time, keep movement stopped. The same safeguards apply to Start next route and automatic starts. No new controls.
 
 **Build 177.** Keep the map, Mode & speed, the widget editor and compact layout. In Connection, explain a disabled reset or pairing removal only while a clear needs confirmation. Keep pairing repair available. Use Retry clear on the map. In the route reconnect card, use the primary text color for the footnote above Reconnect so the user can see that travel stays paused. The session timeline distinguishes an unnecessary clear from a successful or failed one.
 

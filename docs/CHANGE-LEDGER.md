@@ -1,5 +1,11 @@
 # Elsepin Change Ledger
 
+## Build 178 · Route handoffs
+
+**Map → Pause during a timed stop.** [Build 177 on iOS 26.5](https://github.com/N3moStudio/Elsepin/actions/runs/52822332246) stopped confirming the museum location after Pause. Retain the timed stop’s confirmation task through Pause and Skip wait. Resume must join it before moving. Test the identity of the live task as well as the location.
+
+**Map → Start next route.** A delayed route worker admitted the initial command more than 40 seconds after a held update finished. Apply the departure deadline at the first write for manual and automatic continuation. Keep Stop and the previous location warning available. See the [evidence and tests](../qa/POST-CELLULAR-AUDIT.md#pausing-and-starting-the-next-trip).
+
 ## Build 177 · Post-cellular audit
 
 **Map → Connection lost.** The [saved-route check](https://github.com/N3moStudio/Elsepin/actions/runs/52800862325) showed “Reconnecting keeps the trip paused” over a bright street. A sample of the last words in the simulator capture had roughly 3.2 to 1 contrast between the darkest letter pixels and nearby background. Inherit the primary label color used by the Clear not confirmed explanation. Keep the text, type size, spacing, glass and actions. Require the visible hint to fit above Reconnect before Cancel and Send location.
