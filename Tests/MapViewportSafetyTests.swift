@@ -276,6 +276,36 @@ final class MapViewportSafetyTests: XCTestCase {
         }
     }
 
+    func testFollowBadgeCanAdvanceThroughOverlappingConfirmedPositionsWithoutRewinding() throws {
+        let a = RoutePoint(latitude: 40, longitude: -73)
+        let b = RoutePoint(latitude: 40, longitude: -72.9996)
+        let c = RoutePoint(latitude: 40, longitude: -72.9992)
+        let size = CGSize(width: 440, height: 956)
+        let visible = CGRect(x: 0, y: 162, width: 440, height: 553)
+        for delta in [349, -349] as [CGFloat] {
+            var projected = [RoutePoint]()
+            func sample(_ old: RoutePoint, center: CGFloat) throws -> MapViewportSafety.BadgePlacement {
+                projected.removeAll()
+                return try XCTUnwrap(MapViewportSafety.followBadge(target: c, previous: old, intermediate: b,
+                    size: size, visibleRect: visible) { point in
+                    projected.append(point)
+                    let index: CGFloat = point == a ? 0 : (point == b ? 1 : 2)
+                    return CGPoint(x: 220 + (index - center) * delta, y: 478)
+                })
+            }
+            XCTAssertEqual(try sample(a, center: 0).point, a)
+            XCTAssertEqual(projected, [c, b, a])
+            let middle = try sample(a, center: 1)
+            XCTAssertEqual(middle.point, b)
+            XCTAssertEqual(middle.screen.x, 220)
+            XCTAssertEqual(projected, [c, b])
+            XCTAssertEqual(try sample(b, center: 2).point, c)
+            XCTAssertEqual(projected, [c])
+            XCTAssertEqual(try sample(c, center: 1).point, c)
+            XCTAssertEqual(projected, [c])
+        }
+    }
+
     func testFollowBadgeReprojectsThePreviousPointAndNeverInventsAScreenPosition() throws {
         let size = CGSize(width: 440, height: 956)
         let visible = CGRect(x: 0, y: 162, width: 440, height: 553)

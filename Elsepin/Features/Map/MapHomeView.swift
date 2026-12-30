@@ -2031,7 +2031,12 @@ struct MapHomeView: View {
         let point = RoutePoint(coordinate)
         if let badge = activeFollowBadge {
             guard badge.target != point || badge.placement?.point != point else { return }
-            badge.target = point
+            // A matching progress event may repeat the receipt. Only a
+            // distinct receipt can advance the pending handoff.
+            if badge.target != point {
+                badge.intermediate = badge.target
+                badge.target = point
+            }
             projectFollowBadge(badge, proxy: proxy)
         } else {
             let badge = FollowBadge(routeID: route.id, generation: session.commandGeneration, target: point)
@@ -2041,13 +2046,16 @@ struct MapHomeView: View {
 
     private func projectFollowBadge(_ badge: FollowBadge, proxy: MapProxy, initial: RoutePoint? = nil) {
         let next = MapViewportSafety.followBadge(target: badge.target, previous: badge.placement?.point ?? initial,
-            size: mapSize, visibleRect: visibleMapRect) { proxy.convert($0.coordinate, to: .named("routeMap")) }
+            intermediate: badge.intermediate, size: mapSize, visibleRect: visibleMapRect) {
+                proxy.convert($0.coordinate, to: .named("routeMap"))
+            }
         guard let next else {
-            // A replaced map may temporarily project neither coordinate.
+            // A replaced map may temporarily fail to project any receipt.
             // Let the native annotation take over until the next correction.
             followBadge = nil
             return
         }
+        if next.point == badge.target || next.point == badge.intermediate { badge.intermediate = nil }
         if next != badge.placement { badge.placement = next }
         if followBadge !== badge { followBadge = badge }
     }
@@ -2652,6 +2660,7 @@ private struct RouteMapPressGesture: UIGestureRecognizerRepresentable {
     let routeID: UUID
     let generation: Int
     var target: RoutePoint
+    var intermediate: RoutePoint?
     @Published var placement: MapViewportSafety.BadgePlacement?
 
     init(routeID: UUID, generation: Int, target: RoutePoint) {
