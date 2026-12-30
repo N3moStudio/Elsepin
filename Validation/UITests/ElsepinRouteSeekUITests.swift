@@ -513,6 +513,10 @@ final class ElsepinRouteSeekUITests: XCTestCase {
             XCTAssertTrue((1...24).contains(pageCount))
             let pageNodes = fields.filter { $0.identifier.hasPrefix("validation.turnPage.") }
             XCTAssertEqual(pageNodes.count, pageCount)
+            if let trace = pageNodes.first(where: { $0.identifier == "validation.turnPage.0" })?.value as? String,
+               !trace.isEmpty, trace.count <= 2000, trace.allSatisfy({ "0123456789-,/agnpd".contains($0) }) {
+                FileHandle.standardError.write(Data("ROUTE_GLYPH \(captureName) \(trace)\n".utf8))
+            }
             let pages = try (0..<pageCount).map { index in
                 try XCTUnwrap(pageNodes.first { $0.identifier == "validation.turnPage.\(index)" }).label
             }

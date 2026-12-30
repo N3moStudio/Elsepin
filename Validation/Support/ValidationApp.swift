@@ -51,6 +51,36 @@ enum ValidationSpeedSliderTrace {
     }
 }
 
+// Freeze numeric diagnostics once, alongside the independent MapKit samples.
+// No extra snapshots or storage writes during movement.
+@MainActor
+enum ValidationFollowTrace {
+    private static var began: TimeInterval?
+    private static var samples: [(ms: Int, event: String)] = []
+    private(set) static var report = ""
+
+    static func start() {
+        began = ProcessInfo.processInfo.systemUptime
+        samples.removeAll(keepingCapacity: true)
+        report = ""
+    }
+
+    static func record(_ event: String, at point: CGPoint? = nil) {
+        guard let began, samples.count < 96 else { return }
+        let elapsed = Int((ProcessInfo.processInfo.systemUptime - began) * 1000)
+        var entry = event
+        if let point, (-10000...10000).contains(point.x), (-10000...10000).contains(point.y) {
+            entry += "\(Int(point.x.rounded()))/\(Int(point.y.rounded()))"
+        }
+        samples.append((elapsed, entry))
+    }
+
+    static func finish() {
+        began = nil
+        report = samples.map { "\($0.ms)\($0.event)" }.joined(separator: ",")
+    }
+}
+
 enum ValidationFixture {
     static let enabled = ProcessInfo.processInfo.arguments.contains("--elsepin-ui-test")
     static var scenario: String { ProcessInfo.processInfo.environment["ELSEPIN_TEST_SCENARIO"] ?? "idle" }
@@ -1217,6 +1247,7 @@ private struct ValidationHost: View {
                         HStack(spacing: 0) {
                             ForEach(routeTurnPages.indices, id: \.self) { page in
                                 Text(String(page + 1)).accessibilityLabel(routeTurnPages[page])
+                                    .accessibilityValue(page == 0 ? ValidationFollowTrace.report : "")
                                     .accessibilityIdentifier("validation.turnPage.\(page)")
                             }
                         }
@@ -1477,6 +1508,7 @@ private struct ValidationHost: View {
                         session.setSpeedMPH(ValidationFixture.tightTurnSpeed, for: .drive)
                         DeveloperLogStore.shared.setEnabled(true)
                         let log = Logger(subsystem: "com.n3mostudio.elsepin.validation", category: "RouteCapture")
+                        ValidationFollowTrace.start()
                         guard DeveloperLogObserver.shared.startRouteTurnCapture(),
                               session.followRoute(ValidationFixture.route, pairing: pairing, smoothing: false) else {
                             routeTurnFailure = "Failed: could not start turn capture or route"
@@ -1487,6 +1519,7 @@ private struct ValidationHost: View {
                         log.notice("Observation started")
                         do {
                             try await Task.sleep(for: .seconds(12))
+                            ValidationFollowTrace.finish()
                             DeveloperLogObserver.shared.finishRouteTurnCapture(reason: "validation_window")
                             log.notice("Observation finished. Export requested")
                             let data = try await DeveloperLogStore.shared.export()

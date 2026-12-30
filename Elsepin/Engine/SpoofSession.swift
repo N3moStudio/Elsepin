@@ -1498,7 +1498,7 @@ final class SpoofSession: ObservableObject {
                 guard case .sent(let confirmedAt) = result, !Task.isCancelled,
                       ticket == epoch, workerID == routeWorkerID else { return }
 #if ELSEPIN_UI_TESTING
-                if ValidationFixture.routePaceSteady {
+                if ValidationFixture.routePaceSteady || ValidationFixture.tightTurns {
                     LocationEngine.recordPlaybackDispatch(at: dispatchAt, confirmedAt: confirmedAt)
                 }
                 if let clockResetAt = postDwellClockResetAt {

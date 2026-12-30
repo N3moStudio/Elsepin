@@ -249,7 +249,7 @@ struct MapHomeView: View {
 
     // Separate opaque view boundaries keep Xcode from solving the map,
     // every gesture and both overlays as one large SwiftUI expression.
-    @MapContentBuilder private func mapAnnotations(_ proxy: MapProxy) -> some MapContent {
+    @MapContentBuilder private func mapAnnotations(_ proxy: MapProxy, nativeMarker: Bool) -> some MapContent {
         if preferences.showNamedAreasOnMap, !planner.isDrawing {
             ForEach(savedMapAreas) { area in
                 MapPolygon(area.polygon)
@@ -324,7 +324,7 @@ struct MapHomeView: View {
             Marker("Saved route position", systemImage: "pause.circle", coordinate: route.track.point(at: progress.travelledMetres).coordinate)
                 .tint(.secondary)
         }
-        if activeFollowBadge == nil, let simulated = session.joystickActive ? (displayedJoystickPoint?.coordinate ?? session.simulated) : session.simulated {
+        if nativeMarker, let simulated = session.joystickActive ? (displayedJoystickPoint?.coordinate ?? session.simulated) : session.simulated {
             let marker = simulatedLocationMarker
             let title = simulatedLocationTitle(for: marker)
             let attached = marker == .held || (marker == .moving && session.joystickActive)
@@ -354,13 +354,19 @@ struct MapHomeView: View {
     }
 
     @ViewBuilder private func locationGlyph(_ marker: SimulatedLocationMarker, at coordinate: CLLocationCoordinate2D,
-                                            proxy: MapProxy) -> some View {
+                                            proxy: MapProxy, projected: Bool = false) -> some View {
         switch marker {
         case .held:
             heldLocationMarker(at: coordinate)
         case .moving:
-            movingLocationGlyph(at: coordinate, proxy: proxy)
+            movingLocationGlyph(at: coordinate, proxy: proxy, projected: projected)
+                .allowsHitTesting(!projected)
                 .accessibilityElement(children: .ignore)
+#if ELSEPIN_UI_TESTING
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
+                    ValidationFollowTrace.record("g", at: CGPoint(x: frame.midX, y: frame.midY))
+                }
+#endif
                 .accessibilityLabel(session.journey?.state == .paused ? "Paused route location marker" : "Moving location marker")
                 .accessibilityIdentifier("map.movingLocationMarker")
                 .accessibilityValue(preferences.movingLocationSymbol.title)
@@ -380,13 +386,13 @@ struct MapHomeView: View {
         }
     }
 
-    @ViewBuilder private func movingLocationGlyph(at coordinate: CLLocationCoordinate2D, proxy: MapProxy) -> some View {
+    @ViewBuilder private func movingLocationGlyph(at coordinate: CLLocationCoordinate2D, proxy: MapProxy, projected: Bool) -> some View {
         let glyph = simulatedMarker(icon: preferences.movingLocationSymbol.icon(travelMode: session.travelMode))
         if !session.joystickActive, let route = session.activeRoute {
             glyph.modifier(RouteMarkerInterpolation(track: route.track, routeID: route.id,
                 generation: session.commandGeneration, anchor: RoutePoint(coordinate), proxy: proxy,
                 enabled: routeMarkerPresentationEnabled, updates: session.routeMarkerPresentation))
-                .background { if activeFollowBadge == nil { RouteMarkerPriority() } }
+                .background { if !projected { RouteMarkerPriority() } }
         } else {
             glyph
         }
@@ -437,27 +443,24 @@ struct MapHomeView: View {
         }
     }
 
-    private func baseMap(_ proxy: MapProxy) -> some View {
-        Map(position: $position, interactionModes: interactionModes) { mapAnnotations(proxy) }
+    private func mapWithGestures(_ proxy: MapProxy, nativeMarker: Bool) -> some View {
+        Map(position: $position, interactionModes: interactionModes) {
+            mapAnnotations(proxy, nativeMarker: nativeMarker)
+        }
             .mapStyle(mapStyle)
             .mapControlVisibility(.hidden)
-    }
-
-    private func mapWithGestures(_ proxy: MapProxy) -> some View {
-        // Native recognizer representables use gesture(_:). Their UIKit
-        // delegates handle simultaneous recognition with the map's gestures.
-        baseMap(proxy)
+            // The UIKit delegates handle simultaneous recognition with the map.
             .gesture(pinTapGesture)
             .gesture(pinAdjustmentGesture())
             .gesture(routePressGesture)
     }
 
-    private func homeMap(_ proxy: MapProxy) -> some View {
-        mapWithGestures(proxy)
+    private func homeMap(_ proxy: MapProxy, nativeMarker: Bool) -> some View {
+        mapWithGestures(proxy, nativeMarker: nativeMarker)
             .onMapCameraChange(frequency: .onEnd) { context in
                 guard visualUpdatesEnabled else { return }
                 if let badge = activeFollowBadge, badge.placement?.point != badge.target {
-                    projectFollowBadge(badge, proxy: proxy)
+                    projectFollowBadge(badge, proxy: proxy, cameraCenter: RoutePoint(context.camera.centerCoordinate))
                 }
                 if let settlement = jumpCameraSettlement {
                     let offset = RoutePoint(context.camera.centerCoordinate).distance(to: settlement.destination)
@@ -655,7 +658,9 @@ struct MapHomeView: View {
         session.updateJoystickMapHeading(camera.heading)
         updateMarkerProjection(proxy)
         sketchViewport.record(camera)
-        if let badge = activeFollowBadge { projectFollowBadge(badge, proxy: proxy) }
+        if let badge = activeFollowBadge {
+            projectFollowBadge(badge, proxy: proxy, cameraCenter: RoutePoint(camera.centerCoordinate))
+        }
         if session.joystickActive { DeveloperLogObserver.shared.observedJoystickCameraChange() }
     }
 
@@ -825,11 +830,6 @@ struct MapHomeView: View {
 
     private func interactionOverlay(_ proxy: MapProxy) -> some View {
         GeometryReader { geometry in
-            if let badge = activeFollowBadge {
-                FollowBadgeLayer(badge: badge) { point in
-                    locationGlyph(.moving, at: point.coordinate, proxy: proxy)
-                }
-            }
             magnifierOverlay(proxy, size: geometry.size)
             routeMarkerOverlay(proxy, size: geometry.size)
         }
@@ -884,9 +884,19 @@ struct MapHomeView: View {
     }
 
     private var mapCanvas: some View {
-        ZStack(alignment: .top) {
+        // MapContent and GeometryReader run at different times. Pick a single
+        // renderer here so neither can drop the car expecting the other to draw it.
+        let badge = activeFollowBadge
+        return ZStack(alignment: .top) {
             MapReader { proxy in
-                homeMap(proxy)
+                homeMap(proxy, nativeMarker: badge == nil)
+                    .overlay(alignment: .topLeading) {
+                        if let badge {
+                            FollowBadgeLayer(badge: badge) { point in
+                                locationGlyph(.moving, at: point.coordinate, proxy: proxy, projected: true)
+                            }
+                        }
+                    }
             }
             .background(Color(uiColor: .systemBackground))
             .ignoresSafeArea()
@@ -2042,19 +2052,26 @@ struct MapHomeView: View {
         projectFollowBadge(badge, proxy: proxy, initial: initial)
     }
 
-    private func projectFollowBadge(_ badge: FollowBadge, proxy: MapProxy, initial: RoutePoint? = nil) {
+    private func projectFollowBadge(_ badge: FollowBadge, proxy: MapProxy, initial: RoutePoint? = nil,
+                                    cameraCenter: RoutePoint? = nil) {
         let next = MapViewportSafety.followBadge(target: badge.target, previous: badge.placement?.point ?? initial,
-            intermediate: badge.intermediate, snappedCenter: badge.snappedCenter,
+            intermediate: badge.intermediate, snappedCenter: badge.snappedCenter, cameraCenter: cameraCenter,
             size: mapSize, visibleRect: visibleMapRect) {
                 proxy.convert($0.coordinate, to: .named("routeMap"))
             }
         guard let next else {
+#if ELSEPIN_UI_TESTING
+            ValidationFollowTrace.record("n")
+#endif
             // A replaced map may temporarily fail to project any receipt.
             // Let the native annotation take over until the next correction.
             followBadge = nil
             return
         }
         if next.point == badge.target || next.point == badge.intermediate { badge.intermediate = nil }
+#if ELSEPIN_UI_TESTING
+        if next != badge.placement { ValidationFollowTrace.record("p", at: next.screen) }
+#endif
         if next != badge.placement { badge.placement = next }
         if followBadge !== badge { followBadge = badge }
     }
@@ -2677,8 +2694,11 @@ private struct FollowBadgeLayer<Glyph: View>: View {
     var body: some View {
         if let placement = badge.placement {
             glyph(placement.point).position(placement.screen)
+#if ELSEPIN_UI_TESTING
+                .onAppear { ValidationFollowTrace.record("a") }
+                .onDisappear { ValidationFollowTrace.record("d") }
+#endif
                 .transaction { $0.animation = nil }
-                .allowsHitTesting(false)
         }
     }
 }

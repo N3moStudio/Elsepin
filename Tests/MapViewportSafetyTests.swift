@@ -329,6 +329,28 @@ final class MapViewportSafetyTests: XCTestCase {
             snappedCenter: b, size: size, visibleRect: visible) { _ in nil })
     }
 
+    func testOnlyAMeasuredMatchingSnapCanBridgeALostMapConversion() throws {
+        let point = RoutePoint(latitude: 40, longitude: -73)
+        let previous = RoutePoint(latitude: 40, longitude: -73.0002)
+        let invalid = RoutePoint(latitude: 200, longitude: -73)
+        let size = CGSize(width: 440, height: 956)
+        let visible = CGRect(x: 0, y: 162, width: 440, height: 553)
+        func sample(_ snap: RoutePoint?, camera: RoutePoint?, target: RoutePoint,
+                    rect: CGRect) -> MapViewportSafety.BadgePlacement? {
+            MapViewportSafety.followBadge(target: target, previous: target, snappedCenter: snap,
+                cameraCenter: camera, size: size, visibleRect: rect) { _ in nil }
+        }
+        let bridged = try XCTUnwrap(sample(point, camera: point, target: point, rect: visible))
+        XCTAssertEqual(bridged.point, point)
+        XCTAssertEqual(bridged.screen, CGPoint(x: 220, y: 478))
+        XCTAssertNil(sample(nil, camera: point, target: point, rect: visible))
+        XCTAssertNil(sample(point, camera: previous, target: point, rect: visible))
+        XCTAssertNil(sample(previous, camera: point, target: point, rect: visible))
+        XCTAssertNil(sample(point, camera: nil, target: point, rect: visible))
+        XCTAssertNil(sample(invalid, camera: invalid, target: invalid, rect: visible))
+        XCTAssertNil(sample(point, camera: point, target: point, rect: .zero))
+    }
+
     func testFollowBadgeReprojectsThePreviousPointAndNeverInventsAScreenPosition() throws {
         let size = CGSize(width: 440, height: 956)
         let visible = CGRect(x: 0, y: 162, width: 440, height: 553)
