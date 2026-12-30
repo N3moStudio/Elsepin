@@ -807,6 +807,12 @@ jobs:
         run: |
           if test -n "${VALIDATION_SIMULATOR:-}"; then
             if data=$(xcrun simctl get_app_container "$VALIDATION_SIMULATOR" com.n3mostudio.elsepin.validation data); then
+              for area in pause joystick; do
+                pulse="$data/Library/Caches/map-pulse-$area.txt"
+                if [[ -f "$pulse" && ! -L "$pulse" ]]; then
+                  awk 'NR <= 1800 && /^[0-9]+ [0-9]+ [0-9]+ [0-9]+$/' "$pulse" > ".build/simulator-evidence/map-pulse-$area.txt"
+                fi
+              done
               python3 scripts/screen_audit.py --appearances "$data/Library/Caches/ValidationScreens" > .build/simulator-evidence/appeared.json
             fi
           fi

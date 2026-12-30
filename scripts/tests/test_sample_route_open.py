@@ -3,6 +3,16 @@ from scripts.sample_route_open import main_thread, opening, opening_joystick_set
 
 
 class RouteOpenTests(unittest.TestCase):
+    def test_mode_sample_ends_before_speed_sheet(self):
+        method = "testCloseJoystickCameraFollowsDiagonalSteeringAfterPanInBothTrayStates"
+        case = f"Test Case '-[Suite {method}]' started.\nMAP_TIMING drive ms=10000\n"
+        tap = case + 'Tap "Drive" Button\nWait for app to idle\n'
+        self.assertIsNone(sample_phase(case, 15))
+        self.assertIsNone(sample_phase(tap, 7.99))
+        self.assertEqual(sample_phase(tap, 8), "joystick-drive")
+        for end in ("MAP_TIMING speed ms=10800", "Tear Down", "error: -[Suite failure]", "Test Case 'next'"):
+            self.assertIsNone(sample_phase(tap + end, 15))
+
     def test_pause_lookup_excludes_planned_observation_and_teardown(self):
         start = ("Test Case '-[Suite testEndingPausedRouteKeepsConfirmingTheSamePoint]' started.\n"
                  'Tap "Start route" Button\n')

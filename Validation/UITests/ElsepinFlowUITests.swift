@@ -1538,6 +1538,11 @@ final class ElsepinFlowUITests: XCTestCase {
         XCTAssertFalse(held.exists || moving.exists)
     }
 
+    private func mapTiming(_ phase: String) {
+        let uptime = Int(ProcessInfo.processInfo.systemUptime * 1_000)
+        FileHandle.standardError.write(Data("MAP_TIMING \(phase) ms=\(uptime)\n".utf8))
+    }
+
     func testCloseJoystickCameraFollowsDiagonalSteeringAfterPanInBothTrayStates() throws {
         launch("held-location", narrow: false, cellular: false, joystickViewport: true)
         let teleport = app.buttons["Teleport"]
@@ -1547,8 +1552,11 @@ final class ElsepinFlowUITests: XCTestCase {
         if allow.waitForExistence(timeout: 3) { allow.tap() }
         XCTAssertTrue(app.staticTexts["Holding location"].waitForExistence(timeout: 10))
         app.buttons["Joystick"].tap()
+        mapTiming("mode")
         app.buttons["Change travel mode"].tap()
+        mapTiming("drive")
         app.buttons["Drive"].tap()
+        mapTiming("speed")
         app.buttons["Adjust movement speed"].tap()
         let slider = app.sliders["movement.speedSlider"]
         XCTAssertTrue(slider.waitForExistence(timeout: 5))
@@ -1753,7 +1761,9 @@ final class ElsepinFlowUITests: XCTestCase {
             // The active joystick replaces the tab bar with a compact menu.
             let menu = app.buttons["Map, switch tab"]
             XCTAssertTrue(menu.isHittable)
+            mapTiming("compact")
             menu.tap()
+            mapTiming("settings")
             guard let settings = app.routeButtonCenter("Settings", timeout: 5) else { return }
             FileHandle.standardError.write(Data("JOYSTICK_SETTINGS_REQUEST\n".utf8))
             let started = ProcessInfo.processInfo.systemUptime
@@ -6863,7 +6873,9 @@ final class ElsepinFlowUITests: XCTestCase {
 
     func testEndingPausedRouteKeepsConfirmingTheSamePoint() throws {
         startSavedDrive("route-pace-held")
+        mapTiming("pause")
         guard let pause = app.routeButtonCenter("Pause", identifier: "session.pause", timeout: 10) else { return }
+        mapTiming("pause-ready")
         pause.tap()
         guard app.routeButtonCenter("Resume", identifier: "session.pause", timeout: 10) != nil else { return }
         // Allow the paused worker to confirm the held point before handing

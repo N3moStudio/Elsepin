@@ -869,11 +869,48 @@ private struct ValidationRecordingProbe: View {
     }
 }
 
+/// Simulator only. A single outstanding dispatch distinguishes a slow main
+/// queue from a delayed worker without updating a view or querying accessibility.
+/// Each line is due / worker sent / main ran / worker returned, in uptime ms.
+private enum ValidationMapPulse {
+    nonisolated static var milliseconds: Int { Int(ProcessInfo.processInfo.systemUptime * 1_000) }
+
+    nonisolated static func start(at url: URL) {
+        DispatchQueue.global(qos: .utility).async {
+            guard FileManager.default.createFile(atPath: url.path, contents: nil),
+                  let file = try? FileHandle(forWritingTo: url) else { return }
+            tick(file, remaining: 1_800)
+        }
+    }
+
+    nonisolated private static func tick(_ file: FileHandle, remaining: Int) {
+        guard remaining > 0 else { return }
+        let due = milliseconds + 500
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + .milliseconds(500)) {
+            let sent = milliseconds
+            DispatchQueue.main.async {
+                let ran = milliseconds
+                DispatchQueue.global(qos: .utility).async {
+                    let row = "\(due) \(sent) \(ran) \(milliseconds)\n"
+                    do { try file.write(contentsOf: Data(row.utf8)) } catch { return }
+                    tick(file, remaining: remaining - 1)
+                }
+            }
+        }
+    }
+}
+
 @main struct ValidationApp: App {
     @StateObject private var useRestriction = WelcomeUseRestriction()
 
     init() {
         ValidationFixture.prepare()
+        if ValidationFixture.routeHeld || (ValidationFixture.joystickViewport &&
+            !ProcessInfo.processInfo.arguments.contains("--prepare-held-session")),
+           let cache = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first {
+            let area = ValidationFixture.routeHeld ? "pause" : "joystick"
+            ValidationMapPulse.start(at: cache.appendingPathComponent("map-pulse-\(area).txt"))
+        }
         if ProcessInfo.processInfo.arguments.contains("--seed-legacy-welcome-lock") {
             do { try WelcomeUseRestriction.seedLegacyLockForValidation() }
             catch { preconditionFailure("Could not stage the legacy onboarding marker: \(error)") }

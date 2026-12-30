@@ -41,6 +41,11 @@ def opening_speed_menu(text):
 
 def sample_phase(text, quiet):
     if quiet >= 8:
+        # The Drive tap can be held at the automation idle barrier before
+        # the first element lookup. Capture it independently of the tab menu.
+        _, drive, pending = joystick_case(text).rpartition("MAP_TIMING drive ")
+        if drive and 'Tap "Drive" Button' in pending and "MAP_TIMING speed " not in pending:
+            return "joystick-drive"
         case = text.rsplit("Test Case '", 1)[-1]
         header, _, body = case.partition("\n")
         method = "testEndingPausedRouteKeepsConfirmingTheSamePoint"
