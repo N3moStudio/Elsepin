@@ -148,6 +148,76 @@ enum LocationEngine {
         precondition(LocationEngine.requests.count == calls, name)
         model.stopMonitoring()
     }
+
+    @MainActor static func cellularHandoff() async {
+        scenarios += 1
+        TunnelConfig.provider = .localDevVPN
+        NWPathMonitor.wifi = false
+        LocalDevVPN.hasMatchingInterface = true
+        LocationEngine.requests = []
+        let session = SpoofSession(), pairing = PairingStore(), model = SetupConnectionModel()
+        let configuration = SetupConfiguration(pairingRevision: pairing.revision, tunnelAddress: TunnelConfig.targetIP,
+                                               provider: .localDevVPN)
+        var requestedChecks = 0
+        var verified: Bool { model.canFinish(pairing: pairing, session: session) }
+        model.startMonitoring(refreshPeriodically: false)
+        defer { model.stopMonitoring() }
+        await wait { model.wifiAvailable == false }
+
+        func check(returning issue: SetupIssue? = nil) async {
+            requestedChecks += 1
+            LocationEngine.outcomes = [issue]
+            model.startCheck(pairing: pairing, session: session)
+            precondition(model.checking && !verified)
+            await wait { !model.nativeCheckOutstanding }
+            precondition(LocationEngine.requests.count == requestedChecks)
+            precondition(LocationEngine.requests.last == configuration)
+        }
+
+        func reconnectTunnel() {
+            precondition(!model.canTrySavedPairing && !verified && model.issue == .wifiRequired)
+            LocalDevVPN.hasMatchingInterface = true
+            model.refreshTunnel()
+            precondition(model.canTrySavedPairing && !verified && model.lifecycle.state == .idle)
+            precondition(LocationEngine.requests.count == requestedChecks)
+        }
+
+        // A previously detected tunnel can disappear before the next monitor update.
+        LocalDevVPN.hasMatchingInterface = false
+        model.startCheck(pairing: pairing, session: session)
+        reconnectTunnel()
+
+        // Even a successful reply is stale if the tunnel vanished during the check.
+        LocationEngine.onStart = { _ in LocalDevVPN.hasMatchingInterface = false }
+        await check()
+        LocationEngine.onStart = nil
+        reconnectTunnel()
+
+        await check(returning: .developerHandshakeFailed)
+        precondition(model.issue == .developerHandshakeFailed && !verified && model.canTrySavedPairing)
+        await check()
+        precondition(verified)
+
+        model.leftForeground()
+        model.startMonitoring(refreshPeriodically: false)
+        await wait { model.wifiAvailable == false }
+        precondition(!verified && model.issue == .verificationExpired && LocationEngine.requests.count == requestedChecks)
+        await check()
+        precondition(verified)
+
+        LocalDevVPN.hasMatchingInterface = false
+        model.refreshTunnel()
+        reconnectTunnel()
+        await check()
+        precondition(verified)
+
+        // Restoring another VPN can leave an identical interface visible.
+        model.transportDidChange()
+        model.refreshTunnel()
+        precondition(!verified && model.issue == .configurationChanged && LocationEngine.requests.count == requestedChecks)
+        print("LocalDevVPN cellular handoff requires a fresh check after returning or changing VPNs")
+    }
+
     @MainActor static func main() async {
         for provider in [DevelopmentProvider.clashMi,.localDevVPN,.wireGuard] {
             await run(provider)
@@ -178,6 +248,7 @@ enum LocationEngine {
         await run(.wireGuard, wifi: true, issue: .tunnelUnavailable, calls: 2)
         await run(.localDevVPN, wifi: true, issue: .pairingRejected, expect: .pairingRejected)
         await run(.clashMi, issue: .clashRoute, next: .clashRoute, expect: .clashRoute, calls: 2)
+        await cellularHandoff()
         print("All \(scenarios) connection model cases passed")
     }
 }

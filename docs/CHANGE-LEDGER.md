@@ -1,5 +1,13 @@
 # Elsepin Change Ledger
 
+## Build 176 · Cellular with LocalDevVPN
+
+Added an optional path for a saved pairing, inspired by the [cellular demonstration](https://www.reddit.com/r/sideloaded/comments/1yv08ue/my_locus_fork_can_change_your_iphones_location_on/). Elsepin opens a user-created shortcut through [Apple’s return URL mechanism](https://support.apple.com/guide/shortcuts/use-x-callback-url-apdcd7f20a6f/ios). The iPhone must start with data on. Confirm each action. To avoid cutting off the connection needed by Stop, request VPN restoration separately after stopping. The shortcut can only bring back a personal VPN if its owner configured that action.
+
+The one-use return stays in memory for up to 90 seconds. Only a reminder to check cellular data survives interruption. Ignore output text, unusual URL forms and unrelated requests. After a matching return, wait for unlocked foreground access, compare the current workspace, saved pairing, session and tunnel, then require a detected interface before calling the independent setup check. Invalidate an old verification even when the VPN address stays the same. The shared LocalDevVPN screen now uses the live readiness check.
+
+Passed 15 focused URL and reset cases and all 41 deterministic setup scenarios on Linux, including loss during a handshake and an explicit retry after reconnecting. These checks use test adapters. They do not switch cellular data, run Shortcuts on a phone or establish real pairing.
+
 ## Build 175 · Close Follow
 
 **Map → Follow.** The [Intel recording](https://github.com/N3moStudio/Elsepin/actions/runs/52692628217) showed the previous animation ending 16.7 m behind the accepted corner. The next step produced a 40 m offset against a limit of 39 m. Separate frames later in the recording confirmed clipping. React to the confirmed coordinate and match its route distance before committing an urgent camera move. At a sharp vertex, compare both ends of the last step on the same map. Aim only at the confirmed point. Keep the 300 ms interval, energy limits, jump guards, zoom and user control. Sixteen viewport tests and the exact-vertex geometry test passed locally. A local replay delivered the second corner 116 ms after the preceding camera update. The first implementation waited at the incoming coordinate and again at progress. Passing the same projected step to the guarded recheck scheduled it for the remaining 184 ms. All 17 viewport tests, including the new delayed case, passed. The simulator and the signed phone remain separate checks.

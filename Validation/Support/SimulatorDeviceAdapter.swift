@@ -11,6 +11,9 @@ extension ValidationFixture {
         enabled && (scenario == "home-wireguard-delay" || scenario == "home-wireguard-missing")
     }
     static var localVPNSetup: Bool { enabled && (scenario == "home-local-vpn-no-url" || wireGuardSetup) }
+    static var cellularHandoff: Bool {
+        enabled && scenario == "home-local-vpn-no-url" && ProcessInfo.processInfo.arguments.contains("--cellular-handoff")
+    }
     /// Explicitly opt in only for the synthetic onboarding walkthrough.
     static var welcomePairing: Bool {
         enabled && firstLaunch && ProcessInfo.processInfo.arguments.contains("--welcome-pairing-fixture")
@@ -124,6 +127,11 @@ enum LocationEngine {
         lock.lock()
         defer { lock.unlock() }
         setupAttempts += 1
+        if ValidationFixture.cellularHandoff {
+            // Number the actual adapter calls, independent of the Shortcuts callback and UI.
+            let event = CFNotificationName(rawValue: "com.n3mostudio.elsepin.validation.cellular-probe-\(setupAttempts)" as CFString)
+            CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), event, nil, nil, true)
+        }
         if ValidationFixture.wireGuardSetup {
             if ValidationFixture.scenario == "home-wireguard-missing" { return .wireGuardProfile }
             return setupAttempts == 1 ? .wireGuardNoReply : nil

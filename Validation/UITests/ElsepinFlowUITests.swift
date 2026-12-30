@@ -126,7 +126,7 @@ final class ElsepinFlowUITests: XCTestCase {
         diagnosticPhase("teardown_complete")
     }
     private func launch(_ scenario: String, large: Bool = false, dark: Bool = false, fallback: Bool = false,
-                        narrow: Bool = true, cellular: Bool? = nil, failClear: Bool = false,
+                        narrow: Bool = true, cellular: Bool? = nil, cellularHandoff: Bool = false, failClear: Bool = false,
                         traceSpeed: Bool = false, speedResetScope: Bool = false, restorePlan: DriveRestorePlan? = nil,
                         liveSpeedSweep: Bool = false,
                         freshCellular: Bool = false, joystickViewport: Bool = false, joystickNudge: Bool = false,
@@ -157,6 +157,7 @@ final class ElsepinFlowUITests: XCTestCase {
         if dark { app.launchArguments.append("--dark") }
         if fallback { app.launchArguments.append("--accessibility-fallback") }
         if let cellular { app.launchArguments.append(cellular ? "--stop-cellular" : "--stop-wifi") }
+        if cellularHandoff { app.launchArguments.append("--cellular-handoff") }
         if failClear { app.launchArguments.append("--fail-clear") }
         if traceSpeed { app.launchArguments.append("--speed-slider-trace") }
         if speedResetScope { app.launchArguments.append("--speed-reset-scope") }
@@ -2449,6 +2450,109 @@ final class ElsepinFlowUITests: XCTestCase {
         captureLayout("local-vpn-02-verified", app.screenshot())
         finish.tap()
         XCTAssertTrue(finish.waitForNonExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["session.stop"].exists)
+    }
+
+    func testCellularHandoffCancellationVerificationAndRestore() {
+        launch("home-local-vpn-no-url", narrow: false, cellularHandoff: true, guidedCapture: true)
+        let settings = app.tabBars.buttons["Settings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 12))
+        settings.tap()
+        revealLayoutElement(app.buttons["settings.connection"]).tap()
+        XCTAssertTrue(app.navigationBars["Connection"].waitForExistence(timeout: 8))
+        revealLayoutElement(app.buttons["Review setup checklist"]).tap()
+        let row = app.buttons["setup.localDevVPN"]
+        XCTAssertTrue(row.waitForExistence(timeout: 8))
+        XCTAssertTrue(row.label.contains("Tunnel detected"), row.label)
+        let offline = app.descendants(matching: .any).matching(
+            NSPredicate(format: "label CONTAINS 'Wi-Fi' AND label CONTAINS 'Not connected'")).firstMatch
+        XCTAssertTrue(offline.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Finish setup"].exists)
+        captureLayout("cellular-01-checklist", app.screenshot())
+        row.tap()
+
+        let local = app.navigationBars["LocalDevVPN"]
+        XCTAssertTrue(local.waitForExistence(timeout: 6))
+        let entry = revealLayoutElement(app.buttons["localvpn.cellular"])
+        captureLayout("cellular-02-local-vpn", app.screenshot())
+        entry.tap()
+        let cellular = app.navigationBars["Cellular"]
+        XCTAssertTrue(cellular.waitForExistence(timeout: 6))
+        captureLayout("cellular-03-actions", app.screenshot())
+        revealLayoutElement(app.buttons["cellular.instructions"]).tap()
+        let instructions = app.navigationBars["Shortcut setup"]
+        XCTAssertTrue(instructions.waitForExistence(timeout: 6))
+        let connectRecipe = app.buttons["Copy link for Elsepin Cellular"]
+        XCTAssertTrue(connectRecipe.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["localdevvpn://enable?scheme=shortcuts"].exists)
+        captureLayout("cellular-04-shortcut-setup", app.screenshot())
+        let create = app.buttons["cellular.create"]
+        if !create.exists || !create.isHittable {
+            _ = revealLayoutElement(create)
+            captureLayout("cellular-05-restore-setup", app.screenshot())
+        }
+        XCTAssertTrue(app.buttons["Copy link for Elsepin Restore"].exists)
+        XCTAssertTrue(app.staticTexts["localdevvpn://disable?scheme=shortcuts"].exists)
+        XCTAssertTrue(create.isEnabled)
+        instructions.buttons.firstMatch.tap()
+        XCTAssertTrue(cellular.waitForExistence(timeout: 6))
+
+        func request(_ action: String, cancel: Bool = false, capture name: String? = nil) {
+            let button = revealLayoutElement(app.buttons[action])
+            XCTAssertTrue(button.isEnabled)
+            button.tap()
+            let alert = app.alerts[action == "cellular.connect" ? "Run Elsepin Cellular?" : "Run Elsepin Restore?"]
+            XCTAssertTrue(alert.waitForExistence(timeout: 5))
+            XCTAssertTrue(alert.buttons["Cancel"].isHittable)
+            if let name { captureLayout(name, app.screenshot()) }
+            alert.buttons[cancel ? "Cancel" : "Continue"].tap()
+            XCTAssertTrue(app.alerts.firstMatch.waitForNonExistence(timeout: 5))
+        }
+        func expectStatus(_ label: String) {
+            let status = app.staticTexts.matching(NSPredicate(format: "identifier == %@ AND label == %@",
+                                                              "cellular.status", label)).firstMatch
+            XCTAssertTrue(status.waitForExistence(timeout: 10), label)
+            XCTAssertTrue(status.isHittable, label)
+        }
+        func probe(_ attempt: Int) -> XCTDarwinNotificationExpectation {
+            XCTDarwinNotificationExpectation(notificationName: "com.n3mostudio.elsepin.validation.cellular-probe-\(attempt)")
+        }
+
+        // The first simulated Shortcuts return is x-cancel. No service check should start.
+        let cancelledProbe = probe(1)
+        cancelledProbe.isInverted = true
+        request("cellular.connect", capture: "cellular-06-confirm")
+        expectStatus("Check Cellular Data")
+        let reminder = app.descendants(matching: .any)["Open Settings → Cellular and make sure Cellular Data is on."].firstMatch
+        XCTAssertTrue(reminder.isHittable)
+        XCTAssertFalse(app.staticTexts["Connection verified"].exists)
+        captureLayout("cellular-07-cancelled", app.screenshot())
+        XCTAssertEqual(XCTWaiter.wait(for: [cancelledProbe], timeout: 0.3), .completed)
+
+        // x-success still needs the independent setup check and its one transient retry.
+        let first = probe(1), retry = probe(2)
+        request("cellular.connect")
+        XCTAssertEqual(XCTWaiter.wait(for: [first, retry], timeout: 10, enforceOrder: true), .completed)
+        expectStatus("Connection verified")
+        captureLayout("cellular-08-verified", app.screenshot())
+
+        let restoreProbe = probe(3)
+        restoreProbe.isInverted = true
+        request("cellular.restore", cancel: true, capture: "cellular-09-confirm-restore")
+        expectStatus("Connection verified")
+        request("cellular.restore")
+        expectStatus("Check your VPN")
+        captureLayout("cellular-10-returned", app.screenshot())
+        cellular.buttons.firstMatch.tap()
+        XCTAssertTrue(local.waitForExistence(timeout: 6))
+        local.buttons["Done"].tap()
+        XCTAssertTrue(row.waitForExistence(timeout: 6))
+        XCTAssertFalse(row.label.contains("Verified"), row.label)
+        XCTAssertFalse(app.buttons["Finish setup"].exists)
+        XCTAssertEqual(XCTWaiter.wait(for: [restoreProbe], timeout: 0.3), .completed)
+        captureLayout("cellular-11-checklist-after-restore", app.screenshot())
+        app.buttons["Close checklist"].tap()
+        XCTAssertTrue(app.navigationBars["Connection"].waitForExistence(timeout: 6))
         XCTAssertFalse(app.buttons["session.stop"].exists)
     }
 

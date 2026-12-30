@@ -276,6 +276,7 @@
 		B8FA31F750AC6CA122B67BAF /* TripFeatures.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0E3C49478A7E4974B9FB2A9 /* TripFeatures.swift */; };
 		B94CB5A0C266E2CD08CBBE82 /* ShiftIcon-PrismJumpgate-Default.png in Resources */ = {isa = PBXBuildFile; fileRef = 9568A0E070836A2491700958 /* ShiftIcon-PrismJumpgate-Default.png */; };
 		B996AF97403B8101E03CFAC3 /* HomeWidgetsSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1FD6D28F89C02102F774CECD /* HomeWidgetsSettingsView.swift */; };
+		BAB7CD5E15D139945D9C4618 /* CellularHandoff.swift in Sources */ = {isa = PBXBuildFile; fileRef = 566AAA7A9216FB44FC6E4DA9 /* CellularHandoff.swift */; };
 		BD1108FABF19838D2433F67F /* SessionDiagnostics.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0EDD40F27C0D1BC5DAD8D04 /* SessionDiagnostics.swift */; };
 		BD91EE1CE28B38D9789356DF /* ElsepinRefractingLens.swift in Sources */ = {isa = PBXBuildFile; fileRef = A4CC03E7CFAB1535F24BC93C /* ElsepinRefractingLens.swift */; };
 		BDEBBDC3A64087F3FB349F6C /* DisplayEnergyPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5AEE1A2F364B5B02465086B4 /* DisplayEnergyPolicy.swift */; };
@@ -347,6 +348,7 @@
 		EB23F8B892D43AF5DE92137D /* ShiftIcon-Glacier-Dark.png in Resources */ = {isa = PBXBuildFile; fileRef = 91215A8A4B88905B3E8F3462 /* ShiftIcon-Glacier-Dark.png */; };
 		EBF033B07CDB0A265A09684B /* JourneyCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF72EE65679066E91167C428 /* JourneyCard.swift */; };
 		EC19A7860D8343A12548F3EB /* ElsepinRefraction.metal in Sources */ = {isa = PBXBuildFile; fileRef = B490465A440161585F952500 /* ElsepinRefraction.metal */; };
+		ECB2232E9182121B05E277F0 /* CellularConnectionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3D9A617D66A502F437A4A55B /* CellularConnectionView.swift */; };
 		ECFFB6AB598D4A0515797720 /* ControlInteraction.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2C83199D9F6C3B5C14C7F3A9 /* ControlInteraction.swift */; };
 		ED0266583CF5227B5936F5BC /* CompanionLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = 64B01CEF67ABB37A6F843CBE /* CompanionLink.swift */; };
 		ED5774979DCEAB147AF65529 /* LocationVerificationController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3563B3E56A6ED33ADB98F8EA /* LocationVerificationController.swift */; };
@@ -355,6 +357,7 @@
 		EE2F21FD30C110DE25E66B8A /* ConnectionDoctor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 81F1742ABB517EEDDC66DF79 /* ConnectionDoctor.swift */; };
 		F01C11F321D6CF8DE78CA18B /* SharedMapInbox.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2CEFD9BE5927ABFD9CC35FE3 /* SharedMapInbox.swift */; };
 		F19BCF195CEAD146BDBD2889 /* RouteContinuation.swift in Sources */ = {isa = PBXBuildFile; fileRef = C38DA74804B7376034C831DE /* RouteContinuation.swift */; };
+		F34E39240FCF10261ACDB765 /* CellularHandoff.swift in Sources */ = {isa = PBXBuildFile; fileRef = 566AAA7A9216FB44FC6E4DA9 /* CellularHandoff.swift */; };
 		F3C25A474C7E803BA7B1F384 /* DevModeController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 839A6DF887F3D7561E7EFAD9 /* DevModeController.swift */; };
 		F3F21354B697C9A1F41457BF /* SavedWidgetCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6ED2B0B7CA6441B24EB43457 /* SavedWidgetCard.swift */; };
 		F3F8211038477C83453C3D8D /* DisplayEnergyPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5AEE1A2F364B5B02465086B4 /* DisplayEnergyPolicy.swift */; };
@@ -467,6 +470,7 @@
 		3BF638A4435F1B0CD240A2B5 /* FavoriteOrder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FavoriteOrder.swift; sourceTree = "<group>"; };
 		3CA0C7B149F700986D9D64BB /* ShiftIcon-Afterhours-Tinted.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "ShiftIcon-Afterhours-Tinted.png"; sourceTree = "<group>"; };
 		3CFA2BD15183902DB9F0DC8A /* ProblemReport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProblemReport.swift; sourceTree = "<group>"; };
+		3D9A617D66A502F437A4A55B /* CellularConnectionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CellularConnectionView.swift; sourceTree = "<group>"; };
 		3EE81BBE692054544F39FA55 /* SessionPresentation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionPresentation.swift; sourceTree = "<group>"; };
 		409B44F8B4515D984DA215C3 /* DevModeSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DevModeSection.swift; sourceTree = "<group>"; };
 		4251AD6DCC45D5CA95E115A5 /* RecentRouteStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecentRouteStore.swift; sourceTree = "<group>"; };
@@ -493,6 +497,7 @@
 		5365EEF55BE2B1909604200C /* SavedWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SavedWidget.swift; sourceTree = "<group>"; };
 		55751FEED19B70F87F234358 /* RecentlyDeletedView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecentlyDeletedView.swift; sourceTree = "<group>"; };
 		56669639B52C38437CCE7507 /* RouteLegEditing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RouteLegEditing.swift; sourceTree = "<group>"; };
+		566AAA7A9216FB44FC6E4DA9 /* CellularHandoff.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CellularHandoff.swift; sourceTree = "<group>"; };
 		579AF02BF2375C757130B048 /* ReliabilityRecorder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReliabilityRecorder.swift; sourceTree = "<group>"; };
 		59D06174DC5816875EDD53A1 /* TripLibraryLoadStatus.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TripLibraryLoadStatus.swift; sourceTree = "<group>"; };
 		5A03FF87A5A63D6596F17E12 /* PlaceSearchRequest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaceSearchRequest.swift; sourceTree = "<group>"; };
@@ -690,6 +695,7 @@
 		2A1093D3CC3BD7E64FD4F0AF /* Setup */ = {
 			isa = PBXGroup;
 			children = (
+				3D9A617D66A502F437A4A55B /* CellularConnectionView.swift */,
 				DCB19DC965EFCE7E7796E610 /* FirstRunView.swift */,
 				02B49E1D4E009F7181647968 /* SetupFlowView.swift */,
 				5FD52BBCF5D497FFE09E38F5 /* SpotlightTour.swift */,
@@ -836,6 +842,7 @@
 				43B3F7DB181B20BA154A9413 /* AreaCornerHistory.swift */,
 				9B3135F635E6A6CAB3CFDCCE /* BackupImportReader.swift */,
 				851560F5D2EC2B7FE49E1E1D /* BackupImportReview.swift */,
+				566AAA7A9216FB44FC6E4DA9 /* CellularHandoff.swift */,
 				2E4AB4F2EA78E7AD0826B4A3 /* CloudServiceChecks.swift */,
 				1AE2679CD137EA013D568D5E /* CompanionConnectionIssue.swift */,
 				64B01CEF67ABB37A6F843CBE /* CompanionLink.swift */,
@@ -1296,6 +1303,8 @@
 				2029AE3F5C5F1980A1502D0B /* BackupImportReview.swift in Sources */,
 				8BC3D1BFDF1EB64999FFE12B /* BackupImportReviewView.swift in Sources */,
 				82F3BE24216F45718C24AEC3 /* BackupJSONBrowser.swift in Sources */,
+				ECB2232E9182121B05E277F0 /* CellularConnectionView.swift in Sources */,
+				BAB7CD5E15D139945D9C4618 /* CellularHandoff.swift in Sources */,
 				0EF5A04D64FC60F9B4C546DE /* CloudServiceChecks.swift in Sources */,
 				1D9C92C96E9D3D2AB9426807 /* CompanionClient.swift in Sources */,
 				4FB4803369B995DE2A4CF595 /* CompanionConnectionIssue.swift in Sources */,
@@ -1532,6 +1541,7 @@
 				565E4F66B9DF2ABE548481DB /* AreaCornerHistory.swift in Sources */,
 				541B2507E146508D54CABDDE /* BackupImportReader.swift in Sources */,
 				3BBD6821BBF0E654D5FEB0C8 /* BackupImportReview.swift in Sources */,
+				F34E39240FCF10261ACDB765 /* CellularHandoff.swift in Sources */,
 				69EEB2E05ECB7A604FC3E869 /* CloudServiceChecks.swift in Sources */,
 				D91A00868A3BB4751CE8911E /* CompanionConnectionIssue.swift in Sources */,
 				75800F701425302D33074979 /* CompanionLink.swift in Sources */,
@@ -1723,7 +1733,7 @@
 				CODE_SIGN_ENTITLEMENTS = Elsepin/Resources/Elsepin.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 175;
+				CURRENT_PROJECT_VERSION = 176;
 				DEVELOPMENT_TEAM = "";
 				ENABLE_BITCODE = NO;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
@@ -1780,7 +1790,7 @@
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_ENTITLEMENTS = ElsepinActivity/ElsepinActivity.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 175;
+				CURRENT_PROJECT_VERSION = 176;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = ElsepinShare/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
@@ -1802,7 +1812,7 @@
 				CODE_SIGN_ENTITLEMENTS = Elsepin/Resources/Elsepin.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 175;
+				CURRENT_PROJECT_VERSION = 176;
 				DEVELOPMENT_TEAM = "";
 				ENABLE_BITCODE = NO;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
@@ -1859,7 +1869,7 @@
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_ENTITLEMENTS = ElsepinActivity/ElsepinActivity.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 175;
+				CURRENT_PROJECT_VERSION = 176;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = ElsepinShare/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
@@ -1878,7 +1888,7 @@
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_ENTITLEMENTS = ElsepinActivity/ElsepinActivity.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 175;
+				CURRENT_PROJECT_VERSION = 176;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = ElsepinActivity/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
@@ -1955,7 +1965,7 @@
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_ENTITLEMENTS = ElsepinActivity/ElsepinActivity.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 175;
+				CURRENT_PROJECT_VERSION = 176;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = ElsepinActivity/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";

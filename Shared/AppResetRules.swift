@@ -61,7 +61,8 @@ final class AppResetWorkGate: @unchecked Sendable {
 
 enum AppResetRules {
     static let setupKeys: Set<String> = ["locus.setupComplete", "locus.setupDeferred", "locus.setupInProgress", "shift.setup.lastStep",
-                                         "locus.targetDeviceIP", DevelopmentProvider.selectionKey, DevelopmentProvider.directInterfaceKey]
+                                         "locus.targetDeviceIP", DevelopmentProvider.selectionKey, DevelopmentProvider.directInterfaceKey,
+                                         CellularHandoff.recoveryKey]
     // Settings reset never removes saved data, pairing or update-network throttles.
     static let settingKeys: Set<String> = Set([
         "liveActivities", "hideLocation", "hideIslandLocation", "lockScreenProgress", "islandProgress", "islandTimer",

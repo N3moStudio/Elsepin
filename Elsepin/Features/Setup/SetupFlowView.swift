@@ -250,7 +250,8 @@ struct SetupFlowView: View {
             if scenePhase == .active { connection.startMonitoring() }
         }
         .sheet(isPresented: $showLocalDevVPN, onDismiss: { connection.refreshTunnel() }) {
-            LocalDevVPNSetupView(connection: connection, check: needsPairing || verified ? nil : checkLocalVPN)
+            LocalDevVPNSetupView(connection: connection, useSavedPairing: !needsPairing,
+                                 check: needsPairing || verified ? nil : checkLocalVPN)
         }
         .onDisappear { connection.stopMonitoring(); pairingHost.resetToIdle() }
         .onChange(of: scenePhase) { _, phase in
@@ -454,7 +455,9 @@ struct LocalDevVPNSetupView: View {
     @Environment(\.openURL) private var openURL
     @Environment(\.scenePhase) private var scenePhase
     @EnvironmentObject private var session: SpoofSession
+    @EnvironmentObject private var pairing: PairingStore
     @ObservedObject var connection: SetupConnectionModel
+    var useSavedPairing = true
     var check: (() -> Void)? = nil
     @AppStorage(DevelopmentProvider.selectionKey) private var provider = DevelopmentProvider.localDevVPN.rawValue
     @State private var canLaunch = LocalDevVPN.canLaunch
@@ -462,10 +465,7 @@ struct LocalDevVPNSetupView: View {
     @State private var lookupFailed = false
     @State private var launchFailed = false
     private var selected: Bool { provider == DevelopmentProvider.localDevVPN.rawValue }
-    private var verified: Bool {
-        if case .verified = connection.lifecycle.state { return true }
-        return false
-    }
+    private var verified: Bool { useSavedPairing && connection.canFinish(pairing: pairing, session: session) }
     private var blocked: Bool {
         session.hasSession || session.isBusy || !session.canChangeTunnelAddress ||
         connection.checking || connection.nativeCheckOutstanding
@@ -510,6 +510,12 @@ struct LocalDevVPNSetupView: View {
                     if selected {
                         LabeledContent("Connection", value: verified ? "Verified" : (connection.tunnelDetected ? "Tunnel detected" : "Not detected"))
                             .accessibilityIdentifier("localvpn.tunnel")
+                        NavigationLink {
+                            CellularConnectionView(connection: connection, useSavedPairing: useSavedPairing)
+                        } label: {
+                            Label("Connect over cellular", systemImage: "antenna.radiowaves.left.and.right")
+                        }
+                        .accessibilityIdentifier("localvpn.cellular")
                     }
                     if !selected {
                         Button {
