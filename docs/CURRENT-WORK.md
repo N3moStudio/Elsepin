@@ -2,7 +2,7 @@
 
 ## Build 175 · Close Follow
 
-The [additional 90 mph recording](https://github.com/N3moStudio/Elsepin/actions/runs/52692628217) exposed clipping in build 174. The camera now responds to urgent confirmed updates before the new marker draws. A sharp turn can require immediate centering even when the previous pan has not finished. Zoom, manual control, energy limits and movement are unchanged. For a second sharp turn inside the 300 ms interval, recheck the latest position once when eligible. Eighteen distinct local viewport and geometry checks passed across these changes. Native verification is pending.
+The [additional 90 mph recording](https://github.com/N3moStudio/Elsepin/actions/runs/52692628217) exposed clipping in build 174. The camera now responds to urgent confirmed updates before the new marker draws. A sharp turn can require immediate centering even when the previous pan has not finished. Zoom, manual control, energy limits and movement are unchanged. For a second sharp turn inside the 300 ms interval, recheck the latest position once when eligible. A second recording still caught the car ahead of the map. In close Follow, project the car with the map. Keep the last displayed point only while it fits and the newest confirmed one does not. Manual panning, pauses and route edits return to the native marker. A late progress update skips a redundant pan only when the map has reached that same point and heading. The 21 targeted geometry and viewport tests passed locally. Native verification is pending.
 
 ## Build 174 · Private phone test
 

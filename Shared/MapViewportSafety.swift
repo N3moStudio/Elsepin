@@ -109,6 +109,29 @@ enum MapViewportSafety {
                                     previousAtTurn: previousAtTurn, project: project)
     }
 
+    struct BadgePlacement: Equatable {
+        let point: RoutePoint
+        let screen: CGPoint
+    }
+
+    /// During a camera handoff, keep the last displayed, acknowledged point
+    /// only while it still fits and the incoming one does not. Both are
+    /// projected on the current map. Never clamp a car to an invented point.
+    static func followBadge(target: RoutePoint, previous: RoutePoint?, size: CGSize, visibleRect: CGRect,
+                            project: (RoutePoint) -> CGPoint?) -> BadgePlacement? {
+        func placement(_ point: RoutePoint) -> BadgePlacement? {
+            guard point.isValid, let screen = project(point),
+                  screen.x.isFinite, screen.y.isFinite else { return nil }
+            return BadgePlacement(point: point, screen: screen)
+        }
+        let incoming = placement(target)
+        guard let (_, safe) = routeWindow(size: size, visibleRect: visibleRect),
+              incoming.map({ !safe.contains($0.screen) }) ?? true,
+              let previous, previous != target,
+              let old = placement(previous), safe.contains(old.screen) else { return incoming }
+        return old
+    }
+
     private static func routeWindow(size: CGSize, visibleRect: CGRect) -> (CGPoint, CGRect)? {
         guard size.width.isFinite, size.height.isFinite,
               size.width > 0, size.height > 0, !visibleRect.isNull else { return nil }

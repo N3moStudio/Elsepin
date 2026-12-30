@@ -2,6 +2,19 @@
 
 See the [current work](../docs/CURRENT-WORK.md) and [change ledger](../docs/CHANGE-LEDGER.md). Run links record the source used for each check. Test packages require signing and separate phone acceptance.
 
+## Build 175 · Close Follow
+
+These additional checks are separate from the 47 cases below. The recordings use the same synthetic 90 mph route on iPhone 17 Pro Max, iOS 26.5. The origin of the screen coordinates is the top left.
+
+| Run | Evidence |
+| --- | --- |
+| [174 recording](https://github.com/N3moStudio/Elsepin/actions/runs/52692628217) | At 300 m, the offset at the corner was 40 m, one over the limit. The 170 m case never began. The recording also showed clipping between samples. |
+| [175 first correction](https://github.com/N3moStudio/Elsepin/actions/runs/52697636150) | All 12 readings at 300 m placed the center inside the screen. The video still showed clipping. At 170 m, 2 of 12 readings were outside, back to back. The car disappears from frames 444 and 445. Reviewed all 29 screenshots. |
+| [Unassigned Mac](https://github.com/N3moStudio/Elsepin/actions/runs/52698227119) | Zero Mac steps ran. No camera result. |
+| [175 direct camera](https://github.com/N3moStudio/Elsepin/actions/runs/52703075076) | At 300 m all 13 samples were in view, yet the video still showed right-edge clipping at both zooms. Only 3 of the required 5 acknowledgments arrived in the 170 m capture. The next write began 10.963 s after the previous confirmation and took 27 ms. The cause of that delay is unknown. Reviewed all 29 screenshots. |
+
+Frame indices start at zero. Missing frames cannot establish how long the car was out of view. Retain the interval, offset, movement, Follow and manual-pan assertions. A passing sample alone does not verify the edge of the car symbol.
+
 ## Build 174 · Focused review
 
 **46 of 47** distinct checks passed in the final comparison. The small widget must pass on both iOS 26.4.1 and 26.5. Other cases use their latest completed attempt. 24 passed with no failure or interruption, 21 passed after a failure, 1 after an interrupted launch, 1 failed and 0 have no result. The checks span revisions on `review/drive-traffic-and-route-ui`. These are simulated sessions, locations and responses. A pass on one revision cannot verify a later change.

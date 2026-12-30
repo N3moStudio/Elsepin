@@ -252,6 +252,55 @@ final class MapViewportSafetyTests: XCTestCase {
             visibleRect: visible, project: { CGPoint(x: 440, y: 478) }, previousAtTurn: { nil }))
     }
 
+    func testFollowBadgeKeepsTheLastVisibleReceiptUntilTheNewOneFits() throws {
+        let size = CGSize(width: 440, height: 956)
+        let visible = CGRect(x: 0, y: 162, width: 440, height: 553)
+        let start = RoutePoint(latitude: 40, longitude: -73)
+        let end = RoutePoint(latitude: 40, longitude: -72.9996)
+        for step in [200.5, 223, 269, 349, 470, -223, -349] as [CGFloat] {
+            // Replay both recordings. The same coordinate moves across the
+            // screen when MapKit catches up. No offset is carried over.
+            let waiting = try XCTUnwrap(MapViewportSafety.followBadge(target: end, previous: start,
+                size: size, visibleRect: visible) { point in
+                CGPoint(x: point == start ? 220 : 220 + step, y: 478)
+            })
+            XCTAssertEqual(waiting.point, start)
+            XCTAssertEqual(waiting.screen, CGPoint(x: 220, y: 478))
+            let settled = try XCTUnwrap(MapViewportSafety.followBadge(target: end, previous: waiting.point,
+                size: size, visibleRect: visible) { point in
+                XCTAssertEqual(point, end)
+                return CGPoint(x: 220, y: 478)
+            })
+            XCTAssertEqual(settled.point, end)
+            XCTAssertEqual(settled.screen, CGPoint(x: 220, y: 478))
+        }
+    }
+
+    func testFollowBadgeReprojectsThePreviousPointAndNeverInventsAScreenPosition() throws {
+        let size = CGSize(width: 440, height: 956)
+        let visible = CGRect(x: 0, y: 162, width: 440, height: 553)
+        let start = RoutePoint(latitude: 40, longitude: -73)
+        let end = RoutePoint(latitude: 40.0002, longitude: -73)
+        func result(_ old: CGPoint?, _ next: CGPoint?) -> MapViewportSafety.BadgePlacement? {
+            MapViewportSafety.followBadge(target: end, previous: start, size: size, visibleRect: visible) {
+                $0 == start ? old : next
+            }
+        }
+        let previous = CGPoint(x: 152, y: 423)
+        for point in [nil, CGPoint(x: CGFloat.nan, y: 150), CGPoint(x: 148, y: 181), CGPoint(x: 307, y: 700)] {
+            let retained = try XCTUnwrap(result(previous, point))
+            XCTAssertEqual(retained.point, start)
+            XCTAssertEqual(retained.screen, previous)
+        }
+        let next = CGPoint(x: 356, y: 438)
+        XCTAssertEqual(result(previous, next)?.point, end)
+        XCTAssertEqual(result(previous, next)?.screen, next)
+        let outside = CGPoint(x: 540, y: 444)
+        XCTAssertEqual(result(CGPoint(x: -44, y: 460), outside)?.screen, outside)
+        XCTAssertEqual(result(nil, outside)?.point, end)
+        XCTAssertNil(result(nil, nil))
+    }
+
     func testLateProgressAfterReceiptSkipsOnlyTheMatchingSettledPan() {
         let size = CGSize(width: 440, height: 956)
         let visible = CGRect(x: 0, y: 162, width: 440, height: 553)

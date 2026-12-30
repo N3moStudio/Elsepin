@@ -82,7 +82,7 @@ struct MapHomeView: View {
     @State private var markerScreenPoint: CGPoint?
     @State private var sketchViewport = SketchMapViewport()
     @State private var routeTouchMap = RouteTouchMapReference()
-    @State private var routeMarkerMap = RouteMarkerHost.Reference()
+    @State private var followBadge: FollowBadge?
     @State private var markerDragging = false
     @State private var mapSize = CGSize.zero
     @State private var undoVisible = false
@@ -324,7 +324,7 @@ struct MapHomeView: View {
             Marker("Saved route position", systemImage: "pause.circle", coordinate: route.track.point(at: progress.travelledMetres).coordinate)
                 .tint(.secondary)
         }
-        if let simulated = session.joystickActive ? (displayedJoystickPoint?.coordinate ?? session.simulated) : session.simulated {
+        if activeFollowBadge == nil, let simulated = session.joystickActive ? (displayedJoystickPoint?.coordinate ?? session.simulated) : session.simulated {
             let marker = simulatedLocationMarker
             let title = simulatedLocationTitle(for: marker)
             let attached = marker == .held || (marker == .moving && session.joystickActive)
@@ -386,7 +386,7 @@ struct MapHomeView: View {
             glyph.modifier(RouteMarkerInterpolation(track: route.track, routeID: route.id,
                 generation: session.commandGeneration, anchor: RoutePoint(coordinate), proxy: proxy,
                 enabled: routeMarkerPresentationEnabled, updates: session.routeMarkerPresentation))
-                .background(RouteMarkerHost(reference: routeMarkerMap))
+                .background { if activeFollowBadge == nil { RouteMarkerPriority() } }
         } else {
             glyph
         }
@@ -652,6 +652,7 @@ struct MapHomeView: View {
         session.updateJoystickMapHeading(camera.heading)
         updateMarkerProjection(proxy)
         sketchViewport.record(camera)
+        activeFollowBadge?.project(proxy, size: mapSize, visible: visibleMapRect)
         if session.joystickActive { DeveloperLogObserver.shared.observedJoystickCameraChange() }
     }
 
@@ -821,6 +822,11 @@ struct MapHomeView: View {
 
     private func interactionOverlay(_ proxy: MapProxy) -> some View {
         GeometryReader { geometry in
+            if let badge = activeFollowBadge {
+                FollowBadgeLayer(badge: badge) { point in
+                    locationGlyph(.moving, at: point.coordinate, proxy: proxy)
+                }
+            }
             magnifierOverlay(proxy, size: geometry.size)
             routeMarkerOverlay(proxy, size: geometry.size)
         }
@@ -989,7 +995,10 @@ struct MapHomeView: View {
         }
         .onChange(of: visualUpdatesEnabled, initial: true) { _, needed in session.setMapLocationNeeded(needed) }
         .onChange(of: canRecheckRouteFollow) { _, allowed in
-            if !allowed { cancelRouteFollowRecheck() }
+            if !allowed {
+                cancelRouteFollowRecheck()
+                followBadge = nil
+            }
         }
         .onChange(of: routeMarkerPresentationEnabled, initial: true) { _, needed in
             session.setRouteMarkerPresentationNeeded(needed)
@@ -1023,6 +1032,7 @@ struct MapHomeView: View {
             dismissStaleRouteSearch()
             selection = nil
             routeTouchMap.map = nil
+            followBadge = nil
             markerDragging = false
             jumpCameraIntent = nil
             jumpCameraSettlement = nil
@@ -1973,6 +1983,13 @@ struct MapHomeView: View {
             && !session.routeStopping && session.journey?.state == .moving
     }
 
+    private var activeFollowBadge: FollowBadge? {
+        guard let followBadge, followBadge.routeID == session.activeRoute?.id,
+              followBadge.generation == session.commandGeneration, canRecheckRouteFollow,
+              !session.joystickActive else { return nil }
+        return followBadge
+    }
+
     private func cancelRouteFollowRecheck() {
         guard let pendingRouteFollow else { return }
         pendingRouteFollow.cancel()
@@ -1990,6 +2007,9 @@ struct MapHomeView: View {
             elapsed: Date().timeIntervalSince(lastCameraUpdate), size: mapSize, visibleRect: visibleMapRect,
             project: { proxy.convert(coordinate, to: .named("routeMap")) },
             previousAtTurn: { pointBeforeTurn(from: start, to: target, proxy: proxy) })
+        if urgent || activeFollowBadge != nil {
+            updateFollowBadge(at: coordinate, from: start, route: route, proxy: proxy)
+        }
         guard urgent else { return }
         #if ELSEPIN_UI_TESTING
         if DeveloperLogObserver.shared.routeTurnCaptureActive {
@@ -1998,6 +2018,23 @@ struct MapHomeView: View {
         #endif
         cancelRouteFollowRecheck()
         centerOnLocation(preserveRouteZoom: true, immediate: true, confirmedMetres: target)
+    }
+
+    // MapKit may move or cull an annotation a frame before the matching
+    // camera arrives. Once a close drive needs a correction, project the same
+    // glyph over the map. Regular and manual drives keep native annotations.
+    private func updateFollowBadge(at coordinate: CLLocationCoordinate2D, from start: Double,
+                                   route: PlannedRoute, proxy: MapProxy) {
+        let point = RoutePoint(coordinate)
+        if let badge = activeFollowBadge {
+            guard badge.target != point else { return }
+            badge.target = point
+            badge.project(proxy, size: mapSize, visible: visibleMapRect)
+        } else {
+            let badge = FollowBadge(routeID: route.id, generation: session.commandGeneration, target: point)
+            badge.project(proxy, size: mapSize, visible: visibleMapRect, initial: route.track.point(at: start))
+            if badge.placement != nil { followBadge = badge }
+        }
     }
 
     private func pointBeforeTurn(from start: Double, to metres: Double, proxy: MapProxy) -> CGPoint? {
@@ -2030,6 +2067,10 @@ struct MapHomeView: View {
                     && camera.heading == routeDetailPosition(coordinate).camera?.heading
             }, project: project)
         if recheck && action != .recenter { return }
+        if canRecheckRouteFollow, action == .recenter || activeFollowBadge != nil,
+           let route = session.activeRoute, let coordinate = session.simulated {
+            updateFollowBadge(at: coordinate, from: previous, route: route, proxy: proxy)
+        }
         #if ELSEPIN_UI_TESTING
         if DeveloperLogObserver.shared.routeTurnCaptureActive {
             ValidationFixture.recordCameraDecision(action, metres: metres, interval: interval)
@@ -2091,11 +2132,6 @@ struct MapHomeView: View {
             var transaction = Transaction(animation: nil)
             transaction.disablesAnimations = true
             withTransaction(transaction) { position = detail }
-            if confirmedMetres != nil, let camera = detail.camera {
-                // Map can apply its binding a frame after the new annotation.
-                // Move the attached view on receipt, before the marker changes.
-                routeMarkerMap.center(camera)
-            }
         }
         else {
             let motion: Animation = userInitiated || earlyCorrection ? .easeOut(duration: 0.25) : .linear(duration: 0.4)
@@ -2595,26 +2631,45 @@ private struct RouteMapPressGesture: UIGestureRecognizerRepresentable {
     }
 }
 
-/// A saved pin just south of the route can otherwise paint over the car.
-/// Rank one annotation on attachment, without measuring every pin on each tick.
-private struct RouteMarkerHost: UIViewRepresentable {
-    let reference: Reference
+// Isolate projection changes to the glyph. A camera sample must not
+// invalidate the whole map or retain a MapProxy beyond its callback.
+@MainActor private final class FollowBadge: ObservableObject {
+    let routeID: UUID
+    let generation: Int
+    var target: RoutePoint
+    @Published private(set) var placement: MapViewportSafety.BadgePlacement?
 
-    // Keep a weak reference across annotation reuse. Before the first
-    // attachment or after navigation the Map position binding works alone.
-    @MainActor final class Reference {
-        weak var map: MKMapView?
-
-        func center(_ camera: MapCamera) {
-            guard let map, map.window != nil else { return }
-            map.setCamera(MKMapCamera(lookingAtCenter: camera.centerCoordinate, fromDistance: camera.distance,
-                                     pitch: camera.pitch, heading: camera.heading), animated: false)
-        }
+    init(routeID: UUID, generation: Int, target: RoutePoint) {
+        self.routeID = routeID
+        self.generation = generation
+        self.target = target
     }
 
+    func project(_ proxy: MapProxy, size: CGSize, visible: CGRect, initial: RoutePoint? = nil) {
+        let next = MapViewportSafety.followBadge(target: target, previous: placement?.point ?? initial,
+            size: size, visibleRect: visible) { proxy.convert($0.coordinate, to: .named("routeMap")) }
+        if let next, next != placement { placement = next }
+    }
+}
+
+private struct FollowBadgeLayer<Glyph: View>: View {
+    @ObservedObject var badge: FollowBadge
+    let glyph: (RoutePoint) -> Glyph
+
+    var body: some View {
+        if let placement = badge.placement {
+            glyph(placement.point).position(placement.screen)
+                .transaction { $0.animation = nil }
+                .allowsHitTesting(false)
+        }
+    }
+}
+
+/// A saved pin just south of the route can otherwise paint over the car.
+/// Rank one annotation on attachment, without measuring every pin on each tick.
+private struct RouteMarkerPriority: UIViewRepresentable {
     func makeUIView(context: Context) -> Anchor {
         let anchor = Anchor()
-        anchor.reference = reference
         anchor.isUserInteractionEnabled = false
         return anchor
     }
@@ -2623,7 +2678,6 @@ private struct RouteMarkerHost: UIViewRepresentable {
     static func dismantleUIView(_ view: Anchor, coordinator: ()) { view.restore() }
 
     final class Anchor: UIView {
-        weak var reference: Reference?
         private weak var host: MKAnnotationView?
         private var previous = MKAnnotationViewZPriority.defaultUnselected
 
@@ -2633,13 +2687,10 @@ private struct RouteMarkerHost: UIViewRepresentable {
             guard window != nil else { return }
             var ancestor = superview
             while let view = ancestor {
-                if host == nil, let annotation = view as? MKAnnotationView {
+                if let annotation = view as? MKAnnotationView {
                     host = annotation
                     previous = annotation.zPriority
                     annotation.zPriority = .max
-                }
-                if let map = view as? MKMapView {
-                    reference?.map = map
                     break
                 }
                 ancestor = view.superview
