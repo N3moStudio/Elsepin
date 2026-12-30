@@ -3,6 +3,19 @@ import MapKit
 import SwiftUI
 import UniformTypeIdentifiers
 
+private extension View {
+    /// Two adjacent rows contribute four points each. Leave the outside of
+    /// the group, the 56 pt row minimum and all button bounds alone.
+    @ViewBuilder func draftStopInsets(_ edges: Edge.Set, compact: Bool) -> some View {
+        if #available(iOS 26, *) {
+            listRowInsets(edges, compact ? 4 : nil)
+        } else {
+            listRowInsets(compact ? EdgeInsets(top: edges.contains(.top) ? 4 : 15, leading: 20,
+                                               bottom: edges.contains(.bottom) ? 4 : 15, trailing: 20) : nil)
+        }
+    }
+}
+
 struct RoutePlannerSheet: View {
     var nextRouteMode = false
     var onPrepared: ((PreparedRoute) -> Void)? = nil
@@ -312,6 +325,7 @@ struct RoutePlannerSheet: View {
             }
             .navigationDestination(item: $editingSection) { item in
                 RouteSectionChoiceSheet(title: item.title, choice: item.choice,
+                                        manualDriveMPH: route?.manualDriveMPH,
                                         keepsExactPath: route?.source.isAutomatic == false,
                                         hasPath: item.routeID != nil,
                                         pathFamily: planner.selectedRoute?.pathFamily(to: item.id),
@@ -446,6 +460,7 @@ struct RoutePlannerSheet: View {
         // Every row and its previous leg use the SAME immutable collection.
         // Lazy rows can outlive a later stop edit; never index a newly read list.
         let places = timelinePlaces
+        let compact = !hasJourney && !nextRouteMode && readiness == .ready && planner.error == nil
         return Section {
             if let directionsError {
                 Label(directionsError, systemImage: "exclamationmark.triangle")
@@ -502,6 +517,7 @@ struct RoutePlannerSheet: View {
                         if !hasJourney { timelinePlaceMenu(place) }
                     }
                 }
+                .draftStopInsets(index == 0 ? .bottom : .vertical, compact: compact)
                 .listRowSeparator(.hidden)
             }
             HStack {
@@ -537,6 +553,7 @@ struct RoutePlannerSheet: View {
                     Image(systemName: "ellipsis").frame(width: 44, height: 44).contentShape(Rectangle())
                 }.buttonStyle(.plain).accessibilityLabel("Stop and route options")
             }
+            .draftStopInsets(.top, compact: compact)
             if !hasJourney, let route, planner.hasDrivingLeg {
                 roadSpeedLink(route)
             }
@@ -545,11 +562,14 @@ struct RoutePlannerSheet: View {
                 Text("Stops")
                 Spacer()
                 if !hasJourney, route != nil, (4...10).contains(places.count) {
-                    Button("Reorder") { showStopOrder = true }
-                        .font(.subheadline.weight(.semibold)).foregroundStyle(ElsepinTheme.accent)
-                        .frame(minHeight: 44)
-                        .accessibilityLabel("Reorder stops")
-                        .accessibilityIdentifier("route.reorder")
+                    Button { showStopOrder = true } label: {
+                        Text("Reorder")
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .font(.subheadline.weight(.semibold)).foregroundStyle(ElsepinTheme.accent)
+                    .accessibilityLabel("Reorder stops")
+                    .accessibilityIdentifier("route.reorder")
                 }
             }
         }
@@ -557,12 +577,17 @@ struct RoutePlannerSheet: View {
         .disabled(!hasJourney && planner.isLoading)
     }
 
+    private func movementLabel(_ choice: RouteLegChoice) -> String {
+        let mph = choice.displayedMPH(manualDrive: route?.manualDrive)
+        return "\(choice.mode.title) · \(preferences.speedUnit.formatted(mph: mph))"
+    }
+
     private func stopOrderEditor(for route: PlannedRoute) -> some View {
         let stops = planner.editableWaypoints
         let generation = planner.generation
         let details = stops.reduce(into: [UUID: String]()) { result, stop in
             let choice = planner.sectionChoice(for: stop.id, defaultMode: displayMode)
-            result[stop.id] = "\(choice.mode.title) · \(preferences.speedUnit.formatted(mph: choice.speedMPH))"
+            result[stop.id] = movementLabel(choice)
         }
         return RoutePlacesEditor(route: route, stops: stops, legDetails: details,
                                  storedPath: planner.usesStoredPath) { ids in
@@ -635,7 +660,7 @@ struct RoutePlannerSheet: View {
         }()
         let movement: String
         if choices.count == 1, let choice = choices.first {
-            movement = "\(choice.mode.title) · \(preferences.speedUnit.formatted(mph: choice.speedMPH))"
+            movement = movementLabel(choice)
         } else {
             movement = "Mixed travel · \(choices.count) sections"
         }
@@ -872,20 +897,24 @@ struct RoutePlannerSheet: View {
     private func routePreview(_ route: PlannedRoute?) -> some View {
         let heading = Text(route == nil ? "Map" : "Route preview")
             .font(.subheadline.weight(.semibold)).accessibilityAddTraits(.isHeader)
+        // Measure the full captions before choosing a row. Let the controls
+        // move below the heading before either title breaks mid-word.
+        let controls = HStack(spacing: 8) { previewControls(route) }
+            .fixedSize(horizontal: true, vertical: false)
         return Section {
             // Keep both controls outside the map. GPX tracks can finish in any corner.
             ViewThatFits(in: .horizontal) {
                 if !typeSize.isAccessibilitySize {
                     HStack(spacing: 8) {
-                        heading
+                        heading.fixedSize(horizontal: true, vertical: false)
                         Spacer(minLength: 0)
-                        previewControls(route)
+                        controls
                     }
                 }
                 VStack(alignment: .leading, spacing: 6) {
                     heading
                     ViewThatFits(in: .horizontal) {
-                        HStack(spacing: 8) { previewControls(route) }
+                        controls
                         VStack(alignment: .leading, spacing: 6) { previewControls(route) }
                     }
                 }
@@ -970,13 +999,8 @@ struct RoutePlannerSheet: View {
                     }
                 }
             } label: {
-                // Let ViewThatFits measure the whole caption. The automatic
-                // list label can collapse to its symbol in a constrained row.
-                HStack(spacing: 5) {
-                    Image(systemName: overview ? "map" : "scope")
-                    Text(overview ? title : "Show " + title.lowercased())
-                }
-                .font(.caption.weight(.semibold))
+                previewCaption(overview ? title : "Show " + title.lowercased(),
+                               symbol: overview ? "map" : "scope")
             }.buttonStyle(PlannerMapControlStyle())
                 .accessibilityLabel("Show \(title)")
                 .accessibilityHint("Moves the preview map only")
@@ -984,9 +1008,19 @@ struct RoutePlannerSheet: View {
         }
     }
 
+    // A list can collapse an adaptive Label to its symbol. Give both
+    // controls a measurable text width before ViewThatFits chooses a row.
+    private func previewCaption(_ title: String, symbol: String) -> some View {
+        HStack(spacing: 5) {
+            Image(systemName: symbol)
+            Text(title)
+        }
+        .font(.caption.weight(.semibold))
+    }
+
     private var practicePreviewButton: some View {
         Button { showPractice = true } label: {
-            Label("Preview", systemImage: "play.fill").font(.caption.weight(.semibold))
+            previewCaption("Preview", symbol: "play.fill")
         }.buttonStyle(PlannerMapControlStyle())
             .accessibilityLabel("Preview without changing location")
     }

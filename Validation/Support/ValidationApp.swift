@@ -6,6 +6,7 @@ import CoreFoundation
 import SwiftUI
 import MapKit
 import Network
+import OSLog
 import UIKit
 
 @MainActor
@@ -57,6 +58,12 @@ enum ValidationFixture {
     static var dark: Bool { ProcessInfo.processInfo.arguments.contains("--dark") }
     static var fallback: Bool { ProcessInfo.processInfo.arguments.contains("--accessibility-fallback") }
     static var routeIdentityScenario: Bool { scenario.hasPrefix("route-identity-") }
+    static var bookmarkRecovery: Bool {
+        enabled && scenario == "home-local-vpn-no-url" && ProcessInfo.processInfo.arguments.contains("--bookmark-recovery")
+    }
+    static var deferredBookmark: Bool {
+        bookmarkRecovery && ProcessInfo.processInfo.arguments.contains("--defer-bookmark-library")
+    }
     @MainActor private(set) static var seededRouteID: UUID?
     static var readRoutesAfterRelaunch: Bool {
         routeIdentityScenario && ProcessInfo.processInfo.arguments.contains("--read-saved-routes")
@@ -128,13 +135,34 @@ enum ValidationFixture {
     static var routePausedStop: Bool { scenario == "route-paused-stop" }
     static var routeLoop: Bool { scenario == "route-pace-loop" }
     static var routeChainOverlap: Bool { scenario == "route-pace-next-overlap" }
+    // Touch-down alone does not prove that the button ran, or that the
+    // confirmation appeared. Read this separately from adapter writes.
+    @MainActor static let stopTrace = CurrentValueSubject<String, Never>("")
+    @MainActor static func recordStop(_ stage: @autoclosure () -> String) {
+        guard routeChainOverlap else { return }
+        stopTrace.send(String((stopTrace.value + "/" + stage()).suffix(256)))
+    }
     static var routeChain: Bool { scenario == "route-pace-next" || routeChainOverlap }
     static var tracksSessionScene: Bool {
-        routePaceDwell || routeChain || routePaceSteady || joystickViewport || routeSeekResult != nil
+        routePaceDwell || routeChain || routePaceSteady || tightTurns || joystickViewport || routeSeekResult != nil
             || ["moving", "paused", "route-search-coverage", "route-stop-loss",
                 "map-pins", "route-camera"].contains(scenario)
     }
     static var routeSeekResult: String? { ProcessInfo.processInfo.environment["ELSEPIN_TEST_SEEK_RESULT"] }
+    // Compare actions requested by SwiftUI with the independently sampled
+    // MapKit viewport. Only the synthetic tight-turn route enables this trace.
+    @MainActor private(set) static var cameraDecisions: [String] = []
+
+    @MainActor static func recordCameraDecision(_ action: MapViewportSafety.RouteFollow, metres: Double, interval: Double) {
+        guard cameraDecisions.count < 120, (0...5_000).contains(metres), tightTurns else { return }
+        let kind = switch action {
+        case .hold: "h"
+        case .animate: "a"
+        case .recenter: "r"
+        }
+        cameraDecisions.append("\(Int(metres.rounded()))\(kind)\(Int(interval))")
+    }
+
     static var tightTurns: Bool { scenario == "route-tight-turns" }
     static var tightTurnSpeed: Double {
         let configured = ProcessInfo.processInfo.environment["ELSEPIN_TEST_TIGHT_TURN_MPH"].flatMap(Double.init)
@@ -368,6 +396,14 @@ enum ValidationFixture {
                 }
             }, routeReplacementRequest.rawValue as CFString, nil, .deliverImmediately)
         }
+        if routeChainOverlap {
+            CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), nil, { _, _, _, _, _ in
+                Task { @MainActor in LocationEngine.routeSeekWrite.armDeparture(cancel: false) }
+            }, "com.n3mostudio.elsepin.validation.arm-departure" as CFString, nil, .deliverImmediately)
+            CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), nil, { _, _, _, _, _ in
+                Task { @MainActor in LocationEngine.routeSeekWrite.armDeparture(cancel: true) }
+            }, "com.n3mostudio.elsepin.validation.arm-cancel" as CFString, nil, .deliverImmediately)
+        }
         if scenario == "route-stop-loss" {
             CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), nil, { _, _, _, _, _ in
                 Task { @MainActor in
@@ -391,7 +427,9 @@ enum ValidationFixture {
                                  name: "Orchard path", mode: .walk, speedMPH: 3, smoothMovement: false,
                                  originName: "South lawn", destinationName: "East gate", points: boundary,
                                  source: .drawn, instructions: [], stops: [], calculatedAt: date, savedAt: date)
-            let backup = LibraryBackup(createdAt: date, places: [], trips: [trip], preferences: nil, areas: [area])
+            let places = ProcessInfo.processInfo.arguments.contains("--include-review-pin")
+                ? [BackupPlace(name: "New backup pin", latitude: points[2].latitude, longitude: points[2].longitude)] : []
+            let backup = LibraryBackup(createdAt: date, places: places, trips: [trip], preferences: nil, areas: [area])
                 .selecting([.places, .trips])
             precondition(area.name.count == 31 && backup.isValid)
             do { UIPasteboard.general.string = try String(decoding: backup.encoded(), as: UTF8.self) }
@@ -404,6 +442,8 @@ enum ValidationFixture {
             catch { preconditionFailure("Could not seed disposable Files GPX: \(error)") }
         }
         if firstLaunch || drawnRoute || scenario == "hold-relaunch", ProcessInfo.processInfo.arguments.contains("--preserve-everyday-test-data") { return }
+        // Keep the interrupted route. This scenario also supplies synthetic Wi-Fi for manual Resume.
+        if bookmarkRecovery { return }
         // The validation bundle has its own sandbox and no App Group entitlement.
         // Each launch resets fixture data, except when a relaunch checks a saved preference.
         if scenario == "home-professional-demo", ProcessInfo.processInfo.arguments.contains("--preserve-favorites") { return }
@@ -562,7 +602,12 @@ enum ValidationFixture {
                 SavedPlace(name: name, latitude: points[index].latitude, longitude: points[index].longitude, favorite: true)
             }
             SavedPlace.save(pins, key: "locus.favorites")
-            let route = makeRoute(points, start: "Oak Terrace", end: "Cedar Point")
+            // A successful Home Screen tap must be distinguishable from a
+            // plain launch, or from selecting any of the three saved places.
+            let home = scenario == "widget-home-screen"
+            var path = points
+            if home { path[0].latitude -= 0.002 }
+            let route = makeRoute(path, start: home ? "River Landing" : "Oak Terrace", end: "Cedar Point")
             let library = TripLibrary()
             guard library.save(route: route, name: "Riverside Walk", mode: .walk, speed: 3, smooth: false, favorite: true),
                   let saved = library.trips.first else { preconditionFailure("Widget fixtures need a saved route") }
@@ -807,6 +852,11 @@ private struct ValidationRouteSeekRelease: View {
             Button { write.release() } label: {
                 Text(ValidationFixture.routeChainOverlap ? "Finish held refresh" : "Finish route jump write").frame(minHeight: 44).contentShape(Rectangle())
             }.accessibilityIdentifier("validation.releaseRouteSeekWrite")
+                .onAppear {
+                    guard ValidationFixture.routeChainOverlap, write.pending else { return }
+                    let event = CFNotificationName(rawValue: "com.n3mostudio.elsepin.validation.departure-held" as CFString)
+                    CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), event, nil, nil, true)
+                }
         }
     }
 }
@@ -878,6 +928,7 @@ private struct ValidationHost: View {
     @State private var permissionsReady = false
     @State private var routeLibrarySnapshot = ""
     @State private var routePlaybackTrace = "[]"
+    @State private var stopTrace = ""
     @State private var firstWaitTrace = ""
     @State private var speedSliderTrace = "[]"
     @State private var speedSweepReport = "ready"
@@ -887,8 +938,14 @@ private struct ValidationHost: View {
     @State private var pinAddressReport = ""
     @State private var stalePinDraft: PinDraft?
     @State private var checkpointSeeded = false
+    @State private var bookmarkOnDisk = "pending"
+    private var bookmarkKey: String? {
+        guard ValidationFixture.bookmarkRecovery else { return nil }
+        return (session.activeSavedTripID?.uuidString ?? "-") + (session.routeActive ? "/active" : "/interrupted")
+    }
 
     private var bannerValue: String {
+        if ValidationFixture.bookmarkRecovery { return bookmarkOnDisk }
         if ValidationFixture.heartbeatCase != nil { return session.validationHeartbeatReport }
         if readyTrace.enabled { return readyTrace.reports.joined(separator: ",") }
         if ValidationRecoveryTrace.seeding { return checkpointSeeded ? "checkpoint saved" : "pending" }
@@ -940,22 +997,36 @@ private struct ValidationHost: View {
     @MainActor private func runSpeedSweep() async -> String {
         guard let id = session.activeRoute?.id, session.journey?.state == .paused,
               var previous = session.journey?.travelledMetres else { return "not paused" }
+        // Share the same uptime clock as XCTest. Keep the loop free of
+        // extra UI publications, logging and accessibility reads.
+        let clock = ProcessInfo.processInfo
+        let started = clock.systemUptime
+        var resumeAt = 0.0, maxEdit = 0.0, maxWake = 0.0, firstAdvance = 0.0
         var advances = 0
         for index in 0..<48 {
-            if index == 8 { session.applyRoutePause(session.routePauseRequest) }
+            if index == 8 {
+                resumeAt = clock.systemUptime
+                session.applyRoutePause(session.routePauseRequest)
+            }
             let target = Double(10 + index)
+            let before = clock.systemUptime
             session.setManualDriveMPH(target, routeID: id)
+            let after = clock.systemUptime
+            maxEdit = max(maxEdit, after - before)
             do { try await Task.sleep(for: .milliseconds(100)) } catch { return "cancelled" }
+            maxWake = max(maxWake, clock.systemUptime - after)
             guard session.activeRoute?.id == id, session.isSpoofing, session.activeRoute?.manualDriveMPH == target,
                   let metres = session.journey?.travelledMetres else { return "lost drive or edit" }
             if index < 8 {
                 guard session.routePaused, metres == previous else { return "moved while paused" }
             } else if metres > previous {
+                if advances == 0 { firstAdvance = clock.systemUptime }
                 advances += 1
             }
             previous = metres
         }
-        return String(advances)
+        return "\(advances)|started=\(started) resumed=\(resumeAt) first_advance=\(firstAdvance) " +
+            "max_set=\(maxEdit) max_sleep_return=\(maxWake) finished=\(clock.systemUptime)"
     }
 
     private func checkSavedAddressRefresh() {
@@ -999,6 +1070,12 @@ private struct ValidationHost: View {
     }
 
     var body: some View {
+        if session.preparingRecovery {
+            Color("LaunchBackground").ignoresSafeArea().accessibilityHidden(true)
+        } else { loadedContent }
+    }
+
+    private var loadedContent: some View {
         Group {
             if ValidationFixture.scenario == "home-core-location-audit" { ValidationLocationAudit() }
             else if ValidationFixture.scenario == "home-screen-audit" { ValidationScreenCatalog(routes: false) }
@@ -1034,7 +1111,7 @@ private struct ValidationHost: View {
             else if readyTrace.enabled {
                 ValidationWorkspaceRoot(shortcut: $shortcut, details: $details)
             }
-            else if ValidationFixture.scenario == "home-library-loading" {
+            else if ValidationFixture.scenario == "home-library-loading" || ValidationFixture.deferredBookmark {
                 ValidationDeferredLibraryRoot(incomingShortcut: $shortcut, incomingSessionDetails: $details)
             }
             else if ValidationFixture.scenario == "home-simple-preview" {
@@ -1058,6 +1135,15 @@ private struct ValidationHost: View {
                 Text("SIMULATOR TEST DATA")
                     .accessibilityIdentifier("validation.banner")
                     .accessibilityValue(bannerValue)
+                    .task(id: bookmarkKey) {
+                        guard let bookmarkKey else { return }
+                        // Read both files afresh. Neither the visible star nor an in-memory update proves durability.
+                        await session.recovery.finishPendingWrites()
+                        guard !Task.isCancelled else { return }
+                        let checkpoint = TripRecoveryStore().validatedCheckpoint?.libraryID?.uuidString ?? "-"
+                        let matches = TripLibrary().trips.filter { $0.name == "Riverside Walk" }
+                        bookmarkOnDisk = bookmarkKey + "/" + checkpoint + "/" + matches.map { $0.id.uuidString }.joined(separator: ",")
+                    }
                 if ValidationFixture.routeIdentityScenario || ValidationFixture.routePausedStop {
                     Button("Read route library") {
                         routeLibrarySnapshot = ValidationFixture.storedRoutes()
@@ -1088,13 +1174,21 @@ private struct ValidationHost: View {
                 if ValidationFixture.routePace || ValidationFixture.tightTurns {
                     Button {
                         routePlaybackTrace = LocationEngine.playbackTrace()
-                        if let wait = session.validationFirstWait {
+                        if ValidationFixture.tightTurns {
+                            let moving = session.validationSessionIsForeground && session.isSpoofing
+                                && session.routeActive && session.journey?.state == .moving
+                            firstWaitTrace = moving ? "moving" : "inactive"
+                        } else if let wait = session.validationFirstWait {
                             firstWaitTrace = (wait.foreground ? "foreground/" : "background/") + String(wait.seconds)
                         }
                         if ValidationFixture.routePaceDwell { routeDwellTrace = LocationEngine.dwellDepartureTrace() }
                     } label: {
                         Text("Read playback trace").frame(minHeight: 44).contentShape(Rectangle())
                     }.accessibilityIdentifier("validation.readPlaybackTrace")
+                        .accessibilityValue(stopTrace)
+                        .onReceive(ValidationFixture.stopTrace.debounce(for: .milliseconds(650), scheduler: RunLoop.main)) {
+                            if !$0.isEmpty { stopTrace = $0 }
+                        }
                     Text("Adapter confirmations")
                         .accessibilityLabel(routePlaybackTrace)
                         .accessibilityValue(firstWaitTrace)
@@ -1106,7 +1200,15 @@ private struct ValidationHost: View {
                     }
                     if ValidationFixture.tightTurns {
                         Text("Route capture").accessibilityLabel(String(routeTurnPages.count))
+                            .accessibilityValue(routeTurnPages.isEmpty ? "" : ValidationFixture.cameraDecisions.joined(separator: ","))
                             .accessibilityIdentifier("validation.turnCapture")
+                            .onChange(of: routeTurnPages.isEmpty) { _, empty in
+                                // Signal readiness only. XCTest still has to collect
+                                // and check the real pages, marker, map and writes.
+                                guard !empty else { return }
+                                let event = CFNotificationName(rawValue: "com.n3mostudio.elsepin.validation.turn-captured" as CFString)
+                                CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), event, nil, nil, true)
+                            }
                         HStack(spacing: 0) {
                             ForEach(routeTurnPages.indices, id: \.self) { page in
                                 Text(String(page + 1)).accessibilityLabel(routeTurnPages[page])
@@ -1332,6 +1434,7 @@ private struct ValidationHost: View {
                     session.selectPin(destination)
                 } else if !sessionScenario && !session.reopenedWithoutConnection && !ValidationFixture.firstLaunch && !ValidationFixture.routeReconnect
                             && !ValidationFixture.routePace && !ValidationFixture.scenario.hasPrefix("home-")
+                            && ValidationFixture.scenario != "widget-home-screen"
                             && !ProcessInfo.processInfo.arguments.contains("--start-spotlight") {
                     session.selectPin(ValidationFixture.points[0], name: "Test garden entrance")
                 }
@@ -1368,15 +1471,27 @@ private struct ValidationHost: View {
                         session.changeTravelMode(.drive)
                         session.setSpeedMPH(ValidationFixture.tightTurnSpeed, for: .drive)
                         DeveloperLogStore.shared.setEnabled(true)
-                        DeveloperLogObserver.shared.startRouteTurnCapture()
-                        guard session.followRoute(ValidationFixture.route, pairing: pairing, smoothing: false) else { return }
+                        let log = Logger(subsystem: "com.n3mostudio.elsepin.validation", category: "RouteCapture")
+                        guard DeveloperLogObserver.shared.startRouteTurnCapture(),
+                              session.followRoute(ValidationFixture.route, pairing: pairing, smoothing: false) else {
+                            log.error("Could not begin turn capture or start the route")
+                            return
+                        }
                         // Collect independently of XCTest taps and accessibility snapshot latency.
+                        log.notice("Observation started")
                         do {
                             try await Task.sleep(for: .seconds(12))
                             DeveloperLogObserver.shared.finishRouteTurnCapture(reason: "validation_window")
+                            log.notice("Observation finished. Export requested")
                             let data = try await DeveloperLogStore.shared.export()
-                            routeTurnPages = currentTightTurnPages(in: data)
-                        } catch { return }
+                            let pages = currentTightTurnPages(in: data)
+                            log.notice("Export finished with \(pages.count) pages")
+                            routeTurnPages = pages
+                        } catch is CancellationError {
+                            log.error("Observation cancelled")
+                        } catch {
+                            log.error("Observation export failed")
+                        }
                         return
                     }
                     if ValidationFixture.scenario == "route-camera" {

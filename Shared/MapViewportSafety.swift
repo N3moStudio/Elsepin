@@ -37,27 +37,67 @@ enum MapViewportSafety {
                       width: size.width * scale, height: size.height * scale)
     }
 
-    /// Ask for a projection only between ordinary camera updates. A close drive
-    /// can cross most of the remaining screen in one accepted location change.
+    enum RouteFollow { case hold, animate, recenter }
+    private static let earliestCorrection: TimeInterval = 0.30
+
+    /// The last confirmed point can arrive just before we may move the map.
+    /// Only recheck if it would already need an early correction at that time.
+    static func routeRecheckDelay(following: Bool, positionedByUser: Bool,
+                                  elapsed: TimeInterval, interval: TimeInterval,
+                                  size: CGSize, visibleRect: CGRect, project: () -> CGPoint?) -> TimeInterval? {
+        guard interval == 1, elapsed >= 0, elapsed < earliestCorrection,
+              shouldFollowRoute(following: following, positionedByUser: positionedByUser,
+                  elapsed: earliestCorrection, interval: interval, size: size,
+                  visibleRect: visibleRect, project: project) else { return nil }
+        return earliestCorrection - elapsed
+    }
+
+    /// Repeated animation requests can interrupt a previous pan before it has
+    /// moved. When there is little room left, go straight to the confirmed
+    /// point. Keep ordinary pans and all constrained camera intervals intact.
+    static func routeFollow(following: Bool, positionedByUser: Bool,
+                            elapsed: TimeInterval, interval: TimeInterval,
+                            size: CGSize, visibleRect: CGRect, project: () -> CGPoint?) -> RouteFollow {
+        var marker: CGPoint?
+        let due = shouldFollowRoute(following: following, positionedByUser: positionedByUser,
+            elapsed: elapsed, interval: interval, size: size, visibleRect: visibleRect) {
+            marker = project()
+            return marker
+        }
+        guard due else { return .hold }
+        guard interval == 1 else { return .animate }
+        // The offset can span several accepted updates. Reserve one more
+        // camera interval at that rate, or at least one comparable step
+        // after a stall. Reuse the early projection if we already have one.
+        let margin = 1 + max(1, CGFloat(interval / elapsed))
+        let urgent = needsRouteCorrection(size: size, visibleRect: visibleRect, margin: margin) {
+            marker ?? project()
+        }
+        return urgent ? .recenter : .animate
+    }
+
+    /// Only early updates need to check the edge to decide whether to move.
     static func shouldFollowRoute(following: Bool, positionedByUser: Bool,
                                   elapsed: TimeInterval, interval: TimeInterval,
                                   size: CGSize, visibleRect: CGRect, project: () -> CGPoint?) -> Bool {
         guard following, !positionedByUser, elapsed.isFinite, interval.isFinite, interval > 0 else { return false }
         if elapsed >= interval { return true }
-        // Keep the longer power and thermal intervals intact. Let a 0.25 s
-        // correction complete before another accepted point can request one.
-        guard interval == 1, elapsed >= 0.30, size.width.isFinite, size.height.isFinite,
+        guard interval == 1, elapsed >= earliestCorrection else { return false }
+        return needsRouteCorrection(size: size, visibleRect: visibleRect, margin: 3, project: project)
+    }
+
+    private static func needsRouteCorrection(size: CGSize, visibleRect: CGRect, margin: CGFloat,
+                                             project: () -> CGPoint?) -> Bool {
+        guard size.width.isFinite, size.height.isFinite,
               size.width > 0, size.height > 0, !visibleRect.isNull else { return false }
         let visible = CGRect(origin: .zero, size: size).intersection(visibleRect)
         let center = CGPoint(x: size.width / 2, y: size.height / 2)
         guard visible.width > 96, visible.height > 96, visible.insetBy(dx: 48, dy: 48).contains(center),
               let marker = project(), marker.x.isFinite, marker.y.isFinite else { return false }
-        // Reserve the badge radius and leave room for two comparable steps.
-        // This only advances the camera timing. Its target remains the confirmed point.
         let safe = visible.insetBy(dx: 24, dy: 24)
-        let margin = CGPoint(x: center.x + 3 * (marker.x - center.x),
-                             y: center.y + 3 * (marker.y - center.y))
-        return !safe.contains(margin)
+        let projected = CGPoint(x: center.x + margin * (marker.x - center.x),
+                                y: center.y + margin * (marker.y - center.y))
+        return !safe.contains(projected)
     }
 
     /// Map-local points account for the current heading and zoom. Look one

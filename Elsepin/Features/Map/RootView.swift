@@ -102,6 +102,10 @@ struct RootView: View {
             selectedTab = step?.destination == nil ? .map : .settings
         }
         .onChange(of: selectedTab) { _, tab in
+            session.joystickMapTabChanged(isSelected: tab == .map)
+            #if ELSEPIN_UI_TESTING && targetEnvironment(simulator)
+            if tab == .map { ValidationJoystickSettingsTrace.current?.returnedToMap() }
+            #endif
             if tour?.destination != nil && tab != .settings { tour = nil }
         }
         .onChange(of: session.hasSession) { _, active in if active { tour = nil } }
@@ -227,6 +231,8 @@ struct RootView: View {
         #endif
         DispatchQueue.main.async {
             guard selectedTab == .map, privacy.canOpenContent, !planner.isDrawing else { return }
+            // Start before SwiftUI has to lay out the destination tab.
+            session.joystickMapTabChanged(isSelected: false)
             #if ELSEPIN_UI_TESTING && targetEnvironment(simulator)
             trace?.willSetTab()
             #endif

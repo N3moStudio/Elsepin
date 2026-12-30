@@ -83,7 +83,10 @@ final class ValidationJoystickSettingsTrace: NSObject {
     private var tab = -1
     private var row = -1
     private var ageAtRequest = -1
-    private(set) var report = ""
+    private var departure: (point: CLLocationCoordinate2D, epoch: Int, receipt: Date)?
+    private var returnSummary = ""
+    private var phasesReport = ""
+    var report: String { phasesReport + returnSummary }
 
     private var elapsed: Int { Int((ProcessInfo.processInfo.systemUptime - start) * 1000) }
     private var confirmationAge: Int {
@@ -96,8 +99,23 @@ final class ValidationJoystickSettingsTrace: NSObject {
         let trace = ValidationJoystickSettingsTrace()
         trace.session = session
         trace.ageAtRequest = trace.confirmationAge
+        if let point = session.simulated, let receipt = session.lastConfirmedAt {
+            trace.departure = (point, session.commandGeneration, receipt)
+        }
         current = trace
         return trace
+    }
+
+    func returnedToMap() {
+        guard returnSummary.isEmpty, let session, let departure, let point = session.simulated,
+              let receipt = session.lastConfirmedAt else { return }
+        let stationary = point.latitude == departure.point.latitude && point.longitude == departure.point.longitude
+        let sameSession = session.commandGeneration == departure.epoch && session.joystickActive && session.isSpoofing
+        let lifetime = SessionTiming.evidenceLifetime(checkSeconds: session.preferences.connectionCheckSeconds)
+        // Export durations and comparisons only, never coordinates or identifiers.
+        let values = [elapsed, confirmationAge, Int(lifetime * 1000), receipt > departure.receipt ? 1 : 0,
+                      stationary ? 1 : 0, sameSession ? 1 : 0]
+        returnSummary = "#" + values.map { String($0) }.joined(separator: "|")
     }
 
     // First invocation and count before row appearance. Some views are
@@ -137,7 +155,7 @@ final class ValidationJoystickSettingsTrace: NSObject {
                 let marker = self.phases[phase]
                 return "\(phase.rawValue)_ms=\(marker?.first ?? -1) \(phase.rawValue)_n=\(marker?.count ?? 0)"
             }
-            report = times.map { String($0) }.joined(separator: "|") +
+            phasesReport = times.map { String($0) }.joined(separator: "|") +
                 ";post_tab_turn_ms=\(turn) " + phases.joined(separator: " ")
         }
     }

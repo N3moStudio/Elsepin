@@ -2,13 +2,17 @@
 
 ## Build 174 · Review in progress
 
+Use [focused validation](BUILDING.md#focused-simulator-checks) for changes and failures. Compatible cases can share one fresh build. Keep Home Screen installations separate and preserve the first failure. Linux checks the test names before requesting a Mac. The Mac checks its installed iOS version before creating the simulator. See the [timing and evidence notes](CHANGE-LEDGER.md).
+
 On `review/drive-traffic-and-route-ui`, a mixed backup now checks the selected areas before saving routes. Undo after a paused jump keeps new wait edits. Disabling traffic during a regular stop accounts for the active part of the wait once. Connection Doctor keeps showing Checking during the delay before its second attempt.
 
-In Mode & speed, inserting a stop exactly at the only speed change now updates Restore to leg speeds. Manual targets stay in place. A stale tap on Pause or Resume cannot reverse the new state.
+In a ready draft, the gaps between stops are tighter. Driving rows in the planner and Reorder show a manual speed immediately. The leg editor identifies the underlying planned speed. Live and next-route spacing stays the same.
 
-Smooth playback and its preview now carry speed across a zero-second stop in the same mode. The drive-through and earlier map follow decisions are approved. Native playback timing is being checked separately.
+In Mode & speed, inserting a stop exactly at the only speed change now updates Restore to leg speeds. Manual targets stay in place. In the [live check](https://github.com/N3moStudio/Elsepin/actions/runs/52658073773), 32 mph survived reopening. One Restore tap returned the plan to 30 mph and applied the local 25 mph limit. A stale tap on Pause or Resume cannot reverse the new state.
 
-The optional short report describes late checks and missing, pending or timed-out replies separately from refresh failures. No extra polling or change to the map.
+Smooth playback and its preview now carry speed across a zero-second stop in the same mode. The drive-through and earlier map follow decisions are approved. Playback preserved motion across three speed changes. The separate timed stop and restart passed.
+
+The optional short report separates a late check, pending update, missed deadline or lack of current confirmation from a failed refresh. No extra polling or change to the map.
 
 Held-location refreshes now check the original receipt on the writer. Validation covers a delayed callback, an expired request, starting a second route during a refresh and cancelling that departure.
 
@@ -16,17 +20,25 @@ A failed deletion from Recent routes leaves the visit in place with a retry mess
 
 A saved route edit now checks the file version before writing. On conflict, reload and save again explicitly. A recovered trip that had never been saved can still get its first Library entry. Saving an unchanged name verifies the file without rewriting it.
 
-Recovery reuses validated route bounds when deciding whether to resume. It still checks each saved position, deadline and connection requirement.
+Interrupted trips now load on a background queue before the map opens. Recovery reuses validated route bounds and still checks the position, deadline and connection requirements.
+
+A bookmark saved on the interrupted map kept its Library ID across relaunches. The [manual Resume recheck](https://github.com/N3moStudio/Elsepin/actions/runs/52658098058) passed with that same saved trip. The save does not authorize movement or refresh the recovery time. If the Library loads while the Save dialog is open, confirming keeps the original entry.
 
 Speed edits on a steady trip can reuse the route’s sharp turns. The saved library reads both supported formats in a single parse. Switching Dev Mode leaves the load to the new root.
 
 Settings now finds Connection for Signing, Extensions and App Group. Doctor checks that the previous result is still valid when drawing the page. Search replies must still match the current workspace and location permission. Stretch speed and wipe reviews explain what’s estimated and what stays on the phone.
 
-Route Follow can recenter earlier if a confirmed point is moving toward an edge at normal power. Zoom and steering controls stay as they are.
+In [both tight turns](https://github.com/N3moStudio/Elsepin/actions/runs/52470179560), the car stayed inside the screen at 45 and 90 mph with Follow on. The code rechecks a point near the edge at the 300 ms limit. Zoom, energy limits and manual control are unchanged. A new drawing order for a saved pin overlapping the car at wide zoom is under review.
 
-The first native group found a cramped import review row. The count now belongs to the group label. Check the expanded list and persistence before calling the import flow verified.
+The first native group found a cramped import review row. The count now belongs to the group label. The expanded list, import, duplicate check and restoration through Recently Deleted passed on recheck.
 
-The held marker and joystick now share a caption layer. Check the handoff, label readability and long press in the simulator.
+The held marker and joystick now share a caption layer. The iPhone 17 Pro Max simulator showed one caption through the handoff. The symbol change, Stop, signing search, reset copy and speed estimate checks passed.
+
+A stationary joystick can refresh in the foreground while Settings or Library is open. Returning to Map cancels further stationary updates before steering resumes. A local stress check exercised the writer while the main thread was blocked. On returning after 30.9 seconds away from the map, the last confirmation was 6.7 seconds old. Follow, steering and Stop passed. The original slowdown still has no identified cause.
+
+The small Location shortcut has an optional Name only switch in iOS Edit Widget. It defaults to off. Keep the My widgets editor, medium route actions and preview-only tap behavior. The editor showed Riverside Walk and the switch on. Home still showed Choose a location. Both targets now have the intent type. The real Home Screen result still needs a recheck.
+
+An extension that has no profile can now find one dedicated Elsepin group listed by the app. The operating system still has to grant that extension access. Other group names stay ineligible. Before packaging, the Release check verifies the two selection queries in both targets. Only a signed installation can verify access to the group on a particular phone.
 
 Reviewed the affected Swift rules with synthetic data. Native checks and device behavior are separate. See [the change ledger](CHANGE-LEDGER.md) for scope and remaining checks. Build 173 is the last packaged revision.
 

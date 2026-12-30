@@ -26,6 +26,27 @@ def opening_joystick_settings(text):
                 and "Tear Down" not in tail and "error: -" not in tail)
 
 
+def opening_speed_menu(text):
+    # The test exercises the real menu twice while playback is active.
+    case = text.rsplit("Test Case '", 1)[-1]
+    header = case.partition("\n")[0]
+    if "DriveModeUITests testManualSpeedAndReturnToLimits]'" not in header or "started" not in header:
+        return False
+    _, marker, tail = case.rpartition('Tap "route.actions" Button')
+    return bool(marker and "DRIVE_MENU " not in tail and "Tear Down" not in tail and "error: -" not in tail)
+
+
+def sample_phase(text, quiet):
+    if quiet >= 8 and opening_speed_menu(text):
+        return "drive-menu"
+    if quiet >= 15:
+        if opening_joystick_settings(text):
+            return "joystick-settings"
+        if opening(text):
+            return "route-open"
+    return None
+
+
 def session_in_progress(text):
     # Both UI checks can spend seconds in setup. Start only once the session
     # command has been tapped and stop at failure, teardown or a different test.
@@ -94,7 +115,8 @@ def watch():
             # host interval on a busy simulator. Keep stack sampling for
             # the separate route-opening check below.
             continue
-        elif quiet < 15 or not (opening(text) or opening_joystick_settings(text)):
+        phase = sample_phase(text, quiet)
+        if not phase:
             continue
         rows = subprocess.check_output(["ps", "-axww", "-o", "pid=,comm="], text=True)
         pid = validation_pid(os.environ["VALIDATION_SIMULATOR"], rows)
@@ -110,7 +132,6 @@ def watch():
                 result = main_thread(raw.read_text(errors="replace"))
             except (OSError, subprocess.SubprocessError):
                 result = "Sampling unavailable on this runner."
-            phase = "joystick-settings" if opening_joystick_settings(text) else "route-open"
             (evidence / f"{phase}-{len(seen)}.txt").write_text(result + "\n")
 
 

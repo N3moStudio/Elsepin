@@ -128,13 +128,51 @@ final class DriveModeUITests: XCTestCase {
         XCTAssertTrue(menu.waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["route.gapSpeed"].exists)
         XCTAssertFalse(app.buttons["route.targetSpeed"].exists)
+        let sheet = app.navigationBars["Mode & speed"]
+        XCTAssertFalse(sheet.exists)
+        // A predicate lookup can block while the live map changes. Read
+        // the whole window once per attempt, as in the active traffic test.
+        let window = app.frame
+        XCTAssertFalse(window.isEmpty || window.isInfinite)
+        let start = ProcessInfo.processInfo.systemUptime
         menu.tap()
-        // UIKit can replace the menu row's identifier with "speedometer".
-        // Resolve its visible label and frame together before the single tap.
-        guard let movement = app.routeButtonCenter("Mode & speed", timeout: 6) else { return }
+        let returned = ProcessInfo.processInfo.systemUptime
+        let deadline = returned + 6
+        var row: CGRect?
+        var reads: [String] = []
+        let state = routeControlReadback(timeout: 6, read: {
+            let began = ProcessInfo.processInfo.systemUptime
+            guard began < deadline else { return "deadline reached between queries" }
+            defer { reads.append("finish=\(ProcessInfo.processInfo.systemUptime - returned)") }
+            let selection: CGRect?
+            do { selection = try app.movementMenuRow(in: window) }
+            catch {
+                let failure = error as NSError
+                let reason = "\(failure.domain) code=\(failure.code)"
+                reads.append(reason)
+                return reason
+            }
+            reads.append("snapshot=\(ProcessInfo.processInfo.systemUptime - began)")
+            guard let frame = selection else { return "missing, ambiguous, disabled or outside window" }
+            guard ProcessInfo.processInfo.systemUptime < deadline else { return "late snapshot" }
+            row = frame
+            return "ready"
+        }, until: { $0 == "ready" })
+        let finished = ProcessInfo.processInfo.systemUptime
+        print("DRIVE_MENU tap=\(returned - start) lookup=\(finished - returned) state=\(state) \(reads)")
+        guard let row, finished <= deadline else {
+            capture("active-route-menu-missed")
+            return XCTFail("Mode & speed missed the six-second deadline (\(state))")
+        }
+        let movement = app.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: row.midX - window.minX, dy: row.midY - window.minY))
         capture("active-route-menu")
+        // A second AX hit-point lookup can invalidate a visible menu row
+        // while the map moves. Require one actual hit on the measured center
+        // to present the previously absent sheet and its speed control.
         movement.tap()
-        XCTAssertTrue(app.navigationBars["Mode & speed"].waitForExistence(timeout: 6))
+        XCTAssertTrue(sheet.waitForExistence(timeout: 6))
+        XCTAssertTrue(app.staticTexts["movement.targetSpeed"].exists)
         XCTAssertFalse(app.buttons["More options"].exists)
     }
 
@@ -406,6 +444,24 @@ final class DriveModeUITests: XCTestCase {
         XCTAssertNotEqual(edited, planned)
         capture("speed-mode-02-manual")
         app.navigationBars["Road limits"].buttons.firstMatch.tap()
+        let incoming = app.buttons["Movement to Riverside Park"]
+        XCTAssertTrue(incoming.waitForExistence(timeout: 6) && incoming.isHittable)
+        let movement = incoming.value as? String ?? ""
+        XCTAssertTrue(movement == "Drive · \(edited)" || movement.hasPrefix("Drive · \(edited), "), movement)
+        capture("speed-mode-02b-target-in-draft")
+        incoming.tap()
+        let leg = app.navigationBars["Leg movement"]
+        XCTAssertTrue(leg.waitForExistence(timeout: 6))
+        XCTAssertTrue(app.staticTexts["Planned speed"].exists)
+        XCTAssertTrue(app.staticTexts[planned].exists)
+        XCTAssertTrue(app.staticTexts["Driving stays at \(edited) until you turn on Follow mapped limits."].exists)
+        capture("speed-mode-02c-preserved-plan")
+        let back = leg.buttons.matching(NSPredicate(format: "label != 'Done'")).firstMatch
+        XCTAssertTrue(back.isHittable)
+        back.tap()
+        XCTAssertTrue(leg.waitForNonExistence(timeout: 6))
+        XCTAssertTrue(incoming.waitForExistence(timeout: 6))
+        XCTAssertEqual(incoming.value as? String, movement)
         app.buttons["Show route"].tap()
         let start = app.buttons["Start route"]
         XCTAssertTrue(start.waitForExistence(timeout: 8))

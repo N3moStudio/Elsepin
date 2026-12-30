@@ -1,23 +1,40 @@
 # Build Elsepin
 
-Updated 14 December 2026. Read [PROJECT_STATUS.md](../PROJECT_STATUS.md) and
+Updated 29 December 2026. Read [PROJECT_STATUS.md](../PROJECT_STATUS.md) and
 [current work](CURRENT-WORK.md) before starting. App source and releases share the N3mo Studio repository (ID 1435164582).
 Older notes and CI runs refer to the original repository. To skip the website
 archive when cloning for development, run the following with the current GitHub
 clone URL.
 
 ```sh
-git clone --filter=blob:none --no-checkout https://github.com/N3moStudio/Elsepin-Releases.git Elsepin
+git clone --filter=blob:none --no-checkout https://github.com/N3moStudio/Elsepin.git Elsepin
 cd Elsepin
 git sparse-checkout set --no-cone '/*' '!/website/'
 git checkout main
 ```
 
+## Focused simulator checks
+
+For a scoped simulator check use **Validate Elsepin (no IPA)** with `ui_focus=selected-ui` and a nonempty comma-separated list of `Class/testMethod` entries in `ui_test`. This mode runs the named UI methods once. Use `swift_test` for an optional exact Swift method. Inspect the first failure and screenshots before a recheck. Leave `validate_device` off for this narrow path. Full validation and other presets retain their existing coverage.
+
+Group compatible checks into one dispatch so they share the compile and simulator startup. Keep each Home Screen installation on a fresh simulator. Run timing probes separately from checks that change device state. Use the same model, runtime and configuration when comparing measurements. Before dispatch, run this check locally with the same selectors.
+
+```sh
+python3 scripts/screen_audit.py --selected-ui="$UI_TEST" --swift-test="$SWIFT_TEST"
+```
+
+Omit the Swift argument when unused. The Swift package runs in Debug, including when the simulator uses a Release app. A requested Swift method must start and pass once in the Mac log, even with full device validation. Run the cache timing benchmark separately with `swift test -c release --filter PlaceSearchCacheTests/testReleaseKeyConstructionAndFullCacheLookupLatency`.
+
+The Linux check confirms that the requested test names are valid. Wait for the simulator job to see iOS results. The summary separates the approximate wait for a Mac, setup time and durations reported by XCTest. A single retry list contains only the methods still missing a clean pass. Diagnose those first. If the requested and recorded selections differ, review the log before choosing a recheck.
+
+Run the public setup checklist and public Development tunnel settings checks separately from the built-in tunnel fixtures. Those fixtures compile a different set of controls. The assigned Mac checks the chosen runtime before simulator creation, even when the version was left blank. Focused backup checks only warm Files for tests that can open it. The settings round trip also runs an export observer to verify the exact file.
+
+Add `--runtime=26.5` when requesting that exact runtime. The two on-device pairing checks require iOS 27. A short Linux job repeats the selection check before requesting a simulator or an optional device build. A focused UI pass requires exactly one start and one pass per requested method. Preserve every attempt, screenshot and missing capture. A startup retry is limited to a recognized failure before any test starts. Focused runs use the pinned upstream XcodeGen archive and verify its SHA-256 before extraction. The build log includes the Xcode timing summary.
+
 ## Build 131
 
 The default branch is `main`. Run **Source checks** for repository checks.
 
-For a scoped simulator check use **Validate Elsepin (no IPA)** with `ui_focus=selected-ui` and a nonempty comma-separated list of `Class/testMethod` entries in `ui_test`. This mode runs the named UI methods once. Use `swift_test` for an optional exact Swift method. Inspect the first failure and screenshots before a recheck. Leave `validate_device` off for this narrow path. Full validation and other presets retain their existing coverage.
 For the native app, choose **Validate Elsepin (no IPA)**. To check LocalDevVPN,
 use **single** with **ElsepinFlowUITests/testDevelopmentTunnelSettingsHasOneProviderActionAndAdvancedAddress**
 and turn on the device build. Run `swift test --filter LocalVPNRouteTests` for
@@ -69,6 +86,12 @@ python3 scripts/package_helpers.py --check
 bash scripts/build-ipa.sh
 python3 scripts/check-route-index-link.py build/DerivedData/Build/Products/Release-iphoneos/Elsepin.app/Elsepin
 ```
+
+Before signing, `scripts/build-ipa.sh` checks all five widget types in the
+Release extension. It also checks that the app and extension both declare
+the entity and query for each saved selection. Test the installed widget
+separately to confirm that iOS delivers the selection and both targets can
+open their shared container after signing.
 
 Install rustup before the native build. The Xcode prebuild phase uses pinned Rust
 1.100.0 and scripts/build-route-index.sh to compile Vendor/RouteIndex for the requested

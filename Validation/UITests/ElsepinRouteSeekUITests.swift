@@ -434,41 +434,66 @@ final class ElsepinRouteSeekUITests: XCTestCase {
             let confirmedAt: Double
         }
         for fixture in fixtures {
+            let published = XCTDarwinNotificationExpectation(
+                notificationName: "com.n3mostudio.elsepin.validation.turn-captured")
             launch("route-tight-turns", environment: ["ELSEPIN_TEST_TIGHT_TURN_MPH": String(fixture.mph),
                 "ELSEPIN_TEST_TIGHT_TURN_CAMERA": fixture.zoom], fixedCamera: fixture.fixed)
-            let read = app.buttons["validation.readPlaybackTrace"]
-            let value = app.staticTexts["validation.playbackTrace"]
-            XCTAssertTrue(read.waitForExistence(timeout: 10))
-            var writes: [Write] = []
-            for _ in 0..<8 where writes.count < 8 {
-                read.tap()
-                writes = (try? JSONDecoder().decode([Write].self, from: Data(value.label.utf8))) ?? []
-                if writes.count < 8 { RunLoop.current.run(until: Date().addingTimeInterval(0.5)) }
-            }
-            XCTAssertGreaterThanOrEqual(writes.count, 8)
-            XCTAssertTrue(zip(writes, writes.dropFirst()).allSatisfy { pair in
-                pair.0.confirmedAt <= pair.1.startedAt && pair.0.longitude <= pair.1.longitude + 0.00000001
-            })
-            guard let first = writes.first, let last = writes.last else { return XCTFail("Missing writes") }
-            XCTAssertGreaterThan(last.longitude, first.longitude)
             let cameraMode = fixture.fixed ? "fixed" : "follow"
             let captureName = "tight-turns-\(fixture.mph)-\(fixture.zoom)-\(cameraMode)"
-            let trace = XCTAttachment(string: value.label)
-            trace.name = captureName + "-writes"
-            trace.lifetime = .keepAlways
-            add(trace)
-            let capture = app.staticTexts["validation.turnCapture"]
+            // Leave the original 12-second window free of automation traffic.
+            // Read count, decisions, pages and bounds from one observation. A
+            // second live label query alone has blocked the simulator for 32 s.
+            let application = try XCTUnwrap(app)
+            let began = ProcessInfo.processInfo.systemUptime
+            let readyAt = began + 12
+            let deadline = began + 30
+            // A busy simulator can take longer to publish the completed
+            // export. Don't keep requesting full MapKit trees while it writes.
+            // This wait and all reads must fit the original 30 seconds.
+            let result = XCTWaiter.wait(for: [published], timeout: 30)
+            let notified = ProcessInfo.processInfo.systemUptime
+            print("ROUTE_CAPTURE \(captureName) signal_s=\(notified - began) state=\(result.rawValue)")
+            guard result == .completed, notified < deadline else {
+                return XCTFail("\(captureName) did not publish a capture within 30 seconds")
+            }
+            var captured: [any XCUIElementSnapshot] = []
             let recorded = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-                capture.exists && (Int(capture.label) ?? 0) > 0
+                guard ProcessInfo.processInfo.systemUptime >= readyAt,
+                      let screen = try? application.snapshot(),
+                      !screen.frame.isEmpty, !screen.frame.isInfinite else { return false }
+                var nodes: [any XCUIElementSnapshot] = [screen]
+                var index = 0
+                while index < nodes.count {
+                    let children = nodes[index].children
+                    nodes.append(contentsOf: children)
+                    index += 1
+                }
+                guard nodes.contains(where: { $0.identifier == "validation.turnCapture" && (Int($0.label) ?? 0) > 0 })
+                else { return false }
+                captured = nodes
+                return true
             }, object: nil)
-            XCTAssertEqual(XCTWaiter.wait(for: [recorded], timeout: 30), .completed)
+            let remaining = max(0, deadline - ProcessInfo.processInfo.systemUptime)
+            XCTAssertEqual(XCTWaiter.wait(for: [recorded], timeout: remaining), .completed)
+            let finished = ProcessInfo.processInfo.systemUptime
+            print("ROUTE_CAPTURE \(captureName) elapsed_s=\(finished - began)")
+            XCTAssertLessThanOrEqual(finished, deadline, "\(captureName) late snapshot")
+            let screen = try XCTUnwrap(captured.first)
+            XCTAssertFalse(screen.frame.isEmpty)
+            XCTAssertFalse(screen.frame.isInfinite)
+            let fields = captured.filter { $0.elementType == .staticText }
+            let capture = try XCTUnwrap(fields.first { $0.identifier == "validation.turnCapture" })
             let pageCount = try XCTUnwrap(Int(capture.label))
+            if let decisions = capture.value as? String, !decisions.isEmpty,
+               decisions.count <= 840, decisions.allSatisfy({ "0123456789,har".contains($0) }) {
+                let line = "ROUTE_CAMERA \(captureName) \(decisions)\n"
+                FileHandle.standardError.write(Data(line.utf8))
+            }
             XCTAssertTrue((1...24).contains(pageCount))
-            var pages: [String] = []
-            for index in 0..<pageCount {
-                let page = app.staticTexts["validation.turnPage.\(index)"]
-                XCTAssertTrue(page.exists)
-                pages.append(page.label)
+            let pageNodes = fields.filter { $0.identifier.hasPrefix("validation.turnPage.") }
+            XCTAssertEqual(pageNodes.count, pageCount)
+            let pages = try (0..<pageCount).map { index in
+                try XCTUnwrap(pageNodes.first { $0.identifier == "validation.turnPage.\(index)" }).label
             }
             let samples = pages.joined(separator: "\n")
             let viewportTrace = XCTAttachment(string: samples)
@@ -479,12 +504,49 @@ final class ElsepinRouteSeekUITests: XCTestCase {
             screenshot.name = captureName + "-map"
             screenshot.lifetime = .keepAlways
             add(screenshot)
-            try attachTightTurnMeasurement(samples, mph: fixture.mph, zoom: fixture.zoom, camera: cameraMode)
+            // A projected point alone cannot prove that MapKit kept the
+            // route badge. Reuse this observation and inspect the image for
+            // overlap with the saved garden pin at wide zoom.
+            if fixture.zoom == "wide" {
+                let badges = captured.filter { $0.identifier == "map.movingLocationMarker" }
+                XCTAssertEqual(badges.count, 1, captureName)
+                let badge = try XCTUnwrap(badges.first)
+                XCTAssertFalse(badge.frame.isEmpty, captureName)
+                XCTAssertTrue(screen.frame.contains(badge.frame), captureName)
+            }
+            let read = app.buttons["validation.readPlaybackTrace"]
+            let value = app.staticTexts["validation.playbackTrace"]
+            XCTAssertTrue(read.waitForExistence(timeout: 10))
+            var writes: [Write] = []
+            var traceText = ""
+            var movement = ""
+            for _ in 0..<8 where writes.count < 8 {
+                read.tap()
+                let reading = try value.snapshot()
+                traceText = reading.label
+                movement = reading.value as? String ?? ""
+                writes = (try? JSONDecoder().decode([Write].self, from: Data(traceText.utf8))) ?? []
+                if writes.count < 8 { RunLoop.current.run(until: Date().addingTimeInterval(0.5)) }
+            }
+            XCTAssertGreaterThanOrEqual(writes.count, 8)
+            XCTAssertTrue(zip(writes, writes.dropFirst()).allSatisfy { pair in
+                pair.0.confirmedAt <= pair.1.startedAt && pair.0.longitude <= pair.1.longitude + 0.00000001
+            })
+            guard let first = writes.first, let last = writes.last else { return XCTFail("Missing writes") }
+            XCTAssertGreaterThan(last.longitude, first.longitude)
+            let trace = XCTAttachment(string: traceText)
+            trace.name = captureName + "-writes"
+            trace.lifetime = .keepAlways
+            add(trace)
+            XCTAssertEqual(movement, "moving", "Tight-turn playback must stay active through readback")
+            try attachTightTurnMeasurement(samples, mph: fixture.mph, zoom: fixture.zoom, camera: cameraMode,
+                                          screenSize: screen.frame.size)
             app.terminate()
         }
     }
 
-    private func attachTightTurnMeasurement(_ capture: String, mph: Int, zoom: String, camera: String) throws {
+    private func attachTightTurnMeasurement(_ capture: String, mph: Int, zoom: String, camera: String,
+                                            screenSize: CGSize) throws {
         let fixture = "\(mph)-\(zoom)-\(camera)"
         var writes: [[Int]] = [], viewports: [[Int]] = []
         for sample in capture.split(separator: "\n") {
@@ -542,7 +604,7 @@ final class ElsepinRouteSeekUITests: XCTestCase {
             FileHandle.standardError.write(Data("ELSEPIN_TIGHT_TURN_CHUNK \(fixture) \(index + 1)/\(chunks) \(chunk)\n".utf8))
         }
         guard mph == 45 || mph == 90 else { return }
-        let screen = CGRect(origin: .zero, size: app.frame.size)
+        let screen = CGRect(origin: .zero, size: screenSize)
         let afterBends = viewports.filter { $0[1] > 28 }
         XCTAssertGreaterThanOrEqual(afterBends.count, 3, "\(fixture): missing post-turn measurements")
         let expectedZoom = zoom == "wide" ? 5_000 : 300

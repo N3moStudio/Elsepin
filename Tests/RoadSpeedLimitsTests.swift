@@ -375,6 +375,16 @@ final class RoadSpeedLimitsTests: XCTestCase {
         XCTAssertEqual(target(400, profile: slow), 8 * 0.44704, accuracy: 0.001)
     }
 
+    func testDraftShowsManualTargetEvenBeforeItHasSections() throws {
+        let drive = RouteLegChoice(mode: .drive, speedMPH: 30)
+        let walk = RouteLegChoice(mode: .walk, speedMPH: 3)
+        let target = try XCTUnwrap(ManualDriveSpeed(mph: 31, sections: []))
+        XCTAssertEqual(drive.displayedMPH(manualDrive: target), 31)
+        XCTAssertEqual(walk.displayedMPH(manualDrive: target), 3)
+        XCTAssertEqual(drive.displayedMPH(manualDrive: nil), 30)
+        XCTAssertEqual(drive.speedMPH, 30)
+    }
+
     func testManualDriveUsesOneTargetAcrossSectionsAndKeepsThePlan() throws {
         let track = try road()
         let original: [RouteTravelSection] = [
@@ -385,6 +395,9 @@ final class RoadSpeedLimitsTests: XCTestCase {
         ]
         let manual = try XCTUnwrap(ManualDriveSpeed(mph: 52, sections: original))
         XCTAssertEqual(manual.sections.map(\.speedMPH), [52, 52, 3, 52])
+        let choices = original.map { RouteLegChoice(mode: $0.mode, speedMPH: $0.speedMPH) }
+        XCTAssertEqual(choices.map { $0.displayedMPH(manualDrive: manual) }, [52, 52, 3, 52])
+        XCTAssertEqual(choices.map { $0.displayedMPH(manualDrive: nil) }, [25, 45, 3, 30])
         XCTAssertEqual(manual.sections.map(\.id), original.map(\.id))
         XCTAssertEqual(original.map(\.speedMPH), [25, 45, 3, 30])
         XCTAssertEqual(RouteTravelSection.movementEnd(in: manual.sections, at: 0, length: track.length), 200)

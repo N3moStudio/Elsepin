@@ -40,6 +40,38 @@ final class MyWidgetUITests: XCTestCase {
         button.tap()
     }
 
+    func testSmallLocationNameOnlyPreservesPromptsAndMediumActions() {
+        open("widget-gallery", arguments: ["--name-only-gallery"])
+        func card(_ id: String) -> XCUIElement {
+            app.descendants(matching: .any).matching(identifier: "example." + id).element
+        }
+        XCTAssertTrue(card("pinName").waitForExistence(timeout: 15))
+        capture("small-location-name-and-prompts")
+        for (id, title, action) in [("pin", "Oak Terrace", "Preview pin"),
+                                    ("trip", "Riverside Walk", "Preview start pin")] {
+            let standard = card(id)
+            XCTAssertTrue(standard.staticTexts[title].exists)
+            XCTAssertTrue(standard.staticTexts[action].exists)
+            let compact = card(id + "Name")
+            XCTAssertEqual(compact.staticTexts.count, 1)
+            XCTAssertEqual(compact.images.count, 0)
+            let text = compact.staticTexts[title]
+            XCTAssertTrue(text.exists)
+            let bounds = compact.frame
+            XCTAssertEqual(bounds.midX, text.frame.midX, accuracy: 2)
+            XCTAssertEqual(bounds.midY, text.frame.midY, accuracy: 2)
+            XCTAssertTrue(app.frame.contains(bounds))
+        }
+        XCTAssertTrue(card("empty").staticTexts["Choose a location"].exists)
+        XCTAssertTrue(card("removed").staticTexts["Location unavailable"].exists)
+        for id in ["empty", "removed"] { XCTAssertTrue(card(id).staticTexts["Edit Widget"].exists) }
+        for id in ["widget.startPin", "widget.reviewRoute"] {
+            let link = app.widgetPreviewLinks.matching(identifier: id).element
+            XCTAssertTrue(link.isHittable)
+            XCTAssertGreaterThanOrEqual(link.frame.maxY, link.frame.minY + 44)
+        }
+    }
+
     func testEveryCombinationAtBothSizes() {
         open("widget-matrix")
         let next = app.buttons["matrix.next"]

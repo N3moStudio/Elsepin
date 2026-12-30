@@ -46,6 +46,9 @@ struct MapFavoriteButton: View {
             if let savedRoute { library.toggleFavorite(savedRoute); return }
             pendingRouteID = route.id
             saveChoice = true
+            #if ELSEPIN_UI_TESTING && targetEnvironment(simulator)
+            ValidationDeferredLibraryRoot.bookmarkOffered()
+            #endif
         } else if let coordinate {
             let saved = session.savedPin(at: coordinate)
             if let saved, !SpoofSession.isGenericFavoriteName(saved.name) {
@@ -61,6 +64,12 @@ struct MapFavoriteButton: View {
     private func saveRoute(favorite: Bool) {
         defer { pendingRouteID = nil }
         if let route, route.id == pendingRouteID {
+            // The deferred Library read can finish while this dialog is open.
+            // Keep the linked trip and never toggle off an existing favorite.
+            if let savedRoute {
+                if favorite && !savedRoute.isFavorite { library.toggleFavorite(savedRoute) }
+                return
+            }
             let active = session.activeRoute != nil
             let mode = active ? session.travelMode : planner.preparedRoute?.mode ?? .walk
             guard library.save(route: route, name: route.name, mode: mode,

@@ -106,9 +106,16 @@ struct StopConfirmationHost: View {
                     session.stop(pairing: pairing, onCleared: film)
                 }
                 .presentationBackground(.clear)
+                #if ELSEPIN_UI_TESTING && targetEnvironment(simulator)
+                .onAppear { ValidationFixture.recordStop("presented") }
+                .onDisappear { ValidationFixture.recordStop("dismissed") }
+                #endif
             }
             .transaction { $0.disablesAnimations = true }
             .onChange(of: currentTarget) { _, target in
+                #if ELSEPIN_UI_TESTING && targetEnvironment(simulator)
+                if let pendingStop, pendingStop.target != target { ValidationFixture.recordStop("invalidated") }
+                #endif
                 if pendingStop?.target != target { pendingStop = nil }
             }
     }
@@ -147,9 +154,15 @@ struct StopSpoofingButton<Label: View>: View {
 
     var body: some View {
         Button {
+            #if ELSEPIN_UI_TESTING && targetEnvironment(simulator)
+            ValidationFixture.recordStop("tap visible=\(isVisible) active=\(scenePhase == .active) pending=\(pendingStop != nil) target=\(session.stopConfirmationID != nil)")
+            #endif
             guard isVisible, scenePhase == .active, pendingStop == nil,
                   let target = session.stopConfirmationID else { return }
             pendingStop = StopRequest(target: target, message: message)
+            #if ELSEPIN_UI_TESTING && targetEnvironment(simulator)
+            ValidationFixture.recordStop("requested")
+            #endif
         } label: { label() }
         .onAppear { updateMonitor() }
         .onChange(of: observesNetwork) { _, _ in updateMonitor() }

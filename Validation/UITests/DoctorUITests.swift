@@ -28,8 +28,12 @@ final class DoctorUITests: XCTestCase {
             object: button)
         XCTAssertEqual(XCTWaiter.wait(for: [available], timeout: timeout), .completed)
         if checkSize {
-            XCTAssertTrue(app.frame.contains(button.frame))
-            XCTAssertGreaterThanOrEqual(button.frame.height, 44)
+            let frame = button.frame
+            XCTAssertTrue(app.frame.contains(frame))
+            XCTAssertFalse(frame.isEmpty)
+            // AX can subtract fractional window coordinates to produce a
+            // height two ULPs below 44. Check the edges in window space.
+            XCTAssertGreaterThanOrEqual(frame.maxY, frame.minY + 44, "Target frame \(frame)")
         }
     }
 
@@ -420,6 +424,7 @@ final class DoctorUITests: XCTestCase {
         XCTAssertGreaterThan(validation, 0)
         XCTAssertGreaterThanOrEqual(try XCTUnwrap(fields["session_us"]), read + validation)
         XCTAssertGreaterThan(try XCTUnwrap(fields["bytes"]), 0)
+        XCTAssertEqual(fields["read_on_main"], 0, "Cold checkpoint work must stay off the main thread")
         XCTAssertEqual(fields["points"], 100_000)
         XCTAssertEqual(fields["zones"], 40_000)
         XCTAssertEqual(fields["stops"], 20)
@@ -454,6 +459,119 @@ final class DoctorUITests: XCTestCase {
         XCTAssertFalse(review.exists || discard.exists || interrupted.exists)
         XCTAssertFalse(app.staticTexts["Following route"].exists)
         capture("recovery-04-reopened-without-route")
+    }
+
+    func testInterruptedBookmarkSurvivesRelaunchAndManualResume() throws {
+        defer { app.terminate() }
+        // Start the ordinary demo as an unsaved route on the unminimized Advanced map.
+        launch("route-directions-demo")
+        let start = app.buttons["validation.start"]
+        requireValidationStart(start, timeout: 12)
+        start.tap()
+        XCTAssertTrue(app.staticTexts["Following route"].waitForExistence(timeout: 12))
+        let pause = app.buttons["session.pause"]
+        ready(pause)
+        pause.tap()
+        ready(app.buttons.matching(NSPredicate(format: "identifier == 'session.pause' AND label == 'Resume'")).firstMatch)
+        app.terminate()
+
+        let bookmark = app.buttons["map.favorite"]
+        let review = app.buttons["map.reviewRoute"]
+        let interrupted = app.staticTexts["map.interruptedRoute"]
+        let banner = app.staticTexts["validation.banner"]
+        func expectValue(_ element: XCUIElement, _ value: String) {
+            let match = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", value), object: element)
+            XCTAssertEqual(XCTWaiter.wait(for: [match], timeout: 8), .completed)
+        }
+        func relaunch(deferred: Bool = false) {
+            let flags = ["--bookmark-recovery"] + (deferred ? ["--defer-bookmark-library"] : [])
+            launch("home-local-vpn-no-url", flags: flags, guided: false)
+            ready(review)
+            ready(bookmark)
+            XCTAssertTrue(interrupted.exists)
+            XCTAssertFalse(pause.exists)
+        }
+
+        relaunch()
+        expectValue(banner, "-/interrupted/-/")
+        expectValue(bookmark, "Not favorited")
+        capture("bookmark-01-interrupted")
+        bookmark.tap()
+        let save = app.buttons["Save & Favorite"]
+        ready(save, checkSize: false)
+        save.tap()
+        expectValue(bookmark, "Favorited")
+        let linked = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value MATCHES %@",
+            "[0-9a-fA-F-]{36}/interrupted/.*"), object: banner)
+        XCTAssertEqual(XCTWaiter.wait(for: [linked], timeout: 8), .completed)
+        let value = try XCTUnwrap(banner.value as? String)
+        let id = try XCTUnwrap(UUID(uuidString: String(value.prefix(36)))).uuidString
+        let expected = [id, "interrupted", id, id].joined(separator: "/")
+        expectValue(banner, expected)
+        capture("bookmark-02-saved-before-resume")
+        app.terminate()
+
+        relaunch()
+        expectValue(banner, expected)
+        expectValue(bookmark, "Favorited")
+        capture("bookmark-03-reopened")
+
+        // Retain the link but clear the favorite. A no-op can't pass the next
+        // check. The Library read is held until the save dialog is requested.
+        bookmark.tap()
+        expectValue(bookmark, "Not favorited")
+        XCTAssertFalse(save.exists)
+        app.terminate()
+        relaunch(deferred: true)
+        expectValue(banner, expected)
+        expectValue(bookmark, "Not favorited")
+        bookmark.tap()
+        ready(save, checkSize: false)
+        capture("bookmark-03b-save-during-load")
+        save.tap()
+        expectValue(bookmark, "Favorited")
+        expectValue(banner, expected)
+        XCTAssertTrue(interrupted.exists)
+        XCTAssertFalse(pause.exists)
+        capture("bookmark-03c-same-route")
+        // Resume below rereads both files and requires the original ID once.
+        review.tap()
+        XCTAssertTrue(app.navigationBars["Trip recovery"].waitForExistence(timeout: 8))
+        let resume = app.buttons["recovery.resume"]
+        if !resume.waitForExistence(timeout: 3) || !resume.isHittable { app.collectionViews.firstMatch.swipeUp() }
+        // The embedded recovery map makes each AX lookup expensive. Resolve
+        // existence and enabled state during the live hit test, as in Settings.
+        // Keep the original budget, including time spent on a slow first read.
+        let actionable = app.buttons.matching(identifier: "recovery.resume")
+            .matching(NSPredicate(format: "enabled == true")).element
+        let started = ProcessInfo.processInfo.systemUptime
+        let hit = NSPredicate(format: "hittable == true")
+        var reachable = hit.evaluate(with: actionable)
+        let remaining = 12 - (ProcessInfo.processInfo.systemUptime - started)
+        if !reachable, remaining > 0 {
+            let available = XCTNSPredicateExpectation(predicate: hit, object: actionable)
+            reachable = XCTWaiter.wait(for: [available], timeout: remaining) == .completed
+        }
+        let elapsed = ProcessInfo.processInfo.systemUptime - started
+        print("BOOKMARK_RESUME hittable=\(reachable) duration_s=\(elapsed)")
+        guard reachable, elapsed <= 12 else {
+            capture("bookmark-04-resume-timeout")
+            return XCTFail("Resume must be enabled and hittable within 12 seconds")
+        }
+        // Require a single unfiltered match and the same full-size target.
+        let target = try resume.snapshot()
+        XCTAssertTrue(target.isEnabled)
+        XCTAssertTrue(app.frame.contains(target.frame))
+        XCTAssertFalse(target.frame.isEmpty)
+        XCTAssertGreaterThanOrEqual(target.frame.maxY, target.frame.minY + 44)
+        capture("bookmark-04-review")
+        resume.tap()
+        XCTAssertTrue(app.staticTexts["Following route"].waitForExistence(timeout: 12))
+        ready(pause)
+        XCTAssertFalse(interrupted.exists || review.exists)
+        expectValue(banner, [id, "active", id, id].joined(separator: "/"))
+        expectValue(bookmark, "Favorited")
+        capture("bookmark-05-resumed")
     }
 
     func testInterruptedRouteWaitsForReview() {

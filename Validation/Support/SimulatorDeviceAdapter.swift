@@ -69,6 +69,38 @@ final class ValidationRouteSeekWrite: ObservableObject {
     @Published private(set) var pending = false
     private let signal = RouteWakeSignal()
 
+    private var releaseOnCancel: Bool?
+    private var holding: UUID?
+    private var waitedAt: TimeInterval?
+    private var cancelledAt: TimeInterval?
+
+    // Allow normal arrival refreshes until the runner has checked the
+    // outbound trip. Only the next real held write can be intercepted.
+    func armDeparture(cancel: Bool) {
+        guard releaseOnCancel == nil, signal.revision == 0 else { return }
+        releaseOnCancel = cancel
+    }
+
+    func holdDeparture(_ id: UUID) async -> (TimeInterval?, TimeInterval?) {
+        guard releaseOnCancel != nil, signal.revision == 0 else { return (nil, nil) }
+        holding = id
+        defer { holding = nil }
+        await waitForRelease()
+        return (waitedAt, cancelledAt)
+    }
+
+    func departureWaiting(on id: UUID?) {
+        guard pending, let holding, id == holding, waitedAt == nil else { return }
+        waitedAt = ProcessInfo.processInfo.systemUptime
+        if releaseOnCancel == false { release() }
+    }
+
+    func departureCancelled() {
+        guard pending, releaseOnCancel == true, waitedAt != nil, cancelledAt == nil else { return }
+        cancelledAt = ProcessInfo.processInfo.systemUptime
+        release()
+    }
+
     func waitForRelease() async {
         guard signal.revision == 0 else { return }
         pending = true
@@ -113,6 +145,8 @@ enum LocationEngine {
         let confirmedAt: TimeInterval
         let requestedLatencyMillis: Int
         var dispatchAt: TimeInterval?
+        var departureWaitedAt: TimeInterval?
+        var departureCancelledAt: TimeInterval?
     }
     private static var playbackWrites: [PlaybackWrite] = []
     private struct DwellDeparture: Encodable {
@@ -239,10 +273,11 @@ enum LocationEngine {
         let startedAt = ProcessInfo.processInfo.systemUptime
         // Hold only a repeat of the confirmed destination. The test must
         // tap Start next route while the actual refresh still owns the slot.
-        if ValidationFixture.routeChainOverlap, let last = confirmedPlaybackWrites().last,
+        var departure: (TimeInterval?, TimeInterval?) = (nil, nil)
+        if ValidationFixture.routeChainOverlap, heartbeat, let last = confirmedPlaybackWrites().last,
            abs(latitude - 40.7705) < 1e-8, abs(longitude + 73.9802) < 1e-8,
            last.latitude == latitude, last.longitude == longitude {
-            await routeSeekWrite.waitForRelease()
+            departure = await routeSeekWrite.holdDeparture(writeToken)
             guard !Task.isCancelled else { return .failure(.notActive) }
         }
         try? await Task.sleep(for: .milliseconds(latency))
@@ -261,7 +296,8 @@ enum LocationEngine {
         }
         if observePlayback {
             recordPlaybackWrite(PlaybackWrite(latitude: latitude, longitude: longitude,
-                startedAt: startedAt, confirmedAt: acceptedAt, requestedLatencyMillis: latency))
+                startedAt: startedAt, confirmedAt: acceptedAt, requestedLatencyMillis: latency,
+                departureWaitedAt: departure.0, departureCancelledAt: departure.1))
         }
         _ = SessionLifetime.shared.locationMayRemain()
         return Result.success(acceptedAt) // TEST ONLY: UI command acceptance, not device spoofing.

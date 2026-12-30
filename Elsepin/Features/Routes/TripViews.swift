@@ -15,7 +15,12 @@ struct ArrivalControls: View {
                     Label("Next: \(next.route.destination.name)", systemImage: "arrow.turn.down.right")
                         .font(.subheadline.weight(.semibold)).lineLimit(typeSize.isAccessibilitySize ? nil : 2)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                    Button("Cancel next route") { session.cancelNextRoute() }.font(.caption).frame(minHeight: 44)
+                    Button("Cancel next route") {
+                        session.cancelNextRoute()
+                        #if ELSEPIN_UI_TESTING && targetEnvironment(simulator)
+                        if ValidationFixture.routeChainOverlap { LocationEngine.routeSeekWrite.departureCancelled() }
+                        #endif
+                    }.font(.caption).frame(minHeight: 44)
                 }
                 if let due = session.nextRouteDueAt, due > Date() {
                     HStack(spacing: 4) {

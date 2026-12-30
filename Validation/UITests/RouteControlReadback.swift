@@ -19,6 +19,22 @@ func routeControlReadback(timeout: TimeInterval, read: () -> String,
 
 #if canImport(XCTest) && os(iOS)
 extension XCUIApplication {
+    // UIKit may replace a menu button's identifier with its SF Symbol during
+    // presentation. Read the label, enabled state and bounds from one AX tree.
+    func movementMenuRow(in window: CGRect) throws -> CGRect? {
+        let snapshot = try self.snapshot()
+        var pending: [any XCUIElementSnapshot] = [snapshot]
+        var row: CGRect?
+        while let node = pending.popLast() {
+            pending.append(contentsOf: node.children)
+            guard node.elementType == .button, node.label == "Mode & speed" else { continue }
+            guard row == nil, node.isEnabled, !node.frame.isEmpty, !node.frame.isInfinite,
+                  window.contains(node.frame) else { return nil }
+            row = node.frame
+        }
+        return row
+    }
+
     /// During a map transition XCTest can return empty frames for the entire
     /// window. Require one consistent on-screen row before testing hittability.
     func routeButtonCenter(_ label: String, identifier: String? = nil, timeout: TimeInterval,

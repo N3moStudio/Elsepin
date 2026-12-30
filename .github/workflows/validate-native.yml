@@ -42,6 +42,31 @@ on:
 permissions:
   contents: read
 jobs:
+  check-selection:
+    name: Check test names on Linux
+    outputs:
+      checked: ${{ steps.selection.outputs.checked }}
+    if: inputs.ui_focus == 'selected-ui'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            scripts
+            Tests
+            Validation/UITests
+      - name: Check exact UI and Swift selections before requesting a Mac
+        id: selection
+        env:
+          UI_TEST: ${{ inputs.ui_test }}
+          SWIFT_TEST: ${{ inputs.swift_test }}
+          RUNTIME: ${{ inputs.simulator_runtime }}
+        run: |
+          python3 scripts/screen_audit.py --selected-ui="$UI_TEST" --swift-test="$SWIFT_TEST" --runtime="$RUNTIME"
+          echo "checked=$(date +%s)" >> "$GITHUB_OUTPUT"
+          echo "Test names checked on Linux. The simulator job runs the iOS tests." >> "$GITHUB_STEP_SUMMARY"
   wireguard:
     if: inputs.ui_focus != 'selected-ui' || inputs.validate_device
     name: WireGuard profile and local connection
@@ -124,7 +149,11 @@ jobs:
           python3 -m unittest discover -s Companion -p "test_*.py" -v
           python3 -m unittest discover -s CloudFindMy -p "test_*.py" -v
   regression-device:
-    if: github.event_name != 'workflow_dispatch' || inputs.ui_focus == 'all' || inputs.validate_device
+    needs: check-selection
+    if: >-
+      !cancelled() &&
+      (github.event_name != 'workflow_dispatch' || inputs.ui_focus == 'all' || inputs.validate_device) &&
+      (inputs.ui_focus != 'selected-ui' || needs.check-selection.result == 'success')
     runs-on: ${{ inputs.device_runner == 'macos-26-intel' && 'macos-26-intel' || 'xcode-27' }}
     timeout-minutes: ${{ inputs.device_runner == 'macos-26-intel' && 55 || 35 }}
     steps:
@@ -154,6 +183,11 @@ jobs:
           python3 scripts/package_helpers.py --check
           python3 -m unittest discover -s scripts/tests -v 2>&1 | tee .build/validation-evidence/resource-tests.log
           swift test 2>&1 | tee .build/validation-evidence/swift-tests.log
+      - name: Verify the requested Swift test ran in the full suite
+        if: inputs.ui_focus == 'selected-ui' && inputs.swift_test != ''
+        env:
+          SWIFT_TEST: ${{ inputs.swift_test }}
+        run: python3 scripts/screen_audit.py --swift-log .build/validation-evidence/swift-tests.log --swift-test="$SWIFT_TEST"
       - name: Compile production app and extension without packaging
         shell: bash
         run: |
@@ -176,23 +210,36 @@ jobs:
           path: .build/validation-evidence
           retention-days: 7
   simulator:
-    if: inputs.ui_focus != 'transport'
+    needs: check-selection
+    if: "!cancelled() && inputs.ui_focus != 'transport' && (inputs.ui_focus != 'selected-ui' || needs.check-selection.result == 'success')"
     runs-on: ${{ inputs.simulator_runner || 'xcode-27' }}
     strategy:
       fail-fast: false
       matrix:
         suite: ${{ fromJSON((!inputs.ui_focus || inputs.ui_focus == 'all') && '["flows","other"]' || inputs.ui_focus == 'screen-audit' && '["setup","map","library","planner","drive","sharing","widgets"]' || inputs.ui_focus == 'device-audit' && '["catalog"]' || inputs.ui_focus == 'route-audit' && '["sheets"]' || inputs.ui_focus == 'session-safety' && '["onboarding","tour","session"]' || '["focused"]') }}
     env:
-      # Measure movement against optimized app code, using the same adapter,
-      # route, tolerances and deadline as the Debug checks.
-      SIMULATOR_CONFIGURATION: ${{ (inputs.ui_focus == 'recovery-130' || inputs.ui_focus == 'single' || inputs.ui_focus == 'selected-ui') && (contains(inputs.ui_test, 'testConfirmedRoutePlaybackTracksSelectedPaceAndResume') || contains(inputs.ui_test, 'testRouteRestartsMovementClockAfterTimedStop') || contains(inputs.ui_test, 'testLargeInterruptedCheckpointRelaunchAndDiscard') || contains(inputs.ui_test, 'testLargeTripLibraryRenamePreservesOrderedHistory')) && 'Release' || 'Debug' }}
+      # Compare motion and the small widget on optimized code. The widget
+      # registration check needs the same executable layout as the device build.
+      # Keep the same interactions, tolerances, counts and deadlines.
+      SIMULATOR_CONFIGURATION: ${{ (inputs.ui_focus == 'recovery-130' || inputs.ui_focus == 'single' || inputs.ui_focus == 'selected-ui') && (contains(inputs.ui_test, 'testConfirmedRoutePlaybackTracksSelectedPaceAndResume') || contains(inputs.ui_test, 'testRouteRestartsMovementClockAfterTimedStop') || (inputs.ui_focus == 'selected-ui' && (contains(inputs.ui_test, 'testContinuousSpeedEditsHoldWhilePausedAndAdvanceAfterResume') || contains(inputs.ui_test, 'DriveModeUITests/testManualSpeedAndReturnToLimits') || contains(inputs.ui_test, 'testSmallLocationNameOnlyFromHomeScreenGallery'))) || contains(inputs.ui_test, 'testLargeInterruptedCheckpointRelaunchAndDiscard') || contains(inputs.ui_test, 'testLargeTripLibraryRenamePreservesOrderedHistory')) && 'Release' || 'Debug' }}
       ELSEPIN_VALIDATE_TUNNEL_CONTROLS: ${{ (inputs.ui_focus == 'phone-connections' || contains(inputs.ui_test, 'ElsepinFlowUITests/testDirectWiFiFixture') || contains(inputs.ui_test, 'ElsepinFlowUITests/testBuiltInVPN') || contains(inputs.ui_test, 'ElsepinFlowUITests/testBuiltInTunnel')) && '1' || '0' }}
-      VALIDATE_HOME_WIDGET: ${{ matrix.suite == 'other' || inputs.ui_focus == 'screen-audit' || inputs.ui_focus == 'device-audit' || inputs.ui_focus == 'recovery-130' || inputs.ui_focus == 'phone-polish' || inputs.ui_focus == 'phone-regression-127' || inputs.ui_focus == 'widgets' || startsWith(inputs.ui_test, 'MapShareUITests/') || startsWith(inputs.ui_test, 'LockWidgetUITests/') || startsWith(inputs.ui_test, 'MyWidgetUITests/') || (inputs.ui_test == 'ElsepinFlowUITests/testWidgetFromHomeScreenGallery' || inputs.ui_test == 'ElsepinFlowUITests/testMyWidgetFromHomeScreenGallery') }}
+      VALIDATE_HOME_WIDGET: ${{ matrix.suite == 'other' || inputs.ui_focus == 'screen-audit' || inputs.ui_focus == 'device-audit' || inputs.ui_focus == 'recovery-130' || inputs.ui_focus == 'phone-polish' || inputs.ui_focus == 'phone-regression-127' || inputs.ui_focus == 'widgets' || contains(inputs.ui_test, 'MapShareUITests/') || contains(inputs.ui_test, 'LockWidgetUITests/') || contains(inputs.ui_test, 'MyWidgetUITests/') || contains(inputs.ui_test, 'FromHomeScreenGallery') }}
       VALIDATE_WIREGUARD_PROFILE: ${{ matrix.suite == 'onboarding' || matrix.suite == 'flows' || inputs.ui_focus == 'wireguard' || contains(inputs.ui_test, 'ElsepinFlowUITests/testWireGuardProfileExport') }}
     # Leave room after XCTest for a small results upload and the full capture.
     # The step deadline must expire before GitHub cancels the whole runner.
     timeout-minutes: ${{ contains(inputs.ui_test, ',') && 165 || matrix.suite == 'focused' && 80 || 105 }}
     steps:
+      - name: Record when the Mac picked up the selected tests
+        if: inputs.ui_focus == 'selected-ui'
+        shell: bash
+        env:
+          CHECKED: ${{ needs.check-selection.outputs.checked }}
+        run: |
+          now=$(date +%s)
+          echo "MAC_PICKUP=$now" >> "$GITHUB_ENV"
+          if [[ "$CHECKED" =~ ^[0-9]+$ ]] && (( now >= CHECKED )); then
+            echo "Approximate wait from the Linux check to Mac pickup was $((now - CHECKED)) seconds." >> "$GITHUB_STEP_SUMMARY"
+          fi
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
@@ -217,21 +264,41 @@ jobs:
           [[ "$SWIFT_TEST" =~ ^[A-Za-z0-9_]+Tests/test[A-Za-z0-9_]+$ ]] || exit 1
           swift test --filter "(^|[.])${SWIFT_TEST}$" 2>&1 | tee .build-selected-test.log
           grep -Eq 'Executed 1 test(s)?, with 0 failures' .build-selected-test.log
+          python3 scripts/screen_audit.py --swift-log .build-selected-test.log --swift-test="$SWIFT_TEST"
       - name: Prepare isolated simulator project
         env:
+          UI_FOCUS: ${{ inputs.ui_focus }}
           ELSEPIN_LIVE_SEARCH: ${{ inputs.ui_focus == 'single' && inputs.ui_test == 'AreaSearchUITests/testLiveMapKitSearchInNewYorkAndBoston' && '1' || '0' }}
           VALIDATION_DEVICE_MODEL: ${{ inputs.simulator_model != 'Automatic' && inputs.simulator_model || '' }}
           VALIDATION_RUNTIME_VERSION: ${{ inputs.simulator_runtime }}
+          VALIDATION_SELECTED_UI: ${{ inputs.ui_focus == 'selected-ui' && inputs.ui_test || '' }}
         run: |
+          set -euo pipefail
+          # Validate the exact model/OS before downloading any build tools.
+          # The new simulator stays shut down until after compilation.
+          python3 scripts/prepare_validation_simulator.py
           if ! xcrun --sdk iphonesimulator metal --version; then
             xcodebuild -downloadComponent MetalToolchain
           fi
-          brew install xcodegen xcbeautify
+          if [[ "$UI_FOCUS" == selected-ui ]]; then
+            # Homebrew builds XcodeGen from source on Intel. The upstream
+            # universal archive includes both the executable and its presets.
+            tools=$(mktemp -d "$RUNNER_TEMP/elsepin-tools.XXXXXX")
+            curl -fsSL --proto '=https' --retry 2 --max-time 90 \
+              https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip -o "$tools/tool.zip"
+            echo "85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  $tools/tool.zip" | shasum -a 256 -c -
+            unzip -q "$tools/tool.zip" -d "$tools"
+            test -x "$tools/xcodegen/bin/xcodegen"
+            export PATH="$tools/xcodegen/bin:$PATH"
+            xcodegen --version
+            command -v xcbeautify >/dev/null || brew install xcbeautify
+          else
+            brew install xcodegen xcbeautify
+          fi
           python3 -m venv .build/validation-venv
           .build/validation-venv/bin/pip install 'PyYAML==6.0.2'
           .build/validation-venv/bin/python scripts/make_validation_project.py
           xcodegen generate --spec project.validation.json
-          python3 scripts/prepare_validation_simulator.py
       - name: Compile isolated simulator app and UI tests
         shell: bash
         run: |
@@ -246,7 +313,7 @@ jobs:
           xcodebuild -project ElsepinValidation.xcodeproj -scheme Elsepin -configuration "$SIMULATOR_CONFIGURATION" \
             -destination "platform=iOS Simulator,id=$VALIDATION_SIMULATOR" \
             -derivedDataPath .build/simulator-validation \
-            -parallel-testing-enabled NO "${signing[@]}" build-for-testing \
+            -parallel-testing-enabled NO -showBuildTimingSummary "${signing[@]}" build-for-testing \
             2>&1 | tee .build/simulator-evidence/simulator-build.log | xcbeautify
       - name: Check backup format and import rules
         if: inputs.ui_focus == 'backups'
@@ -287,18 +354,22 @@ jobs:
             echo '~~~'
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Run focused native UI checks
+        id: simulator_tests
         timeout-minutes: ${{ contains(inputs.ui_test, ',') && 115 || matrix.suite == 'focused' && 35 || 60 }}
         shell: bash
         env:
           UI_FOCUS: ${{ inputs.ui_focus }}
           UI_TEST: ${{ inputs.ui_test }}
           SIMULATOR_SUITE: ${{ matrix.suite }}
-          TEST_RUNNER_ELSEPIN_HOME_WIDGET: ${{ (inputs.ui_test == 'ElsepinFlowUITests/testWidgetFromHomeScreenGallery' || inputs.ui_test == 'ElsepinFlowUITests/testMyWidgetFromHomeScreenGallery') && '1' || '' }}
+          TEST_RUNNER_ELSEPIN_HOME_WIDGET: ${{ contains(inputs.ui_test, 'FromHomeScreenGallery') && '1' || '' }}
           TEST_RUNNER_ELSEPIN_LIVE_MAP: ${{ contains(inputs.ui_test, 'DriveModeUITests/testLiveStateMapDownloadAndReopen') && '1' || '' }}
           TEST_RUNNER_ELSEPIN_LIVE_CYCLING: ${{ contains(inputs.ui_test, 'ElsepinFlowUITests/testLiveAppleCyclingDirections') && '1' || '' }}
           TEST_RUNNER_ELSEPIN_REAL_UNINSTALL: ${{ inputs.ui_focus == 'phone-legal' && '1' || '' }}
         run: |
           set -o pipefail
+          if [[ "$UI_FOCUS" == selected-ui && -n "${MAC_PICKUP:-}" ]]; then
+            echo "Mac setup before the UI step took $(($(date +%s) - MAC_PICKUP)) seconds, including any selected Swift test." >> "$GITHUB_STEP_SUMMARY"
+          fi
           test_selection=()
           # Use exclusions only for class-wide runs that also exclude individual methods.
           exclude_other_classes() {
@@ -561,8 +632,11 @@ jobs:
                   print(f"Timed out: simctl {' '.join(args[:2])}", flush=True)
                   return None
           for attempt_number in range(1, 4):
-              simctl(["boot", udid], 60)
-              simctl(["bootstatus", udid, "-b"], 300)
+              # Focused checks just verified startup. Reboot only on setup
+              # recovery. Keep the final readiness check before XCTest.
+              if attempt_number > 1 or os.environ["UI_FOCUS"] != "selected-ui":
+                  simctl(["boot", udid], 60)
+                  simctl(["bootstatus", udid, "-b"], 300)
               result = simctl(["install", udid, app], 240)
               if result is not None and result.returncode == 0:
                   # A cold simulator can shut down between install and privacy setup.
@@ -570,12 +644,20 @@ jobs:
                   grant = simctl(["privacy", udid, "grant", "location-always", "com.n3mostudio.elsepin.validation"], 120)
                   if grant is not None and grant.returncode == 0:
                       break
-              print(f"Simulator setup attempt {attempt_number} failed, retrying.", flush=True)
-              time.sleep(10)
+              if attempt_number < 3:
+                  print(f"Simulator setup attempt {attempt_number} failed, retrying.", flush=True)
+                  time.sleep(10)
           else:
               raise SystemExit("Simulator install or location grant failed after 3 attempts")
           PY
-          if [[ "$SIMULATOR_SUITE" == other || "$UI_FOCUS" == build-119-files || "$UI_FOCUS" == backups || "$UI_FOCUS" == route-history-backup || "$UI_FOCUS" == review-fixes || "$UI_FOCUS" == phone-recheck || "$UI_FOCUS" == design-review || ",$UI_TEST," == *,ElsepinBackupUITests/* ]]; then
+          if [[ "$UI_FOCUS" == selected-ui ]]; then
+            files="${VALIDATION_FILES:?Selected tests require a Files preparation mode}"
+          elif [[ "$SIMULATOR_SUITE" == other || "$UI_FOCUS" == build-119-files || "$UI_FOCUS" == backups || "$UI_FOCUS" == route-history-backup || "$UI_FOCUS" == review-fixes || "$UI_FOCUS" == phone-recheck || "$UI_FOCUS" == design-review || ",$UI_TEST," == *,ElsepinBackupUITests/* ]]; then
+            files=observe
+          else
+            files=none
+          fi
+          if [[ "$files" != none ]]; then
             # Register Files' local provider before interacting with document UI.
             python3 - <<'PY'
           import os, pathlib, subprocess
@@ -588,6 +670,8 @@ jobs:
                   except subprocess.TimeoutExpired:
                       log.write('Files warmup timed out; retaining diagnostics.\n')
           PY
+          fi
+          if [[ "$files" == observe ]]; then
             python3 scripts/stage_validation_backup.py > .build/simulator-evidence/files-export-observer.log 2>&1 &
             observer_pid=$!
             trap 'kill "$observer_pid" 2>/dev/null || true' EXIT
@@ -620,7 +704,7 @@ jobs:
           fi
           # Sample the validation app only during a stalled route check. Keep the
           # same assertions, deadlines, retry policy and simulator process.
-          if [[ ( "$UI_TEST" == *testLiveDriveRestores* || "$UI_TEST" == *testMovingPauseResumeAndStop* || "$UI_TEST" == *testFastMovementSpeedSweep* || "$UI_TEST" == *testCloseJoystickCameraFollowsDiagonalSteeringAfterPanInBothTrayStates* ) && -z "$video" && -z "${observer_pid:-}" ]]; then
+          if [[ ( "$UI_TEST" == *testLiveDriveRestores* || "$UI_TEST" == *testManualSpeedAndReturnToLimits* || "$UI_TEST" == *testMovingPauseResumeAndStop* || "$UI_TEST" == *testFastMovementSpeedSweep* || "$UI_TEST" == *testCloseJoystickCameraFollowsDiagonalSteeringAfterPanInBothTrayStates* ) && -z "$video" && -z "${observer_pid:-}" ]]; then
             python3 scripts/sample_route_open.py &
             route_observer=$!
             trap 'kill "$route_observer" 2>/dev/null || true' EXIT
@@ -647,13 +731,18 @@ jobs:
             python3 scripts/validation_startup.py || exit 1
             run_simulator_journeys || exit 1
           fi
-          if [[ -s .build/simulator-evidence/selected-tests.txt ]]; then
+          if [[ "$UI_FOCUS" == selected-ui ]]; then
+            python3 scripts/screen_audit.py --selected-ui="$UI_TEST" --results .build/simulator-evidence
+          elif [[ -s .build/simulator-evidence/selected-tests.txt ]]; then
             python3 scripts/screen_audit.py --check-results .build/simulator-evidence
           fi
       - name: Save XCTest outcomes before exporting screenshots
         if: always() && hashFiles('.build/simulator-evidence/selected-tests.txt') != ''
         timeout-minutes: 2
-        run: python3 scripts/screen_audit.py --outcomes .build/simulator-evidence | tee -a "$GITHUB_STEP_SUMMARY"
+        env:
+          REQUESTED: ${{ inputs.ui_focus == 'selected-ui' && inputs.ui_test || '' }}
+        shell: bash
+        run: python3 scripts/screen_audit.py --outcomes .build/simulator-evidence --requested="$REQUESTED" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Upload small test record independently
         if: always() && hashFiles('.build/simulator-evidence/outcomes.json') != ''
         uses: actions/upload-artifact@v7
@@ -689,7 +778,7 @@ jobs:
             -parallel-testing-enabled NO -test-timeouts-enabled YES -only-testing:ElsepinValidationUITests/ElsepinFlowUITests/testFreshSystemInstallationOpensWelcome \
             CODE_SIGNING_ALLOWED=NO test-without-building 2>&1 | tee .build/simulator-evidence/reinstall-check.log | xcbeautify
       - name: Confirm the installed Share extension and all five widget kinds
-        if: inputs.ui_focus == 'widgets' || inputs.ui_focus == 'recovery-130' || inputs.ui_focus == 'phone-polish' || inputs.ui_focus == 'phone-regression-127'
+        if: (success() && (inputs.ui_focus == 'widgets' || inputs.ui_focus == 'recovery-130' || inputs.ui_focus == 'phone-polish' || inputs.ui_focus == 'phone-regression-127')) || (!cancelled() && steps.simulator_tests.outcome != 'skipped' && contains(inputs.ui_test, 'FromHomeScreenGallery'))
         run: |
           set -euo pipefail
           host=$(xcrun simctl get_app_container "$VALIDATION_SIMULATOR" com.n3mostudio.elsepin.validation app)
@@ -699,29 +788,7 @@ jobs:
           ext="$host/PlugIns/ElsepinActivity.appex"
           test -x "$ext/ElsepinActivity"
           test "$(/usr/libexec/PlistBuddy -c 'Print :NSExtension:NSExtensionPointIdentifier' "$ext/Info.plist")" = com.apple.widgetkit-extension
-          python3 - "$ext" <<'PY' | tee .build/simulator-evidence/widget-install.log
-          import json, pathlib, sys
-          ext = pathlib.Path(sys.argv[1])
-          metadata = json.loads((ext / "Metadata.appintents/extract.actionsdata").read_bytes())
-          expected = {
-              "ElsepinSavedWidget": ("SavedWidgetConfiguration", {"preset"}),
-              "ElsepinLockWidget": ("LockShortcutConfiguration", {"destination", "routeAction", "showName"}),
-              "ElsepinLocationWidget": ("LocationWidgetConfiguration", {"destination", "theme"}),
-              "ElsepinFavoriteWidget": ("FavoriteConfiguration", {"theme"}),
-              "ElsepinLibraryWidget": ("ShortcutsConfiguration", {"theme", "layout"}),
-          }
-          # Swift can inline short kind strings as machine instructions. Inspect
-          # the deployed types and the actual Edit Widget parameters instead.
-          binaries = [ext / "ElsepinActivity", *ext.glob("*.debug.dylib")]
-          images = [path.read_bytes() for path in binaries]
-          for kind, (intent, names) in expected.items():
-              if not any(kind.encode() in image for image in images):
-                  raise SystemExit(f"Missing installed widget type {kind}")
-              actual = {p["name"] for p in metadata["actions"][intent]["parameters"]}
-              if actual != names:
-                  raise SystemExit(f"{intent} has unexpected options {actual}")
-              print(kind, intent, sorted(actual))
-          PY
+          python3 scripts/check_widget_install.py "$ext" | tee .build/simulator-evidence/widget-install.log
       - name: Export screenshots and test results
         if: always()
         timeout-minutes: 8
@@ -748,7 +815,16 @@ jobs:
           evidence = pathlib.Path('.build/simulator-evidence')
           with (evidence / 'simulator-errors.log').open('w') as log:
               try:
-                  subprocess.run(['xcrun', 'simctl', 'spawn', os.environ['VALIDATION_SIMULATOR'], 'log', 'show', '--last', '20m', '--style', 'compact', '--predicate', '(process == "ElsepinValidation" OR process == "SpringBoard" OR process CONTAINS[c] "fileprovider" OR process CONTAINS[c] "documentmanager") AND messageType == error'], stdout=log, stderr=log, timeout=45)
+                  predicate = (
+                      '((process == "ElsepinValidation" OR process == "ElsepinActivity" OR process == "SpringBoard" '
+                      'OR process CONTAINS[c] "fileprovider" OR process CONTAINS[c] "documentmanager") '
+                      'AND (messageType == error OR messageType == fault)) '
+                      'OR (subsystem == "com.n3mostudio.elsepin.validation" '
+                      'AND category IN {"LocationWidget", "RouteCapture"})'
+                  )
+                  subprocess.run(['xcrun', 'simctl', 'spawn', os.environ['VALIDATION_SIMULATOR'],
+                                  'log', 'show', '--last', '20m', '--style', 'compact', '--predicate', predicate],
+                                 stdout=log, stderr=log, timeout=45)
               except subprocess.TimeoutExpired:
                   log.write('Simulator log collection timed out.\n')
           reports = pathlib.Path.home() / 'Library/Logs/DiagnosticReports'

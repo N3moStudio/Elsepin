@@ -52,7 +52,7 @@ def render(current, previous=None, *, show_missing=False):
 body{font:16px system-ui;background:#f4f4f1;color:#222;margin:3vw}
 h2{border-top:1px solid #aaa;padding-top:20px;font-size:19px;overflow-wrap:anywhere}
 div{display:flex;gap:14px;flex-wrap:wrap}figure{margin:0;width:min(300px,92vw)}
-img{width:100%}figcaption{font-size:14px;overflow-wrap:anywhere}strong{color:#903314}
+img{width:100%;aspect-ratio:auto 440/956;object-fit:contain}figcaption{font-size:14px;overflow-wrap:anywhere}strong{color:#903314}
 </style><h1>Elsepin simulator review</h1>
 <p>Read each frame in order. What would you tap, what actually opens, and can you get back safely?
 Check the labels, row edges, overlays and final state. Open a frame to inspect it at full size.</p>
@@ -80,7 +80,7 @@ Check the labels, row edges, overlays and final state. Open a frame to inspect i
                            f"<figcaption>{badge}{n}. {caption}</figcaption></figure>")
                     continue
                 src = file.resolve().as_uri()
-                yield (f'<figure><a href="{src}"><img src="{src}" alt="{caption}"></a>'
+                yield (f'<figure><a href="{src}"><img loading="lazy" decoding="async" src="{src}" alt="{caption}"></a>'
                        f'<figcaption>{badge}{n}. {caption}</figcaption></figure>')
             yield "</div>"
     yield "</html>"

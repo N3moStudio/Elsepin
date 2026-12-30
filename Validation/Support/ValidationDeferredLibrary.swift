@@ -43,8 +43,10 @@ private actor ValidationLibraryReadGate {
     private let primaryWidget: String?
     @Published private(set) var protectionResult = "not_checked"
 
+    static let bookmarkGate = ValidationLibraryReadGate()
+
     init() {
-        let gate = ValidationLibraryReadGate()
+        let gate = ValidationFixture.deferredBookmark ? Self.bookmarkGate : ValidationLibraryReadGate()
         self.gate = gate
         let source = AppDataWorkspace.shared.context.file("Trips.json")
         self.source = source
@@ -152,11 +154,20 @@ struct ValidationDeferredLibraryRoot: View {
     @Binding var incomingSessionDetails: Bool
     @StateObject private var fixture = ValidationDeferredLibraryState()
 
+    // Start the real file read only after the first tap has offered a new save.
+    static func bookmarkOffered() {
+        guard ValidationFixture.deferredBookmark else { return }
+        Task { await ValidationDeferredLibraryState.bookmarkGate.release() }
+    }
+
     var body: some View {
-        RootView(incomingShortcut: $incomingShortcut,
-                 incomingSessionDetails: $incomingSessionDetails,
-                 tripLibrary: fixture.library)
-            .safeAreaInset(edge: .top) {
+        let root = RootView(incomingShortcut: $incomingShortcut,
+                            incomingSessionDetails: $incomingSessionDetails,
+                            tripLibrary: fixture.library)
+        if ValidationFixture.deferredBookmark {
+            root
+        } else {
+            root.safeAreaInset(edge: .top) {
                 VStack(spacing: 4) {
                     HStack {
                         Button("Check load protection") { fixture.checkWriteProtection() }
@@ -171,5 +182,6 @@ struct ValidationDeferredLibraryRoot: View {
                 .padding(.top, 24)
                 .background(.background)
             }
+        }
     }
 }

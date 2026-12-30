@@ -64,6 +64,7 @@ struct MapHomeView: View {
     @State private var courseUp = false
     @State private var orientationFeedback: OrientationFeedback?
     @State private var lastCameraUpdate = Date.distantPast
+    @State private var pendingRouteFollow: Task<Void, Never>?
     @State private var lastJoystickRecenter = -Double.infinity
     @State private var routeOverview: (detail: MapCameraPosition, followedLocation: Bool)?
     @State private var jumpCameraIntent: (attemptID: UUID, camera: MapCamera?, movedByUser: Bool)?
@@ -384,6 +385,7 @@ struct MapHomeView: View {
             glyph.modifier(RouteMarkerInterpolation(track: route.track, routeID: route.id,
                 generation: session.commandGeneration, anchor: RoutePoint(coordinate), proxy: proxy,
                 enabled: routeMarkerPresentationEnabled, updates: session.routeMarkerPresentation))
+                .background(RouteMarkerPriority())
         } else {
             glyph
         }
@@ -981,6 +983,9 @@ struct MapHomeView: View {
             consumeIncomingPlace()
         }
         .onChange(of: visualUpdatesEnabled, initial: true) { _, needed in session.setMapLocationNeeded(needed) }
+        .onChange(of: canRecheckRouteFollow) { _, allowed in
+            if !allowed { cancelRouteFollowRecheck() }
+        }
         .onChange(of: routeMarkerPresentationEnabled, initial: true) { _, needed in
             session.setRouteMarkerPresentationNeeded(needed)
         }
@@ -988,6 +993,7 @@ struct MapHomeView: View {
         .onChange(of: isVisible) { _, visible in if visible { consumeIncomingPlace() } }
         .onChange(of: canAdjustPin) { _, allowed in if !allowed { pinAdjusting = false; adjustedPin = nil } }
         .onDisappear {
+            cancelRouteFollowRecheck()
             orientationFeedback = nil
             pinAdjusting = false; adjustedPin = nil
             markerDragging = false; routeTouchMap.map = nil; selection = nil
@@ -1945,24 +1951,77 @@ struct MapHomeView: View {
         }
     }
 
-    private func followRouteProgress(from previous: Double?, to current: Double?, proxy: MapProxy) {
-        guard let previous, let current, current > previous, visualUpdatesEnabled,
-              session.routeActive, routeOverview == nil, selection == nil, !markerDragging,
-              !session.routeJumping, session.routeSeekCompletion == nil else { return }
-        let elapsed = Date().timeIntervalSince(lastCameraUpdate)
-        let interval = DisplayEnergyPolicy.cameraInterval(lowPower: session.mapLowPower,
+    private var routeFollowInterval: TimeInterval {
+        DisplayEnergyPolicy.cameraInterval(lowPower: session.mapLowPower,
             thermallyLimited: thermallyLimited, reducedResources: reducedResources)
-        let due = MapViewportSafety.shouldFollowRoute(following: followMovement, positionedByUser: position.positionedByUser,
-            elapsed: elapsed, interval: interval, size: mapSize, visibleRect: visibleMapRect) {
+    }
+
+    private var canTrackRouteProgress: Bool {
+        visualUpdatesEnabled && session.routeActive && routeOverview == nil && selection == nil
+            && !markerDragging && !session.routeJumping && session.routeSeekCompletion == nil
+    }
+
+    private var canRecheckRouteFollow: Bool {
+        canTrackRouteProgress && followMovement && !position.positionedByUser
+            && routeFollowInterval == 1 && session.isSpoofing && !session.routePaused
+            && !session.routeStopping && session.journey?.state == .moving
+    }
+
+    private func cancelRouteFollowRecheck() {
+        guard let pendingRouteFollow else { return }
+        pendingRouteFollow.cancel()
+        self.pendingRouteFollow = nil
+    }
+
+    private func followRouteProgress(from previous: Double?, to current: Double?, proxy: MapProxy) {
+        cancelRouteFollowRecheck()
+        guard let previous, let current, current > previous, canTrackRouteProgress else { return }
+        updateRouteFollow(metres: current, proxy: proxy, recheck: false)
+    }
+
+    private func updateRouteFollow(metres: Double, proxy: MapProxy, recheck: Bool) {
+        let elapsed = Date().timeIntervalSince(lastCameraUpdate)
+        let interval = routeFollowInterval
+        func project() -> CGPoint? {
             guard !session.routePaused, !session.routeStopping,
                   session.isSpoofing, session.journey?.state == .moving, let coordinate = session.simulated else { return nil }
             return proxy.convert(coordinate, to: .named("routeMap"))
         }
-        if due { centerOnLocation(preserveRouteZoom: true, earlyCorrection: elapsed < interval) }
+        let action = MapViewportSafety.routeFollow(following: followMovement, positionedByUser: position.positionedByUser,
+            elapsed: elapsed, interval: interval, size: mapSize, visibleRect: visibleMapRect, project: project)
+        if recheck && action != .recenter { return }
+        #if ELSEPIN_UI_TESTING
+        if DeveloperLogObserver.shared.routeTurnCaptureActive {
+            ValidationFixture.recordCameraDecision(action, metres: metres, interval: interval)
+        }
+        #endif
+        if action != .hold {
+            centerOnLocation(preserveRouteZoom: true, immediate: action == .recenter, earlyCorrection: elapsed < interval)
+            return
+        }
+        guard let delay = MapViewportSafety.routeRecheckDelay(following: followMovement,
+            positionedByUser: position.positionedByUser, elapsed: elapsed, interval: interval,
+            size: mapSize, visibleRect: visibleMapRect, project: project),
+              let id = session.activeRoute?.id, let point = session.simulated else { return }
+        // Don't wait for another location. Reproject the confirmed point just
+        // once when the camera is eligible, unless another action took over.
+        let generation = session.commandGeneration
+        let cameraDate = lastCameraUpdate
+        let deadline = ContinuousClock.now.advanced(by: .seconds(delay))
+        pendingRouteFollow = Task { @MainActor in
+            do { try await Task.sleep(until: deadline, clock: .continuous) } catch { return }
+            guard !Task.isCancelled else { return }
+            pendingRouteFollow = nil
+            guard canRecheckRouteFollow, generation == session.commandGeneration,
+                  id == session.activeRoute?.id, metres == session.journey?.travelledMetres,
+                  point.latitude == session.simulated?.latitude, point.longitude == session.simulated?.longitude,
+                  cameraDate == lastCameraUpdate else { return }
+            updateRouteFollow(metres: metres, proxy: proxy, recheck: true)
+        }
     }
 
     private func centerOnLocation(userInitiated: Bool = false, preserveRouteZoom: Bool = false,
-                                  snapToRouteStart: Bool = false, earlyCorrection: Bool = false) {
+                                  immediate: Bool = false, earlyCorrection: Bool = false) {
         guard visualUpdatesEnabled else { return }
         if session.joystickActive, let coordinate = session.simulated, let camera = sketchViewport.camera {
             centerJoystick(on: coordinate, camera: camera)
@@ -1985,7 +2044,7 @@ struct MapHomeView: View {
         } else {
             detail = routeDetailPosition(coordinate)
         }
-        if reduceMotion || snapToRouteStart {
+        if reduceMotion || immediate {
             var transaction = Transaction(animation: nil)
             transaction.disablesAnimations = true
             withTransaction(transaction) { position = detail }
@@ -2484,6 +2543,45 @@ private struct RouteMapPressGesture: UIGestureRecognizerRepresentable {
             super.reset()
             sourceMap = nil
             lastPoint = nil
+        }
+    }
+}
+
+/// A saved pin just south of the route can otherwise paint over the car.
+/// Rank one annotation on attachment, without measuring every pin on each tick.
+private struct RouteMarkerPriority: UIViewRepresentable {
+    func makeUIView(context: Context) -> Anchor {
+        let anchor = Anchor()
+        anchor.isUserInteractionEnabled = false
+        return anchor
+    }
+
+    func updateUIView(_ view: Anchor, context: Context) {}
+    static func dismantleUIView(_ view: Anchor, coordinator: ()) { view.restore() }
+
+    final class Anchor: UIView {
+        private weak var host: MKAnnotationView?
+        private var previous = MKAnnotationViewZPriority.defaultUnselected
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            restore()
+            guard window != nil else { return }
+            var ancestor = superview
+            while let view = ancestor {
+                if let annotation = view as? MKAnnotationView {
+                    host = annotation
+                    previous = annotation.zPriority
+                    annotation.zPriority = .max
+                    break
+                }
+                ancestor = view.superview
+            }
+        }
+
+        func restore() {
+            if let host, host.zPriority == .max { host.zPriority = previous }
+            host = nil
         }
     }
 }

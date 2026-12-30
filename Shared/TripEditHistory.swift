@@ -70,25 +70,9 @@ struct TripLibraryDocument: Codable, Equatable {
     static func read(from file: URL) throws -> Self? { try snapshot(from: file).document }
 
     static func snapshot(from file: URL) throws -> Snapshot {
-        let revision = try TripFileRevision.at(file)
-        guard case .file(let stamp, _, _) = revision else { return Snapshot(document: nil, revision: .missing) }
-        guard stamp.size <= maximumBytes else { throw CocoaError(.fileReadTooLarge) }
-        let handle = try FileHandle(forReadingFrom: file)
-        defer { try? handle.close() }
-        guard try TripFileRevision.of(handle) == revision else { throw TripLibraryLoadGate.AccessError.fileChanged }
-        var data = Data()
-        data.reserveCapacity(Int(stamp.size))
-        while data.count <= maximumBytes {
-            let length = min(1_048_576, maximumBytes + 1 - data.count)
-            guard let chunk = try handle.read(upToCount: length), !chunk.isEmpty else { break }
-            data.append(chunk)
-        }
-        guard data.count == stamp.size else { throw TripLibraryLoadGate.AccessError.fileChanged }
-        let document = try decode(data)
-        guard try TripFileRevision.of(handle) == revision, revision.matches(file) else {
-            throw TripLibraryLoadGate.AccessError.fileChanged
-        }
-        return Snapshot(document: document, revision: revision)
+        try TripFileRevision.read(from: file, maximumBytes: maximumBytes) { data, revision in
+            Snapshot(document: try decode(data), revision: revision)
+        } ?? Snapshot(document: nil, revision: .missing)
     }
 
     func updating(to updated: [SavedTrip], reason: TripEditReason, now: Date = Date()) throws -> Self {

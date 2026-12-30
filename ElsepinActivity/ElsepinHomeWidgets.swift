@@ -1,46 +1,9 @@
 import SwiftUI
 import WidgetKit
 import AppIntents
-
-struct WidgetPinEntity: AppEntity {
-    static var typeDisplayRepresentation: TypeDisplayRepresentation = "Saved location"
-    static var defaultQuery = WidgetPinQuery()
-    var id: String
-    var title: String
-    var subtitle: String
-    var displayRepresentation: DisplayRepresentation {
-        DisplayRepresentation(title: "\(title)", subtitle: "\(subtitle)")
-    }
-    init(_ destination: WidgetPinDestination) {
-        id = destination.id; title = destination.title; subtitle = destination.subtitle
-    }
-}
-
-struct WidgetPinQuery: EntityStringQuery {
-    func entities(for identifiers: [String]) async throws -> [WidgetPinEntity] {
-        let library = WidgetLibrary.read()
-        return identifiers.compactMap { library?.pinDestination(id: $0) }.map(WidgetPinEntity.init)
-    }
-    func suggestedEntities() async throws -> [WidgetPinEntity] {
-        (WidgetLibrary.read()?.pinDestinations ?? []).map(WidgetPinEntity.init)
-    }
-    func entities(matching string: String) async throws -> [WidgetPinEntity] {
-        (WidgetLibrary.read()?.pinDestinations ?? []).filter {
-            $0.title.localizedCaseInsensitiveContains(string) || $0.subtitle.localizedCaseInsensitiveContains(string)
-        }.map(WidgetPinEntity.init)
-    }
-}
-
-enum WidgetThemeIntentValue: String, AppEnum {
-    case settings, matchApp, porcelain, glacier, afterhours, sand, ion, ember, bloom, blueprint, titanium
-    case lagoon, dusk, apricot
-    static var typeDisplayRepresentation: TypeDisplayRepresentation = "Widget theme"
-    static var caseDisplayRepresentations: [Self: DisplayRepresentation] = [
-        .settings: "Widget default", .matchApp: "Match app", .porcelain: "Porcelain", .glacier: "Glacier",
-        .afterhours: "Afterhours", .sand: "Sand", .ion: "Ion", .ember: "Ember", .bloom: "Bloom",
-        .blueprint: "Blueprint", .titanium: "Titanium", .lagoon: "Lagoon", .dusk: "Dusk", .apricot: "Apricot"
-    ]
-}
+#if targetEnvironment(simulator)
+import OSLog
+#endif
 
 enum WidgetLayoutIntentValue: String, AppEnum {
     case settings, rows, grid
@@ -48,13 +11,6 @@ enum WidgetLayoutIntentValue: String, AppEnum {
     static var caseDisplayRepresentations: [Self: DisplayRepresentation] = [
         .settings: "Widget default", .rows: "List", .grid: "Grid"
     ]
-}
-
-struct LocationWidgetConfiguration: WidgetConfigurationIntent {
-    static var title: LocalizedStringResource = "Location shortcut"
-    static var description = IntentDescription("Preview a place or route start. Medium widgets can also open the full route.")
-    @Parameter(title: "Saved place or route start") var destination: WidgetPinEntity?
-    @Parameter(title: "Theme", default: .settings) var theme: WidgetThemeIntentValue
 }
 
 struct FavoriteConfiguration: WidgetConfigurationIntent {
@@ -73,6 +29,7 @@ private struct HomeEntry: TimelineEntry {
     let content: HomeWidgetContent
     let theme: HomeWidgetTheme
     let url: URL?
+    var nameOnly = false
     let appearance = ElsepinWidgetAppearance.read()
     static let fallback = URL(string: "shift://session")
     static var preview: WidgetLibrary {
@@ -88,8 +45,16 @@ private struct HomeEntry: TimelineEntry {
         let value = preview ? Self.preview : WidgetLibrary.read()
         let identifier = configuration?.destination?.id
         let pin = preview ? value?.pinDestinations.last : value?.pinDestination(id: identifier)
+        #if targetEnvironment(simulator)
+        // Classify a stale entry without logging a library ID, place or URL.
+        if let configuration {
+            let log = Logger(subsystem: "com.n3mostudio.elsepin.validation", category: "LocationWidget")
+            log.notice("preview=\(preview) selected=\(identifier != nil) nameOnly=\(configuration.nameOnly) library=\(value != nil) resolved=\(pin != nil)")
+        }
+        #endif
         return HomeEntry(content: .location(pin, configured: identifier != nil),
-                         theme: resolve(configuration?.theme, value), url: pin?.url)
+                         theme: resolve(configuration?.theme, value), url: pin?.url,
+                         nameOnly: configuration?.nameOnly == true)
     }
 
     static func favorite(_ configuration: FavoriteConfiguration?, preview: Bool) -> HomeEntry {
@@ -115,7 +80,9 @@ private struct HomeEntry: TimelineEntry {
 private struct LocationProvider: AppIntentTimelineProvider {
     func placeholder(in context: Context) -> HomeEntry { .location(nil, preview: true) }
     func snapshot(for configuration: LocationWidgetConfiguration, in context: Context) async -> HomeEntry {
-        .location(configuration, preview: context.isPreview)
+        // An edit can request a preview of a real, selected location.
+        // Keep the sample exclusively for the unconfigured gallery.
+        .location(configuration, preview: context.isPreview && configuration.destination == nil)
     }
     func timeline(for configuration: LocationWidgetConfiguration, in context: Context) async -> Timeline<HomeEntry> {
         Timeline(entries: [.location(configuration, preview: false)], policy: .never)
@@ -146,9 +113,10 @@ private struct WidgetEntryView: View {
     let entry: HomeEntry
     @Environment(\.widgetFamily) private var family
     var body: some View {
-        HomeWidgetCard(content: entry.content, theme: entry.theme, style: entry.appearance.style, family: family)
+        let content = entry.content.displayed(in: family, nameOnly: entry.nameOnly)
+        HomeWidgetCard(content: content, theme: entry.theme, style: entry.appearance.style, family: family)
             .containerBackground(for: .widget) {
-                HomeWidgetSurface(theme: entry.theme, style: entry.appearance.style, illustration: entry.content.illustrated)
+                HomeWidgetSurface(theme: entry.theme, style: entry.appearance.style, illustration: content.illustrated)
             }
             .widgetURL(entry.url)
     }

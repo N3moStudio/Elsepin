@@ -1,6 +1,18 @@
 import CoreLocation
 import XCTest
 
+private extension XCUIElement {
+    /// A ready control should not spend the first second of each wait
+    /// waiting for a poll. Charge the immediate lookup to the same budget.
+    func appears(within timeout: TimeInterval) -> Bool {
+        let deadline = ProcessInfo.processInfo.systemUptime + timeout
+        let present = exists
+        let remaining = deadline - ProcessInfo.processInfo.systemUptime
+        guard remaining > 0 else { return false }
+        return present || waitForExistence(timeout: remaining)
+    }
+}
+
 /// All edits use the normal drawing and Library controls in the disposable validation app.
 final class RouteHistoryUITests: XCTestCase {
     private var app: XCUIApplication!
@@ -32,7 +44,7 @@ final class RouteHistoryUITests: XCTestCase {
         for title in ["Allow Once", "Allow While Using App", "Allow", "Keep Only While Using"] where prompts[title].exists {
             prompts[title].tap()
         }
-        XCTAssertTrue(app.tabBars.buttons["Library"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.tabBars.buttons["Library"].appears(within: 20))
     }
 
     private func capture(_ name: String) {
@@ -43,7 +55,7 @@ final class RouteHistoryUITests: XCTestCase {
     }
 
     private func tap(_ button: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
-        XCTAssertTrue(button.waitForExistence(timeout: 10), "Missing \(button)", file: file, line: line)
+        XCTAssertTrue(button.appears(within: 10), "Missing \(button)", file: file, line: line)
         XCTAssertTrue(button.isEnabled && button.isHittable, "Unavailable \(button)", file: file, line: line)
         button.tap()
     }
@@ -60,33 +72,36 @@ final class RouteHistoryUITests: XCTestCase {
 
     private func openHistory(_ name: String) {
         choose("Edit history", for: name)
-        XCTAssertTrue(app.navigationBars["Edit history"].waitForExistence(timeout: 8))
-        XCTAssertTrue(app.staticTexts[name].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["Edit history"].appears(within: 8))
+        XCTAssertTrue(app.staticTexts[name].firstMatch.appears(within: 5))
     }
 
     private func openVersion(named name: String, reason: String) {
         let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", name, reason))
         tap(row.firstMatch)
-        XCTAssertTrue(app.navigationBars["Earlier version"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.navigationBars["Earlier version"].appears(within: 8))
         XCTAssertTrue(app.staticTexts[name].exists)
         XCTAssertTrue(app.staticTexts[reason].exists)
     }
 
     private func restore(_ frame: String) {
         let restore = app.buttons["Restore this version"]
-        for _ in 0..<3 where !restore.exists || !restore.isHittable { app.swipeUp() }
+        for _ in 0..<3 {
+            if restore.exists && restore.isHittable { break }
+            app.swipeUp()
+        }
         tap(restore)
         let confirm = app.buttons["Restore version"]
-        XCTAssertTrue(confirm.waitForExistence(timeout: 8))
+        XCTAssertTrue(confirm.appears(within: 8))
         capture(frame)
         tap(confirm)
         XCTAssertTrue(app.navigationBars["Earlier version"].waitForNonExistence(timeout: 10))
-        XCTAssertTrue(app.navigationBars["Edit history"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.navigationBars["Edit history"].appears(within: 8))
     }
 
     private func verifyIdleMap() {
         tap(app.tabBars.buttons["Map"])
-        XCTAssertTrue(app.buttons["map.whereTo"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["map.whereTo"].appears(within: 10))
         XCTAssertFalse(app.buttons["session.stop"].exists)
         XCTAssertFalse(app.buttons["session.pause"].exists)
         XCTAssertFalse(app.buttons["Start route"].exists)
@@ -105,7 +120,7 @@ final class RouteHistoryUITests: XCTestCase {
 
         choose("Rename", for: original)
         let rename = app.alerts["Rename trip"]
-        XCTAssertTrue(rename.waitForExistence(timeout: 8))
+        XCTAssertTrue(rename.appears(within: 8))
         let field = rename.textFields.firstMatch
         XCTAssertEqual(field.value as? String, original)
         field.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
@@ -117,14 +132,14 @@ final class RouteHistoryUITests: XCTestCase {
         openVersion(named: original, reason: "Before renaming")
         capture("history-03-preview")
         tap(app.navigationBars["Earlier version"].buttons.firstMatch)
-        XCTAssertTrue(app.navigationBars["Edit history"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.navigationBars["Edit history"].appears(within: 8))
         XCTAssertTrue(app.staticTexts[edited].exists, "Going back from a preview must keep the current trip")
         openVersion(named: original, reason: "Before renaming")
         restore("history-04-confirm")
-        XCTAssertTrue(app.staticTexts[original].waitForExistence(timeout: 6))
+        XCTAssertTrue(app.staticTexts[original].appears(within: 6))
         capture("history-05-restored")
         tap(app.navigationBars["Edit history"].buttons["Done"])
-        XCTAssertTrue(app.buttons["Options for " + original].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["Options for " + original].appears(within: 8))
         XCTAssertFalse(app.buttons["Options for " + edited].exists)
         verifyIdleMap()
 
@@ -135,9 +150,9 @@ final class RouteHistoryUITests: XCTestCase {
         openVersion(named: edited, reason: "Before restoring an earlier version")
         capture("history-06-replaced-after-relaunch")
         restore("history-07-confirm-undo")
-        XCTAssertTrue(app.staticTexts[edited].waitForExistence(timeout: 6))
+        XCTAssertTrue(app.staticTexts[edited].appears(within: 6))
         tap(app.navigationBars["Edit history"].buttons["Done"])
-        XCTAssertTrue(app.buttons["Options for " + edited].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["Options for " + edited].appears(within: 8))
         XCTAssertFalse(app.buttons["Options for " + original].exists)
         capture("history-08-recovered")
         verifyIdleMap()

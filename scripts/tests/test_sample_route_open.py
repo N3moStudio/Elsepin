@@ -1,14 +1,31 @@
 import unittest
-from scripts.sample_route_open import main_thread, opening, opening_joystick_settings, session_in_progress, validation_pid
+from scripts.sample_route_open import main_thread, opening, opening_joystick_settings, sample_phase, session_in_progress, validation_pid
 
 
 class RouteOpenTests(unittest.TestCase):
+    def test_speed_menu_observer_follows_the_latest_tap_only(self):
+        name = "testManualSpeedAndReturnToLimits"
+        header = f"Test Case '-[ElsepinValidationUITests.DriveModeUITests {name}]' started.\n"
+        request = 'Tap "route.actions" Button\n'
+        result = "DRIVE_MENU tap=1.1 lookup=0.4 state=ready\n"
+        self.assertIsNone(sample_phase(header, 19))
+        self.assertIsNone(sample_phase(header + request, 7.99))
+        self.assertEqual(sample_phase(header + request, 8), "drive-menu")
+        again = header + request + result + request
+        self.assertEqual(sample_phase(again, 20), "drive-menu")
+        self.assertIsNone(sample_phase(again.replace(name, name + "Other"), 20))
+        self.assertIsNone(sample_phase(again.replace("DriveModeUITests ", "Other "), 20))
+        for end in [result, "Tear Down", "error: -[Suite failed]", "Test Case '-[Suite testElse]' started.", header]:
+            self.assertIsNone(sample_phase(again + end, 19))
+
     def test_joystick_only_between_settings_request_and_status(self):
         name = "testCloseJoystickCameraFollowsDiagonalSteeringAfterPanInBothTrayStates"
         header = f"Test Case '-[Suite {name}]' started.\n"
         self.assertFalse(opening_joystick_settings(header))
         requested = header + "JOYSTICK_SETTINGS_REQUEST\nTap Settings\n"
         self.assertTrue(opening_joystick_settings(requested))
+        self.assertIsNone(sample_phase(requested, 14.99))
+        self.assertEqual(sample_phase(requested, 15), "joystick-settings")
         self.assertFalse(opening_joystick_settings(requested.replace(name, name + "Elsewhere")))
         for ending in ["JOYSTICK_SETTINGS tapToIdle=3.1 tapToStatus=5.1", "Tear Down",
                        "error: -[Suite failed]", "Test Case '-[Suite testElse]' started.", header]:
@@ -21,6 +38,8 @@ class RouteOpenTests(unittest.TestCase):
         Wait for the app to idle
         """
         self.assertTrue(opening(log))
+        self.assertIsNone(sample_phase(log, 14.99))
+        self.assertEqual(sample_phase(log, 15), "route-open")
         self.assertFalse(opening(log.split("Synthesize")[0]))
         self.assertFalse(opening(log + 'Added attachment named details'))
         self.assertFalse(opening(log + "Test Case '-[Suite testOther]' started."))

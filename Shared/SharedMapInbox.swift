@@ -2,8 +2,7 @@ import Foundation
 
 enum ElsepinSharedGroup {
     static let group = "group.com.n3mostudio.shift"
-    /// Sideloaders may append a team identifier to the group. Read only our own
-    /// embedded profile, then let the OS enforce access to each candidate.
+    /// Some signers append a team identifier to the Elsepin group.
     static func groups(in profile: Data) -> [String] {
         profileGroups(in: profile)?.filter(isSupported).sorted() ?? []
     }
@@ -74,17 +73,33 @@ enum ElsepinSharedGroup {
         return nil
     }
 
-    #if os(iOS)
-    static let containerURL: URL? = {
+    static func container(for bundle: URL, profile: (URL) -> Data?, resolve: (String) -> URL?) -> URL? {
         var candidates: [String] = []
-        if let profile = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision"),
-           let data = try? Data(contentsOf: profile, options: .mappedIfSafe) {
-            candidates = groups(in: data)
+        if let own = profile(bundle) {
+            candidates = groups(in: own)
+        } else if bundle.pathExtension == "appex" {
+            // Some exports embed a profile only in the containing app. A
+            // single Elsepin name there is a hint, never a grant. The OS
+            // must still open the container for this extension itself.
+            let plugins = bundle.deletingLastPathComponent()
+            let app = plugins.deletingLastPathComponent()
+            if plugins.lastPathComponent == "PlugIns", app.pathExtension == "app", let host = profile(app) {
+                let supported = Set(groups(in: host))
+                if supported.count == 1, let name = supported.first { candidates = [name] }
+            }
         }
-        for name in candidates + [group] {
-            if let url = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: name) { return url }
+        if !candidates.contains(group) { candidates.append(group) }
+        for name in candidates {
+            if let url = resolve(name) { return url }
         }
         return nil
+    }
+
+    #if os(iOS)
+    static let containerURL: URL? = {
+        container(for: Bundle.main.bundleURL, profile: { bundle in
+            try? Data(contentsOf: bundle.appendingPathComponent("embedded.mobileprovision"), options: .mappedIfSafe)
+        }, resolve: { FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: $0) })
     }()
     #endif
 }

@@ -158,7 +158,7 @@ final class SettingsSearchUITests: XCTestCase {
         launchHistoryFixture(recentRouteDelete: true)
         let rows = app.buttons.matching(identifier: "placeSearch.recentRoute")
         let saved = rows.matching(NSPredicate(format: "label BEGINSWITH %@", "Riverside walk")).firstMatch
-        let other = rows.matching(NSPredicate(format: "label CONTAINS %@", "Boathouse")).firstMatch
+        let other = rows.matching(NSPredicate(format: "label CONTAINS %@", "Boathouse"))
         let warning = app.staticTexts["Couldn’t delete this recent route. Try again."]
         func deleteSavedVisit() {
             ready(saved)
@@ -168,28 +168,28 @@ final class SettingsSearchUITests: XCTestCase {
             tap(app.buttons["Delete"].firstMatch)
         }
 
-        tap(app.buttons["map.whereTo"])
+        readyButton(app.buttons.matching(identifier: "map.whereTo")).tap()
         ready(saved)
-        ready(other)
+        readyButton(other)
         XCTAssertEqual(rows.count, 2)
         XCTAssertFalse(warning.exists)
         capture("recent-route-01-before-delete")
         deleteSavedVisit()
         XCTAssertTrue(warning.waitForExistence(timeout: 5))
         ready(saved)
-        ready(other)
+        readyButton(other)
         XCTAssertEqual(rows.count, 2)
         capture("recent-route-02-failed-kept")
         deleteSavedVisit()
         XCTAssertTrue(saved.waitForNonExistence(timeout: 5))
         XCTAssertTrue(warning.waitForNonExistence(timeout: 5))
-        ready(other)
+        readyButton(other)
         XCTAssertEqual(rows.count, 1)
         capture("recent-route-03-retry")
 
         launchHistoryFixture(relaunch: true)
-        tap(app.buttons["map.whereTo"])
-        ready(other)
+        readyButton(app.buttons.matching(identifier: "map.whereTo")).tap()
+        readyButton(other)
         XCTAssertEqual(rows.count, 1)
         XCTAssertFalse(saved.exists)
         XCTAssertFalse(warning.exists)
@@ -225,7 +225,7 @@ final class SettingsSearchUITests: XCTestCase {
 
     // Choose a local saved match without submitting a provider search or starting travel.
     private func previewSavedPin(_ name: String) {
-        tap(app.buttons["map.whereTo"])
+        readyButton(app.buttons.matching(identifier: "map.whereTo")).tap()
         let query = app.textFields["route.searchField"]
         tap(query)
         query.typeText(name)
@@ -239,7 +239,7 @@ final class SettingsSearchUITests: XCTestCase {
     }
 
     private func checkRecentPin(_ name: String?, captureAs frame: String) {
-        tap(app.buttons["map.whereTo"])
+        readyButton(app.buttons.matching(identifier: "map.whereTo")).tap()
         ready(app.buttons["placeSearch.dropPin"])
         let pins = app.buttons.matching(identifier: "placeSearch.recentPin")
         if let name {
@@ -315,7 +315,8 @@ final class SettingsSearchUITests: XCTestCase {
         let remaining = deadline - ProcessInfo.processInfo.systemUptime
         guard remaining >= 0 else {
             capture("settings-control-timeout")
-            return XCTFail("Timed out reading \(element) for \(predicate)", file: file, line: line)
+            return XCTFail("Timed out reading \(element) for \(predicate) after \(5 - remaining)s (matched \(matched))",
+                           file: file, line: line)
         }
         if matched { return }
         let wait = XCTNSPredicateExpectation(predicate: predicate, object: element)
@@ -323,6 +324,16 @@ final class SettingsSearchUITests: XCTestCase {
         if result != .completed { capture("settings-control-timeout") }
         XCTAssertEqual(result, .completed,
                        "\(element) must satisfy \(predicate)", file: file, line: line)
+    }
+
+    // Keep counts and absence checks on the unfiltered rows. For actions,
+    // let XCTest resolve the enabled button during its live hit test.
+    @discardableResult
+    private func readyButton(_ buttons: XCUIElementQuery,
+                             file: StaticString = #filePath, line: UInt = #line) -> XCUIElement {
+        let button = buttons.matching(NSPredicate(format: "enabled == true")).element
+        checkSettingsControl(button, matches: NSPredicate(format: "hittable == true"), file: file, line: line)
+        return button
     }
 
     private func ready(_ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {

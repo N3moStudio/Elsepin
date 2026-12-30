@@ -28,6 +28,7 @@ xcodebuild -project "$project.xcodeproj" -scheme Elsepin -configuration Release 
   CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY='' build
 app="build/DerivedData/Build/Products/Release-iphoneos/Elsepin.app"
 test -d "$app/PlugIns/ElsepinActivity.appex" || { echo "Live Activity extension missing; refusing incomplete IPA." >&2; exit 1; }
+python3 scripts/check_widget_install.py "$app/PlugIns/ElsepinActivity.appex"
 /usr/libexec/PlistBuddy -c 'Print :NSSupportsLiveActivities' "$app/Info.plist" | /usr/bin/grep -qx true
 python3 scripts/check-route-index-link.py "$app/Elsepin"
 test -s "$app/OpenSourceNotices.txt" || { echo "License notices missing; refusing incomplete IPA." >&2; exit 1; }

@@ -142,6 +142,94 @@ final class SessionLifetimeTests: XCTestCase {
         XCTAssertNil(gate.heartbeatOrRevoke(resumed, id: paused, previous: previous, lifetime: 17))
     }
 
+    func testIdleJoystickRefreshBridgesBusySettingsOnlyWithARealReceipt() throws {
+        let gate = SessionLifetime(defaults: defaults)
+        let token = gate.beginWrites()
+        let previous = Date().addingTimeInterval(-10)
+        let due = previous.addingTimeInterval(10)
+        let id = try XCTUnwrap(gate.pauseWrites(token, confirmed: previous, next: due,
+                                                seconds: 10, owner: .idleJoystick))
+        let returned = previous.addingTimeInterval(19.513)
+        XCTAssertFalse(try XCTUnwrap(gate.pausedRefresh(id)).fresh(at: returned))
+        XCTAssertFalse(gate.startRefresh(id, now: due.addingTimeInterval(-0.01)))
+        XCTAssertTrue(gate.startRefresh(id, now: due))
+        XCTAssertFalse(gate.admitWrite(token))
+        XCTAssertTrue(gate.admitWrite(id))
+        let receipt = due.addingTimeInterval(0.06)
+        XCTAssertTrue(gate.finishRefresh(id, acceptedAt: receipt))
+        let finished = try XCTUnwrap(gate.pausedRefresh(id))
+        XCTAssertEqual(finished.confirmed, receipt)
+        XCTAssertTrue(finished.fresh(at: returned))
+        XCTAssertFalse(finished.fresh(at: receipt.addingTimeInterval(17)))
+        XCTAssertFalse(gate.startRefresh(id, now: returned))
+        XCTAssertTrue(gate.startRefresh(id, now: due.addingTimeInterval(10)))
+        XCTAssertFalse(gate.finishRefresh(id, acceptedAt: nil))
+        XCTAssertTrue(try XCTUnwrap(gate.pausedRefresh(id)).failed)
+        XCTAssertFalse(gate.admitWrite(token))
+    }
+
+    func testIdleJoystickCadenceTightensBeforeWakeAdmissionAndReply() throws {
+        for stage in 0...2 {
+            let gate = SessionLifetime(defaults: defaults)
+            let token = gate.beginWrites()
+            let now = Date()
+            let id = try XCTUnwrap(gate.pauseWrites(token, confirmed: now.addingTimeInterval(-11),
+                                                    next: now, seconds: 10, owner: .idleJoystick))
+            if stage >= 1 { XCTAssertTrue(gate.startRefresh(id)) }
+            if stage >= 2 { XCTAssertTrue(gate.admitWrite(id)) }
+            gate.limitHeartbeat(to: 3)
+            gate.limitHeartbeat(to: 15)
+            XCTAssertEqual(try XCTUnwrap(gate.pausedRefresh(id)).lifetime, 10)
+            if stage == 0 { XCTAssertFalse(gate.startRefresh(id)) }
+            if stage == 1 { XCTAssertFalse(gate.admitWrite(id)) }
+            if stage == 2 { XCTAssertFalse(gate.finishRefresh(id, acceptedAt: Date())) }
+            XCTAssertFalse(gate.acceptsWrite(token))
+        }
+    }
+
+    @MainActor
+    func testIdleJoystickReturnsWriterToSteeringOnlyAfterPendingReply() async throws {
+        for admitted in [false, true] {
+            let gate = SessionLifetime(defaults: defaults)
+            let token = gate.beginWrites()
+            let schedule = SessionMonitorSchedule()
+            let id = try XCTUnwrap(gate.pauseWrites(token, confirmed: Date(), next: Date(),
+                                                    seconds: 10, owner: .idleJoystick))
+            schedule.pausedRefreshID = id
+            XCTAssertTrue(gate.startRefresh(id))
+            if admitted { XCTAssertTrue(gate.admitWrite(id)) }
+            gate.closeRefresh(id)
+            schedule.releasePausedRefresh(id, in: gate)
+            XCTAssertEqual(schedule.pausedRefreshID, id)
+            XCTAssertFalse(gate.acceptsWrite(token))
+            XCTAssertFalse(gate.admitWrite(id))
+            XCTAssertEqual(gate.finishRefresh(id, acceptedAt: admitted ? Date() : nil,
+                                              invalidated: !admitted), admitted)
+            XCTAssertFalse(try XCTUnwrap(gate.pausedRefresh(id)).failed)
+            schedule.releasePausedRefresh(id, in: gate)
+            XCTAssertNil(schedule.pausedRefreshID)
+            XCTAssertFalse(gate.acceptsWrite(id))
+            XCTAssertTrue(gate.admitWrite(token))
+        }
+    }
+
+    func testStopOrReplacementRevokesIdleJoystickWithoutRearming() throws {
+        for stop in [false, true] {
+            let gate = SessionLifetime(defaults: defaults)
+            let token = gate.beginWrites()
+            let id = try XCTUnwrap(gate.pauseWrites(token, confirmed: Date(), next: Date(),
+                                                    seconds: 10, owner: .idleJoystick))
+            XCTAssertTrue(gate.startRefresh(id))
+            XCTAssertTrue(gate.admitWrite(id))
+            let next = stop ? gate.requestStop() : gate.beginWrites()
+            XCTAssertFalse(gate.finishRefresh(id, acceptedAt: Date()))
+            XCTAssertNil(gate.pausedRefresh(id))
+            XCTAssertFalse(gate.acceptsWrite(token))
+            XCTAssertFalse(gate.admitWrite(id))
+            XCTAssertTrue(stop ? gate.acceptsClear(next) : gate.acceptsWrite(next))
+        }
+    }
+
     func testHeartbeatShorterCadenceBeforeAcceptanceRejectsLateReply() throws {
         let gate = SessionLifetime(defaults: defaults)
         let token = gate.beginWrites()

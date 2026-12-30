@@ -1460,7 +1460,15 @@ final class ElsepinFlowUITests: XCTestCase {
     }
 
     func testHeldJoystickCaptionHandoffKeepsOneMarkerAndStop() throws {
-        launch("held-location", narrow: false, cellular: false, joystickViewport: true, prepareHold: true)
+        try checkHeldJoystickCaption(dark: false)
+    }
+
+    func testDarkHeldJoystickCaptionHandoffKeepsOneMarkerAndStop() throws {
+        try checkHeldJoystickCaption(dark: true)
+    }
+
+    private func checkHeldJoystickCaption(dark: Bool) throws {
+        launch("held-location", dark: dark, narrow: false, cellular: false, joystickViewport: true, prepareHold: true)
         let teleport = app.buttons["Teleport"]
         XCTAssertTrue(teleport.waitForExistence(timeout: 10))
         teleport.tap()
@@ -1471,28 +1479,46 @@ final class ElsepinFlowUITests: XCTestCase {
         let moving = annotations["map.movingLocationMarker"].firstMatch
         let joystick = app.buttons["Joystick"]
         let stop = app.buttons["session.stop"]
-        let command = app.staticTexts["validation.commandGeneration"]
-        let generation = try XCTUnwrap(Int(command.label))
-        XCTAssertTrue(held.waitForExistence(timeout: 5) && held.isHittable)
-        XCTAssertFalse(moving.exists)
-        captureLayout("joystick-caption-01-held", app.screenshot())
+        // Read both markers and the command generation together. Looking
+        // up a missing annotation separately can block the live map.
+        let application = try XCTUnwrap(app)
+        func checkMarker(_ expected: String) throws -> Int {
+            let ids: Set<String> = ["map.heldLocationMarker", "map.movingLocationMarker", "map.lastKnownLocationMarker"]
+            var markers: [String] = []
+            var generation: Int?
+            let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                guard let screen = try? application.snapshot(), !screen.frame.isEmpty, !screen.frame.isInfinite else { return false }
+                var nodes: [any XCUIElementSnapshot] = [screen]
+                markers = []
+                generation = nil
+                while let node = nodes.popLast() {
+                    if ids.contains(node.identifier) { markers.append(node.identifier) }
+                    if node.identifier == "validation.commandGeneration" { generation = Int(node.label) }
+                    nodes.append(contentsOf: node.children)
+                }
+                return markers.contains(expected)
+            }, object: nil)
+            XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 5), .completed)
+            XCTAssertEqual(markers, [expected])
+            return try XCTUnwrap(generation)
+        }
+        let generation = try checkMarker("map.heldLocationMarker")
+        XCTAssertTrue(held.isHittable)
+        captureLayout("joystick-caption-01-held", XCUIScreen.main.screenshot())
 
         joystick.tap()
         // Read pixels before another accessibility query. The fading native
         // title in build 172 was visible even with a single marker in the tree.
         captureLayout("joystick-caption-02-opening", XCUIScreen.main.screenshot())
-        XCTAssertTrue(moving.waitForExistence(timeout: 5))
-        XCTAssertFalse(held.exists)
+        XCTAssertEqual(try checkMarker("map.movingLocationMarker"), generation)
         XCTAssertTrue(stop.isHittable && joystick.isHittable)
-        XCTAssertEqual(Int(command.label), generation)
-        captureLayout("joystick-caption-03-open", app.screenshot())
+        captureLayout("joystick-caption-03-open", XCUIScreen.main.screenshot())
 
         joystick.tap()
         captureLayout("joystick-caption-04-closing", XCUIScreen.main.screenshot())
-        XCTAssertTrue(held.waitForExistence(timeout: 5) && held.isHittable)
-        XCTAssertFalse(moving.exists)
-        XCTAssertEqual(Int(command.label), generation)
-        captureLayout("joystick-caption-05-held-again", app.screenshot())
+        XCTAssertEqual(try checkMarker("map.heldLocationMarker"), generation)
+        XCTAssertTrue(held.isHittable)
+        captureLayout("joystick-caption-05-held-again", XCUIScreen.main.screenshot())
         confirmStop()
         XCTAssertTrue(stop.waitForNonExistence(timeout: 10))
         XCTAssertFalse(held.exists || moving.exists)
@@ -1675,7 +1701,17 @@ final class ElsepinFlowUITests: XCTestCase {
         try verifyMap(name: "joystick-minimized-after-diagonal-steering", minimized: true)
         confirmStop()
 
-        let parts = settingsTrace.split(separator: ";", omittingEmptySubsequences: false)
+        let reports = settingsTrace.split(separator: "#", omittingEmptySubsequences: false)
+        guard reports.count == 2 else { return XCTFail("Missing joystick return evidence") }
+        let held = reports[1].split(separator: "|").compactMap { Int($0) }
+        guard held.count == 6 else { return XCTFail("Incomplete joystick return evidence") }
+        print("JOYSTICK_RETURN elapsed_ms=\(held[0]) age_ms=\(held[1]) limit_ms=\(held[2]) refreshed=\(held[3]) stationary=\(held[4]) active=\(held[5])")
+        XCTAssertGreaterThanOrEqual(held[1], 0)
+        XCTAssertLessThan(held[1], held[2], "Map returned with stale evidence")
+        if held[0] >= held[2] { XCTAssertEqual(held[3], 1, "The previous receipt has expired") }
+        XCTAssertEqual(held[4], 1, "Settings must not move a released joystick")
+        XCTAssertEqual(held[5], 1, "Settings must preserve the live session")
+        let parts = reports[0].split(separator: ";", omittingEmptySubsequences: false)
         guard parts.count == 2 else { return XCTFail("Missing joystick Settings phase report") }
         let times = parts[0].split(separator: "|").compactMap { Int($0) }
         guard times.count == 7 else { return XCTFail("Missing joystick Settings timing evidence") }
@@ -2917,21 +2953,40 @@ final class ElsepinFlowUITests: XCTestCase {
         capture(solid ? "16-idle-solid-tray-spacing" : "17-idle-glass-tray-spacing")
     }
     func testWidgetFromHomeScreenGallery() throws {
-        try verifyWidgetInSystemGallery(custom: false)
+        try verifyWidgetInSystemGallery(.shortcuts)
     }
     func testMyWidgetFromHomeScreenGallery() throws {
-        try verifyWidgetInSystemGallery(custom: true)
+        try verifyWidgetInSystemGallery(.custom)
     }
-    private func verifyWidgetInSystemGallery(custom: Bool) throws {
+    func testSmallLocationNameOnlyFromHomeScreenGallery() throws {
+        try verifyWidgetInSystemGallery(.location)
+    }
+    private enum GalleryWidget: String {
+        case shortcuts = "LocusLibrary", custom = "ElsepinSavedWidget", location = "ShiftLocation"
+        var title: String {
+            switch self {
+            case .shortcuts: return "Saved shortcuts"
+            case .custom: return "My widget"
+            case .location: return "Location shortcut"
+            }
+        }
+    }
+    private func verifyWidgetInSystemGallery(_ selection: GalleryWidget) throws {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["ELSEPIN_HOME_WIDGET"] == "1")
         launch("widget-home-screen", narrow: false)
         let registration = app.staticTexts["validation.widgetInstall"]
         let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "Shared widget data ready"),
                                               object: registration)
         XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 12), .completed)
-        let kind = custom ? "ElsepinSavedWidget" : "LocusLibrary"
+        let kind = selection.rawValue
+        let custom = selection == .custom
         let installed = app.staticTexts.matching(NSPredicate(format: "label == %@", "Installed · " + kind))
         let before = installed.count
+        if selection == .location {
+            XCTAssertEqual(before, 0, "The location handoff requires a clean simulator")
+            XCTAssertFalse(app.buttons["simple.route"].exists)
+            XCTAssertFalse(app.staticTexts["River Landing"].exists)
+        }
         func registrationDetails() -> String {
             guard registration.exists else { return "missing" }
             return registration.value as? String ?? "unavailable"
@@ -2940,10 +2995,26 @@ final class ElsepinFlowUITests: XCTestCase {
         func verifyRegistration(_ stage: String) {
             let registered = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
                 registration.exists && registration.label == "Shared widget data ready" && installed.count == before + 1
+                    && (stage != "Weekend" || registrationDetails().contains("/preset-matched"))
+                    && (selection != .location || registrationDetails().contains("/small-location"))
+                    && (stage != "Route start" || registrationDetails().contains("/small-location/route-name"))
             }, object: nil)
             let result = XCTWaiter.wait(for: [registered], timeout: 20)
             // Log before asserting, since this suite stops on its first failure.
             print("WIDGET_REGISTRATION \(kind) \(stage) before=\(before) after=\(installed.count) configurations=\(registrationDetails())")
+            if result != .completed && stage == "Route start" {
+                // The same ID may have appeared with both its previous and new
+                // configuration. Record a fresh process separately. This cannot
+                // replace the live count, hide duplicates or change the verdict.
+                capture("location-system-live-count")
+                app.terminate()
+                app.launch()
+                let refreshed = XCTNSPredicateExpectation(
+                    predicate: NSPredicate(format: "label == 'Shared widget data ready'"), object: registration)
+                _ = XCTWaiter.wait(for: [refreshed], timeout: 6)
+                print("WIDGET_COLD_COUNT after=\(installed.count) configurations=\(registrationDetails())")
+                capture("location-system-cold-count")
+            }
             XCTAssertEqual(result, .completed,
                            "WidgetCenter must confirm one new \(kind) widget after \(stage)")
             XCTAssertEqual(installed.count, before + 1)
@@ -2974,14 +3045,13 @@ final class ElsepinFlowUITests: XCTestCase {
             spring.swipeLeft()
         }
         snapshot("home-widget-01-home")
-        guard let icon = visibleIcon() else { return XCTFail("Missing Elsepin icon") }
+        guard visibleIcon() != nil else { return XCTFail("Missing Elsepin icon") }
         let widgets = spring.icons.matching(NSPredicate(format: "label == 'Elsepin' AND value == 'Widget'"))
         let homeCount = widgets.count
-        icon.press(forDuration: 1.0)
-        let edit = control("Edit Home Screen")
-        _ = edit.waitForExistence(timeout: 6)
-        snapshot("home-widget-02-menu")
-        if edit.exists && edit.isHittable { edit.tap() }
+        // On the disposable simulator, long-press the blank wallpaper below
+        // the two icon rows. This enters editing without an icon context menu.
+        spring.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.55)).press(forDuration: 1.4)
+        snapshot("home-widget-02-wallpaper")
         let editor = control("Edit")
         guard editor.waitForExistence(timeout: 7) else {
             snapshot("home-widget-03-edit-missing")
@@ -3012,7 +3082,10 @@ final class ElsepinFlowUITests: XCTestCase {
         snapshot("home-widget-06-detail")
         guard add.exists, add.isHittable else { return XCTFail("No Add Widget in gallery") }
         // Select the intended widget kind even if iOS reorders the gallery.
-        let saved = spring.buttons[custom ? "Elsepin, My widget" : "Elsepin, Saved shortcuts"]
+        let title = "Elsepin, " + selection.title
+        let saved = selection == .location
+            ? spring.buttons.matching(NSPredicate(format: "label == %@ AND value == %@", title, "Widget, Small")).element
+            : spring.buttons[title]
         for page in 1...7 {
             if saved.exists && saved.isHittable { break }
             let start = spring.coordinate(withNormalizedOffset: CGVector(dx: 0.77, dy: 0.58))
@@ -3024,6 +3097,12 @@ final class ElsepinFlowUITests: XCTestCase {
             snapshot("home-widget-1\(page)-choice")
         }
         guard saved.exists, saved.isHittable else { return XCTFail("\(kind) missing in the system gallery") }
+        if selection == .location {
+            // The gallery exposes the actual square. The installed icon frame
+            // also includes the app name. WidgetCenter verifies its family.
+            XCTAssertEqual(saved.frame.width, saved.frame.height, accuracy: 4, "Choose the small widget")
+            snapshot("location-system-00-small-preview")
+        }
         if custom { snapshot("my-system-01-gallery") }
         add.tap()
         let done = control("Done")
@@ -3033,15 +3112,28 @@ final class ElsepinFlowUITests: XCTestCase {
         let widget = widgets.firstMatch
         let onHomeScreen = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == true AND hittable == true"),
                                                      object: widget)
-        XCTAssertEqual(XCTWaiter.wait(for: [onHomeScreen], timeout: 8), .completed)
+        let installedResult = XCTWaiter.wait(for: [onHomeScreen], timeout: 8)
+        if installedResult != .completed {
+            print("WIDGET_HOME_MISSED kind=\(kind) state=\(spring.state.rawValue)")
+            snapshot("home-widget-install-missed")
+        }
+        XCTAssertEqual(installedResult, .completed)
         XCTAssertEqual(widgets.count, homeCount + 1)
         if custom {
             // An empty placeholder already counts as an icon. Require the
             // extension to render the unconfigured layout before leaving Home.
-            let instruction = widget.staticTexts["Hold this widget and choose Edit Widget to select a saved layout."]
+            let instruction = widget.staticTexts.matching(NSPredicate(format: "label == %@",
+                "Hold this widget and choose Edit Widget to select a saved layout.")).firstMatch
             let loaded = instruction.waitForExistence(timeout: 22)
             if !loaded { snapshot("my-system-install-incomplete") }
             XCTAssertTrue(loaded, "The installed widget did not load its saved layout instructions")
+        } else if selection == .location {
+            XCTAssertLessThan(widget.frame.width, spring.frame.width / 2)
+            let prompt = widget.staticTexts["Choose a location"]
+            let loaded = prompt.waitForExistence(timeout: 22)
+            snapshot("location-system-01-unconfigured")
+            XCTAssertTrue(loaded)
+            XCTAssertTrue(widget.staticTexts["Edit Widget"].exists)
         }
         snapshot("home-widget-07-installed")
         // A suspended validation host may have been reclaimed while editing Home.
@@ -3050,7 +3142,7 @@ final class ElsepinFlowUITests: XCTestCase {
         app.activate()
         verifyRegistration("Add")
         capture("home-widget-08-registered")
-        if custom {
+        if custom || selection == .location {
             // Return to Home normally. Killing the host here can invalidate the
             // widget's remote accessibility tree while SpringBoard is editing.
             XCUIDevice.shared.press(.home)
@@ -3060,16 +3152,72 @@ final class ElsepinFlowUITests: XCTestCase {
             widget.press(forDuration: 1.0)
             let editWidget = spring.buttons["Edit Widget"].firstMatch
             _ = editWidget.waitForExistence(timeout: 6)
-            snapshot("my-system-02-menu")
+            snapshot(custom ? "my-system-02-menu" : "location-system-02-menu")
             guard editWidget.exists && editWidget.isHittable else { return XCTFail("No Edit Widget action") }
             editWidget.tap()
             guard editWidget.waitForNonExistence(timeout: 8) else {
-                snapshot("my-system-edit-menu-still-open")
+                snapshot(custom ? "my-system-edit-menu-still-open" : "location-system-edit-menu-still-open")
                 return XCTFail("Edit Widget did not dismiss the Home Screen menu")
             }
             // SpringBoard exposes the label as inert text and the value as a separate button.
             let field = spring.buttons["Choose"].firstMatch
             _ = field.waitForExistence(timeout: 8)
+            if selection == .location {
+                snapshot("location-system-03-edit")
+                let toggle = spring.switches["Name only"].firstMatch
+                XCTAssertTrue(toggle.waitForExistence(timeout: 6) && toggle.isHittable)
+                XCTAssertEqual(toggle.value as? String, "0")
+                XCTAssertTrue(field.isHittable)
+                field.tap()
+                let route = spring.descendants(matching: .any).matching(NSPredicate(
+                    format: "label CONTAINS[c] 'Riverside Walk'")).firstMatch
+                XCTAssertTrue(route.waitForExistence(timeout: 15) && route.isHittable)
+                snapshot("location-system-04-options")
+                route.tap()
+                let selected = spring.buttons["Riverside Walk"].firstMatch
+                XCTAssertTrue(selected.waitForExistence(timeout: 6))
+                XCTAssertEqual(toggle.value as? String, "0")
+                // SpringBoard exposes the whole row as a switch on iOS 26.
+                // Tap its visible trailing control once, or center a standalone switch.
+                XCTAssertTrue(toggle.isHittable)
+                let frame = toggle.frame
+                let x: CGFloat = frame.width > 100 ? 0.9 : 0.5
+                toggle.coordinate(withNormalizedOffset: CGVector(dx: x, dy: 0.5)).tap()
+                let value = toggle.value as? String
+                print("WIDGET_NAME_ONLY frame=\(frame) tapX=\(x) value=\(value ?? "missing")")
+                if value != "1" { snapshot("location-system-05-switch-missed") }
+                XCTAssertEqual(value, "1")
+                snapshot("location-system-05-chosen")
+                spring.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.81)).tap()
+                let name = widget.staticTexts["Riverside Walk"]
+                let loaded = name.waitForExistence(timeout: 22)
+                snapshot("location-system-06-configured")
+                if !loaded {
+                    // Diagnose what iOS saved without reloading the tile or retrying the tap.
+                    // This observation can never turn a missed Home Screen deadline green.
+                    app.activate()
+                    _ = registration.waitForExistence(timeout: 5)
+                    let ready = XCTNSPredicateExpectation(
+                        predicate: NSPredicate(format: "label == 'Shared widget data ready'"), object: registration)
+                    _ = XCTWaiter.wait(for: [ready], timeout: 6)
+                    print("WIDGET_MISSED_TILE configurations=\(registrationDetails())")
+                    capture("location-system-missing-tile-registration")
+                }
+                XCTAssertTrue(loaded, "Home Screen missed the 22-second deadline for Riverside Walk")
+                XCTAssertFalse(selected.exists)
+                XCTAssertTrue(widget.isHittable)
+                XCTAssertEqual(widgets.count, homeCount + 1)
+                XCTAssertEqual(widget.staticTexts.count, 1)
+                XCTAssertFalse(widget.staticTexts["Preview start pin"].exists)
+                widget.tap()
+                XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10))
+                XCTAssertTrue(app.buttons["simple.route"].waitForExistence(timeout: 10))
+                XCTAssertTrue(app.staticTexts["River Landing"].waitForExistence(timeout: 6))
+                XCTAssertFalse(app.buttons["session.stop"].exists)
+                capture("location-system-07-preview")
+                verifyRegistration("Route start")
+                return
+            }
             snapshot("my-system-03-edit")
             guard field.exists && field.isHittable else { return XCTFail("No Saved widget picker") }
             field.tap()
@@ -3084,15 +3232,21 @@ final class ElsepinFlowUITests: XCTestCase {
             snapshot("my-system-05-chosen")
             spring.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.81)).tap()
             let cedar = widget.buttons["Preview pin, Cedar Point"]
-            XCTAssertTrue(cedar.waitForExistence(timeout: 22))
+            let loadedInTime = cedar.waitForExistence(timeout: 22)
             snapshot("my-system-06-configured")
-            XCTAssertTrue(cedar.exists, "Home Screen has not loaded the selected layout")
+            let stillVisible = cedar.exists
+            let returnedToHome = !chosen.exists && widget.isHittable
             XCTAssertEqual(widgets.count, homeCount + 1)
-            // Verify the persisted selection from a fresh host without reseeding.
+            // Even a missing tile needs a second observation. Did WidgetKit
+            // actually save a matching selection? Keep the original deadline.
+            print("WIDGET_TILE inTime=\(loadedInTime) visible=\(stillVisible)")
             app.terminate()
             app.launch()
             verifyRegistration("Weekend")
             capture("my-system-07-registered")
+            XCTAssertTrue(returnedToHome, "The editor must dismiss back to the installed widget")
+            XCTAssertTrue(loadedInTime, "Home Screen missed the 22-second deadline for Cedar Point")
+            XCTAssertTrue(stillVisible, "Home Screen has not loaded the selected layout")
         }
     }
 
@@ -4488,22 +4642,6 @@ final class ElsepinFlowUITests: XCTestCase {
         XCTAssertTrue(revealLayoutElement(restoredRoute, towardTop: true).isHittable)
     }
 
-    // UIKit may replace a menu button's identifier with its SF Symbol during
-    // presentation. Read the label, enabled state and bounds from one AX tree.
-    private func movementMenuRow(in window: CGRect) -> CGRect? {
-        guard let snapshot = try? app.snapshot() else { return nil }
-        var pending: [any XCUIElementSnapshot] = [snapshot]
-        var row: CGRect?
-        while let node = pending.popLast() {
-            pending.append(contentsOf: node.children)
-            guard node.elementType == .button, node.label == "Mode & speed" else { continue }
-            guard row == nil, node.isEnabled, !node.frame.isEmpty, !node.frame.isInfinite,
-                  window.contains(node.frame) else { return nil }
-            row = node.frame
-        }
-        return row
-    }
-
     func testDemoActiveTurnInDarkAppearance() throws {
         launch("route-directions-demo", dark: true, narrow: false, guidedCapture: true)
         let instruction = app.buttons["map.routeInstruction"]
@@ -4531,7 +4669,7 @@ final class ElsepinFlowUITests: XCTestCase {
         // The native menu can expose the row before UIKit publishes a usable rectangle.
         var measuredRow: CGRect?
         let visibleRow = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            measuredRow = self.movementMenuRow(in: applicationFrame)
+            measuredRow = try? self.app.movementMenuRow(in: applicationFrame)
             return measuredRow != nil
         }, object: nil)
         XCTAssertEqual(XCTWaiter.wait(for: [visibleRow], timeout: 10), .completed)
@@ -4842,32 +4980,48 @@ final class ElsepinFlowUITests: XCTestCase {
         captureLayout("map-icons-moving-suv", app.screenshot())
         closeMarkerUsagePicker()
         let marker = app.descendants(matching: .any)["map.movingLocationMarker"].firstMatch
-        let moving = XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "exists == true AND label == %@ AND value == %@", "Moving location marker", "SUV"),
-            object: marker)
-        let movingResult = await XCTWaiter.fulfillment(of: [moving], timeout: 5)
-        XCTAssertEqual(movingResult, .completed, "Expected the active map annotation after choosing SUV")
+        // Ask AX for all three fields together on entry. Waiting for the
+        // predicate waiter's first poll consumed a second of this budget.
+        func suvMarker(_ label: String) async -> Bool {
+            let start = ProcessInfo.processInfo.systemUptime
+            let match = app.descendants(matching: .any).matching(NSPredicate(
+                format: "identifier == %@ AND label == %@ AND value == %@",
+                "map.movingLocationMarker", label, "SUV")).firstMatch
+            var reads = 0
+            repeat {
+                reads += 1
+                let found = match.exists
+                let elapsed = ProcessInfo.processInfo.systemUptime - start
+                print("SUV_MARKER read=\(reads) matched=\(found) elapsed_s=\(elapsed)")
+                if elapsed > 5 { return false }
+                if found { return true }
+                do { try await Task.sleep(for: .milliseconds(100)) } catch { return false }
+            } while ProcessInfo.processInfo.systemUptime - start < 5
+            return false
+        }
+        guard await suvMarker("Moving location marker") else {
+            return XCTFail("Expected the active map annotation within five seconds after choosing SUV")
+        }
         XCTAssertEqual(marker.value as? String, "SUV")
         XCTAssertEqual(marker.label, "Moving location marker")
         XCTAssertEqual(app.buttons["session.stop"].label, "Stop spoofing")
         capture("01-moving-narrow-light")
         app.buttons["session.pause"].tap()
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier == 'session.pause' AND label CONTAINS 'Resume'")).firstMatch.waitForExistence(timeout: 10))
-        let pausedMarker = XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "label == %@", "Paused route location marker"), object: marker
-        )
-        let pausedResult = await XCTWaiter.fulfillment(of: [pausedMarker], timeout: 5)
-        XCTAssertEqual(pausedResult, .completed)
+        guard await suvMarker("Paused route location marker") else {
+            return XCTFail("Expected the paused SUV annotation within five seconds")
+        }
         XCTAssertEqual(marker.value as? String, "SUV")
+        XCTAssertEqual(marker.label, "Paused route location marker")
         XCTAssertEqual(app.buttons["session.stop"].label, "Stop spoofing")
         capture("02-paused-narrow-light")
         app.buttons["session.pause"].tap()
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier == 'session.pause' AND label CONTAINS 'Pause'")).firstMatch.waitForExistence(timeout: 10))
-        let resumed = XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "exists == true AND label == %@ AND value == %@", "Moving location marker", "SUV"),
-            object: marker)
-        let resumedResult = await XCTWaiter.fulfillment(of: [resumed], timeout: 5)
-        XCTAssertEqual(resumedResult, .completed)
+        guard await suvMarker("Moving location marker") else {
+            return XCTFail("Expected the resumed SUV annotation within five seconds")
+        }
+        XCTAssertEqual(marker.value as? String, "SUV")
+        XCTAssertEqual(marker.label, "Moving location marker")
         captureLayout("map-icons-resumed-suv", app.screenshot())
         confirmStop()
         XCTAssertTrue(app.buttons["map.whereTo"].waitForExistence(timeout: 10))
@@ -4921,11 +5075,19 @@ final class ElsepinFlowUITests: XCTestCase {
         // sweep finishes while XCTest is waiting for the tap to return.
         sweep.tap()
         let deadline = ProcessInfo.processInfo.systemUptime + 25
-        let result = routeControlReadback(timeout: 25, read: { sweep.value as? String ?? "" },
-                                          until: { !["", "ready", "running"].contains($0) })
-        XCTAssertLessThanOrEqual(ProcessInfo.processInfo.systemUptime, deadline, "Last sweep report: \(result)")
+        var lastRead = 0.0
+        let report = routeControlReadback(timeout: 25, read: {
+            lastRead = ProcessInfo.processInfo.systemUptime
+            return sweep.value as? String ?? ""
+        }, until: { !["", "ready", "running"].contains($0) })
+        let received = ProcessInfo.processInfo.systemUptime
+        print("SPEED_SWEEP_TIMING deadline=\(deadline) last_read=\(lastRead) received=\(received) report=\(report)")
+        XCTAssertLessThanOrEqual(received, deadline, "Last sweep report: \(report)")
+        let parts = report.split(separator: "|", maxSplits: 1, omittingEmptySubsequences: false)
+        let result = String(parts.first ?? "")
         XCTAssertFalse(["ready", "running"].contains(result))
         let advances = try XCTUnwrap(Int(result), result)
+        XCTAssertEqual(parts.count, 2, "Missing in-app speed sweep timing")
         print("ELSEPIN_SPEED_SWEEP acknowledged_advances=\(advances)")
         XCTAssertGreaterThanOrEqual(advances, 2, "Repeated speed edits stalled route writes")
         var expected = original
@@ -5483,6 +5645,8 @@ final class ElsepinFlowUITests: XCTestCase {
         let confirmedAt: TimeInterval
         let requestedLatencyMillis: Int
         let dispatchAt: TimeInterval?
+        let departureWaitedAt: TimeInterval?
+        let departureCancelledAt: TimeInterval?
 
         func distance(to other: Self) -> Double {
             CLLocation(latitude: latitude, longitude: longitude)
@@ -5625,7 +5789,7 @@ final class ElsepinFlowUITests: XCTestCase {
         // Resolve the visible menu once. Asking XCTest to scroll this item
         // while the map moves behind it can lose the row's hit point.
         let window = app.frame
-        let row = try XCTUnwrap(movementMenuRow(in: window), "Expected an enabled, visible Mode & speed row")
+        let row = try XCTUnwrap(app.movementMenuRow(in: window), "Expected an enabled, visible Mode & speed row")
         XCTAssertTrue(!row.isEmpty && window.contains(row))
         app.coordinate(withNormalizedOffset: .zero)
             .withOffset(CGVector(dx: row.midX - window.minX, dy: row.midY - window.minY)).tap()
@@ -6022,6 +6186,14 @@ final class ElsepinFlowUITests: XCTestCase {
         try checkManualDeparture(holdRefresh: false)
     }
 
+    // The arrival heartbeat has only seven seconds of evidence left.
+    // Arm after setup and keep slow trace/screenshot work outside that window.
+    private func armDeparture(cancel: Bool) {
+        let event = cancel ? "com.n3mostudio.elsepin.validation.arm-cancel" : "com.n3mostudio.elsepin.validation.arm-departure"
+        let name = CFNotificationName(rawValue: event as CFString)
+        CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), name, nil, nil, true)
+    }
+
     func testManualDepartureDuringHeldRefresh() throws {
         try checkManualDeparture(holdRefresh: true)
     }
@@ -6043,10 +6215,12 @@ final class ElsepinFlowUITests: XCTestCase {
         let origin = try XCTUnwrap(held.first)
         XCTAssertTrue(start.isEnabled && start.isHittable)
         let release = app.buttons["validation.releaseRouteSeekWrite"]
-        if holdRefresh { XCTAssertTrue(release.waitForExistence(timeout: 15)) }
+        if holdRefresh {
+            armDeparture(cancel: false)
+            XCTAssertTrue(release.waitForExistence(timeout: 15))
+        }
         let tappedAt = ProcessInfo.processInfo.systemUptime
         start.tap()
-        if holdRefresh { release.tap() }
         let returning = app.staticTexts.matching(NSPredicate(
             format: "identifier == %@ AND label == %@", "route.destinationName", "Museum Mile")).firstMatch
         XCTAssertTrue(returning.waitForExistence(timeout: 10))
@@ -6063,6 +6237,10 @@ final class ElsepinFlowUITests: XCTestCase {
         let last = try XCTUnwrap(moving.last)
         if holdRefresh {
             let refresh = try XCTUnwrap(writes.first { $0.startedAt < tappedAt && $0.confirmedAt > tappedAt })
+            let waited = try XCTUnwrap(refresh.departureWaitedAt)
+            XCTAssertGreaterThanOrEqual(waited, tappedAt)
+            XCTAssertLessThan(waited, refresh.confirmedAt)
+            XCTAssertNil(refresh.departureCancelledAt)
             XCTAssertLessThan(refresh.distance(to: turn), 0.01)
             XCTAssertGreaterThanOrEqual(first.startedAt, refresh.confirmedAt)
         }
@@ -6082,14 +6260,27 @@ final class ElsepinFlowUITests: XCTestCase {
         let cancel = app.buttons["Cancel next route"]
         let release = app.buttons["validation.releaseRouteSeekWrite"]
         XCTAssertTrue(start.waitForExistence(timeout: 20))
-        XCTAssertTrue(release.waitForExistence(timeout: 18))
         XCTAssertTrue(start.isEnabled && start.isHittable)
+        XCTAssertTrue(cancel.isEnabled && cancel.isHittable)
+        // Resolve both buttons before intercepting a refresh. Scanning the
+        // entire map for each control can cost more than the 17 s lifetime.
+        let window = app.frame, startRow = start.frame, cancelRow = cancel.frame
+        XCTAssertTrue(window.contains(startRow) && window.contains(cancelRow))
+        XCTAssertFalse(startRow.isEmpty || cancelRow.isEmpty || startRow.intersects(cancelRow))
+        let held = XCTDarwinNotificationExpectation(
+            notificationName: "com.n3mostudio.elsepin.validation.departure-held")
+        let armedAt = ProcessInfo.processInfo.systemUptime
+        armDeparture(cancel: true)
+        XCTAssertEqual(XCTWaiter.wait(for: [held], timeout: 18), .completed)
+        let appeared = ProcessInfo.processInfo.systemUptime
+        XCTAssertTrue(release.exists && release.isHittable)
+        XCTAssertLessThanOrEqual(ProcessInfo.processInfo.systemUptime - armedAt, 18)
         let requested = ProcessInfo.processInfo.systemUptime
-        start.tap()
-        cancel.tap()
-        let cancelled = ProcessInfo.processInfo.systemUptime
-        XCTAssertTrue(release.isHittable)
-        release.tap()
+        tapCenter(of: startRow, in: window)
+        let beforeCancel = ProcessInfo.processInfo.systemUptime
+        tapCenter(of: cancelRow, in: window)
+        let afterCancel = ProcessInfo.processInfo.systemUptime
+        print("HELD_CANCEL check_s=\(requested - appeared) taps_s=\(afterCancel - requested)")
         XCTAssertTrue(cancel.waitForNonExistence(timeout: 5))
         XCTAssertFalse(start.exists)
         captureLayout("\(name)-05-cancelled", app.screenshot())
@@ -6097,7 +6288,16 @@ final class ElsepinFlowUITests: XCTestCase {
         let writes = try readPlaybackTrace(attachmentName: "\(name)-after-next-refresh")
         assertForegroundWait()
         let turn = try checkHeldAtRiverside(writes, after: beforeStart)
+        // Timestamp the actual Cancel handler. XCTest can return from tap()
+        // seconds after the control has already cancelled the departure.
+        let cancelled = try XCTUnwrap(writes.compactMap { $0.departureCancelledAt }.first)
+        XCTAssertGreaterThanOrEqual(cancelled, beforeCancel)
+        XCTAssertLessThanOrEqual(cancelled, afterCancel)
         let delayed = try XCTUnwrap(writes.first { $0.startedAt < requested && $0.confirmedAt > cancelled })
+        let waited = try XCTUnwrap(delayed.departureWaitedAt)
+        XCTAssertGreaterThanOrEqual(waited, requested)
+        XCTAssertLessThan(waited, cancelled)
+        XCTAssertEqual(delayed.departureCancelledAt, cancelled)
         XCTAssertLessThan(delayed.distance(to: turn), 0.01)
         XCTAssertTrue(writes.contains { $0.startedAt > delayed.confirmedAt }, "Require a later accepted refresh")
         XCTAssertTrue(app.staticTexts["Arrived"].exists)
@@ -6105,8 +6305,14 @@ final class ElsepinFlowUITests: XCTestCase {
         XCTAssertFalse(start.exists || cancel.exists || app.buttons["session.pause"].exists)
         XCTAssertTrue(app.buttons["session.stop"].isHittable)
         captureLayout("\(name)-06-still-held", app.screenshot())
+        let stopRequested = ProcessInfo.processInfo.systemUptime
         confirmStop()
         XCTAssertTrue(app.buttons["session.stop"].waitForNonExistence(timeout: 10))
+        let stages = try XCTUnwrap(app.buttons["validation.readPlaybackTrace"].value as? String)
+        print("ARRIVAL_STOP duration_s=\(ProcessInfo.processInfo.systemUptime - stopRequested) stages=\(stages)")
+        XCTAssertTrue(stages.contains("/tap visible=true active=true pending=false target=true/requested/presented"))
+        XCTAssertEqual(stages.components(separatedBy: "/requested").count, 2, "Exactly one Stop request")
+        XCTAssertFalse(stages.contains("/invalidated"))
     }
 
     func testCancelNextRouteDuringCountdownHoldsPastDeadline() throws {

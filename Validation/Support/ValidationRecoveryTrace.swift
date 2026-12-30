@@ -53,24 +53,32 @@ final class ValidationRecoveryTrace {
     private var decoded = -1
     private var accepted = -1
     private var bytes = 0
+    private var readOnMain = -1
 
-    func beganRead() { reading = elapsedUS }
-    func didDecode(bytes: Int) {
-        decoded = elapsedUS
-        self.bytes = bytes
+    func record(_ timing: (start: UInt64, decoded: UInt64, validated: UInt64, bytes: Int, onMain: Bool)) {
+        reading = Int((timing.start - start) / 1_000)
+        decoded = Int((timing.decoded - start) / 1_000)
+        accepted = Int((timing.validated - start) / 1_000)
+        bytes = timing.bytes
+        readOnMain = timing.onMain ? 1 : 0
     }
-    func didValidate() { accepted = elapsedUS }
 
     static func makeSession() -> SpoofSession {
         guard ValidationFixture.scenario == "hold-relaunch",
               ProcessInfo.processInfo.arguments.contains("--trace-recovery-launch") else { return SpoofSession() }
-        let trace = ValidationRecoveryTrace()
-        active = trace
+        active = ValidationRecoveryTrace()
         let session = SpoofSession()
+        if !session.preparingRecovery { complete(session) }
+        return session
+    }
+
+    // Time the whole session through the actual checkpoint restore. A missing or
+    // invalid checkpoint must still fail the existing native evidence checks.
+    static func complete(_ session: SpoofSession) {
+        guard let trace = active else { return }
         let duration = trace.elapsedUS
         active = nil
         report = trace.evidence(session, duration: duration)
-        return session
     }
 
     private func evidence(_ session: SpoofSession, duration: Int) -> String? {
@@ -84,7 +92,7 @@ final class ValidationRecoveryTrace {
         let restoredMPH = route.manualDriveMPH == checkpoint.activeDriveMPH ? route.manualDriveMPH : nil
         let fields: [String: Int] = [
             "session_us": duration, "read_decode_us": decoded - reading, "validation_us": accepted - decoded,
-            "bytes": bytes, "points": route.track.points.count, "zones": route.roadLimits?.zones.count ?? 0,
+            "read_on_main": readOnMain, "bytes": bytes, "points": route.track.points.count, "zones": route.roadLimits?.zones.count ?? 0,
             "stops": route.stops.count, "wait_ms": Int(exactly: session.stopProgress.remainingSeconds * 1000) ?? -1,
             "override_mph": Int(exactly: restoredMPH ?? -1) ?? -1, "accepted_position": acceptedPoint ? 1 : 0,
             "paused": paused ? 1 : 0, "first_stop": firstStop ? 1 : 0

@@ -568,6 +568,7 @@ private final class ValidationRouteDriver: ObservableObject {
 }
 
 struct ValidationRouteHarness: View {
+    private let narrowDraft = ProcessInfo.processInfo.arguments.contains("--narrow-draft")
     @EnvironmentObject private var session: SpoofSession
     @EnvironmentObject private var preferences: SessionPreferences
     @EnvironmentObject private var library: TripLibrary
@@ -660,12 +661,24 @@ struct ValidationRouteHarness: View {
                 RoutePlannerSheet().environmentObject(driver.planner)
                     .environment(\.elsepinEditorEmbedded, true)
                     .environment(\.dynamicTypeSize, ValidationFixture.largeText ? .accessibility5 : typeSize)
+                    .frame(maxWidth: narrowDraft ? 320 : .infinity)
             }
             .task {
                 guard !started else { return }; started = true
                 preferences.speedUnit = .mph
                 await driver.exercise(session: session)
                 var seed = ValidationFixture.scenario == "route-editing-mixed" ? driver.savedTripWithMixedFirstLeg() : driver.trip
+                if narrowDraft {
+                    seed.stops[0].name = "Riverside Conservatory Terrace"
+                    seed.stops[1].name = "Waterfront Observatory Gardens"
+                    let ids = seed.stops.map(\.id) + [RouteLegChoice.destinationID]
+                    let bounds = [0.0] + seed.stops.map(\.metres) + [ValidationFixture.route.track.length]
+                    let speeds = [2.0, 4.0, 3.0]
+                    seed.travelSections = ids.indices.map { i in
+                        RouteTravelSection(id: ids[i], startMetres: bounds[i], endMetres: bounds[i + 1],
+                                           mode: .walk, speedMPH: speeds[i])
+                    }
+                }
                 if ProcessInfo.processInfo.arguments.contains("--starred-saved-route") { seed.favorite = true }
                 do { _ = try library.merge([seed]) }
                 catch { driver.report = "Could not seed disposable route: \(error)" }

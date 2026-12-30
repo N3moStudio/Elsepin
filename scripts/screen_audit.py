@@ -121,6 +121,81 @@ def selection(suite):
     return result
 
 
+def test_methods(code):
+    return re.findall(r"^\s*(?:@MainActor\s+)?func\s+(test\w+)\s*\(", code, re.MULTILINE)
+
+
+def check_swift_selection(value):
+    """Swift test classes can share a file or declare methods in extensions."""
+    if not re.fullmatch(r"[A-Za-z0-9_]+Tests/test[A-Za-z0-9_]+", value):
+        raise ValueError("Expected one Swift Class/testMethod")
+    if value == "PlaceSearchCacheTests/testReleaseKeyConstructionAndFullCacheLookupLatency":
+        raise ValueError(f"Release-only benchmark. Run swift test -c release --filter {value}")
+    suite, method = value.split("/")
+    for path in (ROOT / "Tests").glob("*.swift"):
+        code = path.read_text(encoding="utf-8")
+        if method not in code:
+            continue
+        parts = re.split(r"^(?:@MainActor\s+)?(?:final\s+)?(?:class|extension)\s+(\w+Tests)\b", code, flags=re.MULTILINE)
+        for name, body in zip(parts[1::2], parts[2::2]):
+            if name == suite and method in test_methods(body):
+                return
+    raise ValueError(f"Unknown Swift test {value}")
+
+
+def check_swift_log(value, path):
+    """A green Debug suite can omit a conditionally compiled Swift test."""
+    suite, method = map(re.escape, value.split("/"))
+    pattern = rf"Test Case '-\[(?:\w+\.)?{suite} {method}\]' (started|passed|failed|skipped)\b"
+    states = re.findall(pattern, path.read_text(errors="replace"))
+    if states != ["started", "passed"]:
+        raise ValueError(f"{value} requires one start and one pass, got {states}")
+
+
+def focused_selection(value, *, runtime=""):
+    """Reject a bad batch before it occupies a Mac. Never expand a selector."""
+    if runtime and not re.fullmatch(r"[0-9]+(?:[.][0-9]+)*", runtime):
+        raise ValueError("Expected an installed simulator version, for example 26.5")
+    requested = value.split(",")
+    if len(set(requested)) != len(requested):
+        raise ValueError("Duplicate UI test in the selection")
+    if sum(case.endswith("FromHomeScreenGallery") for case in requested) > 1:
+        raise ValueError("Each Home Screen installation needs a fresh simulator")
+    methods = {}
+    for case in requested:
+        if not re.fullmatch(r"[A-Za-z0-9_]+UITests/test[A-Za-z0-9_]+", case):
+            raise ValueError("Expected a comma-separated list of Class/testMethod entries")
+        suite, name = case.split("/")
+        if suite not in methods:
+            path = ROOT / "Validation/UITests" / f"{suite}.swift"
+            if not path.is_file():
+                raise ValueError(f"Unknown UI test class {suite}")
+            code = path.read_text(encoding="utf-8")
+            if not re.search(rf"\bclass\s+{suite}\b", code):
+                raise ValueError(f"Missing UI test class {suite}")
+            methods[suite] = test_methods(code)
+        if methods[suite].count(name) != 1:
+            raise ValueError(f"Unknown or ambiguous UI test {case}")
+        if case == "AreaSearchUITests/testLiveMapKitSearchInNewYorkAndBoston":
+            raise ValueError("The live search adapter requires the single focus")
+        if (runtime and int(runtime.split(".")[0]) < 27 and case in (
+                "ElsepinFlowUITests/testPairFromBlockedRouteSurvivesHomeAndKeepsPreview",
+                "ElsepinFlowUITests/testPairingStaysOpenFromSettingsAndDoctor")):
+            raise ValueError(f"{case} requires iOS 27 or later")
+        if name in ("testRecordLockForSystemUninstall", "testFreshSystemInstallationOpensWelcome"):
+            raise ValueError("The uninstall and reinstall checks require the phone-legal focus")
+    # Built-in tunnel controls change the compiled app and two of the
+    # public setup tests would silently execute different assertions.
+    if any(case.startswith(("ElsepinFlowUITests/testDirectWiFiFixture",
+                            "ElsepinFlowUITests/testBuiltInVPN",
+                            "ElsepinFlowUITests/testBuiltInTunnel")) for case in requested):
+        for public in ("testLocalVPNTunnelWithoutURLHandlerCanFinishSetup",
+                       "testDevelopmentTunnelSettingsHasOneProviderActionAndAdvancedAddress"):
+            if f"ElsepinFlowUITests/{public}" in requested:
+                raise ValueError(f"Run {public} separately from built-in tunnel checks to verify the public controls")
+    return requested
+
+
 def sites():
     result = {}
     for path in sorted((ROOT / "Elsepin").rglob("*.swift")):
@@ -140,7 +215,7 @@ def report(directory):
             "unobserved": sorted(known[key] for key in known.keys() - seen)}
 
 
-def attempts(directory):
+def attempts(directory, *, strict=False, durations=None):
     """Keep partial results, including unfinished retries, even if Xcode hung."""
     selected = (directory / "selected-tests.txt").read_text().splitlines()
     if not selected or any(not re.fullmatch(r"\w+UITests/test\w+", test) for test in selected):
@@ -154,28 +229,58 @@ def attempts(directory):
                 if not match:
                     continue
                 suite, name, result = match.groups()
-                history = results.get(f"{suite}/{name}")
+                key = f"{suite}/{name}"
+                if durations is not None and result != "started":
+                    seconds = re.match(r" [(]([0-9]+(?:[.][0-9]+)?) seconds?[)]", line[match.end():])
+                    if seconds:
+                        durations.setdefault(key, []).append(seconds[1])
+                history = results.get(key)
                 if history is None:
-                    continue
+                    if not strict:
+                        continue
+                    history = results[key] = ["unexpected test"]
                 if result == "started":
                     history.append("incomplete")
                 elif history and history[-1] == "incomplete":
                     history[-1] = result
+                elif strict:
+                    history.append(f"{result} without start")
                 else:
                     history.append(result)
     return results
 
 
-def record_outcomes(directory):
-    results = attempts(directory)
+def record_outcomes(directory, *, requested=""):
+    # Keep every partial history visible in both the small artifact and summary.
+    elapsed = {}
+    results = attempts(directory, strict=True, durations=elapsed)
     (directory / "outcomes.json").write_text(json.dumps(results, indent=2) + "\n")
     print("### Selected UI tests\n")
     for test, history in results.items():
-        print(f"- `{test}` — {' → '.join(history) or 'no result'}")
+        # Missing or repeated attempts have no single trustworthy duration.
+        timing = ""
+        if len(history) == 1 and history[0] in ("passed", "failed") and len(elapsed.get(test, [])) == 1:
+            timing = f" ({elapsed[test][0]} s)"
+        print(f"- `{test}` — {' → '.join(history) or 'no result'}{timing}")
+    if requested:
+        selected = focused_selection(requested)
+        if list(results) != selected:
+            print("\nSelection mismatch. Review the log before rechecking.")
+            return
+        pending = [test for test in selected if results[test] != ["passed"]]
+        if pending:
+            print(f"\nReview these cases before rechecking. No automatic rerun.\n\n`{','.join(pending)}`")
 
 
-def check_results(directory):
+def check_results(directory, *, expected=None):
     """Xcode silently ignores -only-testing selectors absent from a compiled bundle."""
+    if expected is not None:
+        if (directory / "selected-tests.txt").read_text().splitlines() != expected:
+            raise ValueError("The recorded selection differs from the request")
+        for test, states in attempts(directory, strict=True).items():
+            if states != ["passed"]:
+                raise ValueError(f"{test} requires a single clean pass, got {states}")
+        return
     histories = attempts(directory)
     selected = set(histories)
     outcomes = {name: states[-1] for name, states in histories.items() if states and states[-1] != "incomplete"}
@@ -195,12 +300,33 @@ if __name__ == "__main__":
     action.add_argument("--suite", choices=JOURNEYS)
     action.add_argument("--appearances", type=Path)
     action.add_argument("--check-results", type=Path)
+    action.add_argument("--selected-ui", help="Check exact comma-separated UI methods before dispatch")
     action.add_argument("--outcomes", type=Path)
+    action.add_argument("--swift-log", type=Path, help="Verify --swift-test ran once in a macOS XCTest log")
+    parser.add_argument("--requested", default="", help="Original focused list for the --outcomes recheck summary")
+    parser.add_argument("--results", type=Path, help="Also verify every requested --selected-ui method passed once")
+    parser.add_argument("--swift-test", help="Check the optional companion Swift method")
+    parser.add_argument("--runtime", default="", help="Optional exact iOS simulator version")
     args = parser.parse_args()
-    if args.check_results:
+    if args.requested and not args.outcomes:
+        parser.error("--requested requires --outcomes")
+    if args.swift_log and not args.swift_test:
+        parser.error("--swift-log requires --swift-test")
+    if (args.results or args.runtime or (args.swift_test and not args.swift_log)) and args.selected_ui is None:
+        parser.error("--results and --runtime require --selected-ui. Use --swift-test with --selected-ui or --swift-log")
+    if args.swift_test:
+        check_swift_selection(args.swift_test)
+    if args.swift_log:
+        check_swift_log(args.swift_test, args.swift_log)
+    elif args.selected_ui is not None:
+        methods = focused_selection(args.selected_ui, runtime=args.runtime)
+        if args.results:
+            check_results(args.results, expected=methods)
+        print(*methods, sep="\n")
+    elif args.check_results:
         check_results(args.check_results)
     elif args.outcomes:
-        record_outcomes(args.outcomes)
+        record_outcomes(args.outcomes, requested=args.requested)
     elif args.suite:
         print(*selection(args.suite), sep="\n")
     else:

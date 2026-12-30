@@ -3,6 +3,56 @@ import XCTest
 @testable import SessionPresentation
 
 final class MapShareTests: XCTestCase {
+    private func groupProfile(_ names: [String]) throws -> Data {
+        try PropertyListSerialization.data(fromPropertyList:
+            ["Entitlements": ["com.apple.security.application-groups": names]], format: .xml, options: 0)
+    }
+
+    func testExtensionsWithoutProfilesCanResolveOneDedicatedHostGroup() throws {
+        let host = URL(fileURLWithPath: "/test/Elsepin.app", isDirectory: true)
+        let group = ElsepinSharedGroup.group + ".TEAM"
+        let listed = try groupProfile(["group.unrelated", group])
+        let folder = URL(fileURLWithPath: "/test/Shared", isDirectory: true)
+        for bundle in [host, host.appendingPathComponent("PlugIns/ElsepinActivity.appex"),
+                       host.appendingPathComponent("PlugIns/ElsepinShare.appex")] {
+            let resolved = ElsepinSharedGroup.container(for: bundle,
+                profile: { $0.path == host.path ? listed : nil }, resolve: { $0 == group ? folder : nil })
+            XCTAssertEqual(resolved, folder, "Host and both extensions must agree on the same permitted group")
+            XCTAssertNil(ElsepinSharedGroup.container(for: bundle,
+                profile: { $0.path == host.path ? listed : nil }, resolve: { _ in nil }),
+                "A profile does not grant container access")
+        }
+    }
+
+    func testGroupDiscoveryRejectsGenericAmbiguousAndUnrelatedProfiles() throws {
+        let host = URL(fileURLWithPath: "/test/Elsepin.app", isDirectory: true)
+        let widget = host.appendingPathComponent("PlugIns/ElsepinActivity.appex")
+        let base = ElsepinSharedGroup.group
+        let valid = try groupProfile([base + ".TEAM"])
+        let unrelated = try groupProfile((1...5).map { "group.numbered.\($0)" })
+        let ambiguous = try groupProfile([base + ".ONE", base + ".TWO"])
+        let wildcard = try groupProfile([base + ".*"])
+        let malformed = Data("unreadable".utf8)
+        for (bundle, own, parent) in [(widget, nil, unrelated), (widget, nil, ambiguous),
+                (widget, nil, wildcard), (widget, nil, malformed), (widget, unrelated, valid),
+                (widget, malformed, valid), (host.appendingPathComponent("other/Fake.appex"), nil, valid),
+                (host.appendingPathComponent("PlugIns/Nested.app"), nil, valid),
+                (URL(fileURLWithPath: "/test/Other.bundle/PlugIns/Fake.appex"), nil, valid)] as [(URL, Data?, Data)] {
+            var attempts: [String] = []
+            let resolved = ElsepinSharedGroup.container(for: bundle,
+                profile: { $0.path == bundle.path ? own : parent },
+                resolve: { attempts.append($0); return nil })
+            XCTAssertNil(resolved)
+            XCTAssertEqual(attempts, [base])
+        }
+        let named = try groupProfile([base, base + ".TEAM"])
+        var lookups = 0
+        XCTAssertEqual(ElsepinSharedGroup.container(for: widget,
+            profile: { _ in lookups += 1; return named },
+            resolve: { $0 == base ? host : nil }), host)
+        XCTAssertEqual(lookups, 1, "A readable extension uses its own profile")
+    }
+
     func testWidgetSigningGuidanceDistinguishesInstallationFromStorageAccess() {
         let group = ElsepinSharedGroup.group
         let team = group + ".TEAM"
