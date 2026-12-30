@@ -1273,8 +1273,15 @@ private struct ValidationHost: View {
                     if ValidationFixture.routePaceDwell {
                         Text("Dwell clock")
                             .accessibilityLabel(routeDwellTrace)
-                            .accessibilityValue(session.validationFirstWait?.timedRefresh == true ? "timed" : "none")
+                            .accessibilityValue(session.validationRefreshPhases)
                             .accessibilityIdentifier("validation.dwellClockTrace")
+                            .onChange(of: session.journey?.state) { _, state in
+                                guard ValidationFixture.routeSpeedChanges, let state,
+                                      state == .waiting || state == .arrived else { return }
+                                let event = CFNotificationName(rawValue:
+                                    "com.n3mostudio.elsepin.validation.speed-\(state.rawValue)" as CFString)
+                                CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), event, nil, nil, true)
+                            }
                     }
                     if ValidationFixture.tightTurns {
                         Text("Route capture").accessibilityLabel(routeTurnFailure ?? String(routeTurnPages.count))
