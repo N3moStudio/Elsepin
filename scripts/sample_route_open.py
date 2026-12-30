@@ -40,6 +40,18 @@ def opening_speed_menu(text):
 
 
 def sample_phase(text, quiet):
+    if quiet >= 8:
+        case = text.rsplit("Test Case '", 1)[-1]
+        header, _, body = case.partition("\n")
+        method = "testEndingPausedRouteKeepsConfirmingTheSamePoint"
+        # Only the first Pause lookup after starting playback. The later
+        # 12- and 30-second stationary observations are intentional.
+        last = body.rstrip().rpartition("\n")[2]
+        if (method + "]'" in header and "started" in header
+                and 'Tap "Start route" Button' in body
+                and 'Find the Button' in last and 'identifier == "session.pause"' in last
+                and 'label == "Pause"' in last):
+            return "route-pause-lookup"
     if quiet >= 25:
         case = text.rsplit("Test Case '", 1)[-1]
         header = case.partition("\n")[0]

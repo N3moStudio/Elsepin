@@ -3,6 +3,19 @@ from scripts.sample_route_open import main_thread, opening, opening_joystick_set
 
 
 class RouteOpenTests(unittest.TestCase):
+    def test_pause_lookup_excludes_planned_observation_and_teardown(self):
+        start = ("Test Case '-[Suite testEndingPausedRouteKeepsConfirmingTheSamePoint]' started.\n"
+                 'Tap "Start route" Button\n')
+        lookup = ('Find the Button (Elements matching predicate '
+                  '\'label == "Pause" AND identifier == "session.pause"\')\n')
+        stalled = start + lookup
+        self.assertEqual(sample_phase(stalled, 8), "route-pause-lookup")
+        self.assertIsNone(sample_phase(stalled, 7.99))
+        self.assertIsNone(sample_phase(start, 10))
+        self.assertIsNone(sample_phase(start + lookup.replace("Pause", "Resume"), 12))
+        for tail in ("Tear Down", "Held", "error: -[Suite failure]", "Test Case 'other' started."):
+            self.assertIsNone(sample_phase(stalled + tail, 30))
+
     def test_arrival_only_during_the_final_status_wait(self):
         method = "testDriveSpeedChangesRollThroughZeroWaitAndRestartAfterTimedStop"
         header = f"Test Case '-[Suite {method}]' started.\n"
