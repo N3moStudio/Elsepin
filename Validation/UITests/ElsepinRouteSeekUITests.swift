@@ -116,8 +116,12 @@ final class ElsepinRouteSeekUITests: XCTestCase {
         let pause = app.buttons["session.pause"]
         XCTAssertTrue(pause.waitForExistence(timeout: 10))
         pause.tap()
-        let paused = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@ AND enabled == true", "Resume"),
-                                               object: pause)
+        // Read both properties from one live observation. Separate AX
+        // lookups can span different map updates or exhaust the timeout.
+        let paused = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            guard let state = try? pause.snapshot() else { return false }
+            return state.label == "Resume" && state.isEnabled
+        }, object: nil)
         XCTAssertEqual(XCTWaiter.wait(for: [paused], timeout: 10), .completed)
         // Begin each jump at the app’s route-detail zoom after the initial map animation.
         let follow = app.buttons["map.follow"]
