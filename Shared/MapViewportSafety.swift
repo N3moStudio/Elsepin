@@ -44,11 +44,12 @@ enum MapViewportSafety {
     /// Only recheck if it would already need an early correction at that time.
     static func routeRecheckDelay(following: Bool, positionedByUser: Bool,
                                   elapsed: TimeInterval, interval: TimeInterval,
-                                  size: CGSize, visibleRect: CGRect, project: () -> CGPoint?) -> TimeInterval? {
+                                  size: CGSize, visibleRect: CGRect, previousAtTurn: () -> CGPoint? = { nil },
+                                  project: () -> CGPoint?) -> TimeInterval? {
         guard interval == 1, elapsed >= 0, elapsed < earliestCorrection,
               shouldFollowRoute(following: following, positionedByUser: positionedByUser,
                   elapsed: earliestCorrection, interval: interval, size: size,
-                  visibleRect: visibleRect, project: project) else { return nil }
+                  visibleRect: visibleRect, previousAtTurn: previousAtTurn, project: project) else { return nil }
         return earliestCorrection - elapsed
     }
 
@@ -57,10 +58,12 @@ enum MapViewportSafety {
     /// point. Keep ordinary pans and all constrained camera intervals intact.
     static func routeFollow(following: Bool, positionedByUser: Bool,
                             elapsed: TimeInterval, interval: TimeInterval,
-                            size: CGSize, visibleRect: CGRect, project: () -> CGPoint?) -> RouteFollow {
+                            size: CGSize, visibleRect: CGRect, previousAtTurn: () -> CGPoint? = { nil },
+                            project: () -> CGPoint?) -> RouteFollow {
         var marker: CGPoint?
         let due = shouldFollowRoute(following: following, positionedByUser: positionedByUser,
-            elapsed: elapsed, interval: interval, size: size, visibleRect: visibleRect) {
+            elapsed: elapsed, interval: interval, size: size, visibleRect: visibleRect,
+            previousAtTurn: previousAtTurn) {
             marker = project()
             return marker
         }
@@ -70,7 +73,8 @@ enum MapViewportSafety {
         // camera interval at that rate, or at least one comparable step
         // after a stall. Reuse the early projection if we already have one.
         let margin = 1 + max(1, CGFloat(interval / elapsed))
-        let urgent = needsRouteCorrection(size: size, visibleRect: visibleRect, margin: margin) {
+        let urgent = needsRouteCorrection(size: size, visibleRect: visibleRect, margin: margin,
+                                          previousAtTurn: previousAtTurn) {
             marker ?? project()
         }
         return urgent ? .recenter : .animate
@@ -79,11 +83,13 @@ enum MapViewportSafety {
     /// Only early updates need to check the edge to decide whether to move.
     static func shouldFollowRoute(following: Bool, positionedByUser: Bool,
                                   elapsed: TimeInterval, interval: TimeInterval,
-                                  size: CGSize, visibleRect: CGRect, project: () -> CGPoint?) -> Bool {
+                                  size: CGSize, visibleRect: CGRect, previousAtTurn: () -> CGPoint? = { nil },
+                                  project: () -> CGPoint?) -> Bool {
         guard following, !positionedByUser, elapsed.isFinite, interval.isFinite, interval > 0 else { return false }
         if elapsed >= interval { return true }
         guard interval == 1, elapsed >= earliestCorrection else { return false }
-        return needsRouteCorrection(size: size, visibleRect: visibleRect, margin: 3, project: project)
+        return needsRouteCorrection(size: size, visibleRect: visibleRect, margin: 3,
+                                    previousAtTurn: previousAtTurn, project: project)
     }
 
     /// Apply urgent camera changes in the same update as the confirmed
@@ -91,14 +97,9 @@ enum MapViewportSafety {
     /// Compare both ends of the step in the same projection in that case.
     static func centerOnRouteReceipt(elapsed: TimeInterval, size: CGSize, visibleRect: CGRect,
                                      project: () -> CGPoint?, previousAtTurn: () -> CGPoint?) -> Bool {
-        guard elapsed.isFinite, elapsed >= earliestCorrection,
-              let (center, safe) = routeWindow(size: size, visibleRect: visibleRect),
-              let marker = project(), marker.x.isFinite, marker.y.isFinite else { return false }
-        let dx = marker.x - center.x, dy = marker.y - center.y
-        if !safe.contains(CGPoint(x: marker.x + dx, y: marker.y + dy)) { return true }
-        guard hypot(dx, dy) > 24, let old = previousAtTurn(), old.x.isFinite, old.y.isFinite else { return false }
-        let room = min(center.x - safe.minX, safe.maxX - center.x, center.y - safe.minY, safe.maxY - center.y)
-        return hypot(marker.x - old.x, marker.y - old.y) * 3 >= room
+        guard elapsed.isFinite, elapsed >= earliestCorrection else { return false }
+        return needsRouteCorrection(size: size, visibleRect: visibleRect, margin: 2,
+                                    previousAtTurn: previousAtTurn, project: project)
     }
 
     private static func routeWindow(size: CGSize, visibleRect: CGRect) -> (CGPoint, CGRect)? {
@@ -112,12 +113,15 @@ enum MapViewportSafety {
     }
 
     private static func needsRouteCorrection(size: CGSize, visibleRect: CGRect, margin: CGFloat,
-                                             project: () -> CGPoint?) -> Bool {
+                                             previousAtTurn: () -> CGPoint?, project: () -> CGPoint?) -> Bool {
         guard let (center, safe) = routeWindow(size: size, visibleRect: visibleRect),
               let marker = project(), marker.x.isFinite, marker.y.isFinite else { return false }
-        let projected = CGPoint(x: center.x + margin * (marker.x - center.x),
-                                y: center.y + margin * (marker.y - center.y))
-        return !safe.contains(projected)
+        let dx = marker.x - center.x, dy = marker.y - center.y
+        if !safe.contains(CGPoint(x: center.x + margin * dx, y: center.y + margin * dy)) { return true }
+        guard hypot(dx, dy) > 24, let old = previousAtTurn(), old.x.isFinite, old.y.isFinite else { return false }
+        // The car can leave along a different edge at this vertex.
+        let room = min(center.x - safe.minX, safe.maxX - center.x, center.y - safe.minY, safe.maxY - center.y)
+        return hypot(marker.x - old.x, marker.y - old.y) * 3 >= room
     }
 
     /// Map-local points account for the current heading and zoom. Look one

@@ -1988,10 +1988,7 @@ struct MapHomeView: View {
         let urgent = MapViewportSafety.centerOnRouteReceipt(
             elapsed: Date().timeIntervalSince(lastCameraUpdate), size: mapSize, visibleRect: visibleMapRect,
             project: { proxy.convert(coordinate, to: .named("routeMap")) },
-            previousAtTurn: {
-                guard route.track.isSharpTurn(at: target) else { return nil }
-                return proxy.convert(route.track.point(at: start).coordinate, to: .named("routeMap"))
-            })
+            previousAtTurn: { pointBeforeTurn(from: start, to: target, proxy: proxy) })
         guard urgent else { return }
         #if ELSEPIN_UI_TESTING
         if DeveloperLogObserver.shared.routeTurnCaptureActive {
@@ -2002,13 +1999,18 @@ struct MapHomeView: View {
         centerOnLocation(preserveRouteZoom: true, immediate: true, confirmedMetres: target)
     }
 
+    private func pointBeforeTurn(from start: Double, to metres: Double, proxy: MapProxy) -> CGPoint? {
+        guard let route = session.activeRoute, route.track.isSharpTurn(at: metres) else { return nil }
+        return proxy.convert(route.track.point(at: start).coordinate, to: .named("routeMap"))
+    }
+
     private func followRouteProgress(from previous: Double?, to current: Double?, proxy: MapProxy) {
         cancelRouteFollowRecheck()
         guard let previous, let current, current > previous, canTrackRouteProgress else { return }
-        updateRouteFollow(metres: current, proxy: proxy, recheck: false)
+        updateRouteFollow(from: previous, metres: current, proxy: proxy, recheck: false)
     }
 
-    private func updateRouteFollow(metres: Double, proxy: MapProxy, recheck: Bool) {
+    private func updateRouteFollow(from previous: Double, metres: Double, proxy: MapProxy, recheck: Bool) {
         let elapsed = Date().timeIntervalSince(lastCameraUpdate)
         let interval = routeFollowInterval
         func project() -> CGPoint? {
@@ -2016,8 +2018,12 @@ struct MapHomeView: View {
                   session.isSpoofing, session.journey?.state == .moving, let coordinate = session.simulated else { return nil }
             return proxy.convert(coordinate, to: .named("routeMap"))
         }
+        // If SwiftUI coalesced the coordinate receipt, or it arrived before
+        // the 300 ms limit, the same corner must still be checked here.
+        lazy var previousAtTurn = pointBeforeTurn(from: previous, to: metres, proxy: proxy)
         let action = MapViewportSafety.routeFollow(following: followMovement, positionedByUser: position.positionedByUser,
-            elapsed: elapsed, interval: interval, size: mapSize, visibleRect: visibleMapRect, project: project)
+            elapsed: elapsed, interval: interval, size: mapSize, visibleRect: visibleMapRect,
+            previousAtTurn: { previousAtTurn }, project: project)
         if recheck && action != .recenter { return }
         #if ELSEPIN_UI_TESTING
         if DeveloperLogObserver.shared.routeTurnCaptureActive {
@@ -2030,7 +2036,8 @@ struct MapHomeView: View {
         }
         guard let delay = MapViewportSafety.routeRecheckDelay(following: followMovement,
             positionedByUser: position.positionedByUser, elapsed: elapsed, interval: interval,
-            size: mapSize, visibleRect: visibleMapRect, project: project),
+            size: mapSize, visibleRect: visibleMapRect,
+            previousAtTurn: { previousAtTurn }, project: project),
               let id = session.activeRoute?.id, let point = session.simulated else { return }
         // Don't wait for another location. Reproject the confirmed point just
         // once when the camera is eligible, unless another action took over.
@@ -2045,7 +2052,7 @@ struct MapHomeView: View {
                   id == session.activeRoute?.id, metres == session.journey?.travelledMetres,
                   point.latitude == session.simulated?.latitude, point.longitude == session.simulated?.longitude,
                   cameraDate == lastCameraUpdate else { return }
-            updateRouteFollow(metres: metres, proxy: proxy, recheck: true)
+            updateRouteFollow(from: previous, metres: metres, proxy: proxy, recheck: true)
         }
     }
 

@@ -2,7 +2,7 @@
 
 ## Build 175 · Close Follow
 
-The [additional 90 mph recording](https://github.com/N3moStudio/Elsepin/actions/runs/52692628217) exposed clipping in build 174. The camera now responds to urgent confirmed updates before the new marker draws. A sharp turn can require immediate centering even when the previous pan has not finished. Zoom, manual control, energy limits and movement are unchanged. Seventeen local camera and geometry checks passed. Native footage is pending.
+The [additional 90 mph recording](https://github.com/N3moStudio/Elsepin/actions/runs/52692628217) exposed clipping in build 174. The camera now responds to urgent confirmed updates before the new marker draws. A sharp turn can require immediate centering even when the previous pan has not finished. Zoom, manual control, energy limits and movement are unchanged. For a second sharp turn inside the 300 ms interval, recheck the latest position once when eligible. Eighteen distinct local viewport and geometry checks passed across these changes. Native verification is pending.
 
 ## Build 174 · Private phone test
 

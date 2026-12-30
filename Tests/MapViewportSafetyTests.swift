@@ -252,6 +252,37 @@ final class MapViewportSafetyTests: XCTestCase {
             visibleRect: visible, project: { CGPoint(x: 440, y: 478) }, previousAtTurn: { nil }))
     }
 
+    func testCloseCornerArrivingInsideTheCameraGuardIsRechecked() throws {
+        let size = CGSize(width: 440, height: 956)
+        let visible = CGRect(x: 0, y: 162, width: 440, height: 553)
+        let first = CGPoint(x: 220, y: 524)
+        let corner = CGPoint(x: 220, y: 425)
+        let elapsed = (3212.0 - 3096.0) / 1000
+        var calls = 0
+        func old() -> CGPoint? { calls += 1; return first }
+        func decision(_ t: Double, _ point: CGPoint) -> MapViewportSafety.RouteFollow {
+            MapViewportSafety.routeFollow(following: true, positionedByUser: false,
+                elapsed: t, interval: 1, size: size, visibleRect: visible, previousAtTurn: old,
+                project: { point })
+        }
+        func delay(_ interval: Double = 1, manual: Bool = false, follow: Bool = true) -> TimeInterval? {
+            MapViewportSafety.routeRecheckDelay(following: follow, positionedByUser: manual,
+                elapsed: elapsed, interval: interval, size: size, visibleRect: visible,
+                previousAtTurn: old, project: { corner })
+        }
+        XCTAssertEqual(decision(elapsed, corner), .hold)
+        XCTAssertNil(delay(2))
+        XCTAssertNil(delay(3))
+        XCTAssertNil(delay(manual: true))
+        XCTAssertNil(delay(follow: false))
+        XCTAssertEqual(calls, 0)
+        let remaining = try XCTUnwrap(delay())
+        XCTAssertEqual(remaining, 0.184, accuracy: 0.00001)
+        XCTAssertEqual(decision(elapsed + remaining, corner), .recenter)
+        XCTAssertEqual(decision(0.601, corner), .recenter)
+        XCTAssertEqual(decision(0.601, CGPoint(x: 220, y: 478)), .hold)
+    }
+
     func testRouteReceiptProtectsBothEdgesWithoutExtraWorkForInvalidSamples() {
         let size = CGSize(width: 440, height: 956)
         let visible = CGRect(x: 0, y: 162, width: 440, height: 553)
