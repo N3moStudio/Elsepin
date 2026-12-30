@@ -1,5 +1,9 @@
 # Elsepin Change Ledger
 
+## Build 175 · Close Follow
+
+**Map → Follow.** The [Intel recording](https://github.com/N3moStudio/Elsepin/actions/runs/52692628217) showed the previous animation ending 16.7 m behind the accepted corner. The next step produced a 40 m offset against a limit of 39 m. Separate frames later in the recording confirmed clipping. React to the confirmed coordinate and match its route distance before committing an urgent camera move. At a sharp vertex, compare both ends of the last step on the same map. Aim only at the confirmed point. Keep the 300 ms interval, energy limits, jump guards, zoom and user control. Sixteen viewport tests and the exact-vertex geometry test passed locally. The simulator and the signed phone remain separate checks.
+
 ## Build 174 · Import, route and connection checks
 
 **Private delivery.** The [package run](https://github.com/N3moStudio/Elsepin/actions/runs/52668672825) compiled production sources at `5080e2d` with the pickup workflow at `9b53e5a`. The generated project matched the tracked copy exactly. Checked the version, arm64 code, icon resources, Metal library, five widget declarations, both app intent queries in both targets and the App Group in all three ad hoc signatures. The private download matched all 25,296,693 bytes. Only a provisioned phone can demonstrate post-signing access.

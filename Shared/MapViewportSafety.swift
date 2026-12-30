@@ -86,15 +86,35 @@ enum MapViewportSafety {
         return needsRouteCorrection(size: size, visibleRect: visibleRect, margin: 3, project: project)
     }
 
-    private static func needsRouteCorrection(size: CGSize, visibleRect: CGRect, margin: CGFloat,
-                                             project: () -> CGPoint?) -> Bool {
+    /// Apply urgent camera changes in the same update as the confirmed
+    /// marker. At a bend, a pan toward the old vertex can still be running.
+    /// Compare both ends of the step in the same projection in that case.
+    static func centerOnRouteReceipt(elapsed: TimeInterval, size: CGSize, visibleRect: CGRect,
+                                     project: () -> CGPoint?, previousAtTurn: () -> CGPoint?) -> Bool {
+        guard elapsed.isFinite, elapsed >= earliestCorrection,
+              let (center, safe) = routeWindow(size: size, visibleRect: visibleRect),
+              let marker = project(), marker.x.isFinite, marker.y.isFinite else { return false }
+        let dx = marker.x - center.x, dy = marker.y - center.y
+        if !safe.contains(CGPoint(x: marker.x + dx, y: marker.y + dy)) { return true }
+        guard hypot(dx, dy) > 24, let old = previousAtTurn(), old.x.isFinite, old.y.isFinite else { return false }
+        let room = min(center.x - safe.minX, safe.maxX - center.x, center.y - safe.minY, safe.maxY - center.y)
+        return hypot(marker.x - old.x, marker.y - old.y) * 3 >= room
+    }
+
+    private static func routeWindow(size: CGSize, visibleRect: CGRect) -> (CGPoint, CGRect)? {
         guard size.width.isFinite, size.height.isFinite,
-              size.width > 0, size.height > 0, !visibleRect.isNull else { return false }
+              size.width > 0, size.height > 0, !visibleRect.isNull else { return nil }
         let visible = CGRect(origin: .zero, size: size).intersection(visibleRect)
         let center = CGPoint(x: size.width / 2, y: size.height / 2)
-        guard visible.width > 96, visible.height > 96, visible.insetBy(dx: 48, dy: 48).contains(center),
+        guard visible.width > 96, visible.height > 96,
+              visible.insetBy(dx: 48, dy: 48).contains(center) else { return nil }
+        return (center, visible.insetBy(dx: 24, dy: 24))
+    }
+
+    private static func needsRouteCorrection(size: CGSize, visibleRect: CGRect, margin: CGFloat,
+                                             project: () -> CGPoint?) -> Bool {
+        guard let (center, safe) = routeWindow(size: size, visibleRect: visibleRect),
               let marker = project(), marker.x.isFinite, marker.y.isFinite else { return false }
-        let safe = visible.insetBy(dx: 24, dy: 24)
         let projected = CGPoint(x: center.x + margin * (marker.x - center.x),
                                 y: center.y + margin * (marker.y - center.y))
         return !safe.contains(projected)

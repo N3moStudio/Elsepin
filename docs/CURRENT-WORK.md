@@ -1,5 +1,9 @@
 # Current work
 
+## Build 175 · Close Follow
+
+The [additional 90 mph recording](https://github.com/N3moStudio/Elsepin/actions/runs/52692628217) exposed clipping in build 174. The camera now responds to urgent confirmed updates before the new marker draws. A sharp turn can require immediate centering even when the previous pan has not finished. Zoom, manual control, energy limits and movement are unchanged. Seventeen local camera and geometry checks passed. Native footage is pending.
+
 ## Build 174 · Private phone test
 
 [Package 174](https://github.com/N3moStudio/Elsepin/actions/runs/52668672825) uses the reviewed source at `5080e2d` on `review/drive-traffic-and-route-ui`. The private pickup at `9b53e5a` changes only its workflow. Verified the app, both extensions and the generated project. The IPA needs device signing. Preserve all three targets and a dedicated Elsepin App Group when signing. Confirm group access on the actual phone in Settings → Connection Doctor → Extensions & signing.

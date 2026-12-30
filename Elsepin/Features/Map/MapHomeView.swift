@@ -529,8 +529,12 @@ struct MapHomeView: View {
             .overlay(alignment: .topLeading) { interactionOverlay(proxy) }
             .coordinateSpace(name: "routeMap")
             .onReceive(session.locationEvidence.$coordinate) { coordinate in
-                guard session.joystickActive, visualUpdatesEnabled, let coordinate else { return }
-                updateJoystickMarker(coordinate, proxy: proxy)
+                guard visualUpdatesEnabled, let coordinate else { return }
+                if session.joystickActive {
+                    updateJoystickMarker(coordinate, proxy: proxy)
+                } else {
+                    followRouteReceipt(coordinate, proxy: proxy)
+                }
             }
             .onChange(of: session.joystickActive) { _, active in
                 displayedJoystickPoint = active ? session.simulated.map { RoutePoint($0) } : nil
@@ -1878,10 +1882,11 @@ struct MapHomeView: View {
         position = overviewPosition
     }
 
-    private func routeDetailPosition(_ coordinate: CLLocationCoordinate2D) -> MapCameraPosition {
+    private func routeDetailPosition(_ coordinate: CLLocationCoordinate2D,
+                                     confirmedMetres: Double? = nil) -> MapCameraPosition {
         var heading = 0.0
         if courseUp, let route = session.activeRoute, let journey = session.journey {
-            heading = route.track.course(at: journey.travelledMetres)
+            heading = route.track.course(at: confirmedMetres ?? journey.travelledMetres)
         }
         return .camera(MapCamera(centerCoordinate: coordinate, distance: 1050, heading: heading, pitch: 0))
     }
@@ -1973,6 +1978,30 @@ struct MapHomeView: View {
         self.pendingRouteFollow = nil
     }
 
+    // The coordinate is published on acknowledgement, before the journey
+    // advances. Waiting for onChange alone can draw the car on the old map.
+    private func followRouteReceipt(_ coordinate: CLLocationCoordinate2D, proxy: MapProxy) {
+        guard let target = session.pendingRouteTarget, session.pendingRouteSeekID == nil,
+              canRecheckRouteFollow, let route = session.activeRoute,
+              let start = session.journey?.travelledMetres, target > start,
+              route.track.point(at: target) == RoutePoint(coordinate) else { return }
+        let urgent = MapViewportSafety.centerOnRouteReceipt(
+            elapsed: Date().timeIntervalSince(lastCameraUpdate), size: mapSize, visibleRect: visibleMapRect,
+            project: { proxy.convert(coordinate, to: .named("routeMap")) },
+            previousAtTurn: {
+                guard route.track.isSharpTurn(at: target) else { return nil }
+                return proxy.convert(route.track.point(at: start).coordinate, to: .named("routeMap"))
+            })
+        guard urgent else { return }
+        #if ELSEPIN_UI_TESTING
+        if DeveloperLogObserver.shared.routeTurnCaptureActive {
+            ValidationFixture.recordCameraDecision(.recenter, metres: target, interval: routeFollowInterval)
+        }
+        #endif
+        cancelRouteFollowRecheck()
+        centerOnLocation(preserveRouteZoom: true, immediate: true, confirmedMetres: target)
+    }
+
     private func followRouteProgress(from previous: Double?, to current: Double?, proxy: MapProxy) {
         cancelRouteFollowRecheck()
         guard let previous, let current, current > previous, canTrackRouteProgress else { return }
@@ -2021,7 +2050,8 @@ struct MapHomeView: View {
     }
 
     private func centerOnLocation(userInitiated: Bool = false, preserveRouteZoom: Bool = false,
-                                  immediate: Bool = false, earlyCorrection: Bool = false) {
+                                  immediate: Bool = false, earlyCorrection: Bool = false,
+                                  confirmedMetres: Double? = nil) {
         guard visualUpdatesEnabled else { return }
         if session.joystickActive, let coordinate = session.simulated, let camera = sketchViewport.camera {
             centerJoystick(on: coordinate, camera: camera)
@@ -2031,18 +2061,19 @@ struct MapHomeView: View {
         if let route = session.activeRoute, let journey = session.journey {
             // The previous location can still be un-cleared while the first
             // route write is pending. Use this journey's start or progress.
-            coordinate = route.track.point(at: journey.travelledMetres).coordinate
+            coordinate = route.track.point(at: confirmedMetres ?? journey.travelledMetres).coordinate
         } else if let latest = session.simulated ?? session.realCoordinate {
             coordinate = latest
         } else { return }
         lastCameraUpdate = Date()
+        let desired = routeDetailPosition(coordinate, confirmedMetres: confirmedMetres)
         let detail: MapCameraPosition
         if preserveRouteZoom, session.journey != nil,
-           let camera = routeDetailPosition(coordinate).camera, let previous = sketchViewport.camera {
+           let camera = desired.camera, let previous = sketchViewport.camera {
             detail = .camera(MapCamera(centerCoordinate: coordinate, distance: previous.centerCoordinateDistance,
                                        heading: camera.heading, pitch: camera.pitch))
         } else {
-            detail = routeDetailPosition(coordinate)
+            detail = desired
         }
         if reduceMotion || immediate {
             var transaction = Transaction(animation: nil)

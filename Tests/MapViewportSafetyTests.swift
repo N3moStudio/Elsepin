@@ -229,6 +229,54 @@ final class MapViewportSafetyTests: XCTestCase {
         XCTAssertEqual(projections, 8)
     }
 
+    func testFollowCorrectsTheAcceptedCornerBeforeTheOldPanSettles() {
+        let size = CGSize(width: 440, height: 956)
+        let visible = CGRect(x: 0, y: 162, width: 440, height: 553)
+        // The first pan was still moving when the 28.9 m northbound
+        // receipt arrived. It ended on the previous vertex, 16.7 m behind.
+        let incoming = CGPoint(x: 220, y: 425)
+        let previous = CGPoint(x: 220, y: 524)
+        XCTAssertEqual(MapViewportSafety.routeFollow(following: true, positionedByUser: false,
+            elapsed: 0.60, interval: 1, size: size, visibleRect: visible, project: { incoming }), .hold)
+        XCTAssertTrue(MapViewportSafety.centerOnRouteReceipt(elapsed: 0.60, size: size,
+            visibleRect: visible, project: { incoming }, previousAtTurn: { previous }))
+        XCTAssertFalse(MapViewportSafety.centerOnRouteReceipt(elapsed: 0.60, size: size,
+            visibleRect: visible, project: { incoming }, previousAtTurn: { nil }))
+        // A comparable bend at wide zoom needs no immediate change.
+        XCTAssertFalse(MapViewportSafety.centerOnRouteReceipt(elapsed: 0.60, size: size,
+            visibleRect: visible, project: { CGPoint(x: 220, y: 475) },
+            previousAtTurn: { CGPoint(x: 220, y: 481) }))
+        // One accepted 37.2 m step east cannot carry the old northbound error.
+        XCTAssertGreaterThan(hypot(37.2, 16.7), 39)
+        XCTAssertTrue(MapViewportSafety.centerOnRouteReceipt(elapsed: 0.50, size: size,
+            visibleRect: visible, project: { CGPoint(x: 440, y: 478) }, previousAtTurn: { nil }))
+    }
+
+    func testRouteReceiptProtectsBothEdgesWithoutExtraWorkForInvalidSamples() {
+        let size = CGSize(width: 440, height: 956)
+        let visible = CGRect(x: 0, y: 162, width: 440, height: 553)
+        var projections = 0
+        func needsCenter(_ elapsed: Double, _ x: CGFloat, _ y: CGFloat,
+                         rect: CGRect? = nil) -> Bool {
+            MapViewportSafety.centerOnRouteReceipt(elapsed: elapsed, size: size, visibleRect: rect ?? visible,
+                project: { projections += 1; return CGPoint(x: x, y: y) },
+                previousAtTurn: { XCTFail("No extra conversion required"); return nil })
+        }
+        for elapsed in [-1, 0.299, .infinity, .nan] {
+            XCTAssertFalse(needsCenter(elapsed, 442, 478))
+        }
+        XCTAssertFalse(needsCenter(1, 442, 478, rect: .null))
+        XCTAssertEqual(projections, 0)
+        XCTAssertFalse(needsCenter(1, .nan, 478))
+        XCTAssertFalse(needsCenter(1, 220, 478))
+        for x: CGFloat in [-3, 18, 420, 431, 443.5] {
+            XCTAssertTrue(needsCenter(0.30, x, 478))
+        }
+        XCTAssertTrue(needsCenter(0.31, 220, 689))
+        XCTAssertTrue(needsCenter(0.31, 220, 167))
+        XCTAssertEqual(projections, 9)
+    }
+
     func testCloseFollowRechecksTheHeldPositionBeforeTheNextReceipt() throws {
         // Close, north-up 90 mph. Two camera samples were only 258 ms
         // apart. Waiting for 181 m left the camera 52 m behind the car.

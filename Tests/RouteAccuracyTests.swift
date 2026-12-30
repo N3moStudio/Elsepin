@@ -53,6 +53,19 @@ final class RouteAccuracyTests: XCTestCase {
         XCTAssertNil(samples.expiresAt)
     }
 
+    func testOnlyAnAcceptedSharpVertexTriggersCornerFraming() throws {
+        let track = try XCTUnwrap(RouteTrack([xy(0), xy(12.2), xy(12.2, 16.7), xy(60, 16.7), xy(90, 17.0)]))
+        let turn = track.cumulative[2]
+        let accepted = track.nextWrite(from: track.cumulative[1], toward: turn + 37.2)
+        XCTAssertEqual(accepted, turn)
+        XCTAssertTrue(track.isSharpTurn(at: accepted))
+        XCTAssertTrue(track.isSharpTurn(at: track.cumulative[1]))
+        for distance in [0, turn.nextDown, turn.nextUp, track.cumulative[3],
+                         track.length, .infinity, -.infinity, .nan] {
+            XCTAssertFalse(track.isSharpTurn(at: distance))
+        }
+    }
+
     func testSharpTurnSpeedIsIndependentOfSampleGrid() throws {
         for shift in 0...9 {
             let corner = 2500.0 + Double(shift)

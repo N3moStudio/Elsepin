@@ -108,7 +108,9 @@ final class SpoofSession: ObservableObject {
     @Published private var usualSpeeds = AppDataWorkspace.defaults.dictionary(forKey: UsualSpeedRules.preferenceKey) as? [String: Double] ?? [:] {
         didSet { AppDataWorkspace.defaults.set(usualSpeeds, forKey: UsualSpeedRules.preferenceKey) }
     }
-    private var pendingRouteTarget: Double?
+    // The map matches this distance to a confirmed coordinate receipt.
+    // A pending write on its own is never evidence of movement.
+    private(set) var pendingRouteTarget: Double?
     var speedReadingExpiry: TimeInterval? { routeSpeedSamples.expiresAt }
     var currentRouteSpeed: Double? {
         guard let journey, !routeJumping, !routeStopping, !recoveringRoute, !restoredRouteAwaitingConnection,

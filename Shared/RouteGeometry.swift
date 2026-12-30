@@ -148,6 +148,15 @@ struct RouteTrack: Sendable {
         return low
     }
 
+    /// A turn can be an exact write endpoint. Do not treat a nearby sample
+    /// on the approach or the departure as another corner.
+    func isSharpTurn(at metres: Double) -> Bool {
+        guard metres.isFinite, metres > 0, metres < length else { return false }
+        let index = firstVertex(after: metres) - 1
+        return index > 0 && cumulative[index] == metres
+            && turnAngle(atVertex: index) >= Self.sharpTurnDegrees
+    }
+
     func firstVertex(after metres: Double) -> Int {
         guard metres < length else { return points.endIndex }
         return metres < 0 ? points.startIndex : segmentEnd(at: metres)
