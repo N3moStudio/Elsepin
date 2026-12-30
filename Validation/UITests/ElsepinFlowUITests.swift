@@ -6712,7 +6712,7 @@ final class ElsepinFlowUITests: XCTestCase {
         }
         let waiting = XCTDarwinNotificationExpectation(
             notificationName: "com.n3mostudio.elsepin.validation.speed-waiting")
-        let arrival = XCTDarwinNotificationExpectation(
+        let arrivalNotice = XCTDarwinNotificationExpectation(
             notificationName: "com.n3mostudio.elsepin.validation.speed-arrived")
         startSavedDrive("route-pace-speed-changes")
         XCTAssertTrue(app.staticTexts["route.activeStatus"].waitForExistence(timeout: 10))
@@ -6724,7 +6724,7 @@ final class ElsepinFlowUITests: XCTestCase {
         let sawWait = sawStatus(after: waiting, timeout: 28, matching: NSPredicate(
             format: "identifier == 'route.activeStatus' AND label CONTAINS %@", "left · Test four-second stop"))
         captureLayout("speed-changes-02-timed-stop", app.screenshot())
-        let arrived = sawStatus(after: arrival, timeout: 36, matching: NSPredicate(
+        let arrived = sawStatus(after: arrivalNotice, timeout: 36, matching: NSPredicate(
             format: "identifier == 'route.activeStatus' AND label == 'Arrived'"))
         captureLayout("speed-changes-03-arrival", app.screenshot())
         let writes = try readPlaybackTrace(attachmentName: "speed-changes-adapter-confirmations")
