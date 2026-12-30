@@ -1273,6 +1273,7 @@ private struct ValidationHost: View {
                     if ValidationFixture.routePaceDwell {
                         Text("Dwell clock")
                             .accessibilityLabel(routeDwellTrace)
+                            .accessibilityValue(session.validationFirstWait?.timedRefresh == true ? "timed" : "none")
                             .accessibilityIdentifier("validation.dwellClockTrace")
                     }
                     if ValidationFixture.tightTurns {

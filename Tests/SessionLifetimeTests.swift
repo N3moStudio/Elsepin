@@ -195,12 +195,20 @@ final class SessionLifetimeTests: XCTestCase {
     }
 
     func testIdleJoystickCadenceTightensBeforeWakeAdmissionAndReply() throws {
+        try checkShorterCadence(.idleJoystick)
+    }
+
+    func testTimedStopCadenceTightensBeforeWakeAdmissionAndReply() throws {
+        try checkShorterCadence(.timedStop)
+    }
+
+    private func checkShorterCadence(_ owner: SessionLifetime.PausedRefresh.Owner) throws {
         for stage in 0...2 {
             let gate = SessionLifetime(defaults: defaults)
             let token = gate.beginWrites()
             let now = Date()
             let id = try XCTUnwrap(gate.pauseWrites(token, confirmed: now.addingTimeInterval(-11),
-                                                    next: now, seconds: 10, owner: .idleJoystick))
+                                                    next: now, seconds: 10, owner: owner))
             if stage >= 1 { XCTAssertTrue(gate.startRefresh(id)) }
             if stage >= 2 { XCTAssertTrue(gate.admitWrite(id)) }
             gate.limitHeartbeat(to: 3)
@@ -210,6 +218,62 @@ final class SessionLifetimeTests: XCTestCase {
             if stage == 1 { XCTAssertFalse(gate.admitWrite(id)) }
             if stage == 2 { XCTAssertFalse(gate.finishRefresh(id, acceptedAt: Date())) }
             XCTAssertFalse(gate.acceptsWrite(token))
+        }
+    }
+
+    func testTimedStopRefreshRequiresAReceiptAndDoesNotConsumeAStall() throws {
+        let gate = SessionLifetime(defaults: defaults)
+        let token = gate.beginWrites()
+        let now = Date()
+        let initial = now.addingTimeInterval(-10)
+        let id = try XCTUnwrap(gate.pauseWrites(token, confirmed: initial, next: now,
+                                                seconds: 10, owner: .timedStop))
+        let later = now.addingTimeInterval(10)
+        XCTAssertFalse(try XCTUnwrap(gate.pausedRefresh(id)).fresh(at: later))
+        XCTAssertTrue(gate.startRefresh(id, now: now))
+        XCTAssertFalse(gate.admitWrite(token))
+        XCTAssertTrue(gate.admitWrite(id))
+        XCTAssertTrue(gate.finishRefresh(id, acceptedAt: now.addingTimeInterval(0.05)))
+        let receipt = try XCTUnwrap(gate.pausedRefresh(id))
+        XCTAssertTrue(receipt.fresh(at: later))
+        XCTAssertEqual(receipt.next, later)
+        XCTAssertFalse(gate.startRefresh(id, now: later.addingTimeInterval(-0.01)))
+
+        var stop = RouteStopProgress()
+        let museum = RouteStop(name: "Museum", metres: 42, waitSeconds: 45)
+        stop.arrive(museum)
+        var tick: RouteStopProgress.WaitInterval? = (museum.id, 0, 1, true)
+        stop.settleInterval(&tick, now: 20, canCount: true, foreground: true)
+        XCTAssertEqual(stop.currentID, museum.id)
+        XCTAssertEqual(stop.remainingSeconds, 45)
+        XCTAssertTrue(gate.startRefresh(id, now: later))
+        XCTAssertFalse(gate.finishRefresh(id, acceptedAt: nil))
+        XCTAssertTrue(try XCTUnwrap(gate.pausedRefresh(id)).failed)
+        XCTAssertFalse(gate.acceptsWrite(token))
+    }
+
+    @MainActor
+    func testTimedStopJoinsTheWriteBeforeMovementAndCannotReviveAfterStop() throws {
+        for stop in [false, true] {
+            let gate = SessionLifetime(defaults: defaults)
+            let token = gate.beginWrites()
+            let id = try XCTUnwrap(gate.pauseWrites(token, confirmed: Date(), next: Date(),
+                                                    seconds: 10, owner: .timedStop))
+            let monitor = SessionMonitorSchedule()
+            monitor.pausedRefreshID = id
+            XCTAssertTrue(gate.startRefresh(id))
+            XCTAssertTrue(gate.admitWrite(id))
+            gate.closeRefresh(id)
+            monitor.releasePausedRefresh(id, in: gate)
+            XCTAssertEqual(monitor.pausedRefreshID, id)
+            XCTAssertFalse(gate.admitWrite(token))
+            let clear = stop ? gate.requestStop() : nil
+            XCTAssertEqual(gate.finishRefresh(id, acceptedAt: Date()), !stop)
+            monitor.releasePausedRefresh(id, in: gate)
+            XCTAssertNil(monitor.pausedRefreshID)
+            XCTAssertFalse(gate.admitWrite(id))
+            XCTAssertEqual(gate.admitWrite(token), !stop)
+            if let clear { XCTAssertTrue(gate.acceptsClear(clear)) }
         }
     }
 

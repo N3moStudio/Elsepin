@@ -88,9 +88,13 @@ final class SessionMonitorSchedule {
     }
 
     func releasePausedRefresh(_ id: UUID, in gate: SessionLifetime) {
-        guard pausedRefreshID == id, let refresh = gate.pausedRefresh(id),
-              refresh.closing, refresh.started == nil else { return }
-        gate.releaseRefresh(id)
+        guard pausedRefreshID == id else { return }
+        // Stop can revoke the writer before its final callback. Retire only
+        // that monitor entry, never a replacement or a write still in flight.
+        if let refresh = gate.pausedRefresh(id) {
+            guard refresh.closing, refresh.started == nil else { return }
+            gate.releaseRefresh(id)
+        }
         pausedRefreshID = nil
         released.signal()
     }

@@ -141,7 +141,7 @@ final class SpoofSession: ObservableObject {
     #if ELSEPIN_UI_TESTING && targetEnvironment(simulator)
     @Published private(set) var validationHeartbeatReport = ""
     var validationSessionIsForeground: Bool { appActive }
-    private(set) var validationFirstWait: (foreground: Bool, seconds: TimeInterval)?
+    private(set) var validationFirstWait: (foreground: Bool, seconds: TimeInterval, timedRefresh: Bool)?
 
     /// Expire only the simulator's last acknowledgment. The normal monitor must
     /// revoke the old writer and retain the same trip for the Stop review.
@@ -158,7 +158,11 @@ final class SpoofSession: ObservableObject {
     }
     #endif
     private var waitRevision = 0 {
-        didSet { stopInterval = nil; routeControls.signal() }
+        didSet {
+            if pausedRefresh?.owner == .timedStop { closePausedRefresh() }
+            stopInterval = nil
+            routeControls.signal()
+        }
     }
     private var stopInterval: RouteStopProgress.WaitInterval?
 
@@ -1429,7 +1433,7 @@ final class SpoofSession: ObservableObject {
                     resetMovementClock()
                     if motionSpeed != 0 { motionSpeed = 0 }
                     if journey?.state != .paused { journey?.state = .paused; publishActivity(force: true) }
-                    await waitWhilePaused(after: controlRevision, pairing: pairing)
+                    await waitAtRoutePoint(after: controlRevision, pairing: pairing)
                     guard !Task.isCancelled, ticket == epoch, workerID == routeWorkerID else { return }
                     resetMovementClock()
                     continue
@@ -1442,16 +1446,8 @@ final class SpoofSession: ObservableObject {
                         resetMovementClock()
                         if motionSpeed != 0 { motionSpeed = 0 }
                         if journey?.state != .waiting { journey?.state = .waiting }
-                        publishActivity(force: false)
-                        let interval = DisplayEnergyPolicy.stopWaitInterval(remaining: stopProgress.remainingSeconds,
-                            foreground: appActive, constrained: lowPower)
-                        #if ELSEPIN_UI_TESTING && targetEnvironment(simulator)
-                        if validationFirstWait == nil { validationFirstWait = (appActive, interval) }
-                        #endif
-                        stopInterval = (next.id, ProcessInfo.processInfo.systemUptime, interval, appActive)
-                        await routeControls.wait(after: controlRevision, timeout: interval)
+                        await waitAtRoutePoint(after: controlRevision, pairing: pairing, stopID: next.id)
                         guard !Task.isCancelled, ticket == epoch, workerID == routeWorkerID else { return }
-                        settleStopInterval()
                         // A timeout and Continue now both start a fresh movement interval.
                         if stopProgress.currentID == nil { resetMovementClock(postDwell: true) }
                     }
@@ -2482,31 +2478,55 @@ final class SpoofSession: ObservableObject {
         }
     }
 
-    // Map and menu presentation can occupy the main thread for longer than
-    // the evidence window. Only a settled, foreground Pause may hand its
-    // immutable point to the writer. A seek or Resume joins it before moving.
-    private func waitWhilePaused(after revision: UInt64, pairing: PairingStore) async {
+    // Only refresh the confirmed, stationary point. A slow map render must
+    // not starve a phone check or advance a route without confirmation.
+    private func startRouteRefresh(pairing: PairingStore, owner: SessionLifetime.PausedRefresh.Owner)
+        -> (id: UUID, task: Task<Void, Never>)? {
         let gate = SessionLifetime.shared
         let interval = connectionCheckInterval
         guard appActive, !routeStopping, !stopInFlight, !sendInFlight, !isBusy,
               sessionRequested, pendingSeek == nil, !Task.isCancelled, let point = simulated,
               let confirmed = lastConfirmedAt,
               let id = gate.pauseWrites(writeToken, confirmed: confirmed,
-                  next: lastAttemptAt.addingTimeInterval(interval), seconds: preferences.connectionCheckSeconds) else {
-            await routeControls.wait(after: revision)
-            return
-        }
-        let refresh = stationaryRefresh(id, point: point, pairing: pairing)
-        // Slider samples also signal routeControls. A speed edit does not
-        // change the held point and must not starve a due acknowledgement.
+                  next: lastAttemptAt.addingTimeInterval(interval),
+                  seconds: preferences.connectionCheckSeconds, owner: owner) else { return nil }
+        return (id, stationaryRefresh(id, point: point, pairing: pairing))
+    }
+
+    // Keep the same writer across countdown ticks and slider edits. The
+    // route worker still owns the wait, and joins any write before moving.
+    private func waitAtRoutePoint(after revision: UInt64, pairing: PairingStore, stopID: UUID? = nil) async {
+        let ticket = epoch, worker = routeWorkerID
+        let gate = SessionLifetime.shared
+        let refresh = startRouteRefresh(pairing: pairing, owner: stopID == nil ? .pausedRoute : .timedStop)
         var observed = revision
         repeat {
-            await routeControls.wait(after: observed)
+            if let stopID {
+                publishActivity(force: false)
+                let interval = DisplayEnergyPolicy.stopWaitInterval(remaining: stopProgress.remainingSeconds,
+                    foreground: appActive, constrained: lowPower)
+                #if ELSEPIN_UI_TESTING && targetEnvironment(simulator)
+                if validationFirstWait == nil {
+                    validationFirstWait = (appActive, interval, pausedRefresh?.owner == .timedStop)
+                }
+                #endif
+                stopInterval = (stopID, ProcessInfo.processInfo.systemUptime, interval, appActive)
+                await routeControls.wait(after: observed, timeout: interval)
+                guard !Task.isCancelled, ticket == epoch, worker == routeWorkerID else { break }
+                settleStopInterval()
+                guard stopProgress.currentID == stopID, !routePaused, pendingSeek == nil,
+                      appActive, effectivePhase == .active else { break }
+            } else {
+                await routeControls.wait(after: observed)
+            }
+            guard let refresh, gate.pausedRefresh(refresh.id)?.closing == false else { break }
             observed = routeControls.revision
-        } while !Task.isCancelled && gate.pausedRefresh(id)?.closing == false
+        } while !Task.isCancelled
+        guard let refresh else { return }
+        let id = refresh.id
         gate.closeRefresh(id)
-        refresh.cancel()
-        await refresh.value
+        refresh.task.cancel()
+        await refresh.task.value
         guard monitorSchedule.pausedRefreshID == id else { return }
         checkEvidence()
         // End Route cancels this worker but keeps the location held. Stop or
