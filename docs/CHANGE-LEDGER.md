@@ -1,5 +1,9 @@
 # Elsepin Change Ledger
 
+## Build 180 · Minimize UI switch
+
+**Settings → Minimize UI.** The [179 simulator check](https://github.com/N3moStudio/Elsepin/actions/runs/52849538975) started the drag on the switch thumb and returned to Settings with Minimize UI still off. Reserve horizontal drags for switches on this page. Keep the Back button and leading-edge swipe. Restore the previous navigation behavior on exit.
+
 ## Build 179 · Joystick at rest
 
 **Map → Joystick → Change travel mode.** [The Drive action disappeared](https://github.com/N3moStudio/Elsepin/actions/runs/52838883349) with a lost connection after a 15.49-second wait. An offline replay kept the point confirmed during the stall after extending the existing stationary refresh to Map. The [replay and limits](../qa/POST-CELLULAR-AUDIT.md#opening-the-joystick-menu) distinguish that fix from the earlier tab stall.

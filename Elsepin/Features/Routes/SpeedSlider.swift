@@ -312,14 +312,29 @@ private final class SliderTouch: UIGestureRecognizer {
 
 /// On iOS 26, UIKit installs a separate full-content Back recognizer. Leave
 /// the native leading-edge recognizer and sheet presentation gestures alone.
-private struct EdgeBackNavigationPolicy: UIViewControllerRepresentable {
-    func makeUIViewController(context: Context) -> Controller { Controller() }
+struct EdgeBackNavigationPolicy: UIViewControllerRepresentable {
+    // A settings destination shares its navigation controller with its parent.
+    // A slider can be one of several reusable cells on the same screen.
+    var restoreOnExit = false
+
+    func makeUIViewController(context: Context) -> Controller {
+        let controller = Controller()
+        controller.restoreOnExit = restoreOnExit
+        return controller
+    }
 
     func updateUIViewController(_ controller: Controller, context: Context) {
         controller.useLeadingEdgeBack()
     }
 
+    static func dismantleUIViewController(_ controller: Controller, coordinator: ()) {
+        controller.restoreBackPan()
+    }
+
     final class Controller: UIViewController {
+        var restoreOnExit = false
+        private weak var disabledBackPan: UIGestureRecognizer?
+
         override func didMove(toParent parent: UIViewController?) {
             super.didMove(toParent: parent)
             useLeadingEdgeBack()
@@ -330,9 +345,24 @@ private struct EdgeBackNavigationPolicy: UIViewControllerRepresentable {
             useLeadingEdgeBack()
         }
 
+        override func viewDidDisappear(_ animated: Bool) {
+            super.viewDidDisappear(animated)
+            restoreBackPan()
+        }
+
+        func restoreBackPan() {
+            disabledBackPan?.isEnabled = true
+            disabledBackPan = nil
+        }
+
         func useLeadingEdgeBack() {
-            if #available(iOS 26.0, *) {
-                navigationController?.interactiveContentPopGestureRecognizer?.isEnabled = false
+            if #available(iOS 26.0, *),
+               let pan = navigationController?.interactiveContentPopGestureRecognizer, pan.isEnabled {
+                if restoreOnExit {
+                    guard viewIfLoaded?.window != nil else { return }
+                    disabledBackPan = pan
+                }
+                pan.isEnabled = false
             }
         }
     }

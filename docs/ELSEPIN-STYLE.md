@@ -1,6 +1,8 @@
 # Elsepin · Design and decisions
 
-**N3mo Studio · 30 December 2026 · Review source 2.7.9 (179)**
+**N3mo Studio · 30 December 2026 · Review source 2.7.9 (180)**
+
+**Build 180.** Settings → Minimize UI. A rightward drag should change a switch and keep the page open. Use Back or swipe from the leading edge to leave. The layout and default choices stay the same.
 
 **Build 179.** Map → Joystick. The same held point stays confirmed while you open the travel menu or switch tabs. Touching the pad ends idle confirmation before movement. A one-step command never queues behind an active location write. Keep the existing tray, controls and connection warning.
 

@@ -39,7 +39,7 @@ def png(size):
 
 def fixture(catalog=True):
     entries = {}
-    version = {'CFBundleVersion': '179', 'CFBundleShortVersionString': '2.7.9'}
+    version = {'CFBundleVersion': '180', 'CFBundleShortVersionString': '2.7.9'}
     files = {APP + 'Elsepin': executable()}
     for folder, binary, suffix, point in [
         (EXTENSION, 'ElsepinActivity', 'activity', 'com.apple.widgetkit-extension'),

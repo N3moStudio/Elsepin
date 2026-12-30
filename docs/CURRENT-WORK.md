@@ -1,5 +1,9 @@
 # Current work
 
+## Build 180 · Verifying the switch gesture
+
+The joystick reached Settings with an active session in build 179. The first rightward drag on Minimize UI took the tester back to Settings. The next check repeats the same gesture and verifies Follow after reopening Camera. The changes are limited to navigation behavior on this screen and the simulator timing record.
+
 ## Build 179 · Verifying the idle joystick
 
 On `review/drive-traffic-and-route-ui`, the map keeps confirming the last point while the joystick rests. It uses the same interval in the travel menu and in Settings. Steering takes over when a pending confirmation finishes. Stop still cancels the session. This includes both changes from 178. Its [packaging request](https://github.com/N3moStudio/Elsepin/actions/runs/52844057847) ended in the queue before any build step ran.

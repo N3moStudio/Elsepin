@@ -66,6 +66,8 @@ struct MapInterfaceSettingsView: View {
 
         }
         .elsepinSettingsScreen()
+        // A rightward switch drag must not pop this list back to Settings.
+        .background { EdgeBackNavigationPolicy(restoreOnExit: true).allowsHitTesting(false) }
         .loggedNavigationTitle("Minimize UI")
         .navigationBarTitleDisplayMode(.inline)
         .alert(help?.title ?? "", isPresented: Binding(get: { help != nil }, set: { if !$0 { help = nil } })) {
