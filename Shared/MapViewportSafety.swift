@@ -132,8 +132,12 @@ enum MapViewportSafety {
         // the viewport center. Never apply this to a pan or another receipt.
         // A camera callback can briefly lose MapReader conversion. Its own
         // measured center still proves the position of a matching snap.
-        if snappedCenter == target, target.isValid, incoming != nil || cameraCenter == target {
-            return BadgePlacement(point: target, screen: center)
+        if snappedCenter == target, target.isValid {
+            // MapKit round-trips its center through map points. Only allow
+            // rounding on that measurement, never on the confirmed receipt.
+            if incoming != nil || (cameraCenter.map { $0.isValid && $0.distance(to: target) <= 0.02 } ?? false) {
+                return BadgePlacement(point: target, screen: center)
+            }
         }
         guard previous != target, incoming.map({ !safe.contains($0.screen) }) ?? true else { return incoming }
         if let intermediate, intermediate != target, intermediate != previous,

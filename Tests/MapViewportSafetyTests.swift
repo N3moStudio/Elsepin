@@ -351,6 +351,22 @@ final class MapViewportSafetyTests: XCTestCase {
         XCTAssertNil(sample(point, camera: point, target: point, rect: .zero))
     }
 
+    func testCameraRoundingDoesNotRemoveAnAlreadyCenteredCar() throws {
+        let point = RoutePoint(latitude: 40.77, longitude: -73.98)
+        let visible = CGRect(x: 0, y: 162, width: 440, height: 553)
+        func held(_ camera: RoutePoint, snap: RoutePoint? = nil) -> MapViewportSafety.BadgePlacement? {
+            MapViewportSafety.followBadge(target: point, previous: point, snappedCenter: snap ?? point,
+                cameraCenter: camera, size: CGSize(width: 440, height: 956), visibleRect: visible) { _ in nil }
+        }
+        let near = RoutePoint(latitude: point.latitude.nextUp, longitude: point.longitude.nextDown)
+        XCTAssertEqual(try XCTUnwrap(held(near)).screen, CGPoint(x: 220, y: 478))
+        let centimetre = RoutePoint(latitude: point.latitude + 1e-7, longitude: point.longitude)
+        XCTAssertEqual(try XCTUnwrap(held(centimetre)).point, point)
+        XCTAssertNil(held(near, snap: near), "Only the same receipt can authorize a snap")
+        XCTAssertNil(held(RoutePoint(latitude: point.latitude + 2e-7, longitude: point.longitude)))
+        XCTAssertNil(held(RoutePoint(latitude: .nan, longitude: point.longitude)))
+    }
+
     func testFollowBadgeReprojectsThePreviousPointAndNeverInventsAScreenPosition() throws {
         let size = CGSize(width: 440, height: 956)
         let visible = CGRect(x: 0, y: 162, width: 440, height: 553)

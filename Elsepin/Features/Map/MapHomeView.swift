@@ -328,38 +328,44 @@ struct MapHomeView: View {
             let marker = simulatedLocationMarker
             let title = simulatedLocationTitle(for: marker)
             let attached = marker == .held || (marker == .moving && session.joystickActive)
-            // Keep a single caption when opening or closing the joystick. A
-            // native held title can linger after MapKit is asked to hide it.
-            Annotation(attached ? "" : title, coordinate: simulated, anchor: .center) {
-                let glyph = locationGlyph(marker, at: simulated, proxy: proxy)
+            // MapKit can leave the old title behind for a frame while a
+            // rapidly moving annotation changes. Move the two together.
+            let routeCaption = marker == .moving && !session.joystickActive && canRecheckRouteFollow
+            let nativeTitle = !attached && !routeCaption
+            Annotation(nativeTitle ? title : "", coordinate: simulated, anchor: .center) {
+                let glyph = locationGlyph(marker, at: simulated, proxy: proxy, routeCaption: routeCaption)
                 if attached {
                     glyph.overlay(alignment: .top) {
-                        Text(title)
-                            .font((marker == .held ? Font.callout : .caption).weight(.semibold))
-                            .foregroundStyle(.primary)
-                            .lineLimit(1).fixedSize()
-                            .shadow(color: Color(uiColor: .systemBackground), radius: 1)
-                            .shadow(color: Color(uiColor: .systemBackground), radius: 1)
-                            .offset(y: marker == .held ? MapPinHitArea.heldLocationSide + 7 : LocationMarkerBadge.diameter + 6)
-                            .transaction { $0.animation = nil }
-                            .allowsHitTesting(false).accessibilityHidden(true)
+                        locationCaption(title, for: marker)
                     }
                     .modifier(JoystickMarkerInterpolation(offsets: joystickMarkerOffsets))
                 } else {
                     glyph
                 }
             }
-            .annotationTitles(attached ? .hidden : .automatic)
+            .annotationTitles(nativeTitle ? .automatic : .hidden)
         }
     }
 
+    private func locationCaption(_ title: String, for marker: SimulatedLocationMarker) -> some View {
+        Text(title)
+            .font((marker == .held ? Font.callout : .caption).weight(.semibold))
+            .foregroundStyle(.primary)
+            .lineLimit(1).fixedSize()
+            .shadow(color: Color(uiColor: .systemBackground), radius: 1)
+            .shadow(color: Color(uiColor: .systemBackground), radius: 1)
+            .offset(y: marker == .held ? MapPinHitArea.heldLocationSide + 7 : LocationMarkerBadge.diameter + 6)
+            .transaction { $0.animation = nil }
+            .allowsHitTesting(false).accessibilityHidden(true)
+    }
+
     @ViewBuilder private func locationGlyph(_ marker: SimulatedLocationMarker, at coordinate: CLLocationCoordinate2D,
-                                            proxy: MapProxy, projected: Bool = false) -> some View {
+                                            proxy: MapProxy, routeCaption: Bool, projected: Bool = false) -> some View {
         switch marker {
         case .held:
             heldLocationMarker(at: coordinate)
         case .moving:
-            movingLocationGlyph(at: coordinate, proxy: proxy, projected: projected)
+            movingLocationGlyph(at: coordinate, proxy: proxy, routeCaption: routeCaption, projected: projected)
                 .allowsHitTesting(!projected)
                 .accessibilityElement(children: .ignore)
 #if ELSEPIN_UI_TESTING
@@ -386,12 +392,16 @@ struct MapHomeView: View {
         }
     }
 
-    @ViewBuilder private func movingLocationGlyph(at coordinate: CLLocationCoordinate2D, proxy: MapProxy, projected: Bool) -> some View {
+    @ViewBuilder private func movingLocationGlyph(at coordinate: CLLocationCoordinate2D, proxy: MapProxy,
+                                                   routeCaption: Bool, projected: Bool) -> some View {
         let glyph = simulatedMarker(icon: preferences.movingLocationSymbol.icon(travelMode: session.travelMode))
         if !session.joystickActive, let route = session.activeRoute {
-            glyph.modifier(RouteMarkerInterpolation(track: route.track, routeID: route.id,
-                generation: session.commandGeneration, anchor: RoutePoint(coordinate), proxy: proxy,
-                enabled: routeMarkerPresentationEnabled, updates: session.routeMarkerPresentation))
+            glyph.overlay(alignment: .top) {
+                if routeCaption { locationCaption(simulatedLocationTitle(for: .moving), for: .moving) }
+            }
+                .modifier(RouteMarkerInterpolation(track: route.track, routeID: route.id,
+                    generation: session.commandGeneration, anchor: RoutePoint(coordinate), proxy: proxy,
+                    enabled: routeMarkerPresentationEnabled, updates: session.routeMarkerPresentation))
                 .background { if !projected { RouteMarkerPriority() } }
         } else {
             glyph
@@ -893,7 +903,7 @@ struct MapHomeView: View {
                     .overlay(alignment: .topLeading) {
                         if let badge {
                             FollowBadgeLayer(badge: badge) { point in
-                                locationGlyph(.moving, at: point.coordinate, proxy: proxy, projected: true)
+                                locationGlyph(.moving, at: point.coordinate, proxy: proxy, routeCaption: true, projected: true)
                             }
                         }
                     }
@@ -2061,7 +2071,8 @@ struct MapHomeView: View {
             }
         guard let next else {
 #if ELSEPIN_UI_TESTING
-            ValidationFollowTrace.record("n")
+            let separation = cameraCenter.map { $0.distance(to: badge.target) * 100 } ?? -1
+            ValidationFollowTrace.record("n", at: CGPoint(x: separation, y: badge.snappedCenter == badge.target ? 1 : 0))
 #endif
             // A replaced map may temporarily fail to project any receipt.
             // Let the native annotation take over until the next correction.
