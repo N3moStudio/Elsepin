@@ -13,7 +13,7 @@ on:
         type: string
         default: ''
       swift_test:
-        description: Optional exact Swift test for selected-ui (Class/testMethod)
+        description: Optional Swift methods for selected-ui (comma-separated Class/testMethod)
         type: string
         default: ''
       validate_device:
@@ -183,7 +183,7 @@ jobs:
           python3 scripts/package_helpers.py --check
           python3 -m unittest discover -s scripts/tests -v 2>&1 | tee .build/validation-evidence/resource-tests.log
           swift test 2>&1 | tee .build/validation-evidence/swift-tests.log
-      - name: Verify the requested Swift test ran in the full suite
+      - name: Verify the requested Swift methods ran in the full suite
         if: inputs.ui_focus == 'selected-ui' && inputs.swift_test != ''
         env:
           SWIFT_TEST: ${{ inputs.swift_test }}
@@ -255,16 +255,15 @@ jobs:
       - name: Portable Swift regressions
         if: "!inputs.validate_device && inputs.ui_focus != 'selected-ui'"
         run: swift test
-      - name: Run one explicitly requested Swift regression alongside selected UI tests
+      - name: Run the requested Swift methods in one build alongside selected UI tests
         if: inputs.ui_focus == 'selected-ui' && !inputs.validate_device && inputs.swift_test != ''
         env:
           SWIFT_TEST: ${{ inputs.swift_test }}
         run: |
           set -euo pipefail
-          [[ "$SWIFT_TEST" =~ ^[A-Za-z0-9_]+Tests/test[A-Za-z0-9_]+$ ]] || exit 1
-          swift test --filter "(^|[.])${SWIFT_TEST}$" 2>&1 | tee .build-selected-test.log
-          grep -Eq 'Executed 1 test(s)?, with 0 failures' .build-selected-test.log
-          python3 scripts/screen_audit.py --swift-log .build-selected-test.log --swift-test="$SWIFT_TEST"
+          pattern=$(python3 scripts/screen_audit.py --selected-swift="$SWIFT_TEST")
+          swift test --filter "$pattern" 2>&1 | tee .build-selected-test.log
+          python3 scripts/screen_audit.py --selected-swift="$SWIFT_TEST" --results .build-selected-test.log
       - name: Prepare isolated simulator project
         env:
           UI_FOCUS: ${{ inputs.ui_focus }}

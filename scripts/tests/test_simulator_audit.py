@@ -88,6 +88,47 @@ class AuditTests(unittest.TestCase):
                 with self.subTest(events=events), self.assertRaises(ValueError):
                     screens.check_swift_log(case, log)
 
+    def test_swift_batch_anchors_every_method_and_rejects_an_invalid_member(self):
+        first = "AppResetTests/testSuccessfulResetRunsEachStageOnce"
+        second = "WidgetStyleTests/testEveryThemeMatchesItsPaletteAndAnOverrideIsLocal"
+        pattern = screens.swift_filter(first + "," + second)
+        for case in (first, second):
+            self.assertRegex(case, pattern)
+            self.assertRegex("SessionPresentationTests." + case, pattern)
+            self.assertNotRegex("Other" + case, pattern)
+            self.assertNotRegex(case + "Extended", pattern)
+        release = "PlaceSearchCacheTests/testReleaseKeyConstructionAndFullCacheLookupLatency"
+        for invalid in ("", first, second + ",", "UnknownTests/testMissing", release, "AppResetTests/test.*"):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                screens.swift_filter(first + "," + invalid)
+
+    def test_focused_swift_batch_checks_every_event_and_the_total(self):
+        first = "Build92RegressionTests/testRejectedRestoreDoesNotWriteOrDropRecovery"
+        second = "Build92RegressionTests/testDamagedHistoryWithoutPrimaryIsVisibleAndExportable"
+        pair = first + "," + second
+        def events(case, end="passed"):
+            prefix = f"Test Case '-[SessionPresentationTests.{case.replace('/', ' ')}]' "
+            return prefix + "started.\n" + prefix + end + " (0.002 seconds).\n"
+        total = "Executed 2 tests, with 0 failures (0 unexpected)"
+        with TemporaryDirectory() as temp:
+            log = Path(temp) / "swift-tests.log"
+            both = events(second) + events(first)
+            log.write_text(both + total)
+            screens.check_swift_log(pair, log, exact=True)
+            single = events(first) + "Executed 1 test, with 0 failures (0 unexpected)"
+            log.write_text(single)
+            screens.check_swift_log(first, log, exact=True)
+            extra = events("AnotherTests/testExtra")
+            log.write_text(both + extra + "Executed 3 tests, with 0 failures")
+            screens.check_swift_log(pair, log)  # All tests in a full device run remain eligible.
+            for bad in (events(first) + total, both, both + extra + total, both + events(first) + total,
+                        both + total + "\nExecuted 3 tests, with 0 failures",
+                        both + "Executed 2 tests, with 1 failure", both + "Executed 3 tests, with 0 failures",
+                        events(first) + events(second, "skipped") + total, events(second, "failed") + both + total):
+                log.write_text(bad)
+                with self.subTest(bad=bad), self.assertRaises(ValueError):
+                    screens.check_swift_log(pair, log, exact=True)
+
     def test_recheck_summary_excludes_clean_passes_and_preserves_missing_cases(self):
         passed, failed, missing = screens.selection("planner")[:3]
         cases = [passed, failed, missing]

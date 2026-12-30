@@ -15,7 +15,7 @@ git checkout main
 
 ## Focused simulator checks
 
-For a scoped simulator check use **Validate Elsepin (no IPA)** with `ui_focus=selected-ui` and a nonempty comma-separated list of `Class/testMethod` entries in `ui_test`. This mode runs the named UI methods once. Use `swift_test` for an optional exact Swift method. Inspect the first failure and screenshots before a recheck. Leave `validate_device` off for this narrow path. Full validation and other presets retain their existing coverage.
+For a scoped simulator check use **Validate Elsepin (no IPA)** with `ui_focus=selected-ui` and a nonempty comma-separated list of `Class/testMethod` entries in `ui_test`. This mode runs the named UI methods once. Use `swift_test` for one or more exact Swift methods, separated by commas. Put related Swift methods in the same job so they share one compile. Inspect the first failure and screenshots before a recheck. Leave `validate_device` off for this narrow path. Full validation and other presets retain their existing coverage.
 
 Group compatible checks into one dispatch so they share the compile and simulator startup. Keep each Home Screen installation on a fresh simulator. Run timing probes separately from checks that change device state. Use the same model, runtime and configuration when comparing measurements. Before dispatch, run this check locally with the same selectors.
 
@@ -23,7 +23,7 @@ Group compatible checks into one dispatch so they share the compile and simulato
 python3 scripts/screen_audit.py --selected-ui="$UI_TEST" --swift-test="$SWIFT_TEST"
 ```
 
-Omit the Swift argument when unused. The Swift package runs in Debug, including when the simulator uses a Release app. A requested Swift method must start and pass once in the Mac log, even with full device validation. Run the cache timing benchmark separately with `swift test -c release --filter PlaceSearchCacheTests/testReleaseKeyConstructionAndFullCacheLookupLatency`.
+Omit the Swift argument when unused. The Swift package runs in Debug, including when the simulator uses a Release app. Each requested Swift method must start and pass once in the Mac log, even with full device validation. A focused Swift run also rejects extra methods or a different final test count. Run the cache timing benchmark separately with `swift test -c release --filter PlaceSearchCacheTests/testReleaseKeyConstructionAndFullCacheLookupLatency`.
 
 The Linux check confirms that the requested test names are valid. Wait for the simulator job to see iOS results. The summary separates the approximate wait for a Mac, setup time and durations reported by XCTest. A single retry list contains only the methods still missing a clean pass. Diagnose those first. If the requested and recorded selections differ, review the log before choosing a recheck.
 

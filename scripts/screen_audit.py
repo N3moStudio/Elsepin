@@ -143,13 +143,38 @@ def check_swift_selection(value):
     raise ValueError(f"Unknown Swift test {value}")
 
 
-def check_swift_log(value, path):
+def swift_selection(value):
+    methods = value.split(",")
+    if len(set(methods)) != len(methods):
+        raise ValueError("Duplicate Swift test in the selection")
+    for method in methods:
+        check_swift_selection(method)
+    return methods
+
+
+def swift_filter(value):
+    return r"(^|[.])(" + "|".join(map(re.escape, swift_selection(value))) + r")$"
+
+
+def check_swift_log(value, path, *, exact=False):
     """A green Debug suite can omit a conditionally compiled Swift test."""
-    suite, method = map(re.escape, value.split("/"))
-    pattern = rf"Test Case '-\[(?:\w+\.)?{suite} {method}\]' (started|passed|failed|skipped)\b"
-    states = re.findall(pattern, path.read_text(errors="replace"))
-    if states != ["started", "passed"]:
-        raise ValueError(f"{value} requires one start and one pass, got {states}")
+    requested = swift_selection(value)
+    text = path.read_text(errors="replace")
+    pattern = r"Test Case '-\[(?:\w+\.)?(\w+) (\w+)\]' (started|passed|failed|skipped)\b"
+    events = {}
+    for suite, method, state in re.findall(pattern, text):
+        events.setdefault(f"{suite}/{method}", []).append(state)
+    for case in requested:
+        states = events.get(case, [])
+        if states != ["started", "passed"]:
+            raise ValueError(f"{case} requires one start and one pass, got {states}")
+    if exact:
+        extra = events.keys() - set(requested)
+        if extra:
+            raise ValueError(f"Unexpected Swift tests: {sorted(extra)}")
+        totals = re.findall(r"Executed (\d+) tests?, with (\d+) failures?\b", text)
+        if not totals or totals[-1] != (str(len(requested)), "0"):
+            raise ValueError("Missing successful XCTest total for the Swift selection")
 
 
 def focused_selection(value, *, runtime=""):
@@ -301,24 +326,32 @@ if __name__ == "__main__":
     action.add_argument("--appearances", type=Path)
     action.add_argument("--check-results", type=Path)
     action.add_argument("--selected-ui", help="Check exact comma-separated UI methods before dispatch")
+    action.add_argument("--selected-swift", help="Print a SwiftPM filter for exact comma-separated Swift methods")
     action.add_argument("--outcomes", type=Path)
     action.add_argument("--swift-log", type=Path, help="Verify --swift-test ran once in a macOS XCTest log")
     parser.add_argument("--requested", default="", help="Original focused list for the --outcomes recheck summary")
-    parser.add_argument("--results", type=Path, help="Also verify every requested --selected-ui method passed once")
-    parser.add_argument("--swift-test", help="Check the optional companion Swift method")
+    parser.add_argument("--results", type=Path, help="Verify a focused UI result directory or Swift log")
+    parser.add_argument("--swift-test", help="Check optional comma-separated companion Swift methods")
     parser.add_argument("--runtime", default="", help="Optional exact iOS simulator version")
     args = parser.parse_args()
     if args.requested and not args.outcomes:
         parser.error("--requested requires --outcomes")
     if args.swift_log and not args.swift_test:
         parser.error("--swift-log requires --swift-test")
-    if (args.results or args.runtime or (args.swift_test and not args.swift_log)) and args.selected_ui is None:
-        parser.error("--results and --runtime require --selected-ui. Use --swift-test with --selected-ui or --swift-log")
-    if args.swift_test:
-        check_swift_selection(args.swift_test)
+    if args.results and args.selected_ui is None and args.selected_swift is None:
+        parser.error("--results requires --selected-ui or --selected-swift")
+    if (args.runtime or (args.swift_test and not args.swift_log)) and args.selected_ui is None:
+        parser.error("--runtime requires --selected-ui. Use --swift-test with --selected-ui or --swift-log")
     if args.swift_log:
         check_swift_log(args.swift_test, args.swift_log)
+    elif args.selected_swift is not None:
+        if args.results:
+            check_swift_log(args.selected_swift, args.results, exact=True)
+        else:
+            print(swift_filter(args.selected_swift))
     elif args.selected_ui is not None:
+        if args.swift_test:
+            swift_selection(args.swift_test)
         methods = focused_selection(args.selected_ui, runtime=args.runtime)
         if args.results:
             check_results(args.results, expected=methods)
