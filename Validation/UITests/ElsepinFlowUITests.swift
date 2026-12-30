@@ -4916,7 +4916,7 @@ final class ElsepinFlowUITests: XCTestCase {
     }
 
     @MainActor
-    private func checkMarkerUsagePicker(initiallyMoving: Bool) async {
+    private func checkMarkerUsagePicker(initiallyMoving: Bool) async -> Bool {
         diagnosticPhase("map_options_requested")
         openMarkerSettings()
         diagnosticPhase("map_options_returned")
@@ -4931,6 +4931,7 @@ final class ElsepinFlowUITests: XCTestCase {
         // Inspect the initial selection and preview together, just like
         // the state after each tap. Several serial queries while travelling
         // can leave each assertion looking at a different map update.
+        lastMarkerSnapshot = nil
         let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
             guard let state = self.markerSnapshot(target: initiallyMoving ? "moving" : "held"),
                   state.hasUniqueSelection, state.previewCount == 1 else { return false }
@@ -4938,7 +4939,11 @@ final class ElsepinFlowUITests: XCTestCase {
                                    : state.previewHeld && !state.previewMoving
         }, object: initial.button)
         let initialResult = await XCTWaiter.fulfillment(of: [ready], timeout: 5)
-        XCTAssertEqual(initialResult, .completed, "Expected one selected segment and its matching preview")
+        if initialResult != .completed {
+            recordMarkerAXFailure(target: initiallyMoving ? "moving" : "held")
+            XCTAssertEqual(initialResult, .completed, "Expected one selected segment and its matching preview")
+            return false
+        }
 
         for usage in [alternate, initial] {
             // XCTest can hit the native segment directly. Its container is an
@@ -4949,6 +4954,7 @@ final class ElsepinFlowUITests: XCTestCase {
             diagnosticPhase("\(usage.phase)_tap_requested")
             segment.tap()
             diagnosticPhase("\(usage.phase)_tap_returned")
+            lastMarkerSnapshot = nil
             let observation = MarkerPredicateObservation()
             let matchingState = XCTNSPredicateExpectation(
                 predicate: NSPredicate { _, _ in
@@ -4981,8 +4987,10 @@ final class ElsepinFlowUITests: XCTestCase {
             }
             XCTAssertEqual(originalResult, .completed,
                            "The selected segment and preview should match \(usage.caption)")
+            guard originalResult == .completed else { return false }
             diagnosticPhase("\(usage.phase)_ready")
         }
+        return true
     }
 
     private struct MarkerSnapshotState {
@@ -4999,6 +5007,8 @@ final class ElsepinFlowUITests: XCTestCase {
             pickerCount == 1 && targetCount == 1 && otherCount == 1 && targetSelected && !otherSelected && visibleBelowTitle
         }
     }
+
+    @MainActor private var lastMarkerSnapshot: MarkerSnapshotState?
 
     @MainActor
     private func markerSnapshot(target: String) -> MarkerSnapshotState? {
@@ -5029,20 +5039,22 @@ final class ElsepinFlowUITests: XCTestCase {
             !picker.frame.isEmpty && snapshot.frame.contains(picker.frame)
                 && picker.frame.minY >= (title?.frame.maxY ?? .infinity)
         } ?? false
-        return MarkerSnapshotState(pickerCount: pickers.count, targetCount: targets.count,
+        let state = MarkerSnapshotState(pickerCount: pickers.count, targetCount: targets.count,
             otherCount: others.count, targetSelected: targets.first?.isSelected == true,
             otherSelected: others.first?.isSelected == true, previewCount: previews.count, visibleBelowTitle: visible,
             previewHeld: caption.contains("Held location marker"),
             previewMoving: caption.contains("Route or joystick marker"))
+        lastMarkerSnapshot = state
+        return state
     }
 
-    /// One failure-only capture after the original wait, never an extra retry.
+    /// Report the last actual predicate read, without another UI query during teardown.
     @MainActor
     private func recordMarkerAXFailure(target: String) {
         guard let journey = diagnosticJourney,
               ["marker_active", "marker_idle", "marker_paged"].contains(journey),
               ["held", "moving"].contains(target) else { return }
-        let state = markerSnapshot(target: target)
+        let state = lastMarkerSnapshot
         let payload: [String: Any] = [
             "journey": journey, "target": target, "picker_count": min(state?.pickerCount ?? 0, 2),
             "target_exists": (state?.targetCount ?? 0) > 0, "target_selected": state?.targetSelected == true,
@@ -5064,7 +5076,7 @@ final class ElsepinFlowUITests: XCTestCase {
             format: "identifier == %@ AND label == %@", "session.pause", "Pause"
         )).firstMatch
         XCTAssertTrue(pause.waitForExistence(timeout: 5))
-        await checkMarkerUsagePicker(initiallyMoving: true)
+        guard await checkMarkerUsagePicker(initiallyMoving: true) else { return }
         closeMarkerUsagePicker()
         capturesFinalState = false
     }
@@ -5073,7 +5085,7 @@ final class ElsepinFlowUITests: XCTestCase {
     func testIdleMarkerUsagePickerRoundTrip() async {
         diagnosticJourney = "marker_idle"
         launch("home-professional-demo")
-        await checkMarkerUsagePicker(initiallyMoving: false)
+        guard await checkMarkerUsagePicker(initiallyMoving: false) else { return }
         closeMarkerUsagePicker()
         capturesFinalState = false
     }
@@ -5174,7 +5186,7 @@ final class ElsepinFlowUITests: XCTestCase {
         XCTAssertFalse(hint.frame.intersects(app.buttons["map.routeInstruction"].frame))
         captureRouteDemo("demo-route-active-light")
         assertDirectionsOnly()
-        await checkMarkerUsagePicker(initiallyMoving: true)
+        guard await checkMarkerUsagePicker(initiallyMoving: true) else { return }
         capture("map-icons-moving")
         let suv = app.buttons["map.icon.suv"]
         XCTAssertTrue(suv.waitForExistence(timeout: 5))

@@ -1,5 +1,11 @@
 # Elsepin Change Ledger
 
+## Build 179 · Joystick at rest
+
+**Map → Joystick → Change travel mode.** [The Drive action disappeared](https://github.com/N3moStudio/Elsepin/actions/runs/52838883349) with a lost connection after a 15.49-second wait. An offline replay kept the point confirmed during the stall after extending the existing stationary refresh to Map. The [replay and limits](../qa/POST-CELLULAR-AUDIT.md#opening-the-joystick-menu) distinguish that fix from the earlier tab stall.
+
+**Settings → Appearance → Location marker.** [The picker test](https://github.com/N3moStudio/Elsepin/actions/runs/52838959345) continued after the initial selection failed. Stop test actions at that failure and record the actual selection and preview from the last predicate reading. Preserve the five-second limits, exact selections and SUV checks. No picker layout change.
+
 ## Build 178 · Route handoffs
 
 **Map → Pause during a timed stop.** [Build 177 on iOS 26.5](https://github.com/N3moStudio/Elsepin/actions/runs/52822332246) stopped confirming the museum location after Pause. Retain the timed stop’s confirmation task through Pause and Skip wait. Resume must join it before moving. Test the identity of the live task as well as the location.

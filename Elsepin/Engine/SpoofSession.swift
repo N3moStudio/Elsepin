@@ -1178,6 +1178,7 @@ final class SpoofSession: ObservableObject {
         joystickSpeedOverride = nil
         joystickActive = true
         joystickContext = (pairing, epoch)
+        startIdleRefresh()
         return nil
     }
 
@@ -1199,24 +1200,37 @@ final class SpoofSession: ObservableObject {
         guard joystickActive, let context = joystickContext,
               vector.dx.isFinite, vector.dy.isFinite, hypot(vector.dx, vector.dy) > 0.08 else {
             cancelJoystickInput()
+            if joystickActive { startIdleRefresh() }
             nudgeEnded?()
             return
         }
         guard !joystickOffMap else { nudgeEnded?(); return }
         if let nudgeEnded {
             // Never queue a step behind another command or resume it after a reconnect.
-            guard joystickTask == nil, idleRefreshWorker == nil, context.ticket == epoch, isSpoofing, !isBusy,
+            guard joystickTask == nil, pausedRefresh?.started == nil, context.ticket == epoch, isSpoofing, !isBusy,
                   !sendInFlight, context.pairing.hasPairingFile else {
+                nudgeEnded()
+                return
+            }
+            // Claim the gesture before closing. A sleeping refresh can release
+            // its slot synchronously, and must not rearm until the step ends.
+            joystickNudging = true
+            closeIdleRefresh()
+            guard joystickActive, context.ticket == epoch, isSpoofing, idleRefreshWorker == nil else {
+                joystickNudging = false
                 nudgeEnded()
                 return
             }
             let revision = routeConnection.revision, pairingID = context.pairing.revision
             let mode = travelMode, cruise = cruiseSpeed(for: mode)
             joystickGestureID += 1
-            joystickNudging = true
             joystickTask = Task(priority: .userInitiated) { [weak self] in
                 defer {
-                    if !Task.isCancelled { self?.joystickNudging = false; self?.joystickTask = nil }
+                    if !Task.isCancelled {
+                        self?.joystickNudging = false
+                        self?.joystickTask = nil
+                        self?.startIdleRefresh()
+                    }
                     nudgeEnded()
                 }
                 let interval = MovementPlaybackClock.joystickInterval
@@ -1233,6 +1247,8 @@ final class SpoofSession: ObservableObject {
         if joystickVector == .zero { joystickGestureID += 1 }
         joystickVector = vector
         guard joystickTask == nil else { return }
+        closeIdleRefresh()
+        guard joystickActive, context.ticket == epoch else { return }
         let startedAt = ProcessInfo.processInfo.systemUptime
         joystickTask = Task(priority: .userInitiated) { [weak self] in
             await self?.runJoystick(pairing: context.pairing, ticket: context.ticket, startedAt: startedAt)
@@ -2154,7 +2170,7 @@ final class SpoofSession: ObservableObject {
                 if ticket == epoch {
                     operationStartedAt = nil
                     // A tab or foreground transition can overlap the last write.
-                    if joystickOffMap || journey?.state == .arrived { startIdleRefresh() }
+                    if joystickActive || journey?.state == .arrived { startIdleRefresh() }
                 }
             }
             #if ELSEPIN_UI_TESTING && targetEnvironment(simulator)
@@ -2408,18 +2424,14 @@ final class SpoofSession: ObservableObject {
         if let id = monitorSchedule.pausedRefreshID { SessionLifetime.shared.closeRefresh(id) }
     }
 
-    // A tab transition can keep the main actor busy longer than the evidence
-    // window. Only the last confirmed point may be refreshed away from Map.
+    // Keep the same confirmation task through menus and tab transitions.
+    // Only an actual gesture on Map should take the point away from it.
     func joystickMapTabChanged(isSelected: Bool) {
         let leaving = !isSelected
         guard joystickActive, joystickOffMap != leaving else { return }
         joystickOffMap = leaving
-        if isSelected {
-            closeIdleRefresh()
-        } else {
-            cancelJoystickInput()
-            startIdleRefresh()
-        }
+        if leaving { cancelJoystickInput() }
+        startIdleRefresh()
     }
 
     // Keep the last accepted point current if the UI stalls. A queued trip
@@ -2431,7 +2443,7 @@ final class SpoofSession: ObservableObject {
         let owner: SessionLifetime.PausedRefresh.Owner
         let pairing: PairingStore
         if joystickActive {
-            guard joystickOffMap, journey == nil,
+            guard journey == nil,
                   let context = joystickContext, context.ticket == epoch else { return }
             owner = .idleJoystick
             pairing = context.pairing

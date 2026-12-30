@@ -1,5 +1,9 @@
 # Current work
 
+## Build 179 · Verifying the idle joystick
+
+On `review/drive-traffic-and-route-ui`, the map keeps confirming the last point while the joystick rests. It uses the same interval in the travel menu and in Settings. Steering takes over when a pending confirmation finishes. Stop still cancels the session. This includes both changes from 178. Its [packaging request](https://github.com/N3moStudio/Elsepin/actions/runs/52844057847) ended in the queue before any build step ran.
+
 ## Build 178 · Verifying route handoffs
 
 On `review/drive-traffic-and-route-ui`, keep a paused stop connected if map updates stall. A queued departure must still be on time when the first command reaches the phone connection. See the [handoff checks](../qa/POST-CELLULAR-AUDIT.md#pausing-and-starting-the-next-trip). The previous package is missing both fixes. The map, speed controls and widget editor keep their existing layout.

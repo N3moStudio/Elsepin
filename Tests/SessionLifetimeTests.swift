@@ -168,6 +168,38 @@ final class SessionLifetimeTests: XCTestCase {
         XCTAssertNil(gate.heartbeatOrRevoke(resumed, id: paused, previous: previous, lifetime: 17))
     }
 
+    func testIdleJoystickOnMapHandsBackToSteeringAndReleasesOnlyItsOwnWriter() throws {
+        let gate = SessionLifetime(defaults: defaults)
+        let token = gate.beginWrites()
+        let confirmed = Date().addingTimeInterval(-10)
+        let due = confirmed.addingTimeInterval(10)
+        let idle = try XCTUnwrap(gate.pauseWrites(token, confirmed: confirmed, next: due,
+                                                  seconds: 10, owner: .idleJoystick))
+        XCTAssertFalse(gate.admitWrite(token))
+        XCTAssertFalse(gate.startRefresh(idle, now: confirmed.addingTimeInterval(3)))
+        // A drag before the first due date can take the slot immediately.
+        gate.closeRefresh(idle)
+        gate.releaseRefresh(idle)
+        XCTAssertTrue(gate.admitWrite(token))
+        let released = try XCTUnwrap(gate.pauseWrites(token, confirmed: confirmed, next: due,
+                                                      seconds: 10, owner: .idleJoystick))
+        gate.closeRefresh(idle)
+        gate.releaseRefresh(idle)
+        XCTAssertFalse(gate.startRefresh(idle, now: due))
+        XCTAssertTrue(gate.startRefresh(released, now: due))
+        XCTAssertTrue(gate.admitWrite(released))
+        let accepted = due.addingTimeInterval(0.02)
+        XCTAssertTrue(gate.finishRefresh(released, acceptedAt: accepted))
+        let afterMenu = confirmed.addingTimeInterval(18.49)
+        let state = try XCTUnwrap(gate.pausedRefresh(released))
+        XCTAssertTrue(state.fresh(at: afterMenu))
+        XCTAssertEqual(state.confirmed, accepted)
+        XCTAssertFalse(gate.admitWrite(token))
+        gate.closeRefresh(released)
+        gate.releaseRefresh(released)
+        XCTAssertTrue(gate.admitWrite(token))
+    }
+
     func testIdleJoystickRefreshBridgesBusySettingsOnlyWithARealReceipt() throws {
         let gate = SessionLifetime(defaults: defaults)
         let token = gate.beginWrites()

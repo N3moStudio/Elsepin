@@ -1,4 +1,4 @@
-# Elsepin 2.7.9 (177 and 178) · Follow-up audit after cellular setup
+# Elsepin 2.7.9 (177–179) · Follow-up audit after cellular setup
 
 The starting point was [build 176](https://github.com/N3moStudio/Elsepin/tree/ab5e27c) on the development branch. The [screen results](NATIVE-RESULTS.md) distinguish what ran on a simulator from the local checks below. The [change ledger](../docs/CHANGE-LEDGER.md) records the implementation. This is a focused regression pass on an app-wide review.
 
@@ -54,6 +54,12 @@ In the [five route checks](https://github.com/N3moStudio/Elsepin/actions/runs/52
 A separate manual return passed its original test. Its trace showed that the write already in progress finished 0.023 seconds after departure began waiting. Another 40.264 seconds passed before the next trip sent its origin. The old code checked the deadline when scheduling the route but left its first command unbounded. Carry the earlier of the existing 12-second operation deadline and the original due time plus 30 seconds through to the serial writer. Only admission of the first command consumes that deadline. If the deadline expires during the existing retry delay, finish the failure and leave Stop available. In nine controlled cases, an expired attempt did not send another point, Stop remained in control and a replacement session ignored the earlier reply.
 
 The End check timed out before it could tap Pause. Reading the entire moving map took 17 seconds. Read the unique button by identifier and title, still requiring its enabled state, complete on-screen bounds, an actual hit target and the original 10 seconds. The separate multi-speed drive passed all three crossing and clock checks, but its Arrived label was late to verify. Capture the notification and label timings separately. Only sample the simulator’s main thread after 25 seconds of silence following the timed-stop capture. Keep the original 36-second limit.
+
+## Opening the joystick menu
+
+A busy menu could let a stationary joystick’s last confirmation expire on Map. The off-map task already handled this case in Settings. Start it on open and release, keep it across tab changes and close it before steering. An admitted confirmation still owns the write until it finishes. A one-step command during that write is refused. A release before the reply prevents later movement. Keep the existing interval and evidence cutoff.
+
+In a Linux replay with the actual refresh code, a fake transport, a three-second-old receipt and a blocked main actor for 15.49 seconds, the old path expired at 18.49 seconds with no updates. The new path received one same-point confirmation. Its age on return was 8.46 seconds. Seven checks covered tab changes, drag and release, cancellation, one-step movement, Stop and input on both sides of admission. The original simulator’s system log ended before the failure, so this demonstrates an app defect without identifying the cause of the slow menu. A separate gate test checks a drag before the first update, a new hold and a stale cleanup callback. Its first fixture dated the incoming write in the future relative to the live admission clock. Aligning the due time with that clock let the unchanged assertions run against a valid receipt.
 
 ## Measured work
 

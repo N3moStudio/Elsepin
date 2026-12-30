@@ -1,6 +1,8 @@
 # Elsepin · Design and decisions
 
-**N3mo Studio · 30 December 2026 · Review source 2.7.9 (178)**
+**N3mo Studio · 30 December 2026 · Review source 2.7.9 (179)**
+
+**Build 179.** Map → Joystick. The same held point stays confirmed while you open the travel menu or switch tabs. Touching the pad ends idle confirmation before movement. A one-step command never queues behind an active location write. Keep the existing tray, controls and connection warning.
 
 **Build 178.** Map → Pause during a timed stop freezes the countdown. Skip wait while paused still leaves the route paused. Confirm the same point until Resume or a different action takes ownership. If a queued trip can no longer start on time, keep movement stopped. The same safeguards apply to Start next route and automatic starts. No new controls.
 
