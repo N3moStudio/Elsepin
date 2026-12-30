@@ -82,6 +82,7 @@ struct MapHomeView: View {
     @State private var markerScreenPoint: CGPoint?
     @State private var sketchViewport = SketchMapViewport()
     @State private var routeTouchMap = RouteTouchMapReference()
+    @State private var routeMarkerMap = RouteMarkerHost.Reference()
     @State private var markerDragging = false
     @State private var mapSize = CGSize.zero
     @State private var undoVisible = false
@@ -385,7 +386,7 @@ struct MapHomeView: View {
             glyph.modifier(RouteMarkerInterpolation(track: route.track, routeID: route.id,
                 generation: session.commandGeneration, anchor: RoutePoint(coordinate), proxy: proxy,
                 enabled: routeMarkerPresentationEnabled, updates: session.routeMarkerPresentation))
-                .background(RouteMarkerPriority())
+                .background(RouteMarkerHost(reference: routeMarkerMap))
         } else {
             glyph
         }
@@ -2023,7 +2024,11 @@ struct MapHomeView: View {
         lazy var previousAtTurn = pointBeforeTurn(from: previous, to: metres, proxy: proxy)
         let action = MapViewportSafety.routeFollow(following: followMovement, positionedByUser: position.positionedByUser,
             elapsed: elapsed, interval: interval, size: mapSize, visibleRect: visibleMapRect,
-            previousAtTurn: { previousAtTurn }, project: project)
+            previousAtTurn: { previousAtTurn }, alreadyTargeted: {
+                guard let camera = position.camera, let coordinate = session.simulated else { return false }
+                return RoutePoint(camera.centerCoordinate) == RoutePoint(coordinate)
+                    && camera.heading == routeDetailPosition(coordinate).camera?.heading
+            }, project: project)
         if recheck && action != .recenter { return }
         #if ELSEPIN_UI_TESTING
         if DeveloperLogObserver.shared.routeTurnCaptureActive {
@@ -2086,6 +2091,11 @@ struct MapHomeView: View {
             var transaction = Transaction(animation: nil)
             transaction.disablesAnimations = true
             withTransaction(transaction) { position = detail }
+            if confirmedMetres != nil, let camera = detail.camera {
+                // Map can apply its binding a frame after the new annotation.
+                // Move the attached view on receipt, before the marker changes.
+                routeMarkerMap.center(camera)
+            }
         }
         else {
             let motion: Animation = userInitiated || earlyCorrection ? .easeOut(duration: 0.25) : .linear(duration: 0.4)
@@ -2587,9 +2597,24 @@ private struct RouteMapPressGesture: UIGestureRecognizerRepresentable {
 
 /// A saved pin just south of the route can otherwise paint over the car.
 /// Rank one annotation on attachment, without measuring every pin on each tick.
-private struct RouteMarkerPriority: UIViewRepresentable {
+private struct RouteMarkerHost: UIViewRepresentable {
+    let reference: Reference
+
+    // Keep a weak reference across annotation reuse. Before the first
+    // attachment or after navigation the Map position binding works alone.
+    @MainActor final class Reference {
+        weak var map: MKMapView?
+
+        func center(_ camera: MapCamera) {
+            guard let map, map.window != nil else { return }
+            map.setCamera(MKMapCamera(lookingAtCenter: camera.centerCoordinate, fromDistance: camera.distance,
+                                     pitch: camera.pitch, heading: camera.heading), animated: false)
+        }
+    }
+
     func makeUIView(context: Context) -> Anchor {
         let anchor = Anchor()
+        anchor.reference = reference
         anchor.isUserInteractionEnabled = false
         return anchor
     }
@@ -2598,6 +2623,7 @@ private struct RouteMarkerPriority: UIViewRepresentable {
     static func dismantleUIView(_ view: Anchor, coordinator: ()) { view.restore() }
 
     final class Anchor: UIView {
+        weak var reference: Reference?
         private weak var host: MKAnnotationView?
         private var previous = MKAnnotationViewZPriority.defaultUnselected
 
@@ -2607,10 +2633,13 @@ private struct RouteMarkerPriority: UIViewRepresentable {
             guard window != nil else { return }
             var ancestor = superview
             while let view = ancestor {
-                if let annotation = view as? MKAnnotationView {
+                if host == nil, let annotation = view as? MKAnnotationView {
                     host = annotation
                     previous = annotation.zPriority
                     annotation.zPriority = .max
+                }
+                if let map = view as? MKMapView {
+                    reference?.map = map
                     break
                 }
                 ancestor = view.superview

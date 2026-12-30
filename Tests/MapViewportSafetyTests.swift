@@ -252,6 +252,26 @@ final class MapViewportSafetyTests: XCTestCase {
             visibleRect: visible, project: { CGPoint(x: 440, y: 478) }, previousAtTurn: { nil }))
     }
 
+    func testLateProgressAfterReceiptSkipsOnlyTheMatchingSettledPan() {
+        let size = CGSize(width: 440, height: 956)
+        let visible = CGRect(x: 0, y: 162, width: 440, height: 553)
+        func decision(x: CGFloat, matching: Bool = true, elapsed: Double = 1.359) -> MapViewportSafety.RouteFollow {
+            var projections = 0
+            let action = MapViewportSafety.routeFollow(following: true, positionedByUser: false,
+                elapsed: elapsed, interval: 1, size: size, visibleRect: visible,
+                alreadyTargeted: { matching }, project: { projections += 1; return CGPoint(x: x, y: 478) })
+            XCTAssertEqual(projections, 1)
+            return action
+        }
+        XCTAssertEqual(decision(x: 220), .hold)
+        XCTAssertEqual(decision(x: 220, matching: false), .animate)
+        XCTAssertEqual(decision(x: 222), .animate)
+        // Two consecutive accepted steps on the recorded 170 m view.
+        XCTAssertEqual(decision(x: 569, elapsed: 0.469), .recenter)
+        XCTAssertEqual(decision(x: 489, elapsed: 0.582), .recenter)
+        XCTAssertEqual(decision(x: -129), .recenter)
+    }
+
     func testCloseCornerArrivingInsideTheCameraGuardIsRechecked() throws {
         let size = CGSize(width: 440, height: 956)
         let visible = CGRect(x: 0, y: 162, width: 440, height: 553)

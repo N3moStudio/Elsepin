@@ -59,6 +59,7 @@ enum MapViewportSafety {
     static func routeFollow(following: Bool, positionedByUser: Bool,
                             elapsed: TimeInterval, interval: TimeInterval,
                             size: CGSize, visibleRect: CGRect, previousAtTurn: () -> CGPoint? = { nil },
+                            alreadyTargeted: () -> Bool = { false },
                             project: () -> CGPoint?) -> RouteFollow {
         var marker: CGPoint?
         let due = shouldFollowRoute(following: following, positionedByUser: positionedByUser,
@@ -75,9 +76,15 @@ enum MapViewportSafety {
         let margin = 1 + max(1, CGFloat(interval / elapsed))
         let urgent = needsRouteCorrection(size: size, visibleRect: visibleRect, margin: margin,
                                           previousAtTurn: previousAtTurn) {
-            marker ?? project()
+            if marker == nil { marker = project() }
+            return marker
         }
-        return urgent ? .recenter : .animate
+        if urgent { return .recenter }
+        // A late progress callback can arrive a full interval after receipt.
+        // Don't spend another camera interval panning to the same point.
+        if let marker, hypot(marker.x - size.width / 2, marker.y - size.height / 2) < 1,
+           alreadyTargeted() { return .hold }
+        return .animate
     }
 
     /// Only early updates need to check the edge to decide whether to move.
