@@ -3107,6 +3107,40 @@ final class ElsepinFlowUITests: XCTestCase {
             }
         }
     }
+
+    private struct WidgetReading: Equatable {
+        let count: Int
+        let configurations: String
+        let matches: [String]
+    }
+
+    // WidgetCenter may briefly return both old and new configurations while
+    // the Home Screen shows one tile. Read every visible row and the details
+    // from a single generation of the host. Never collapse duplicate IDs.
+    private func widgetReading(_ kind: String) -> WidgetReading? {
+        guard let screen = try? app.snapshot() else { return nil }
+        var nodes = [screen]
+        var details: String?
+        var count = 0
+        while let node = nodes.popLast() {
+            if node.elementType == .staticText {
+                if node.identifier == "validation.widgetInstall" {
+                    guard details == nil, node.label == "Shared widget data ready",
+                          let value = node.value as? String, !value.isEmpty, value != "pending" else { return nil }
+                    details = value
+                }
+                if node.label == "Installed · " + kind { count += 1 }
+            }
+            nodes.append(contentsOf: node.children)
+        }
+        guard let details else { return nil }
+        let rows = details == "none" ? [] : details.components(separatedBy: ", ")
+        guard rows.allSatisfy({ $0.contains("/#") }) else { return nil }
+        let matches = rows.filter { $0.hasPrefix(kind + "/") }
+        guard matches.count == count else { return nil }
+        return WidgetReading(count: count, configurations: details, matches: matches)
+    }
+
     private func verifyWidgetInSystemGallery(_ selection: GalleryWidget) throws {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["ELSEPIN_HOME_WIDGET"] == "1")
         launch("widget-home-screen", narrow: false)
@@ -3116,28 +3150,32 @@ final class ElsepinFlowUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 12), .completed)
         let kind = selection.rawValue
         let custom = selection == .custom
-        let installed = app.staticTexts.matching(NSPredicate(format: "label == %@", "Installed · " + kind))
-        let before = installed.count
+        let baseline = try XCTUnwrap(widgetReading(kind))
+        let before = baseline.count
         if selection == .location {
             XCTAssertEqual(before, 0, "The location handoff requires a clean simulator")
             XCTAssertFalse(app.buttons["simple.route"].exists)
             XCTAssertFalse(app.staticTexts["River Landing"].exists)
         }
-        func registrationDetails() -> String {
-            guard registration.exists else { return "missing" }
-            return registration.value as? String ?? "unavailable"
-        }
-        print("WIDGET_BASELINE \(kind) before=\(before) configurations=\(registrationDetails())")
+        print("WIDGET_BASELINE \(kind) before=\(before) configurations=\(baseline.configurations)")
         func verifyRegistration(_ stage: String) {
+            var last: WidgetReading?
             let registered = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-                registration.exists && registration.label == "Shared widget data ready" && installed.count == before + 1
-                    && (stage != "Weekend" || registrationDetails().contains("/preset-matched"))
-                    && (selection != .location || registrationDetails().contains("/small-location"))
-                    && (stage != "Route start" || registrationDetails().contains("/small-location/route-name"))
+                let sample = self.widgetReading(kind)
+                if sample != last {
+                    print("WIDGET_SAMPLE \(stage) configurations=\(sample?.configurations ?? "pending")")
+                    last = sample
+                }
+                guard let sample, sample.count == before + 1 else { return false }
+                return sample.matches.contains { row in
+                    (stage != "Weekend" || row.hasSuffix("/preset-matched"))
+                        && (selection != .location || row.contains("/small-location/"))
+                        && (stage != "Route start" || row.hasSuffix("/small-location/route-name"))
+                }
             }, object: nil)
             let result = XCTWaiter.wait(for: [registered], timeout: 20)
             // Log before asserting, since this suite stops on its first failure.
-            print("WIDGET_REGISTRATION \(kind) \(stage) before=\(before) after=\(installed.count) configurations=\(registrationDetails())")
+            print("WIDGET_REGISTRATION \(kind) \(stage) before=\(before) after=\(last?.count ?? -1) configurations=\(last?.configurations ?? "pending")")
             if result != .completed && stage == "Route start" {
                 // The same ID may have appeared with both its previous and new
                 // configuration. Record a fresh process separately. This cannot
@@ -3148,12 +3186,14 @@ final class ElsepinFlowUITests: XCTestCase {
                 let refreshed = XCTNSPredicateExpectation(
                     predicate: NSPredicate(format: "label == 'Shared widget data ready'"), object: registration)
                 _ = XCTWaiter.wait(for: [refreshed], timeout: 6)
-                print("WIDGET_COLD_COUNT after=\(installed.count) configurations=\(registrationDetails())")
+                let cold = widgetReading(kind)
+                print("WIDGET_COLD_COUNT after=\(cold?.count ?? -1) configurations=\(cold?.configurations ?? "pending")")
                 capture("location-system-cold-count")
             }
             XCTAssertEqual(result, .completed,
                            "WidgetCenter must confirm one new \(kind) widget after \(stage)")
-            XCTAssertEqual(installed.count, before + 1)
+            XCTAssertEqual(last?.count, before + 1)
+            XCTAssertEqual(widgetReading(kind)?.count, before + 1)
             XCTAssertFalse(app.buttons["session.stop"].exists)
         }
         capture("home-widget-00-library")
@@ -3336,7 +3376,7 @@ final class ElsepinFlowUITests: XCTestCase {
                     let ready = XCTNSPredicateExpectation(
                         predicate: NSPredicate(format: "label == 'Shared widget data ready'"), object: registration)
                     _ = XCTWaiter.wait(for: [ready], timeout: 6)
-                    print("WIDGET_MISSED_TILE configurations=\(registrationDetails())")
+                    print("WIDGET_MISSED_TILE configurations=\(widgetReading(kind)?.configurations ?? "pending")")
                     capture("location-system-missing-tile-registration")
                 }
                 XCTAssertTrue(loaded, "Home Screen missed the 22-second deadline for Riverside Walk")
