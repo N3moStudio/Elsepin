@@ -417,9 +417,12 @@ struct SetupFlowView: View {
         VStack(alignment: .leading, spacing: 6) {
             Label(issue.title, systemImage: "exclamationmark.circle")
                 .font(.headline).foregroundStyle(ElsepinTheme.statusWarn)
-            Text(issue == .cancelled && connection.nativeCheckOutstanding
-                 ? SetupIssue.previousCheckRunning.setupAction : issue.setupAction)
-                .elsepinSupportingText()
+            // The changed-setup headline already gives the next action.
+            if issue != .configurationChanged {
+                Text(issue == .cancelled && connection.nativeCheckOutstanding
+                     ? SetupIssue.previousCheckRunning.setupAction : issue.setupAction)
+                    .elsepinSupportingText()
+            }
         }.fixedSize(horizontal: false, vertical: true)
     }
 }

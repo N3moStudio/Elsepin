@@ -259,7 +259,7 @@ struct BackupImportPlan {
             return "Turning off history clears recent pins, recent routes, trip history and recent-pin recovery copies."
         }
         if settingKeys.contains(.recentHistoryRetention), display.recentHistoryRetention != .forever {
-            return "Recent locations and trip history older than the selected limit (\(display.recentHistoryRetention.title)) will be removed."
+            return "Entries older than \(display.recentHistoryRetention.durationLabel) or without a valid date will be removed from recent locations and trip history."
         }
         return nil
     }

@@ -6,6 +6,10 @@ See the [current work](../docs/CURRENT-WORK.md) and [change ledger](../docs/CHAN
 
 [First attempt](https://github.com/N3moStudio/Elsepin/actions/runs/52741617056) had no assigned runner. No code ran on a Mac in that attempt.
 
+[All three cases passed](https://github.com/N3moStudio/Elsepin/actions/runs/52745322589) on iPhone 17 Pro Max, iOS 26.5, from `ab5e27c`. Simulated cancel did not start a check. A matching success return still required a separate connection check and a transient retry. Canceling the restore confirmation kept verification. Completing the restore discarded the check. Manual VPN setup without an installed URL handler and advanced connection settings also passed.
+
+Reviewed 16/16 screenshots. Improve the two low-contrast URL lines, remove the repeated setup message and support dismissing the interrupted data reminder in 177. The [private build](https://github.com/N3moStudio/Elsepin/actions/runs/52747534675) at `9712fd2` used the same app code. Verified its hash, generated project, three local signatures, widget metadata and both helper archives against the source. No phone switching, signed Shortcut, device provisioning or cellular service was exercised.
+
 ## Build 175 · Close Follow
 
 These additional checks are separate from the 47 cases below. The recordings use the same synthetic 90 mph route on iPhone 17 Pro Max, iOS 26.5 unless noted. The origin of the screen coordinates is the top left.

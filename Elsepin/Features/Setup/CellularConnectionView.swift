@@ -253,7 +253,7 @@ private struct CellularShortcutSetup: View {
         return VStack(alignment: .leading, spacing: 8) {
             Text(action.name).font(.headline).textSelection(.enabled)
             Text(steps).fixedSize(horizontal: false, vertical: true)
-            Text(link).font(.footnote.monospaced()).foregroundStyle(.secondary)
+            Text(link).font(.footnote.monospaced()).foregroundStyle(.primary)
                 .fixedSize(horizontal: false, vertical: true)
             Button {
                 UIPasteboard.general.setItems([["public.utf8-plain-text": link]],

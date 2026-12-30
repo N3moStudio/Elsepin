@@ -1,18 +1,5 @@
 import SwiftUI
 
-private extension RecentHistoryRetention {
-    // The backup review describes when deletion happens. This picker asks
-    // how long to keep the entries instead.
-    var durationLabel: String {
-        switch self {
-        case .forever: return "Until I delete them"
-        case .oneDay: return "24 hours"
-        case .oneWeek: return "7 days"
-        case .oneMonth: return "30 days"
-        }
-    }
-}
-
 struct PrivacySettingsView: View {
     @EnvironmentObject private var preferences: SessionPreferences
     @EnvironmentObject private var protection: AppPrivacyController

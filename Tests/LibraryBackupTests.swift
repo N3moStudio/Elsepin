@@ -673,6 +673,18 @@ final class LibraryBackupTests: XCTestCase {
         XCTAssertNil(try review.plan(review.defaultSelection).historyRemovalNotice)
         let limit = try review.plan(BackupImportSelection(settings: [.recentHistoryRetention]))
         XCTAssertTrue(limit.historyRemovalNotice?.contains("older") == true)
+        XCTAssertTrue(limit.historyRemovalNotice?.contains("without a valid date") == true)
+        XCTAssertTrue(limit.historyRemovalNotice?.contains("24 hours") == true)
+        for (period, duration) in [(RecentHistoryRetention.oneWeek, "7 days"), (.oneMonth, "30 days")] {
+            var other = incoming
+            other.preferences?.display?.recentHistoryRetention = period
+            let preview = BackupImportReview(backup: other, current: review.current)
+            let plan = try preview.plan(BackupImportSelection(settings: [.recentHistoryRetention]))
+            XCTAssertTrue(plan.historyRemovalNotice?.contains(duration) == true)
+            XCTAssertEqual(period.title, "After " + duration)
+        }
+        XCTAssertEqual(RecentHistoryRetention.forever.title, "Keep until I delete")
+        XCTAssertEqual(RecentHistoryRetention.forever.durationLabel, "Until I delete them")
         for keys: Set<BackupSettingKey> in [[.saveRecentLocations], [.saveRecentLocations, .recentHistoryRetention]] {
             let change = try review.plan(BackupImportSelection(settings: keys))
             XCTAssertTrue(change.historyRemovalNotice?.contains("clears") == true)

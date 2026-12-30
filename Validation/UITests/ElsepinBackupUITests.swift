@@ -1117,6 +1117,62 @@ final class ElsepinBackupUITests: XCTestCase {
         capture("widget-backup-reopened")
     }
 
+    func testHistoryImportExplainsClearingAndShorteningBeforeCancel() throws {
+        app = XCUIApplication()
+        app.launchArguments = ["--elsepin-ui-test", "--short-sample"]
+        app.launchEnvironment["ELSEPIN_TEST_SCENARIO"] = "backup-history-warning"
+        app.launch()
+        let open = app.buttons["Import and export"]
+        XCTAssertTrue(open.waitForExistence(timeout: 20))
+        let original = try settings(snapshot()) as NSDictionary
+        open.tap()
+        let paste = app.buttons["backup.paste"]
+        XCTAssertTrue(paste.waitForExistence(timeout: 10))
+        XCTAssertTrue(paste.isEnabled)
+        capture("history-warning-01-paste")
+        paste.tap()
+        let review = app.navigationBars["Review import"]
+        XCTAssertTrue(review.waitForExistence(timeout: 10))
+        let apply = app.buttons["backup.review.apply"]
+        XCTAssertFalse(visible(apply).isEnabled)
+        expandSettings()
+        visible(app.buttons["Select all settings"]).tap()
+        let saveHistory = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Save recent locations'")).firstMatch
+        XCTAssertEqual(visible(saveHistory).value as? String, "Selected for import")
+        capture("history-warning-02-both-selected")
+
+        func reviewWarning(_ expected: String, excluding other: String, captureName: String) {
+            visible(apply).tap()
+            XCTAssertTrue(importConfirmation.waitForExistence(timeout: 5))
+            let text = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", expected)).firstMatch
+            XCTAssertTrue(text.waitForExistence(timeout: 5))
+            XCTAssertTrue(text.isHittable)
+            XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", other)).firstMatch.exists)
+            capture(captureName)
+            let cancel = app.buttons["Keep reviewing"].firstMatch
+            if cancel.exists && cancel.isHittable {
+                cancel.tap()
+            } else {
+                // A compact popover uses an outside tap for cancellation.
+                app.coordinate(withNormalizedOffset: CGVector(dx: 0.08, dy: 0.1)).tap()
+            }
+            XCTAssertTrue(importConfirmation.waitForNonExistence(timeout: 5))
+            XCTAssertTrue(review.exists)
+        }
+        let clear = "Turning off history clears recent pins, recent routes, trip history and recent-pin recovery copies."
+        let shorten = "Entries older than 24 hours or without a valid date will be removed from recent locations and trip history."
+        reviewWarning(clear, excluding: shorten, captureName: "history-warning-03-clear")
+        visible(saveHistory).tap()
+        XCTAssertEqual(saveHistory.value as? String, "Not selected")
+        reviewWarning(shorten, excluding: clear, captureName: "history-warning-04-limit")
+        visible(app.buttons["Cancel import"]).tap()
+        XCTAssertTrue(app.staticTexts["Import canceled. Nothing was changed."].waitForExistence(timeout: 5))
+        capture("history-warning-05-cancelled")
+        app.buttons["Close backup test"].tap()
+        XCTAssertTrue(open.waitForExistence(timeout: 5))
+        XCTAssertEqual(try settings(snapshot()) as NSDictionary, original)
+    }
+
     func testUnreadableAreasProtectSessionAndAllowRouteOnlyRetry() throws {
         try checkUnreadableLibraryList(pins: false)
     }

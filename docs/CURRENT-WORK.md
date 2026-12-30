@@ -8,7 +8,7 @@ On `review/drive-traffic-and-route-ui`, the optional cellular shortcut is still 
 
 ## Build 176 · Cellular with LocalDevVPN
 
-On the review branch, open Settings → Connection → Review setup checklist → LocalDevVPN → Connect over cellular. Set up the two named shortcuts before trying it. This is an optional experiment for an already paired iPhone. No new background service or automatic location action. If interrupted, turn Cellular Data back on in iOS Settings. The shortcut return, independent pairing check and actual VPN state are separate. Local checks are recorded in the [change ledger](CHANGE-LEDGER.md). Simulator and phone checks are pending.
+On the review branch, open Settings → Connection → Review setup checklist → LocalDevVPN → Connect over cellular. Set up the two named shortcuts before trying it. This is an optional experiment for an already paired iPhone. No new background service or automatic location action. If interrupted, turn Cellular Data back on in iOS Settings. The shortcut return, independent pairing check and actual VPN state are separate. Local checks are recorded in the [change ledger](CHANGE-LEDGER.md). The [three simulator cases](https://github.com/N3moStudio/Elsepin/actions/runs/52745322589) passed. All 16 screenshots were inspected. The [test package](https://github.com/N3moStudio/Elsepin/actions/runs/52747534675) built successfully. The actual Shortcuts, VPN, signing and radio changes need a phone.
 
 ## Build 175 · Close Follow
 

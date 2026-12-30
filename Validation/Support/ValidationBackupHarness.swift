@@ -173,6 +173,16 @@ struct ValidationBackupHarness: View {
                 preferences.showSavedPinsOnMap = true
                 preferences.speedUnit = .mph
             }
+            if ValidationFixture.scenario == "backup-history-warning" {
+                preferences.saveRecentLocations = true
+                preferences.recentHistoryRetention = .forever
+                var incoming = session.backupPreferences
+                incoming.display?.saveRecentLocations = false
+                incoming.display?.recentHistoryRetention = .oneDay
+                let backup = LibraryBackup(places: [], trips: [], preferences: incoming).selecting([.settings])
+                do { UIPasteboard.general.string = try String(decoding: backup.encoded(), as: UTF8.self) }
+                catch { preconditionFailure("Could not prepare the history review fixture: \(error)") }
+            }
             refresh()
         }
     }

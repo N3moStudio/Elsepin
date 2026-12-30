@@ -3,13 +3,16 @@ import Foundation
 enum RecentHistoryRetention: String, CaseIterable, Identifiable, Codable {
     case forever, oneDay, oneWeek, oneMonth
     var id: String { rawValue }
-    var title: String {
+    var durationLabel: String {
         switch self {
-        case .forever: return "Keep until I delete"
-        case .oneDay: return "After 24 hours"
-        case .oneWeek: return "After 7 days"
-        case .oneMonth: return "After 30 days"
+        case .forever: return "Until I delete them"
+        case .oneDay: return "24 hours"
+        case .oneWeek: return "7 days"
+        case .oneMonth: return "30 days"
         }
+    }
+    var title: String {
+        self == .forever ? "Keep until I delete" : "After \(durationLabel)"
     }
     var lifetime: TimeInterval? {
         switch self {
