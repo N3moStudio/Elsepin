@@ -487,7 +487,12 @@ extension SettingsSearchUITests {
         checkMarker()
         capture("timeline-07-updated")
         backToDiagnostics()
-        setRecording(original)
+        // Exercise the live unsubscribe even when this device started with
+        // recording enabled. The app must remain open with both observers off.
+        setRecording("0")
+        XCTAssertEqual(app.state, .runningForeground)
+        capture("timeline-07b-recording-stopped")
+        if original != "0" { setRecording(original) }
         tap(diagnostics.buttons.firstMatch)
         XCTAssertTrue(settings.waitForExistence(timeout: 5))
 

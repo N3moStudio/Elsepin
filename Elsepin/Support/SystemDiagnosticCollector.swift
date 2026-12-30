@@ -2,22 +2,32 @@ import CryptoKit
 import Foundation
 import MetricKit
 
+private protocol SystemReportSubscription: AnyObject {
+    @MainActor func stop()
+}
+
 /// OS-generated evidence only. Reports may arrive later/on a later launch;
 /// absence is NOT proof of a clean exit. Nothing is uploaded automatically.
 @MainActor final class SystemDiagnosticCollector {
     static let shared = SystemDiagnosticCollector()
-    private var owner: AnyObject?
+    private var subscription: (any SystemReportSubscription)?
 #if ELSEPIN_UI_TESTING
-    var collectingReports: Bool { owner != nil }
+    var collectingReports: Bool { subscription != nil }
 #endif
     func update(recording: Bool) {
-        guard recording else { owner = nil; return }
-        guard owner == nil else { return }
+        guard recording else {
+            // MetricKit warns that removing a subscriber during deallocation
+            // can crash. Unsubscribe while the collector still owns it.
+            subscription?.stop()
+            subscription = nil
+            return
+        }
+        guard subscription == nil else { return }
 #if ELSEPIN_SDK26
-        owner = LegacySystemDiagnostics()
+        subscription = LegacySystemDiagnostics()
 #else
-        if #available(iOS 27.0, *) { owner = ModernSystemDiagnostics() }
-        else { owner = LegacySystemDiagnostics() }
+        if #available(iOS 27.0, *) { subscription = ModernSystemDiagnostics() }
+        else { subscription = LegacySystemDiagnostics() }
 #endif
     }
 
@@ -42,7 +52,7 @@ import MetricKit
 
 #if !ELSEPIN_SDK26
 @available(iOS 27.0, *)
-@MainActor private final class ModernSystemDiagnostics {
+@MainActor private final class ModernSystemDiagnostics: SystemReportSubscription {
     private let manager = MetricManager()
     private var tasks: [Task<Void, Never>] = []
     init() {
@@ -63,16 +73,16 @@ import MetricKit
             }
         }]
     }
-    deinit { tasks.forEach { $0.cancel() } }
+    func stop() { tasks.forEach { $0.cancel() } }
 }
 #endif
 
 #if !ELSEPIN_SDK26
 @available(iOS, introduced: 14.0, obsoleted: 27.0)
 #endif
-private final class LegacySystemDiagnostics: NSObject, MXMetricManagerSubscriber {
+private final class LegacySystemDiagnostics: NSObject, MXMetricManagerSubscriber, SystemReportSubscription {
     override init() { super.init(); MXMetricManager.shared.add(self) }
-    deinit { MXMetricManager.shared.remove(self) }
+    func stop() { MXMetricManager.shared.remove(self) }
     func didReceive(_ payloads: [MXDiagnosticPayload]) {
         for report in payloads { SystemDiagnosticCollector.save(report.jsonRepresentation(), kind: "diagnostic") }
     }
