@@ -175,7 +175,10 @@ struct NamedAreaEditor: View {
                     }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Save", action: save).disabled(!draft.area.isValid || !draft.canSaveName)
+                    let canSave = draft.area.isValid && draft.canSaveName
+                    Button("Save", action: save)
+                        .disabled(!canSave)
+                        .opacity(canSave ? 1 : 0.4)
                 }
             }
         }

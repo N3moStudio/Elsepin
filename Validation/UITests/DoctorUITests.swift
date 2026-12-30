@@ -45,11 +45,14 @@ final class DoctorUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Holding location"].waitForExistence(timeout: 10))
     }
 
-    private func capture(_ name: String) {
-        let attachment = XCTAttachment(data: app.screenshot().pngRepresentation, uniformTypeIdentifier: "public.png")
+    @discardableResult
+    private func capture(_ name: String) -> XCUIScreenshot {
+        let screenshot = app.screenshot()
+        let attachment = XCTAttachment(data: screenshot.pngRepresentation, uniformTypeIdentifier: "public.png")
         attachment.name = name
         attachment.lifetime = .keepAlways
         add(attachment)
+        return screenshot
     }
 
     func testLiveActivityHandoffKeepsSessionAndOpensDetails() {
@@ -159,7 +162,7 @@ final class DoctorUITests: XCTestCase {
         XCTAssertFalse(app.buttons["session.stop"].exists)
     }
 
-    func testNamedAreaSaveReopenAndCancelEditKeepsOriginal() {
+    func testNamedAreaSaveReopenAndCancelEditKeepsOriginal() throws {
         launch("home-native-library")
         defer { app.terminate() }
         app.tabBars.buttons["Library"].tap()
@@ -205,14 +208,16 @@ final class DoctorUITests: XCTestCase {
             XCTAssertTrue(save.isEnabled)
         }
         reopenOriginal("area-03-saved")
-        capture("area-04-reopened")
+        let enabled = capture("area-04-reopened")
+        let saveFrame = save.frame
         app.buttons["Corner options"].tap()
         let remove = app.buttons["Delete corner"]
         ready(remove, checkSize: false)
         remove.tap()
         XCTAssertEqual(canvas.value as? String, "2 corners")
         XCTAssertFalse(save.isEnabled)
-        capture("area-05-unsaved-change")
+        let disabled = capture("area-05-unsaved-change")
+        try assertActionDims(saveFrame, in: app.frame, active: enabled, inactive: disabled)
         editor.buttons["Cancel"].tap()
         let discard = app.buttons["Discard changes"]
         ready(discard, checkSize: false)
