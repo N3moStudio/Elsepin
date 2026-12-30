@@ -3,6 +3,21 @@ from scripts.sample_route_open import main_thread, opening, opening_joystick_set
 
 
 class RouteOpenTests(unittest.TestCase):
+    def test_stalled_tab_menu_before_a_joystick_settings_tap(self):
+        method = "testCloseJoystickCameraFollowsDiagonalSteeringAfterPanInBothTrayStates"
+        header = f"Test Case '-[Suite {method}]' started.\n"
+        menu = header + 'Tap "Map, switch tab" Button\n'
+        self.assertIsNone(sample_phase(menu, 60))
+        pending = menu + "Synthesize event\nWait for app to idle\n"
+        self.assertIsNone(sample_phase(pending, 14.99))
+        self.assertEqual(sample_phase(pending, 15), "joystick-tab-menu")
+        self.assertIsNone(sample_phase(pending.replace(method, method + "Other"), 60))
+        settings = pending + "JOYSTICK_SETTINGS_REQUEST\n"
+        self.assertEqual(sample_phase(settings, 15), "joystick-settings")
+        self.assertIsNone(sample_phase(settings + "JOYSTICK_SETTINGS tapToIdle=1.2", 30))
+        for end in ["Tear Down", "error: -[Suite failed]", "Test Case '-[Suite testElse]' started.", header]:
+            self.assertIsNone(sample_phase(pending + end, 60))
+
     def test_speed_menu_observer_follows_the_latest_tap_only(self):
         name = "testManualSpeedAndReturnToLimits"
         header = f"Test Case '-[ElsepinValidationUITests.DriveModeUITests {name}]' started.\n"

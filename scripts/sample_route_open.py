@@ -15,15 +15,18 @@ def opening(text):
                 and "Added attachment named" not in tail and "error: -" not in tail)
 
 
-def opening_joystick_settings(text):
+def joystick_case(text):
     case = text.rsplit("Test Case '", 1)[-1]
     header = case.partition("\n")[0]
     method = "testCloseJoystickCameraFollowsDiagonalSteeringAfterPanInBothTrayStates"
     if method + "]'" not in header or "started" not in header:
-        return False
-    _, marker, tail = case.rpartition("JOYSTICK_SETTINGS_REQUEST")
-    return bool(marker and "JOYSTICK_SETTINGS tapToIdle=" not in tail
-                and "Tear Down" not in tail and "error: -" not in tail)
+        return ""
+    return "" if "Tear Down" in case or "error: -" in case else case
+
+
+def opening_joystick_settings(text):
+    _, marker, tail = joystick_case(text).rpartition("JOYSTICK_SETTINGS_REQUEST")
+    return bool(marker and "JOYSTICK_SETTINGS tapToIdle=" not in tail)
 
 
 def opening_speed_menu(text):
@@ -42,6 +45,11 @@ def sample_phase(text, quiet):
     if quiet >= 15:
         if opening_joystick_settings(text):
             return "joystick-settings"
+        # A blocked compact Map menu can prevent the Settings tap itself.
+        # Wait for the actual gesture and stop observing at the handoff.
+        _, menu, tail = joystick_case(text).rpartition('Tap "Map, switch tab" Button')
+        if menu and "Synthesize event" in tail and "JOYSTICK_SETTINGS_REQUEST" not in tail:
+            return "joystick-tab-menu"
         if opening(text):
             return "route-open"
     return None
@@ -120,9 +128,9 @@ def watch():
             continue
         rows = subprocess.check_output(["ps", "-axww", "-o", "pid=,comm="], text=True)
         pid = validation_pid(os.environ["VALIDATION_SIMULATOR"], rows)
-        if pid is None or pid in seen:
+        if pid is None or (phase, pid) in seen:
             continue
-        seen.add(pid)
+        seen.add((phase, pid))
         with tempfile.TemporaryDirectory() as tmp:
             raw = Path(tmp) / "sample.txt"
             try:
