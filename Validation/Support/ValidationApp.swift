@@ -169,7 +169,11 @@ enum ValidationFixture {
         return configured.flatMap { [25.0, 45, 85, 90].contains($0) ? $0 : nil } ?? 90
     }
     static var tightTurnZoom: Double {
-        ProcessInfo.processInfo.environment["ELSEPIN_TEST_TIGHT_TURN_CAMERA"] == "wide" ? 5000 : 300
+        switch ProcessInfo.processInfo.environment["ELSEPIN_TEST_TIGHT_TURN_CAMERA"] {
+        case "wide": return 5000
+        case "detail": return 170
+        default: return 300
+        }
     }
     static var tightTurnFollow: Bool { !ProcessInfo.processInfo.arguments.contains("--fixed-camera") }
     static var mapZoomWorkload: String? {

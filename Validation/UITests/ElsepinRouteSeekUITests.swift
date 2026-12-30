@@ -422,6 +422,13 @@ final class ElsepinRouteSeekUITests: XCTestCase {
         try exerciseTightTurns(tightTurnCameraCases(mph: 90))
     }
 
+    // The progress trace projects a newly accepted location *before* Follow
+    // reacts. Record actual simulator pixels as independent evidence. At 170 m
+    // a normal 20 m update spans about as much screen as 35 m at 300 m.
+    func testTightTurnsAt90MPHRecordFollowRim() throws {
+        try exerciseTightTurns([(90, "close", false), (90, "detail", false)])
+    }
+
     private func tightTurnCameraCases(mph: Int) -> [(mph: Int, zoom: String, fixed: Bool)] {
         [(mph, "close", true), (mph, "close", false), (mph, "wide", true), (mph, "wide", false)]
     }
@@ -607,7 +614,7 @@ final class ElsepinRouteSeekUITests: XCTestCase {
         let screen = CGRect(origin: .zero, size: screenSize)
         let afterBends = viewports.filter { $0[1] > 28 }
         XCTAssertGreaterThanOrEqual(afterBends.count, 3, "\(fixture): missing post-turn measurements")
-        let expectedZoom = zoom == "wide" ? 5_000 : 300
+        let expectedZoom = zoom == "wide" ? 5_000 : (zoom == "detail" ? 170 : 300)
         XCTAssertTrue(afterBends.allSatisfy { abs($0[5] - expectedZoom) <= 5 && $0[6] % 360 == 0 },
                       "\(fixture): lost the selected zoom or north-up orientation")
         func outside(_ sample: [Int]) -> Bool {

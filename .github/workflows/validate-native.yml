@@ -686,10 +686,12 @@ jobs:
             # Preserve the independent UI journey results even on readback failure.
             python3 scripts/simulator_readback.py .build/simulator-evidence/device-audit "${audit_options[@]}" && touch .build/simulator-evidence/audit-passed || echo "::error::Simulator audit failed"
           fi
-          # Capture the magnifier during the hold, before the finger lifts.
+          # These checks need actual displayed frames between still captures.
           video=
           if [[ "$UI_FOCUS" == question-push ]]; then
             video=questions
+          elif [[ "$UI_FOCUS" == selected-ui && "$UI_TEST" == ElsepinRouteSeekUITests/testTightTurnsAt90MPHRecordFollowRim ]]; then
+            video=follow-rim
           elif [[ "$UI_TEST" == ElsepinFlowUITests/testSavedPinLowerEdgeHoldOnlyMovesPreview && ( "$UI_FOCUS" == single || "$UI_FOCUS" == recovery-130 ) ]]; then
             video=pin-hold
           fi
@@ -736,6 +738,23 @@ jobs:
           elif [[ -s .build/simulator-evidence/selected-tests.txt ]]; then
             python3 scripts/screen_audit.py --check-results .build/simulator-evidence
           fi
+      - name: Require the separate Follow recording
+        if: inputs.ui_focus == 'selected-ui' && inputs.ui_test == 'ElsepinRouteSeekUITests/testTightTurnsAt90MPHRecordFollowRim'
+        run: |
+          test -s .build/simulator-evidence/follow-rim.mp4
+          swift - <<'SWIFT'
+          import AVFoundation
+          import Foundation
+          let url = URL(fileURLWithPath: ".build/simulator-evidence/follow-rim.mp4")
+          let video = AVURLAsset(url: url)
+          let tracks = try await video.loadTracks(withMediaType: .video)
+          let length = try await video.load(.duration).seconds
+          guard !tracks.isEmpty, length.isFinite, length >= 24 else {
+              print("Expected both 12-second Follow captures on video")
+              exit(1)
+          }
+          print("Follow footage ready for frame review (\(length) seconds)")
+          SWIFT
       - name: Save XCTest outcomes before exporting screenshots
         if: always() && hashFiles('.build/simulator-evidence/selected-tests.txt') != ''
         timeout-minutes: 2
