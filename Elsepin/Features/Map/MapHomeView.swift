@@ -328,12 +328,11 @@ struct MapHomeView: View {
             let marker = simulatedLocationMarker
             let title = simulatedLocationTitle(for: marker)
             let attached = marker == .held || (marker == .moving && session.joystickActive)
-            // MapKit can leave the old title behind for a frame while a
-            // rapidly moving annotation changes. Move the two together.
-            let routeCaption = marker == .moving && !session.joystickActive && canRecheckRouteFollow
-            let nativeTitle = !attached && !routeCaption
+            // Keep the label with the badge through stops and route changes.
+            // Switching from a MapKit title to a drawn caption can show both.
+            let nativeTitle = marker == .lastKnown
             Annotation(nativeTitle ? title : "", coordinate: simulated, anchor: .center) {
-                let glyph = locationGlyph(marker, at: simulated, proxy: proxy, routeCaption: routeCaption)
+                let glyph = locationGlyph(marker, at: simulated, proxy: proxy)
                 if attached {
                     glyph.overlay(alignment: .top) {
                         locationCaption(title, for: marker)
@@ -360,12 +359,12 @@ struct MapHomeView: View {
     }
 
     @ViewBuilder private func locationGlyph(_ marker: SimulatedLocationMarker, at coordinate: CLLocationCoordinate2D,
-                                            proxy: MapProxy, routeCaption: Bool, projected: Bool = false) -> some View {
+                                            proxy: MapProxy, projected: Bool = false) -> some View {
         switch marker {
         case .held:
             heldLocationMarker(at: coordinate)
         case .moving:
-            movingLocationGlyph(at: coordinate, proxy: proxy, routeCaption: routeCaption, projected: projected)
+            movingLocationGlyph(at: coordinate, proxy: proxy, projected: projected)
                 .allowsHitTesting(!projected)
                 .accessibilityElement(children: .ignore)
 #if ELSEPIN_UI_TESTING
@@ -393,12 +392,13 @@ struct MapHomeView: View {
     }
 
     @ViewBuilder private func movingLocationGlyph(at coordinate: CLLocationCoordinate2D, proxy: MapProxy,
-                                                   routeCaption: Bool, projected: Bool) -> some View {
+                                                   projected: Bool) -> some View {
         let glyph = simulatedMarker(icon: preferences.movingLocationSymbol.icon(travelMode: session.travelMode))
-        if !session.joystickActive, let route = session.activeRoute {
-            glyph.overlay(alignment: .top) {
-                if routeCaption { locationCaption(simulatedLocationTitle(for: .moving), for: .moving) }
+            .overlay(alignment: .top) {
+                if !session.joystickActive { locationCaption(simulatedLocationTitle(for: .moving), for: .moving) }
             }
+        if !session.joystickActive, let route = session.activeRoute {
+            glyph
                 .modifier(RouteMarkerInterpolation(track: route.track, routeID: route.id,
                     generation: session.commandGeneration, anchor: RoutePoint(coordinate), proxy: proxy,
                     enabled: routeMarkerPresentationEnabled, updates: session.routeMarkerPresentation))
@@ -903,7 +903,7 @@ struct MapHomeView: View {
                     .overlay(alignment: .topLeading) {
                         if let badge {
                             FollowBadgeLayer(badge: badge) { point in
-                                locationGlyph(.moving, at: point.coordinate, proxy: proxy, routeCaption: true, projected: true)
+                                locationGlyph(.moving, at: point.coordinate, proxy: proxy, projected: true)
                             }
                         }
                     }

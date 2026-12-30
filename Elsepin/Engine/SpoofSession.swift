@@ -1975,8 +1975,11 @@ final class SpoofSession: ObservableObject {
         let due = ProcessInfo.processInfo.systemUptime + delay
         if !manual { nextRouteDueAt = Date().addingTimeInterval(delay) }
         nextRouteTask = Task { @MainActor [weak self] in
-            if delay > 0 {
-                do { try await Task.sleep(for: .seconds(delay)) }
+            // The countdown began before this task could run. Time spent
+            // queued on the main actor is part of the selected wait.
+            let remaining = due - ProcessInfo.processInfo.systemUptime
+            if remaining > 0 {
+                do { try await Task.sleep(for: .seconds(remaining)) }
                 catch { return }
             }
             guard let self, !Task.isCancelled, self.epoch == ticket, self.nextRoutePlan != nil else { return }

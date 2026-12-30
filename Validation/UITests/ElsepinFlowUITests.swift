@@ -5896,9 +5896,13 @@ final class ElsepinFlowUITests: XCTestCase {
     private func waitForPlaybackAction(_ title: String) -> XCUIElement {
         let control = app.buttons.matching(NSPredicate(
             format: "identifier == 'session.pause' AND label == %@", title)).firstMatch
-        let ready = XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "exists == true AND enabled == true AND hittable == true"),
-            object: control)
+        // XCTest can report a null frame for the whole window while it
+        // refreshes. Asking for a hit point at that instant raises an error.
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            guard let button = try? control.snapshot(), button.isEnabled,
+                  !button.frame.isNull, !button.frame.isEmpty, !button.frame.isInfinite else { return false }
+            return control.isHittable
+        }, object: control)
         XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 10), .completed,
                        "Expected a visible, enabled \(title) button during the route")
         return control
@@ -6328,6 +6332,9 @@ final class ElsepinFlowUITests: XCTestCase {
         })
         let seconds = writes[moving].startedAt - turn.confirmedAt
         let expected: TimeInterval = delayed ? 15 : 0
+        let lastAtOrigin = writes[moving - 1]
+        print("ROUTE_CHAIN_ORIGIN \(name) stationaryUpdates=\(moving - arrival - 1) " +
+              "lastStart=\(lastAtOrigin.startedAt - turn.confirmedAt) lastReceipt=\(lastAtOrigin.confirmedAt - turn.confirmedAt)")
         print("ROUTE_CHAIN \(name) planned=\(expected) firstMovement=\(seconds) returnWrites=\(writes.count - moving)")
         XCTAssertGreaterThanOrEqual(seconds, expected, "Movement started before the selected delay expired")
         XCTAssertLessThan(seconds, expected + 5, "The next route should move promptly after its deadline")

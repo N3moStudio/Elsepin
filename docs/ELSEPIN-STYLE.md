@@ -4,7 +4,7 @@
 
 **Build 177.** Keep the map, Mode & speed, the widget editor and compact layout. In Connection, explain a disabled reset or pairing removal only while a clear needs confirmation. Keep pairing repair available. Use Retry clear on the map. The session timeline distinguishes an unnecessary clear from a successful or failed one.
 
-**Trip planning.** Editing a queued trip keeps its original plan. A manual driving target controls playback until restored. Save the route with its planned first-leg speed. Keep pauses attached to their stops, and show the same directions limit before Swap or Refresh. Nearby saved pins across the date line use the same map width cutoff.
+**Trip planning.** A delay starts when the countdown is scheduled. Keep one location caption attached to the route marker across waits and departures. Editing a queued trip keeps its original plan. A manual driving target controls playback until restored. Save the route with its planned first-leg speed. Keep pauses attached to their stops, and show the same directions limit before Swap or Refresh. Nearby saved pins across the date line use the same map width cutoff.
 
 **Library and backups.** In Review import, spell out the time limit and warn about undated entries before applying a history limit. An unreadable list is different from an empty one. Preserve its stored data, explain the problem where the list is used and allow unaffected selections. Keep failed restores in Recently Deleted. Disclose history deletion before importing a setting that disables it. Never silently overwrite a good export when a selected source is unavailable.
 
