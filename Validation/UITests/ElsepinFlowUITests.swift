@@ -3114,6 +3114,15 @@ final class ElsepinFlowUITests: XCTestCase {
         let count: Int
         let configurations: String
         let matches: [String]
+
+        func confirms(_ selection: GalleryWidget, after stage: String, before: Int) -> Bool {
+            guard count == before + 1 else { return false }
+            return matches.contains { row in
+                (stage != "Weekend" || row.hasSuffix("/preset-matched"))
+                    && (selection != .location || row.contains("/small-location/"))
+                    && (stage != "Route start" || row.hasSuffix("/small-location/route-name"))
+            }
+        }
     }
 
     // WidgetCenter may briefly return both old and new configurations while
@@ -3154,8 +3163,10 @@ final class ElsepinFlowUITests: XCTestCase {
         let custom = selection == .custom
         let baseline = try XCTUnwrap(widgetReading(kind))
         let before = baseline.count
+        if custom || selection == .location {
+            XCTAssertEqual(before, 0, "An existing widget could satisfy the choice for a different tile")
+        }
         if selection == .location {
-            XCTAssertEqual(before, 0, "The location handoff requires a clean simulator")
             XCTAssertFalse(app.buttons["simple.route"].exists)
             XCTAssertFalse(app.staticTexts["River Landing"].exists)
         }
@@ -3168,12 +3179,7 @@ final class ElsepinFlowUITests: XCTestCase {
                     print("WIDGET_SAMPLE \(stage) configurations=\(sample?.configurations ?? "pending")")
                     last = sample
                 }
-                guard let sample, sample.count == before + 1 else { return false }
-                return sample.matches.contains { row in
-                    (stage != "Weekend" || row.hasSuffix("/preset-matched"))
-                        && (selection != .location || row.contains("/small-location/"))
-                        && (stage != "Route start" || row.hasSuffix("/small-location/route-name"))
-                }
+                return sample?.confirms(selection, after: stage, before: before) == true
             }, object: nil)
             let result = XCTWaiter.wait(for: [registered], timeout: 20)
             // Log before asserting, since this suite stops on its first failure.
@@ -3195,7 +3201,10 @@ final class ElsepinFlowUITests: XCTestCase {
             XCTAssertEqual(result, .completed,
                            "WidgetCenter must confirm one new \(kind) widget after \(stage)")
             XCTAssertEqual(last?.count, before + 1)
-            XCTAssertEqual(widgetReading(kind)?.count, before + 1)
+            let confirmed = widgetReading(kind)
+            XCTAssertEqual(confirmed?.count, before + 1)
+            XCTAssertTrue(confirmed?.confirms(selection, after: stage, before: before) == true,
+                          "Widget choice changed after \(stage): \(confirmed?.configurations ?? "pending")")
             XCTAssertFalse(app.buttons["session.stop"].exists)
         }
         capture("home-widget-00-library")

@@ -33,22 +33,35 @@ def linked_sdk(data):
 
 
 def check(path):
-    manifest = json.loads((Path(__file__).resolve().parents[1] / 'Brand/AppearanceIcons/manifest.json').read_text(encoding='utf-8'))
+    brand = Path(__file__).resolve().parents[1] / 'Brand'
+    manifest = json.loads((brand / 'AppearanceIcons/manifest.json').read_text(encoding='utf-8'))
+    ids = json.loads((brand / 'product.json').read_text(encoding='utf-8'))['compatibility']
     with zipfile.ZipFile(path) as archive:
         require(archive.testzip() is None, 'Damaged IPA')
         names = set(archive.namelist())
         apps = [name for name in names if name.startswith('Payload/') and name.count('/') == 2 and name.endswith('.app/Info.plist')]
         require(len(apps) == 1, 'Expected one app')
         app = apps[0].removesuffix('Info.plist')
+        info = plistlib.loads(archive.read(apps[0]))
+        bundles = [
+            (app, 'Elsepin', 'bundleIdentifier', None),
+            (app + 'PlugIns/ElsepinActivity.appex/', 'ElsepinActivity', 'extensionIdentifier', 'com.apple.widgetkit-extension'),
+            (app + 'PlugIns/ElsepinShare.appex/', 'ElsepinShare', 'shareExtensionIdentifier', 'com.apple.share-services'),
+        ]
         sdks = {}
-        for info_path in [apps[0], app + 'PlugIns/ElsepinActivity.appex/Info.plist']:
-            info = plistlib.loads(archive.read(info_path))
-            expected_id = 'com.n3mostudio.shift' if info_path == apps[0] else 'com.n3mostudio.shift.activity'
-            require(info.get('CFBundleIdentifier') == expected_id, 'Unexpected bundle identity: ' + info_path)
-            require(not info.get('UIDesignRequiresCompatibility', False), 'Old UI compatibility is enabled')
-            binary = info_path.removesuffix('Info.plist') + info['CFBundleExecutable']
-            sdks[info['CFBundleExecutable']] = linked_sdk(archive.read(binary))
-        info = plistlib.loads(archive.read(app + 'Info.plist'))
+        for folder, executable, key, point in bundles:
+            info_path = folder + 'Info.plist'
+            require(info_path in names, 'Missing bundle: ' + folder)
+            target = info if folder == app else plistlib.loads(archive.read(info_path))
+            require(target.get('CFBundleIdentifier') == ids[key], 'Unexpected bundle identity: ' + info_path)
+            require(target.get('CFBundleExecutable') == executable, 'Unexpected executable: ' + info_path)
+            require(not target.get('UIDesignRequiresCompatibility', False), 'Old UI compatibility is enabled')
+            if point:
+                require(target.get('NSExtension', {}).get('NSExtensionPointIdentifier') == point,
+                        'Unexpected extension point: ' + info_path)
+                for field in ('CFBundleVersion', 'CFBundleShortVersionString'):
+                    require(info.get(field) and target.get(field) == info[field], f'Mismatched {field}: ' + info_path)
+            sdks[executable] = linked_sdk(archive.read(folder + executable))
         schemes = {scheme for item in info.get('CFBundleURLTypes', []) for scheme in item.get('CFBundleURLSchemes', [])}
         require(schemes == {'shift'}, 'Shift must own its own URL scheme without claiming upstream Locus links')
         has_catalog = app + 'Assets.car' in names and archive.getinfo(app + 'Assets.car').file_size > 0

@@ -18,6 +18,7 @@ ROOT = Path(__file__).resolve().parents[2]
 MANIFEST = json.loads((ROOT / 'Brand/AppearanceIcons/manifest.json').read_text())
 APP = 'Payload/Elsepin.app/'
 EXTENSION = APP + 'PlugIns/ElsepinActivity.appex/'
+SHARE = APP + 'PlugIns/ElsepinShare.appex/'
 
 
 def executable(sdk=27):
@@ -38,8 +39,17 @@ def png(size):
 
 def fixture(catalog=True):
     entries = {}
-    files = {APP + 'Elsepin': executable(), EXTENSION + 'ElsepinActivity': executable(),
-             EXTENSION + 'Info.plist': plistlib.dumps({'CFBundleExecutable': 'ElsepinActivity', 'CFBundleIdentifier': 'com.n3mostudio.shift.activity'})}
+    version = {'CFBundleVersion': '177', 'CFBundleShortVersionString': '2.7.9'}
+    files = {APP + 'Elsepin': executable()}
+    for folder, binary, suffix, point in [
+        (EXTENSION, 'ElsepinActivity', 'activity', 'com.apple.widgetkit-extension'),
+        (SHARE, 'ElsepinShare', 'share', 'com.apple.share-services'),
+    ]:
+        files[folder + binary] = executable()
+        files[folder + 'Info.plist'] = plistlib.dumps({
+            **version, 'CFBundleExecutable': binary, 'CFBundleIdentifier': 'com.n3mostudio.shift.' + suffix,
+            'NSExtension': {'NSExtensionPointIdentifier': point},
+        })
     for entry in MANIFEST:
         asset = entry['asset']
         if catalog:
@@ -55,7 +65,7 @@ def fixture(catalog=True):
                     files[APP + stem + suffix + '.png'] = png(points * scale)
             entries[asset] = {'CFBundleIconFiles': stems}
     icons = {'CFBundlePrimaryIcon': entries.pop(MANIFEST[0]['asset']), 'CFBundleAlternateIcons': entries}
-    info = {'CFBundleExecutable': 'Elsepin', 'CFBundleIcons': icons, 'CFBundleIcons~ipad': deepcopy(icons),
+    info = {**version, 'CFBundleExecutable': 'Elsepin', 'CFBundleIcons': icons, 'CFBundleIcons~ipad': deepcopy(icons),
             'CFBundleIdentifier': 'com.n3mostudio.shift', 'CFBundleURLTypes': [{'CFBundleURLSchemes': ['shift']}]}
     if catalog:
         # This is a metadata fixture, not a real compiled CoreUI catalog.
@@ -94,6 +104,33 @@ class IPAIconTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'URL scheme'):
             self.validate(info, files)
 
+    def test_both_extensions_must_identify_the_correct_target_and_match_the_host_version(self):
+        for folder in (SHARE, EXTENSION):
+            for field, wrong, reason in (
+                ('CFBundleIdentifier', 'com.n3mostudio.shift.other', 'bundle identity'),
+                ('CFBundleVersion', '100', 'CFBundleVersion'),
+                ('CFBundleShortVersionString', '1.0', 'CFBundleShortVersionString'),
+                ('CFBundleExecutable', 'Elsepin', 'Unexpected executable'),
+                ('NSExtension', {'NSExtensionPointIdentifier': 'other'}, 'extension point'),
+            ):
+                with self.subTest(folder=folder, field=field):
+                    info, files = fixture()
+                    target = plistlib.loads(files[folder + 'Info.plist'])
+                    target[field] = wrong
+                    files[folder + 'Info.plist'] = plistlib.dumps(target)
+                    with self.assertRaisesRegex(ValueError, reason):
+                        self.validate(info, files)
+
+    def test_missing_share_or_old_share_sdk_fails_before_delivery(self):
+        info, files = fixture()
+        del files[SHARE + 'Info.plist']
+        with self.assertRaisesRegex(ValueError, 'Missing bundle'):
+            self.validate(info, files)
+        info, files = fixture()
+        files[SHARE + 'ElsepinShare'] = executable(sdk=25)
+        with self.assertRaisesRegex(ValueError, 'predates Liquid Glass'):
+            self.validate(info, files)
+
     def validate(self, info, files):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'Shift.ipa'
@@ -105,6 +142,7 @@ class IPAIconTests(unittest.TestCase):
 
     def test_catalog_icons_without_loose_filename_declarations(self):
         result = self.validate(*fixture())
+        self.assertEqual(set(result['linked_sdks']), {'Elsepin', 'ElsepinActivity', 'ElsepinShare'})
         self.assertEqual(result['icon_choices'], 13)
         self.assertEqual(result['resources'], 'asset catalog')
 

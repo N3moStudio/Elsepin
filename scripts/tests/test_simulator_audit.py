@@ -109,22 +109,33 @@ class AuditTests(unittest.TestCase):
         def events(case, end="passed"):
             prefix = f"Test Case '-[SessionPresentationTests.{case.replace('/', ' ')}]' "
             return prefix + "started.\n" + prefix + end + " (0.002 seconds).\n"
+        start = "Test Suite 'Selected tests' started at 10:00:00.\n"
+        finish = "Test Suite 'Selected tests' passed at 10:00:01.\n"
         total = "Executed 2 tests, with 0 failures (0 unexpected)"
         with TemporaryDirectory() as temp:
             log = Path(temp) / "swift-tests.log"
-            both = events(second) + events(first)
+            cases = events(second) + events(first)
+            both = start + cases + finish
             log.write_text(both + total)
             screens.check_swift_log(pair, log, exact=True)
-            single = events(first) + "Executed 1 test, with 0 failures (0 unexpected)"
+            single = start + events(first) + finish + "Executed 1 test, with 0 failures (0 unexpected)"
             log.write_text(single)
             screens.check_swift_log(first, log, exact=True)
             extra = events("AnotherTests/testExtra")
             log.write_text(both + extra + "Executed 3 tests, with 0 failures")
             screens.check_swift_log(pair, log)  # All tests in a full device run remain eligible.
-            for bad in (events(first) + total, both, both + extra + total, both + events(first) + total,
+            subtotal = start + cases + total + "\n"
+            log.write_text(subtotal + finish + "\t " + total + " in 0.004 (0.009) seconds\n")
+            screens.check_swift_log(pair, log, exact=True)
+            for bad in (start + events(first) + finish + total, both, both + extra + total, both + events(first) + total,
+                        cases + total, subtotal, subtotal + finish, subtotal + finish + "Executed 2 tests, with",
+                        subtotal + finish + "Executed 3 tests, with 1 test skipped and 0 failures (0 unexpected)",
+                        both + total + "\nExecuted 3 tests, with 1 test skipped and 0 failures (0 unexpected)",
+                        subtotal + finish.replace("passed", "failed") + total,
                         both + total + "\nExecuted 3 tests, with 0 failures",
                         both + "Executed 2 tests, with 1 failure", both + "Executed 3 tests, with 0 failures",
-                        events(first) + events(second, "skipped") + total, events(second, "failed") + both + total):
+                        start + events(first) + events(second, "skipped") + finish + total,
+                        events(second, "failed") + both + total):
                 log.write_text(bad)
                 with self.subTest(bad=bad), self.assertRaises(ValueError):
                     screens.check_swift_log(pair, log, exact=True)

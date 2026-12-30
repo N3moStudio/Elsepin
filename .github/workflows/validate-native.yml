@@ -866,6 +866,7 @@ jobs:
             .build/simulator-evidence
             !.build/simulator-evidence/UI.xcresult/**
           retention-days: 7
+          if-no-files-found: error
       - name: Recover missing evidence after a failed upload
         # Retry only the transfer from this Mac. Keep the original failure
         # visible and never rerun XCTest to recover a network error.

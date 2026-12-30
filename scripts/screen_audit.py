@@ -172,8 +172,17 @@ def check_swift_log(value, path, *, exact=False):
         extra = events.keys() - set(requested)
         if extra:
             raise ValueError(f"Unexpected Swift tests: {sorted(extra)}")
-        totals = re.findall(r"Executed (\d+) tests?, with (\d+) failures?\b", text)
-        if not totals or totals[-1] != (str(len(requested)), "0"):
+        # A class subtotal can match the request even when the final suite
+        # was interrupted. Require the aggregate after the selected suite.
+        suites = re.findall(r"Test Suite 'Selected tests' (\w+)", text)
+        if suites != ["started", "passed"]:
+            raise ValueError(f"Missing or repeated selected XCTest suite: {suites}")
+        summary = text.split("Test Suite 'Selected tests' passed", 1)[1]
+        totals = re.findall(r"\bExecuted [^\r\n]*", summary)
+        if len(totals) != 1 or not re.fullmatch(
+            rf"Executed {len(requested)} tests?, with 0 failures? \(0 unexpected\)(?: in [\d.]+ \([\d.]+\) seconds)?\s*",
+            totals[0],
+        ):
             raise ValueError("Missing successful XCTest total for the Swift selection")
 
 
