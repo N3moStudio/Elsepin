@@ -59,6 +59,51 @@ class ReportsTests(unittest.TestCase):
         self.assertEqual(apple_report("Phone", None, now=1000).state, "unavailable")
         self.assertEqual(life360_report("Me", {}, now=1000).state, "unavailable")
 
+    def test_pending_refresh_preserves_timestamps_until_each_outcome(self):
+        import threading
+        from concurrent.futures import ThreadPoolExecutor
+
+        prior = life360_report("Me", self.life(), now=1000)
+        fresh = life360_report("Me", self.life(timestamp="1059"), now=1060)
+        unshared = self.life()
+        unshared["features"]["shareLocation"] = "0"
+        denied = life360_report("Me", unshared, now=1060)
+
+        class SlowConnector:
+            provider, target = "life360", "Me"
+
+            def fetch(self):
+                started.set()
+                if not release.wait(5):
+                    raise TimeoutError()
+                if outcome == "timeout":
+                    raise TimeoutError()
+                return denied if outcome == "unshared" else fresh
+
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            for outcome in ("success", "timeout", "unshared", "stopped"):
+                with self.subTest(outcome=outcome):
+                    started, release = threading.Event(), threading.Event()
+                    worker = ProviderWorker(SlowConnector())
+                    worker.report = prior
+                    poll = pool.submit(worker.once)
+                    try:
+                        self.assertTrue(started.wait(5))
+                        self.assertEqual(worker.snapshot(), prior)
+                        if outcome == "stopped":
+                            worker.stop.set()
+                            self.assertIsNone(worker.snapshot().latitude)
+                    finally:
+                        release.set()
+                        poll.result(timeout=5)
+                    result = worker.snapshot()
+                    if outcome == "success":
+                        self.assertEqual(result, fresh)
+                    else:
+                        self.assertEqual(result.state, "unavailable")
+                        self.assertIsNone(result.latitude)
+                        self.assertIsNone(result.locatedAt)
+
     def test_failure_replaces_prior_success_and_auth_stops_worker(self):
         class Unauthorized(Exception): pass
         class Connector:

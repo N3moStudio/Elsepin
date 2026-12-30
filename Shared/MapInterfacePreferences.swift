@@ -167,7 +167,6 @@ enum MapInterfaceContext: String, CaseIterable, Identifiable {
     var id: Self { self }
     var onRoute: Bool { self == .running || self == .paused || self == .recentJump }
     var action: String { self == .paused ? "Resume" : "Pause" }
-    var actionIcon: String { self == .paused ? "play.fill" : "pause.fill" }
 
     func permits(_ control: OptionalMapControl, vpnShortcut: Bool) -> Bool {
         switch control {

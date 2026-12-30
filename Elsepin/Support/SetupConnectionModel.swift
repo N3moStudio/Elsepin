@@ -193,6 +193,8 @@ final class SetupConnectionModel: ObservableObject {
     }
 
     private func prerequisite(provider: DevelopmentProvider, pairing: PairingStore, session: SpoofSession) -> SetupIssue? {
+        // Stop releases the local session before the iPhone confirms the clear.
+        if session.clearUnconfirmed { return .pendingClear }
         if let issue = SetupReadiness.prerequisite(wifiAvailable: wifiAvailable, tunnelDetected: tunnelDetected,
             hasPairing: pairing.hasPairingFile, hasSession: session.hasSession || session.isBusy || !session.canChangeTunnelAddress,
             provider: provider) {
@@ -279,7 +281,7 @@ final class SetupConnectionModel: ObservableObject {
                     (provider != .directWiFi || DirectWiFiEndpoint.selectedInterface == candidate.wifiInterface)
             }
             @MainActor func prerequisite() -> SetupIssue? {
-                if diagnostic && (session.clearUnconfirmed || session.restoredRouteAwaitingConnection) {
+                if diagnostic && session.restoredRouteAwaitingConnection {
                     return .activeSession
                 }
                 return self.prerequisite(provider: provider, pairing: pairing, session: session)
@@ -287,10 +289,9 @@ final class SetupConnectionModel: ObservableObject {
             var resultIssue: SetupIssue?
             for attempt in 0...1 {
                 guard stillCurrent() else { return }
-                if diagnostic || attempt > 0 {
-                    guard sameConfiguration() else { self.lifecycle.invalidate(.configurationChanged); return }
-                    if let problem = prerequisite() { self.lifecycle.invalidate(problem); return }
-                }
+                // A session or clear can start before even the first task dispatch.
+                guard sameConfiguration() else { self.lifecycle.invalidate(.configurationChanged); return }
+                if let problem = prerequisite() { self.lifecycle.invalidate(problem); return }
                 // A cancellation or configuration change during the delay can prevent a retry.
                 if attempt == 1 { self.didRetry = true }
                 let nativeIssue = await LocationEngine.checkConnection(pairingPath: path,

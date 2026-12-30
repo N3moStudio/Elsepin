@@ -7,7 +7,7 @@ enum SetupStage: Int, CaseIterable {
 /// Fixed messages keep native pairing errors, file paths, and credentials out
 /// of first-run help and any diagnostic summary made from these categories.
 enum SetupIssue: String, Equatable {
-    case checkingWiFi, wifiRequired, vpnRequired, vpnConflict, pairingRequired, activeSession
+    case checkingWiFi, wifiRequired, vpnRequired, vpnConflict, pairingRequired, activeSession, pendingClear
     case invalidAddress, pairingRejected, tunnelUnavailable, serviceUnavailable
     case wireGuardProfile, wireGuardRoute, wireGuardHelper, wireGuardNoReply, clashRoute
     case wifiAddressUnavailable, directWiFiUnavailable, developerHandshakeFailed
@@ -54,6 +54,7 @@ enum SetupIssue: String, Equatable {
         case .vpnConflict: return "Disconnect the VPN first"
         case .pairingRequired: return "Pair this iPhone"
         case .activeSession: return "A location session already exists"
+        case .pendingClear: return "Clear unconfirmed"
         case .invalidAddress: return "Check the tunnel address"
         case .pairingRejected: return "Pairing needs attention"
         case .tunnelUnavailable: return "Couldn’t reach the local tunnel"
@@ -68,7 +69,7 @@ enum SetupIssue: String, Equatable {
 
     var detail: String {
         switch self {
-        case .wireGuardProfile, .wireGuardRoute, .wireGuardHelper, .wireGuardNoReply, .clashRoute:
+        case .wireGuardProfile, .wireGuardRoute, .wireGuardHelper, .wireGuardNoReply, .clashRoute, .pendingClear:
             return setupAction
         case .checkingWiFi: return "Wait for the Wi-Fi check, then continue."
         case .wifiRequired: return "In iPhone Settings, open Wi-Fi and join a network. A Wi-Fi hotspot can also work. With a saved pairing, you can also connect your local VPN and retry."
@@ -108,6 +109,7 @@ enum SetupIssue: String, Equatable {
         case .vpnRequired, .tunnelUnavailable: return "Reconnect your tunnel, then try again."
         case .pairingRequired: return "Pair this iPhone or import its pairing file."
         case .activeSession: return "Stop your session on the map first."
+        case .pendingClear: return "On the map, tap Retry clear before checking setup."
         case .invalidAddress: return "Match the Tunnel IP in Elsepin Settings to your local tunnel."
         case .pairingRejected: return "Import this iPhone’s pairing file or pair again."
         case .serviceUnavailable: return "Enable Developer Mode in iPhone Settings, then try again."

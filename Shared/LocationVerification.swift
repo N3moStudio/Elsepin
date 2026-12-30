@@ -4,6 +4,12 @@ struct SentLocationSample: Equatable {
     let point: RoutePoint
     let confirmedAt: Date
     var validUntil: Date?
+
+    /// A failed send can leave this as the last sample. A retry must never
+    /// extend its validity across the time the phone's location was unknown.
+    mutating func close(at date: Date) {
+        validUntil = min(validUntil ?? date, date)
+    }
 }
 
 struct LocationReport: Codable, Equatable, Identifiable {

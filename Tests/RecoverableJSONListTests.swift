@@ -23,6 +23,44 @@ final class RecoverableJSONListTests: XCTestCase {
         return values
     }
 
+    func testOversizedPinListStaysRecoverableUntilExplicitDiscard() throws {
+        let store = InMemoryStore()
+        let list = StoredPins.recoveryArchive(in: store)
+        // Valid JSON with just one pin. Extra whitespace alone exceeds the
+        // live list limit. Never write this fixture to system preferences.
+        let pin = SavedPlace(name: "Home", latitude: 40, longitude: -70)
+        var data = try JSONEncoder().encode([pin])
+        data.append(Data(repeating: 0x20, count: LibraryBackup.maximumBytes + 1 - data.count))
+        store.set(data, forKey: list.key)
+        guard case .unreadable = list.load() else { return XCTFail("Oversized live pins must stay unreadable") }
+        XCTAssertNil(list.recoveryCopy())
+        XCTAssertNil(list.restoreRecovery())
+        XCTAssertEqual(store.data(forKey: list.key), data)
+        XCTAssertEqual(list.recoveryCopies, [data])
+        list.discardRecovery(validating: StoredPins.isValid)
+        guard case .missing = list.load() else { return XCTFail("Discard must resolve the oversized original") }
+        XCTAssertFalse(list.hasRecovery)
+    }
+
+    func testRecoveryCannotConsumeCopyWhenPreparedEncodingExceedsLimit() throws {
+        let store = InMemoryStore()
+        let value = Record(id: 1, name: "One")
+        let bytes = try JSONEncoder().encode([value])
+        let list = RecoverableJSONList<Record>(key: "list", store: store, maximumBytes: bytes.count)
+        XCTAssertTrue(list.save([]))
+        store.set(bytes, forKey: list.recoveryKey)
+        let larger = try XCTUnwrap(list.recoveryCopy { $0 + [value] })
+        XCTAssertNil(list.restoreRecovery(larger))
+        XCTAssertEqual(loaded(list.load()), [])
+        XCTAssertEqual(list.recoveryCopies, [bytes])
+        let smaller = RecoverableJSONList<Record>(key: "list", store: store, maximumBytes: bytes.count - 1)
+        let shortened = try XCTUnwrap(list.recoveryCopy { _ in [] })
+        XCTAssertNil(smaller.restoreRecovery(shortened))
+        XCTAssertEqual(list.recoveryCopies, [bytes])
+        XCTAssertEqual(list.restoreRecovery(), [value])
+        XCTAssertFalse(list.hasRecovery)
+    }
+
     func testRecentRefreshReadsOnceAndPrunesOnlyWhenNeeded() throws {
         let store = InMemoryStore()
         let list = RecoverableJSONList<Record>(key: "recent", store: store)

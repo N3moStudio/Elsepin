@@ -460,6 +460,22 @@ final class BackupImportReviewTests: XCTestCase {
             return trip
         }
         XCTAssertTrue(TripLibraryDocument(trips: current.trips).isValid)
+        let deleted = DeletedLibraryItem(payload: .trip(try XCTUnwrap(current.trips.last)))
+        let kept = Array(current.trips.dropLast())
+        let errors = DeletedItemsRestore(items: [deleted]).failures(current: [deleted], now: Date(),
+            savedPins: [], savedTrips: kept, restorePins: { _ in XCTFail("Unexpected pins"); return nil },
+            restoreTrips: { restored in
+                XCTAssertEqual(kept + restored, current.trips)
+                return nil
+            }, restoreArea: { _ in XCTFail("Unexpected area"); return nil })
+        XCTAssertTrue(errors.isEmpty)
+        var oversized = backup
+        oversized.trips = current.trips
+        oversized.areas = []
+        XCTAssertThrowsError(try PreparedBackupExport(oversized, scope: .everything, workspace: AppDataWorkspace.shared.context,
+                                                      folder: FileManager.default.temporaryDirectory)) { error in
+            guard case BackupError.tooManyTripPoints = error else { return XCTFail("Unexpected error: \(error)") }
+        }
         let review = BackupImportReview(backup: backup, current: current)
         XCTAssertThrowsError(try review.plan(review.defaultSelection)) { error in
             guard case BackupError.capacity = error else { return XCTFail("Unexpected error: \(error)") }

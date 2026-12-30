@@ -11,7 +11,7 @@ final class AppResetController: ObservableObject {
     @Published private(set) var noticeTitle = "Reset"
 
     func canReset(_ session: SpoofSession) -> Bool {
-        AppResetRules.canReset(hasSession: session.hasSession,
+        AppResetRules.canReset(hasSession: session.hasSession, pendingClear: session.clearUnconfirmed,
             busy: session.isBusy || session.reliability.running,
             setupWorkerRunning: LocationEngine.setupCheckIsRunning || PairOnDeviceService.nativeWorkOutstanding,
             iconChanging: ElsepinIconController.shared.changing)
@@ -45,11 +45,8 @@ final class AppResetController: ObservableObject {
             return
         }
         let result = await AppResetRules.execute(scope) { stage in
-            // Recheck after every suspension; never erase an unfinished-session marker.
-            guard !session.hasSession, !session.isBusy, !session.reliability.running,
-                  !LocationEngine.setupCheckIsRunning, !PairOnDeviceService.nativeWorkOutstanding else {
-                throw ResetFailure.busy
-            }
+            // A fresh device reading can contradict a clear during an earlier stage.
+            guard canReset(session) else { throw ResetFailure.busy }
             switch stage {
             case .trips: try library.resetAll()
             case .deletedItems: try RecentlyDeletedStore.shared.resetAll()

@@ -53,6 +53,10 @@ enum HomeWidgetPublisher {
     @discardableResult
     static func publish(places: [SavedPlace], trips: [SavedTrip]) -> String? {
         guard !AppDataWorkspace.shared.isDemo else { return nil }
+        // Empty after a failed read is not permission to forget stable IDs.
+        if places.isEmpty, (try? StoredPins.read(in: AppDataWorkspace.shared.context))?.values.isEmpty != true {
+            return BackupError.unreadablePins.localizedDescription
+        }
         var ids = loadPlaceIDs()
         ids.retain(Set(places.map(\.id)))
         guard let container else {
@@ -78,13 +82,15 @@ enum HomeWidgetPublisher {
     }
 
     private static var lockScreenNamesAllowed: Bool {
-        !AppDataWorkspace.defaults.bool(forKey: "locus.hideLocation") &&
+        !UserDefaults.standard.bool(forKey: "locus.hideLocation") &&
             !UserDefaults.standard.bool(forKey: "locus.appLockEnabled")
     }
 
     /// A privacy toggle should take effect even when no saved place changes.
     static func refreshLockScreenPrivacy() {
-        guard !AppDataWorkspace.shared.isDemo, let container, var snapshot = WidgetLibrary.read(),
+        // App Lock is device-wide. While using the demo, only the personal
+        // display preference may affect the existing personal snapshot.
+        guard let container, var snapshot = WidgetLibrary.read(),
               snapshot.lockScreenNamesAllowed != lockScreenNamesAllowed else { return }
         snapshot.lockScreenNamesAllowed = lockScreenNamesAllowed
         if write(snapshot, to: container) != nil, snapshot.lockScreenNamesAllowed == false {

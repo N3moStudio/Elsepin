@@ -211,10 +211,11 @@ final class SettingsSearchUITests: XCTestCase {
         return thumb.exists ? thumb : row
     }
 
-    private func launchHistoryFixture(relaunch: Bool = false, recentRouteDelete: Bool = false) {
+    private func launchHistoryFixture(relaunch: Bool = false, recentRouteDelete: Bool = false, observeRecording: Bool = false) {
         if relaunch { app.terminate() }
         app.launchArguments = ["--elsepin-ui-test", "--guided-capture"]
         if recentRouteDelete { app.launchArguments.append("--recent-route-delete") }
+        if observeRecording { app.launchArguments.append("--observe-recording") }
         if relaunch { app.launchArguments.append("--preserve-favorites") }
         app.launchEnvironment["ELSEPIN_TEST_SCENARIO"] = "home-professional-demo"
         app.launch()
@@ -371,7 +372,7 @@ extension SettingsSearchUITests {
     func testTimelineMarksOnlyWhileRecordingAndKeepsNoteAfterRelaunch() throws {
         continueAfterFailure = false
         defer { app.terminate() }
-        launchHistoryFixture()
+        launchHistoryFixture(observeRecording: true)
 
         let settings = app.navigationBars["Settings"]
         let diagnostics = app.navigationBars["Diagnostics"]
@@ -398,6 +399,11 @@ extension SettingsSearchUITests {
             return thumb.exists ? thumb : row
         }
 
+        func checkObservers(_ value: String) {
+            let readout = app.staticTexts["validation.diagnosticObservers"]
+            checkSettingsControl(readout, matches: NSPredicate(format: "label == %@", "\(value)/\(value)"))
+        }
+
         func setRecording(_ value: String) {
             let control = recordingSwitch()
             ready(control)
@@ -406,6 +412,7 @@ extension SettingsSearchUITests {
                 control.coordinate(withNormalizedOffset: CGVector(dx: x, dy: 0.5)).tap()
             }
             checkSettingsControl(control, matches: NSPredicate(format: "value == %@", value))
+            checkObservers(value)
         }
 
         func openTimeline() {
@@ -484,9 +491,10 @@ extension SettingsSearchUITests {
         tap(diagnostics.buttons.firstMatch)
         XCTAssertTrue(settings.waitForExistence(timeout: 5))
 
-        launchHistoryFixture(relaunch: true)
+        launchHistoryFixture(relaunch: true, observeRecording: true)
         openDiagnostics()
         XCTAssertEqual(recordingSwitch().value as? String, original)
+        checkObservers(original)
         openTimeline()
         checkMarker()
         XCTAssertEqual(off.exists, original == "0")

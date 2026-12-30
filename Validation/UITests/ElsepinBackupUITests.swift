@@ -1117,6 +1117,91 @@ final class ElsepinBackupUITests: XCTestCase {
         capture("widget-backup-reopened")
     }
 
+    func testUnreadableAreasProtectSessionAndAllowRouteOnlyRetry() throws {
+        try checkUnreadableLibraryList(pins: false)
+    }
+
+    func testUnreadablePinsProtectSessionAndAllowRouteOnlyRetry() throws {
+        try checkUnreadableLibraryList(pins: true)
+    }
+
+    private func checkUnreadableLibraryList(pins: Bool) throws {
+        let group = pins ? "pins" : "areas"
+        app = XCUIApplication()
+        app.launchArguments = ["--elsepin-ui-test", "--short-sample"]
+        app.launchEnvironment["ELSEPIN_TEST_SCENARIO"] = "backup-unreadable-" + group
+        app.launch()
+        let check = app.buttons["Try saving and restoring"]
+        let open = app.buttons["Import and export"]
+        XCTAssertTrue(check.waitForExistence(timeout: 20))
+        let initial = try snapshot()
+        let previous = try XCTUnwrap(initial["previousBackup"] as? String)
+        let routes = try XCTUnwrap(initial["readableTripCount"] as? Int)
+        XCTAssertEqual(initial["settingsExported"] as? Bool, false)
+        check.tap()
+        let guarded = try snapshot()
+        XCTAssertEqual(guarded["originalKept"] as? Bool, true)
+        XCTAssertEqual(guarded["editBlocked"] as? Bool, true)
+        XCTAssertEqual(guarded["restoreBlocked"] as? Bool, true)
+        open.tap()
+        visible(app.buttons["Export backup"]).tap()
+        app.buttons["Export settings & library"].tap()
+        let error = "Saved \(group) couldn’t be verified. Your original data was kept."
+        XCTAssertTrue(app.staticTexts[error + " You can still export Settings."].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.alerts["Replace Elsepin-Library.json?"].exists)
+        capture("unreadable-\(group)-export-blocked")
+        visible(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Backup contents'")).firstMatch).tap()
+        app.buttons["Settings"].tap()
+        visible(app.buttons["Export backup"]).tap()
+        app.buttons["Export settings"].tap()
+        let replace = app.alerts["Replace Elsepin-Settings.json?"].buttons["Replace"]
+        XCTAssertTrue(replace.waitForExistence(timeout: 10))
+        replace.tap()
+        assertExportReturned()
+        func review() {
+            visible(app.buttons["backup.paste"]).tap()
+            XCTAssertTrue(app.navigationBars["Review import"].waitForExistence(timeout: 10))
+            XCTAssertEqual(app.staticTexts["backup.review.summary"].label, pins ? "1 pin · 1 route · 1 area" : "1 route · 1 area")
+        }
+        review()
+        visible(app.buttons["backup.review.apply"]).tap()
+        XCTAssertTrue(importConfirmation.waitForExistence(timeout: 5))
+        importConfirmation.tap()
+        let warning = error + (pins ? " Deselect pins to import other items." : " Deselect named areas to import other items.")
+        XCTAssertTrue(app.staticTexts[warning].waitForExistence(timeout: 5))
+        capture("unreadable-\(group)-mixed-review")
+        visible(app.buttons["Cancel import"]).tap()
+        app.buttons["Close backup test"].tap()
+        let blocked = try snapshot()
+        XCTAssertEqual(blocked["settingsExported"] as? Bool, true)
+        XCTAssertEqual(blocked["previousBackup"] as? String, previous)
+        XCTAssertEqual(blocked["originalKept"] as? Bool, true)
+        for key in ["readableTripCount", "pinCount", "areaCount"] {
+            XCTAssertEqual(blocked[key] as? Int, initial[key] as? Int)
+        }
+        open.tap()
+        review()
+        for name in pins ? ["Pins", "Named areas"] : ["Named areas"] {
+            let disclosure = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch
+            visible(disclosure).tap()
+            visible(app.buttons["Select none"].firstMatch).tap()
+            disclosure.tap()
+        }
+        XCTAssertEqual(app.staticTexts["backup.review.summary"].label, "1 route")
+        capture("unreadable-\(group)-route-only")
+        applyImport()
+        app.terminate()
+        app.launchArguments.append("--preserve-backup-test-data")
+        app.launch()
+        XCTAssertTrue(open.waitForExistence(timeout: 20))
+        let reopened = try snapshot()
+        XCTAssertEqual(reopened["readableTripCount"] as? Int, routes + 1)
+        XCTAssertEqual(reopened["originalKept"] as? Bool, true)
+        XCTAssertEqual(reopened["previousBackup"] as? String, previous)
+        XCTAssertEqual(reopened["areaCount"] as? Int, initial["areaCount"] as? Int)
+        XCTAssertEqual(reopened["pinCount"] as? Int, initial["pinCount"] as? Int)
+    }
+
     func testUnreadableTripsBlockBothTripExportsButAllowSettings() throws {
         app = XCUIApplication()
         app.launchArguments = ["--elsepin-ui-test"]

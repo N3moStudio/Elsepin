@@ -118,6 +118,36 @@ final class RouteLegEditingTests: XCTestCase {
         }
     }
 
+    func testSwapMovesExplicitDirectionsWithMovementWhenPathAndSpeedDefaultsDiffer() {
+        let stop = TripWaypoint(name: "Transfer", point: .init(latitude: 40, longitude: -74))
+        let end = RouteLegChoice.destinationID
+        let choices = [stop.id: bike, end: RouteLegChoice(mode: .run, speedMPH: 7)]
+        let swapped = RouteLegEditing.reversed(waypoints: [stop], choices: choices, editedLegs: [end])
+        XCTAssertEqual(swapped.editedLegs, [stop.id])
+        XCTAssertEqual(swapped.choices[stop.id], choices[end])
+        XCTAssertEqual(swapped.choices[end], bike)
+        let restored = RouteLegEditing.reversed(waypoints: swapped.waypoints, choices: swapped.choices,
+                                                 editedLegs: swapped.editedLegs)
+        XCTAssertEqual(restored.editedLegs, [end])
+        XCTAssertEqual(restored.choices, choices)
+    }
+
+    func testIncomingMovementForAddedPausesPreservesBoundariesAndExplicitChoices() {
+        let start = RouteStop(name: "Start pause", metres: 0, waitSeconds: 12)
+        let change = RouteStop(name: "Change", metres: 100, waitSeconds: 0)
+        let pause = RouteStop(name: "Water", metres: 180, waitSeconds: 45)
+        let drive = RouteLegChoice(mode: .drive, speedMPH: 30)
+        let run = RouteLegChoice(mode: .run, speedMPH: 7)
+        let sections: [RouteTravelSection] = [
+            .init(id: change.id, startMetres: 0, endMetres: 100, mode: .drive, speedMPH: 30),
+            .init(id: UUID(), startMetres: 100, endMetres: 250, mode: .run, speedMPH: 7)
+        ]
+        let choices = RouteLegEditing.incomingChoices(stops: [start, change, pause], length: 250,
+            sections: sections, explicit: [start.id: walk, UUID(): bike])
+        XCTAssertEqual(choices, [start.id: walk, change.id: drive, pause.id: run, RouteLegChoice.destinationID: run])
+        XCTAssertEqual(RouteLegEditing.incomingChoices(stops: [pause], length: 250, sections: [], explicit: [:]), [:])
+    }
+
     func testEditingMiddleLegKeepsBothNeighborsAndCorrectETA() throws {
         let id = UUID()
         let updated = try XCTUnwrap(RouteLegEditing.replacing([], in: 100...200, length: 300,

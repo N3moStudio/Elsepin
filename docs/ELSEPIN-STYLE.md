@@ -1,6 +1,12 @@
 # Elsepin · Design and decisions
 
-**N3mo Studio · 30 December 2026 · Review source 2.7.9 (176)**
+**N3mo Studio · 30 December 2026 · Review source 2.7.9 (177)**
+
+**Build 177.** Keep the map, Mode & speed, the widget editor and compact layout. In Connection, explain a disabled reset or pairing removal only while a clear needs confirmation. Keep pairing repair available. Use Retry clear on the map. The session timeline distinguishes an unnecessary clear from a successful or failed one.
+
+**Trip planning.** Editing a queued trip keeps its original plan. A manual driving target controls playback until restored. Save the route with its planned first-leg speed. Keep pauses attached to their stops, and show the same directions limit before Swap or Refresh. Nearby saved pins across the date line use the same map width cutoff.
+
+**Library and backups.** An unreadable list is different from an empty one. Preserve its stored data, explain the problem where the list is used and allow unaffected selections. Keep failed restores in Recently Deleted. Disclose history deletion before importing a setting that disables it. Never silently overwrite a good export when a selected source is unavailable.
 
 **Build 174.** Keep the compact controls, palette, mode and speed layout and existing wait controls. In Settings → Connection Doctor, the one-second delay is still Checking. Retrying begins when the second check starts. Only then can a cancelled check report that it retried. In Import & export and Recently Deleted, keep valid stored area names unchanged. New and renamed areas still use the editor limit.
 

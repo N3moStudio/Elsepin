@@ -41,7 +41,8 @@ final class SessionDiagnostics: ObservableObject {
         session.$lowPower.removeDuplicates().sink { [weak self] enabled in
             self?.record(.lowPower(enabled))
         }.store(in: &subscriptions)
-        session.locationEvidence.$confirmedAt.compactMap { $0 }.removeDuplicates().sink { [weak self] _ in
+        // The initial value can be a previous process's saved receipt.
+        session.locationEvidence.$confirmedAt.dropFirst().compactMap { $0 }.removeDuplicates().sink { [weak self] _ in
             guard let self, self.recordingEnabled else { return }
             self.buffer.commandSucceeded(uptime: ProcessInfo.processInfo.systemUptime)
         }.store(in: &subscriptions)

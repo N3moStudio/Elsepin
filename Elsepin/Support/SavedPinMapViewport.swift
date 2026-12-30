@@ -67,6 +67,11 @@ import SwiftUI
 
     func visiblePins(_ places: [SavedPlace]) -> [SavedPlace] {
         guard let rect else { return [] }
-        return pins.visible(places, projecting: { MKMapPoint($0.coordinate) }, contains: { rect.contains($0) })
+        // Pin coordinates are normalized, but a camera at ±180° can have
+        // bounds beyond either end of the world. Wrap the bounds once per pass.
+        let wrapped = rect.spans180thMeridian ? rect.remainder : nil
+        return pins.visible(places, projecting: { MKMapPoint($0.coordinate) }, contains: {
+            rect.contains($0) || wrapped?.contains($0) == true
+        })
     }
 }

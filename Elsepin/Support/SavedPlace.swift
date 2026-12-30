@@ -1,23 +1,12 @@
 import CoreLocation
+import CryptoKit
 import Foundation
 
-struct SavedPlace: Identifiable, Codable, Equatable {
-    var id: String { "\(latitude),\(longitude)" }
-    var name: String
-    var displayName: String { PlaceLabel.readable(name) }
-    var latitude: Double
-    var longitude: Double
-    var visitedAt: Date? = nil
-    var folder: String? = nil
-    var icon: String? = nil
-    var color: String? = nil
-    var favorite: Bool? = nil
-    var address: String? = nil
-    var emoji: String? = nil
-    var isFavorite: Bool { favorite ?? true }
-    var symbol: SavedPlaceSymbol { icon.flatMap(SavedPlaceSymbol.init(rawValue:)) ?? .pin }
-    var tint: SavedPlaceTint { color.flatMap(SavedPlaceTint.init(rawValue:)) ?? .mint }
-    var backupPlace: BackupPlace { BackupPlace(name: name, latitude: latitude, longitude: longitude, folder: folder, icon: icon, color: color, favorite: favorite, address: address, emoji: emoji) }
+extension SavedPlace {
+    // The place ID contains coordinates. Only its opaque ordering key is stored.
+    var favoriteOrderID: String {
+        "pin:" + Data(SHA256.hash(data: Data(id.utf8))).base64EncodedString()
+    }
 
     var coordinate: CLLocationCoordinate2D {
         CLLocationCoordinate2D(latitude: latitude, longitude: longitude)
@@ -71,19 +60,15 @@ struct SavedPlace: Identifiable, Codable, Equatable {
 
     static func recovery(key: String) -> Recovery? {
         let workspace = AppDataWorkspace.shared.context
-        let archive = RecoverableJSONList<SavedPlace>(key: key, store: workspace.defaults)
-        guard let copy = archive.recoveryCopy(prepare: { places in
-            guard places.count <= 1_000, Set(places.map(\.id)).count == places.count,
-                  places.allSatisfy({ $0.coordinate.isValidForRecovery }) else { return nil }
-            return places
-        }) else { return nil }
+        let archive = Self.archive(key, store: workspace.defaults)
+        guard let copy = archive.recoveryCopy(prepare: { StoredPins.isValid($0) ? $0 : nil }) else { return nil }
         return Recovery(workspace: workspace.generation, copy: copy)
     }
 
     static func restoreRecovery(_ recovery: Recovery, key: String) -> [SavedPlace]? {
         let workspace = AppDataWorkspace.shared.context
         guard workspace.generation == recovery.workspace else { return nil }
-        return RecoverableJSONList<SavedPlace>(key: key, store: workspace.defaults).restoreRecovery(recovery.copy)
+        return archive(key, store: workspace.defaults).restoreRecovery(recovery.copy)
     }
 
     static func recentRecovery(retention: RecentHistoryRetention, now: Date = Date()) -> Recovery? {
@@ -111,14 +96,15 @@ struct SavedPlace: Identifiable, Codable, Equatable {
     }
 
     static func discardRecovery(key: String) {
-        archive(key).discardRecovery()
+        archive(key).discardRecovery { key != StoredPins.storageKey || StoredPins.isValid($0) }
     }
 
     static func exportRecovery(key: String) -> Data? { archive(key).exportRecovery() }
     static func recoveryCopyCount(key: String) -> Int { archive(key).recoveryCopies.count }
 
-    private static func archive(_ key: String) -> RecoverableJSONList<SavedPlace> {
-        RecoverableJSONList(key: key, store: AppDataWorkspace.defaults)
+    private static func archive(_ key: String, store: UserDefaults = AppDataWorkspace.defaults) -> RecoverableJSONList<SavedPlace> {
+        if key == StoredPins.storageKey { return StoredPins.recoveryArchive(in: store) }
+        return RecoverableJSONList(key: key, store: store)
     }
 }
 

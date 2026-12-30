@@ -47,7 +47,7 @@ struct MapHomeView: View {
     @State private var savedMapAreas: [SavedMapArea] = []
     @State private var pendingBrowsePin: PinDraft?
     @State private var pendingBrowseStop: (context: ActiveRouteContext, place: RoutePlace, matchedMetres: Double?)?
-    @State private var pendingRouteEdit: (trip: SavedTrip, savedID: UUID?, place: RoutePlace, matchedMetres: Double?, generation: Int)?
+    @State private var pendingRouteEdit: (draft: PreparedRoute, place: RoutePlace, matchedMetres: Double?, generation: Int)?
     @State private var showBrowseStopConfirmation = false
     @State private var pinEditor: PinDraft?
     @State private var pendingSearchPinDraft: PinDraft?
@@ -1326,10 +1326,7 @@ struct MapHomeView: View {
             session.lastError = "You've passed this place. Search again for a stop ahead."
             return
         }
-        let trip = route.savedTrip(name: route.name, mode: session.travelMode,
-            speed: session.speedMPH(for: session.travelMode), smooth: session.currentSmoothMovement,
-            arrival: session.arrivalChoice)
-        pendingRouteEdit = (trip, session.activeSavedTripID, choice.place, choice.matchedMetres, choice.context.generation)
+        pendingRouteEdit = (route.draftForEditing(in: session), choice.place, choice.matchedMetres, choice.context.generation)
         pendingBrowseStop = nil
         session.stopRoute()
         finishBrowseStopEditIfReady()
@@ -1339,9 +1336,8 @@ struct MapHomeView: View {
         guard session.journey == nil, let edit = pendingRouteEdit else { return }
         pendingRouteEdit = nil
         guard session.commandGeneration == edit.generation else { return }
-        planner.useSaved(edit.trip)
-        planner.editingTripID = edit.savedID
-        planner.addWaypoint(edit.place, mode: edit.trip.mode, speedMPH: edit.trip.speedMPH,
+        planner.edit(edit.draft)
+        planner.addWaypoint(edit.place, mode: edit.draft.mode, speedMPH: edit.draft.speedMPH,
                             matchedMetres: edit.matchedMetres)
     }
 

@@ -247,6 +247,14 @@ enum ValidationFixture {
     static let expireRouteRequest = Notification.Name("com.n3mostudio.elsepin.validation.expire-route")
     static let insertBoundaryStop = Notification.Name("com.n3mostudio.elsepin.validation.insert-boundary-stop")
     static let unreadableTrips = Data("corrupt disposable trips".utf8)
+    static var unreadableListKey: String? {
+        switch scenario {
+        case "backup-unreadable-areas": return StoredAreas.storageKey
+        case "backup-unreadable-pins": return StoredPins.storageKey
+        default: return nil
+        }
+    }
+    static let unreadableList = Data("[{\"name\":\"Original\"},".utf8)
     static let longName = ProcessInfo.processInfo.arguments.contains("--short-sample") ? "Riverside Walk" : "Test botanical garden walking route beside the riverside observatory and community orchard"
     static let updatedPinAddress = "12 Main Street, New York, NY 10019"
     static let shortPinLayoutAddress = "12 Oak Street"
@@ -450,7 +458,7 @@ enum ValidationFixture {
         // already installed on the Home Screen.
         if scenario == "widget-home-screen", ProcessInfo.processInfo.arguments.contains("--preserve-widget-test-data") { return }
         if scenario == "backup-settings", ProcessInfo.processInfo.arguments.contains("--preserve-backup-test-data") { return }
-        if scenario == "home-backup-legacy-area" {
+        if scenario == "home-backup-legacy-area" || unreadableListKey != nil {
             // Keep the same source identities on relaunch. Only the real import
             // and Recently Deleted actions may write these items to the library.
             let boundary = points.map { RoutePoint($0) }
@@ -461,7 +469,7 @@ enum ValidationFixture {
                                  name: "Orchard path", mode: .walk, speedMPH: 3, smoothMovement: false,
                                  originName: "South lawn", destinationName: "East gate", points: boundary,
                                  source: .drawn, instructions: [], stops: [], calculatedAt: date, savedAt: date)
-            let places = ProcessInfo.processInfo.arguments.contains("--include-review-pin")
+            let places = ProcessInfo.processInfo.arguments.contains("--include-review-pin") || unreadableListKey == StoredPins.storageKey
                 ? [BackupPlace(name: "New backup pin", latitude: points[2].latitude, longitude: points[2].longitude)] : []
             let backup = LibraryBackup(createdAt: date, places: places, trips: [trip], preferences: nil, areas: [area])
                 .selecting([.places, .trips])
@@ -784,6 +792,22 @@ enum ValidationFixture {
             do { try unreadableTrips.write(to: AppDataWorkspace.file("Trips.json")) }
             catch { preconditionFailure("Could not seed unreadable trips: \(error)") }
         }
+        if let key = unreadableListKey {
+            precondition(Bundle.main.bundleIdentifier == "com.n3mostudio.elsepin.validation")
+            defaults.set(unreadableList, forKey: key)
+            // Prime both backup destinations to exercise the real Replace
+            // flow without making the test depend on a Files provider.
+            let preferences = BackupPreferences(usualSpeeds: ["walk": 3], glassPanel: false, appearance: "system",
+                smoothMovement: false, preferWalkingPaths: true, shortcuts: [.joystick])
+            let backup = LibraryBackup(places: [BackupPlace(name: "Previous backup", latitude: 40, longitude: -73)],
+                                       trips: [], preferences: preferences)
+            do {
+                for scope in [BackupExportScope.everything, .settings] {
+                    let file = URL.documentsDirectory.appendingPathComponent(scope.filename)
+                    try backup.selecting(scope.categories).encoded().write(to: file, options: .atomic)
+                }
+            } catch { preconditionFailure("Could not seed disposable backups: \(error)") }
+        }
         if scenario == "backup-widget-review" {
             let pin = BackupPlace(name: "Orchard gate", latitude: points[2].latitude, longitude: points[2].longitude)
             var backup = LibraryBackup(places: [pin], trips: [], preferences: nil).selecting([.places, .trips])
@@ -824,6 +848,24 @@ enum ValidationFixture {
                 catch { preconditionFailure("Invalid disposable routes: \(error)") }
             }
         }
+    }
+}
+
+/// Count actual subscriptions in the logging scenario. Do not infer these
+/// from the toggle's value or attach a second recognizer in production.
+private struct ValidationRecordingProbe: View {
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 0.5)) { _ in
+            let windows = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows)
+            let touches = windows.flatMap { $0.gestureRecognizers ?? [] }
+                .filter { $0 is DeveloperTouchAnchor.PassiveTouches }.count
+            let reports = SystemDiagnosticCollector.shared.collectingReports ? 1 : 0
+            Text(windows.isEmpty ? "No window" : "\(touches)/\(reports)")
+                .font(.caption2).accessibilityIdentifier("validation.diagnosticObservers")
+        }
+        .background(DeveloperTouchAnchor().frame(width: 0, height: 0))
+        .onAppear { DeveloperLogObserver.shared.updateDiagnosticMonitors() }
+        .allowsHitTesting(false)
     }
 }
 
@@ -1387,6 +1429,9 @@ private struct ValidationHost: View {
             .environmentObject(session.reliability).environmentObject(pairing)
             .environmentObject(preferences).environmentObject(privacy)
             .background(PrivacyWindowAnchor(controller: privacy).frame(width: 0, height: 0))
+            .overlay(alignment: .topTrailing) {
+                if ProcessInfo.processInfo.arguments.contains("--observe-recording") { ValidationRecordingProbe() }
+            }
             .onChange(of: scenePhase, initial: true) { _, phase in
                 privacy.sceneChanged(phase)
                 // The session can be created before the app becomes active.
@@ -1400,7 +1445,6 @@ private struct ValidationHost: View {
                 case .inactive:
                     session.becameInactive()
                 case .background:
-                    session.verification.cancel()
                     session.enteredBackground()
                 @unknown default:
                     session.becameInactive()

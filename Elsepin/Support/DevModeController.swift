@@ -12,7 +12,8 @@ final class DevModeController: ObservableObject {
     func setEnabled(_ value: Bool, session: SpoofSession, reset: AppResetController) async {
         guard value != enabled, !switching else { return }
         guard canSwitch(session, reset: reset) else {
-            error = "Stop spoofing and finish or discard the current route or recovery before changing Dev Mode."
+            error = session.clearUnconfirmed ? "On the map, tap Retry clear before changing Dev Mode."
+                : "Stop spoofing and finish or discard the current route or recovery before changing Dev Mode."
             return
         }
         switching = true

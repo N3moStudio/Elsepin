@@ -385,6 +385,11 @@ final class TripLibrary: ObservableObject {
         guard merged.allSatisfy(\.isValid) else { throw BackupError.invalid }
         return write(merged)
     }
+    /// A local restore uses normal library limits, including the full
+    /// document byte limit. The smaller JSON transfer limits do not apply.
+    func restoreDeleted(_ incoming: [SavedTrip]) -> Bool {
+        write(trips + incoming)
+    }
     func move(_ trip: SavedTrip, folder: String) {
         guard readyForMutation() else { return }
         guard let index = trips.firstIndex(where: { $0.id == trip.id }) else { return }
@@ -485,7 +490,7 @@ extension SpoofSession {
     /// Called only from the playback worker after a confirmed arrival.
     func recordCompletedTrip(_ plan: PlannedRoute) {
         guard activeRoute?.id == plan.id, journey?.state == .arrived,
-              let summary = tripRun.finish(name: plan.name), canRecordTrips else { return }
+              let summary = tripRun.finish(name: plan.name), canRecordTrips, !completedHistoryReadFailed else { return }
         completedTrips = CompletedTrip.kept([summary] + completedTrips, retention: preferences.recentHistoryRetention,
                                             enabled: preferences.saveRecentLocations)
         persistCompletedTrips()
@@ -512,11 +517,13 @@ extension SpoofSession {
 
     func reloadCompletedTrips() {
         completedTrips = []
+        completedHistoryReadFailed = false
         do {
             guard preferences.saveRecentLocations else { try clearCompletedTrips(); return }
             completedTrips = try RecentRouteStore.loadCompleted(in: AppDataWorkspace.shared.context)
             refreshCompletedTrips()
         } catch {
+            completedHistoryReadFailed = true
             lastError = "Couldn’t read trip history. Clear recent pins and routes in Privacy & history to remove it."
         }
     }
@@ -525,6 +532,7 @@ extension SpoofSession {
         if !preferences.saveRecentLocations { tripRun.stopRecording() }
         try RecentRouteStore.replaceCompleted([], in: AppDataWorkspace.shared.context)
         completedTrips = []
+        completedHistoryReadFailed = false
     }
 
     func deleteCompletedTrips(_ ids: Set<UUID>, workspace: UUID) {

@@ -30,13 +30,22 @@ struct RecoverableJSONList<Element: Codable> {
     let key: String
     let recoveryKey: String
     private let store: PersistedDataStore
+    private let maximumBytes: Int
     private let encoder = JSONEncoder()
     private let decoder = JSONDecoder()
 
-    init(key: String, store: PersistedDataStore) {
+    init(key: String, store: PersistedDataStore, maximumBytes: Int = .max) {
         self.key = key
         self.recoveryKey = key + ".recovery"
         self.store = store
+        self.maximumBytes = maximumBytes
+    }
+
+    // Preserve oversized originals for export, but never treat them as
+    // readable live data or consume them during a recovery attempt.
+    private func decode(_ data: Data) -> [Element]? {
+        guard data.count <= maximumBytes else { return nil }
+        return try? decoder.decode([Element].self, from: data)
     }
 
     private var historyKey: String { recoveryKey + ".history" }
@@ -54,7 +63,7 @@ struct RecoverableJSONList<Element: Codable> {
 
     func load() -> LoadResult {
         guard let data = store.data(forKey: key) else { return .missing }
-        if let values = try? decoder.decode([Element].self, from: data) {
+        if let values = decode(data) {
             return .loaded(values)
         }
         preserve(data)
@@ -79,10 +88,10 @@ struct RecoverableJSONList<Element: Codable> {
 
     @discardableResult
     func save(_ values: [Element]) -> Bool {
-        guard let data = try? encoder.encode(values) else { return false }
+        guard let data = try? encoder.encode(values), data.count <= maximumBytes else { return false }
         // Save callers need not have loaded first. Preserve every distinct bad
         // original before replacing the live key, including repeated corruption.
-        if let original = store.data(forKey: key), (try? decoder.decode([Element].self, from: original)) == nil {
+        if let original = store.data(forKey: key), decode(original) == nil {
             guard preserve(original) else { return false }
         }
         store.set(data, forKey: key)
@@ -95,7 +104,7 @@ struct RecoverableJSONList<Element: Codable> {
 
     func recoveryCopy(prepare: ([Element]) -> [Element]? = { $0 }) -> RecoveryCopy? {
         for source in recoveryCopies {
-            guard let decoded = try? decoder.decode([Element].self, from: source),
+            guard let decoded = decode(source),
                   let values = prepare(decoded) else { continue }
             return RecoveryCopy(source: source, key: key, store: store, values: values)
         }
@@ -119,8 +128,8 @@ struct RecoverableJSONList<Element: Codable> {
     /// Apply the exact preview while it still exists in its original archive.
     /// Consume only that copy. A filtered restore keeps its full source.
     func restoreRecovery(_ copy: RecoveryCopy, keepingOriginal: Bool = false) -> [Element]? {
-        guard copy.store === store, copy.key == key, recoveryCopies.contains(copy.source),
-              save(copy.values) else { return nil }
+        guard copy.store === store, copy.key == key, copy.source.count <= maximumBytes,
+              recoveryCopies.contains(copy.source), save(copy.values) else { return nil }
         if !keepingOriginal {
             // Read again after saving, which may have preserved an unreadable live original.
             let remaining = recoveryCopies.filter { $0 != copy.source }
@@ -137,10 +146,10 @@ struct RecoverableJSONList<Element: Codable> {
         return copy.values
     }
 
-    func discardRecovery() {
+    func discardRecovery(validating: ([Element]) -> Bool = { _ in true }) {
         // An explicit discard resolves unreadable live data too; otherwise the
         // next launch would recreate the discarded copy. Never clear valid data.
-        if let data = store.data(forKey: key), (try? decoder.decode([Element].self, from: data)) == nil {
+        if let data = store.data(forKey: key), decode(data).map(validating) != true {
             store.removeObject(forKey: key)
         }
         store.removeObject(forKey: recoveryKey)
@@ -153,7 +162,7 @@ struct RecoverableJSONList<Element: Codable> {
             "copiesBase64": recoveryCopies.map { $0.base64EncodedString() }], options: [.prettyPrinted, .sortedKeys])
     }
 
-    @discardableResult private func preserve(_ data: Data) -> Bool {
+    @discardableResult func preserve(_ data: Data) -> Bool {
         if store.data(forKey: recoveryKey) == nil { store.set(data, forKey: recoveryKey); return true }
         var copies = recoveryCopies
         if copies.contains(data) { return true }

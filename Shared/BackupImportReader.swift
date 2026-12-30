@@ -23,22 +23,8 @@ enum BackupImportReader {
 
     // Call within the existing read or write coordination scope.
     static func localData(_ url: URL) throws -> Data {
-        let info = try url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
-        guard info.isRegularFile == true else { throw BackupImportError.notFile }
-        if let size = info.fileSize, size > LibraryBackup.maximumBytes { throw BackupError.tooLarge }
-        let handle = try FileHandle(forReadingFrom: url)
-        defer { try? handle.close() }
-        var data = Data()
-        // Enforce the cap during reading too: providers can omit or change size metadata.
-        while true {
-            try Task.checkCancellation()
-            let remaining = LibraryBackup.maximumBytes + 1 - data.count
-            let chunk = try handle.read(upToCount: min(64 * 1024, remaining)) ?? Data()
-            if chunk.isEmpty { break }
-            data.append(chunk)
-            guard data.count <= LibraryBackup.maximumBytes else { throw BackupError.tooLarge }
-        }
-        return data
+        try ImportFileReadCoordinator.localData(url, limit: LibraryBackup.maximumBytes,
+            notFile: BackupImportError.notFile, tooLarge: BackupError.tooLarge)
     }
 
     private static func decode(_ data: Data) throws -> BackupImportPreview {

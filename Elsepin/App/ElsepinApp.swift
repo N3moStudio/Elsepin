@@ -67,7 +67,6 @@ struct ElsepinApp: App {
                 }
                 if phase == .background {
                     didEnterBackground = true
-                    session.verification.cancel()
                     session.enteredBackground()
                     SessionDiagnostics.shared.recordAppActivity(isActive: false)
                 }

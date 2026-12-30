@@ -1872,6 +1872,7 @@ final class ElsepinFlowUITests: XCTestCase {
     func testSavedPinsCrossCutoffDuringPinchAndStayVisibleWhenRotated() {
         launch("map-pins", narrow: false)
         reachable("session.pause"); reachable("session.stop")
+        XCTAssertEqual(app.staticTexts["validation.pinDateLine"].label, "EW/EW/Far")
         app.buttons["Collapse route details"].tap()
         func requestCamera(_ action: String) {
             let button = app.buttons["validation.pin." + action]
@@ -3001,6 +3002,24 @@ final class ElsepinFlowUITests: XCTestCase {
         XCTAssertFalse(held.exists)
         XCTAssertFalse(moving.exists)
         XCTAssertFalse(stop.exists)
+
+        // Relaunch must preserve the repair path without allowing a setup
+        // probe to replace the unresolved clear.
+        app.buttons["map.clearDetails"].tap()
+        XCTAssertTrue(details.waitForExistence(timeout: 5))
+        XCTAssertTrue(revealLayoutElement(app.buttons["connection.retryClear"]).isEnabled)
+        revealLayoutElement(app.buttons["Connection settings"]).tap()
+        XCTAssertTrue(app.navigationBars["Connection"].waitForExistence(timeout: 5))
+        let manage = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Manage pairing")).firstMatch
+        revealLayoutElement(manage).tap()
+        XCTAssertTrue(revealLayoutElement(app.buttons["connection.importPairing"]).isEnabled)
+        XCTAssertTrue(revealLayoutElement(app.buttons["settings.developmentTunnel"]).isEnabled)
+        let removal = app.buttons["Remove pairing file"]
+        XCTAssertTrue(removal.exists)
+        XCTAssertFalse(removal.isEnabled)
+        let setup = app.buttons["Review setup checklist"]
+        XCTAssertTrue(setup.exists)
+        XCTAssertFalse(setup.isEnabled)
     }
 
     func testSelectedCustomPinRefreshesItsSavedAndRecentAddresses() {
@@ -6135,20 +6154,27 @@ final class ElsepinFlowUITests: XCTestCase {
         let departure = delayed ? "After 15 sec" : departureChoice.rawValue
         XCTAssertEqual(routeControl(next).value as? String, "Museum Mile · \(departure)")
         captureLayout("\(name)-03-saved", app.screenshot())
-        if repeatAtDestination {
+        if repeatAtDestination || (departureChoice == .manual && !holdRefresh) {
             next.tap()
             XCTAssertTrue(editor.waitForExistence(timeout: 5))
             let edit = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Edit next route")).firstMatch
             XCTAssertTrue(edit.waitForExistence(timeout: 5))
             edit.tap()
             XCTAssertTrue(use.waitForExistence(timeout: 5))
-            XCTAssertTrue(routeControl(arrivalMenu).isHittable)
-            XCTAssertEqual(arrivalMenu.label, "At destination, Repeat this route")
-            captureLayout("\(name)-03a-reopened-arrival", app.screenshot())
-            returnPlanner.buttons["Cancel"].tap()
+            if repeatAtDestination {
+                XCTAssertTrue(routeControl(arrivalMenu).isHittable)
+                XCTAssertEqual(arrivalMenu.label, "At destination, Repeat this route")
+                captureLayout("\(name)-03a-reopened-arrival", app.screenshot())
+                returnPlanner.buttons["Cancel"].tap()
+            } else {
+                XCTAssertEqual(routeControl(pace).value as? String, "Run · 6.0 mph")
+                XCTAssertTrue(routeControl(app.buttons["Save route"]).isEnabled)
+                captureLayout("\(name)-03a-reopened-unsaved", app.screenshot())
+                use.tap()
+            }
             XCTAssertTrue(use.waitForNonExistence(timeout: 5))
             XCTAssertTrue(editor.waitForExistence(timeout: 5))
-            editor.buttons["Cancel"].tap()
+            editor.buttons[repeatAtDestination ? "Cancel" : "Save"].tap()
             XCTAssertTrue(planner.waitForExistence(timeout: 5))
             XCTAssertEqual(routeControl(next).value as? String, "Museum Mile · \(departure)")
         }
@@ -9309,7 +9335,7 @@ extension ElsepinFlowUITests {
         expectInterfaceScale("Standard", towardTop: true)
         let previewTitle = app.staticTexts["appearance.previewTitle"]
         let previewDetail = app.staticTexts["appearance.previewDetail"]
-        revealLayoutElement(previewTitle, towardTop: true)
+        _ = revealLayoutElement(previewTitle, towardTop: true)
         XCTAssertTrue(previewDetail.isHittable)
         let standardPreviewHeight = previewTitle.frame.height
         let standardGap = previewDetail.frame.minY - previewTitle.frame.maxY
@@ -9702,6 +9728,33 @@ extension ElsepinFlowUITests {
         XCTAssertTrue(after.dropFirst(completed.count).allSatisfy { destination.distance(to: $0) < 0.01 })
         XCTAssertTrue(arrived.exists && stop.isHittable)
         record("10-still-arrived")
+        // A deliberate Save changes must preserve the original 90 mph even
+        // when a temporary target is active and the plan has no explicit legs.
+        XCTAssertTrue(plan.legs.isEmpty)
+        let previous = try XCTUnwrap(routeLibrarySnapshot().first)
+        openSpeed()
+        thumb.press(forDuration: 0.1, thenDragTo: slider.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.5)))
+        verifySpeed("1.0 mph")
+        closeSpeed()
+        app.buttons["route.actions"].tap()
+        tapRouteDetailsMenuItem()
+        let details = app.navigationBars["Your route"]
+        XCTAssertTrue(details.waitForExistence(timeout: 10))
+        routeControl(app.buttons["Save changes"]).tap()
+        let alert = app.alerts["Save trip"]
+        XCTAssertTrue(alert.waitForExistence(timeout: 5))
+        record("10a-save-while-manual")
+        alert.buttons["Save"].tap()
+        XCTAssertTrue(app.staticTexts["Trip saved with its place names and stops."].waitForExistence(timeout: 10))
+        record("10b-saved-while-manual")
+        details.buttons["Done"].tap()
+        XCTAssertTrue(details.waitForNonExistence(timeout: 5))
+        let updated = try routeLibrarySnapshot()
+        XCTAssertEqual(updated.count, 1)
+        XCTAssertEqual(updated.first?["id"] as? String, previous["id"] as? String)
+        XCTAssertNotEqual(updated.first?["savedAt"] as? Double, previous["savedAt"] as? Double)
+        XCTAssertEqual(updated.first?["speedMPH"] as? Double, 90)
+        XCTAssertEqual(try speedSnapshot(), manual)
         confirmStop()
         XCTAssertTrue(stop.waitForNonExistence(timeout: 10))
         XCTAssertFalse(arrived.exists)

@@ -48,7 +48,11 @@ final class SpoofSession: ObservableObject {
     @Published private(set) var status: SpoofStatus = .idle {
         didSet {
             if status != oldValue {
-                if status.isDropped { forgetTeleports() }
+                if status.isDropped {
+                    forgetTeleports()
+                    // Both an explicit failure and an evidence timeout end cloud monitoring.
+                    RemoteFindMyController.shared.stop()
+                }
                 stopInterval = nil
                 routeSpeedSamples.reset()
                 routeConnection.signal()
@@ -58,12 +62,9 @@ final class SpoofSession: ObservableObject {
     }
     @Published var pin: CLLocationCoordinate2D?
     @Published private(set) var pinIsPreview = false
-    @Published private(set) var namedAreas: [NamedArea] = {
-        guard let data = AppDataWorkspace.defaults.data(forKey: "locus.namedAreas"),
-              let values = try? JSONDecoder().decode([NamedArea].self, from: data),
-              values.count <= 100, values.allSatisfy(\.isValid) else { return [] }
-        return values
-    }()
+    @Published private var storedAreas = try? StoredAreas.read(in: AppDataWorkspace.shared.context)
+    var namedAreas: [NamedArea] { storedAreas?.values ?? [] }
+    var areaReadFailed: Bool { storedAreas == nil }
     @Published private var chosenNames: [SessionSpotName] = []
     @Published private(set) var activeSavedTripID: UUID?
     @Published private(set) var previewSpotName: SessionSpotName?
@@ -239,7 +240,9 @@ final class SpoofSession: ObservableObject {
     @Published private(set) var lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
     @Published private(set) var notificationPermission = false
     // Legacy storage key is retained; nil favorite flags mean an older favorite.
-    @Published var savedPins: [SavedPlace] = []
+    @Published private var storedPins: StoredPins?
+    var savedPins: [SavedPlace] { storedPins?.values ?? [] }
+    var pinReadFailed: Bool { storedPins == nil }
     @Published private(set) var savedPinRecoveryCount = 0
     @Published private(set) var recentRoutes: [RecentRoute] = [] {
         didSet {
@@ -252,6 +255,8 @@ final class SpoofSession: ObservableObject {
     var tripRun = TripRun()
     private let recentRouteStore = RecentRouteStore()
     @Published private(set) var recentHistoryClearFailure: String?
+    @Published private(set) var recentRouteReadFailed = false
+    @Published var completedHistoryReadFailed = false
     var favorites: [SavedPlace] { savedPins.filter(\.isFavorite) }
     @Published var recents: [SavedPlace] = []
     @Published private(set) var recentPinRecoveryCount = 0
@@ -374,7 +379,7 @@ final class SpoofSession: ObservableObject {
     private var appActive = UIApplication.shared.applicationState == .active
     private var mapLocationNeeded = false
     private var sessionLocationKeepAlive = false
-    private let favoritesKey = "locus.favorites"
+    private let favoritesKey = StoredPins.storageKey
     private let recentsKey = "locus.recents"
     private var terminating = false
     private var diagnosticWriteCount = 0
@@ -413,7 +418,7 @@ final class SpoofSession: ObservableObject {
             modeSpeeds[mode.rawValue] = UsualSpeedRules.value(for: mode, stored: usualSpeeds)
         }
         mapStyleIndex = min(2, max(0, AppDataWorkspace.defaults.integer(forKey: "locus.mapStyle")))
-        savedPins = SavedPlace.load(key: favoritesKey)
+        storedPins = StoredPins.loadForSession(in: AppDataWorkspace.shared.context)
         recents = SavedPlace.loadRecents(retention: preferences.recentHistoryRetention, saveEnabled: preferences.saveRecentLocations)
         reloadRecentRouteHistory()
         // Never adopt the old app process's green status after a crash/relaunch.
@@ -618,14 +623,31 @@ final class SpoofSession: ObservableObject {
         backup.setInterfaceScale(preferences.interfaceScale)
         return backup
     }
-    func importLibraryPlaces(_ places: [BackupPlace], settings: BackupPreferences?, updatePlaces: Bool = true) {
-        if updatePlaces {
-            let existingByID = Dictionary(savedPins.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-            savedPins = places.map {
-                let id = "\($0.latitude),\($0.longitude)"
-                return SavedPlace(name: $0.name, latitude: $0.latitude, longitude: $0.longitude, visitedAt: existingByID[id]?.visitedAt, folder: $0.folder, icon: $0.icon, color: $0.color, favorite: $0.favorite, address: $0.address, emoji: $0.emoji)
+    @discardableResult
+    func checkLibrarySources(pins: Bool, areas: Bool) throws -> StoredPins? {
+        let workspace = AppDataWorkspace.shared.context
+        if areas, storedAreas?.matches(workspace) != true { throw BackupError.unreadableAreas }
+        guard pins else { return nil }
+        guard let storedPins, storedPins.matches(workspace) else { throw BackupError.unreadablePins }
+        return storedPins
+    }
+
+    /// Prepare the whole change before a mixed import writes any route.
+    func preparePinImport(_ incoming: [BackupPlace]) throws -> StoredPins? {
+        guard !incoming.isEmpty else { return nil }
+        guard let storedPins, storedPins.matches(AppDataWorkspace.shared.context) else { throw BackupError.unreadablePins }
+        // Preserve the existing rows, including their local visit dates.
+        let result = savedPins + incoming.map { $0.savedPlace }
+        guard StoredPins.isValid(result) else { throw BackupError.capacity }
+        return try storedPins.replacing(with: result)
+    }
+
+    func importLibraryPlaces(_ pins: StoredPins?, settings: BackupPreferences?) throws {
+        if let pins {
+            guard let original = storedPins, pins.save(replacing: original, in: AppDataWorkspace.shared.context) else {
+                throw BackupError.unreadablePins
             }
-            SavedPlace.save(savedPins, key: favoritesKey)
+            storedPins = pins
         }
         if let settings {
             if joystickActive, usualSpeedMPH(for: travelMode) != UsualSpeedRules.value(for: travelMode, stored: settings.usualSpeeds) {
@@ -796,8 +818,9 @@ final class SpoofSession: ObservableObject {
                 }
                 if let address = details.address { saved.address = address }
                 if saved != self.savedPins[index] {
-                    self.savedPins[index] = saved
-                    SavedPlace.save(self.savedPins, key: self.favoritesKey)
+                    var updated = self.savedPins
+                    updated[index] = saved
+                    self.replaceSavedPins(updated)
                 }
             }
             if let index = self.recents.firstIndex(where: { $0.id == "\(coordinate.latitude),\(coordinate.longitude)" }) {
@@ -1042,6 +1065,8 @@ final class SpoofSession: ObservableObject {
         status = .idle
         sessionSpotName = nil
         simulated = nil
+        // A saved pre-session fix must never become the current device location.
+        deviceLocationFix = nil
         startedAt = nil
         if !pinIsPreview { pin = nil }
         publishActivity(force: true)
@@ -1068,6 +1093,7 @@ final class SpoofSession: ObservableObject {
             do { try await Task.sleep(for: .seconds(SessionTiming.operationDeadline)) } catch { return }
             guard ticket == epoch, SessionLifetime.shared.acceptsClear(token) else { return }
             SessionLifetime.shared.revokeClear(token)
+            DeveloperLogStore.shared.record("clear_result", ClearCommandResult.timedOut.details)
             stopInFlight = false
             isBusy = false
             clearDeadline = nil
@@ -1084,6 +1110,8 @@ final class SpoofSession: ObservableObject {
             isBusy = false
             defer { endBackground() }
             if case .success(let acknowledged) = result {
+                let outcome: ClearCommandResult = acknowledged ? .accepted : .notNeeded
+                DeveloperLogStore.shared.record("clear_result", outcome.details)
                 SessionLifetime.shared.locationCleared()
                 clearUnconfirmed = false
                 stopResult = acknowledged ? clearTitle : "Stopped"
@@ -1111,8 +1139,10 @@ final class SpoofSession: ObservableObject {
                 // The presenting scene owns foreground eligibility. appActive tracks
                 // engine lifecycle callbacks and can predate the first active scene.
                 if acknowledged, !clearUnconfirmed { onCleared?() }
-            } else if automaticStop { reportUnconfirmedAutoStop() }
-            DeveloperLogStore.shared.record("clear_result", ["confirmed": String(clearWasAccepted)])
+            } else {
+                DeveloperLogStore.shared.record("clear_result", ClearCommandResult.failed.details)
+                if automaticStop { reportUnconfirmedAutoStop() }
+            }
         }
     }
 
@@ -2076,8 +2106,9 @@ final class SpoofSession: ObservableObject {
         }
         guard !sendInFlight else { return .busy }
         let gate = SessionLifetime.shared
+        let update = SessionLifetime.ActiveUpdate(phase: status.phase, refreshHeldPoint: refreshHeldPoint)
         let heartbeat: UUID?
-        if refreshHeldPoint, status == .active {
+        if update != nil {
             guard let id = gate.beginHeartbeat(writeToken, previous: lastConfirmedAt,
                                                seconds: preferences.connectionCheckSeconds) else {
                 checkEvidence()
@@ -2104,7 +2135,7 @@ final class SpoofSession: ObservableObject {
                 }
             }
             #if ELSEPIN_UI_TESTING && targetEnvironment(simulator)
-            if let heartbeat, ValidationFixture.heartbeatCase != nil,
+            if update == .held, let heartbeat, ValidationFixture.heartbeatCase != nil,
                let report = ValidationHeldHeartbeat.report(heartbeat, session: self, attempts: diagnosticWriteCount,
                    sameEpoch: ticket == epoch, parentOpen: gate.acceptsWrite(writeToken)) {
                 validationHeartbeatReport = report
@@ -2114,7 +2145,7 @@ final class SpoofSession: ObservableObject {
         operationStartedAt = Date()
         lastAttemptAt = Date()
         startMonitor(pairing: pairing)
-        verification.sending()
+        verification.closeLastInterval()
         let commandStart = Date()
         diagnosticWriteCount += 1
         trace?.record("write_requested", ["write": writeID.uuidString, "epoch": String(ticket)])
@@ -2129,7 +2160,7 @@ final class SpoofSession: ObservableObject {
         func send() async -> Result<TimeInterval, LocationEngineError> {
             await LocationEngine.set(latitude: coordinate.latitude, longitude: coordinate.longitude,
                                      pairingPath: pairingPath, deviceIP: endpoint, writeToken: heartbeat ?? token,
-                                     explicit: explicit, checkInterval: connectionCheckInterval, heartbeat: heartbeat != nil)
+                                     explicit: explicit, update: update)
         }
         var result = await send()
         if let heartbeat {
@@ -2236,7 +2267,7 @@ final class SpoofSession: ObservableObject {
 #endif
             return .sent(acceptedAt: acceptedAt)
         case .failure(let error):
-            if heartbeat != nil {
+            if update == .held {
                 SessionDiagnostics.shared.recordInterruption(in: self, refreshFailed: true, timedOut: false,
                                                             pending: false, scheduledCheck: nil)
             }
@@ -2259,7 +2290,6 @@ final class SpoofSession: ObservableObject {
             }
             monitorTask?.cancel(); monitorTask = nil
             status = .dropped(error.localizedDescription)
-            RemoteFindMyController.shared.refreshLifecycle()
             lastError = requiresClear ? nil
                                       : "Spoofing did not start. No location was sent. " + error.localizedDescription
             // A failed final write still ends playback when Stop route was
@@ -2333,9 +2363,10 @@ final class SpoofSession: ObservableObject {
         // Re-read the heading so movement follows the camera as it turns.
         let direction = MapJoystickProjection.vector(right: Double(vector.dx),
             down: Double(vector.dy), heading: joystickMapHeading)
-        let coordinate = offset(coordinate: current, eastMeters: direction.east / magnitude * metres,
-                                northMeters: direction.north / magnitude * metres)
-        return await apply(coordinate, pairing: pairing, markRecent: false, ticket: ticket)
+        guard let point = MapJoystickProjection.offset(from: RoutePoint(current),
+            eastMeters: direction.east / magnitude * metres,
+            northMeters: direction.north / magnitude * metres) else { return .invalidated }
+        return await apply(point.coordinate, pairing: pairing, markRecent: false, ticket: ticket)
     }
 
     private weak var activePairingStore: PairingStore?
@@ -2374,7 +2405,7 @@ final class SpoofSession: ObservableObject {
               let id = SessionLifetime.shared.pauseWrites(writeToken, confirmed: confirmed,
                   next: lastAttemptAt.addingTimeInterval(connectionCheckInterval),
                   seconds: preferences.connectionCheckSeconds, owner: .idleJoystick) else { return }
-        let worker = stationaryRefresh(id, point: point, pairing: context.pairing, interval: connectionCheckInterval)
+        let worker = stationaryRefresh(id, point: point, pairing: context.pairing)
         idleJoystickWorker = worker
         Task { [weak self] in
             await worker.value
@@ -2405,8 +2436,7 @@ final class SpoofSession: ObservableObject {
         startIdleJoystickRefresh()
     }
 
-    private func stationaryRefresh(_ id: UUID, point: CLLocationCoordinate2D,
-                                   pairing: PairingStore, interval: TimeInterval) -> Task<Void, Never> {
+    private func stationaryRefresh(_ id: UUID, point: CLLocationCoordinate2D, pairing: PairingStore) -> Task<Void, Never> {
         let gate = SessionLifetime.shared
         monitorSchedule.pausedRefreshID = id
         reportedRefreshAttempts = 0
@@ -2433,7 +2463,7 @@ final class SpoofSession: ObservableObject {
                     return
                 }
                 let result = await LocationEngine.set(latitude: latitude, longitude: longitude, pairingPath: path,
-                    deviceIP: endpoint, writeToken: id, checkInterval: interval)
+                    deviceIP: endpoint, writeToken: id)
                 let accepted: Bool
                 switch result {
                 case .success(let uptime):
@@ -2463,7 +2493,7 @@ final class SpoofSession: ObservableObject {
             await routeControls.wait(after: revision)
             return
         }
-        let refresh = stationaryRefresh(id, point: point, pairing: pairing, interval: interval)
+        let refresh = stationaryRefresh(id, point: point, pairing: pairing)
         // Slider samples also signal routeControls. A speed edit does not
         // change the held point and must not starve a due acknowledgement.
         var observed = revision
@@ -2548,7 +2578,7 @@ final class SpoofSession: ObservableObject {
            !stale, !timedOut, !refresh.failed, let point = simulated {
             lastAttemptAt = refresh.next.addingTimeInterval(-refresh.interval)
             lastConfirmedAt = refresh.confirmed
-            verification.sending(at: lastAttemptAt)
+            verification.closeLastInterval(at: lastAttemptAt)
             verification.confirmed(point, at: refresh.confirmed)
             if reliability.running { reliability.confirmed(configuration: reliabilityConfiguration) }
             publishActivity(force: false)
@@ -2564,13 +2594,17 @@ final class SpoofSession: ObservableObject {
             #endif
             if SessionLifetime.shared.heartbeatOrRevoke(writeToken, id: activeWriteID, previous: lastConfirmedAt,
                                                         lifetime: connectionEvidenceLifetime) != nil { return }
+            // A drop can also occur without an outstanding send. Close the old
+            // interval at expiry, even if the monitor woke up much later.
+            let now = Date()
+            let expiry = lastConfirmedAt?.addingTimeInterval(connectionEvidenceLifetime) ?? now
+            verification.closeLastInterval(at: min(now, expiry))
             SessionDiagnostics.shared.recordInterruption(in: self, refreshFailed: refresh?.failed == true,
                 timedOut: timedOut, pending: !rejectedHeartbeat && (operationStartedAt != nil || refresh?.started != nil),
                 scheduledCheck: scheduledCheck)
             #if ELSEPIN_UI_TESTING && targetEnvironment(simulator)
             // Elapsed seconds only. Distinguish an overdue monitor from a pending write
             // without recording a place, route, query or device identifier.
-            let now = Date()
             let attempts = refresh?.attempts ?? -1
             let held = routePaused
             let active = appActive
@@ -2604,7 +2638,6 @@ final class SpoofSession: ObservableObject {
 
     func becameActive(pairing: PairingStore) {
         refreshSessionSafety(pairing: pairing)
-        LocationEngine.invalidateProbe()
         appActive = true
         if clearAcceptedAt != nil { locationKeeper.checkAfterClear() }
         routeControls.signal()
@@ -2696,7 +2729,7 @@ final class SpoofSession: ObservableObject {
         routeControls.signal()
         // Wake promptly when a shorter interval is selected, without overlapping writes.
         monitorTask?.cancel(); monitorTask = nil
-        if let pairing = activePairingStore, sessionRequested { startMonitor(pairing: pairing) }
+        if let pairing = activePairingStore, sessionRequested, !status.isDropped { startMonitor(pairing: pairing) }
         checkEvidence()
         publishActivity(force: true)
     }
@@ -2912,9 +2945,11 @@ final class SpoofSession: ObservableObject {
         // removal/reinsertion or the name and appearance arriving separately.
         var updated = savedPins.filter { $0.id != place.id && $0.id != replacingID }
         updated.insert(place, at: 0)
-        if moved, let existing { HomeWidgetPublisher.relocatePlaceID(from: existing.id, to: place.id) }
-        if updated != savedPins { savedPins = updated }
-        SavedPlace.save(updated, key: favoritesKey)
+        guard replaceSavedPins(updated) else { return false }
+        if moved, let existing {
+            HomeWidgetPublisher.relocatePlaceID(from: existing.id, to: place.id)
+            FavoriteOrder.relocate(from: existing.favoriteOrderID, to: place.favoriteOrderID, in: AppDataWorkspace.defaults)
+        }
         if replaceName {
             let point = RoutePoint(coordinate)
             if previewSpotName?.point == point { previewSpotName = SessionSpotName(place.name, at: point) }
@@ -2927,8 +2962,9 @@ final class SpoofSession: ObservableObject {
 
     func togglePinFavorite(_ place: SavedPlace) {
         guard let index = savedPins.firstIndex(where: { $0.id == place.id }) else { return }
-        savedPins[index].favorite = !savedPins[index].isFavorite
-        SavedPlace.save(savedPins, key: favoritesKey)
+        var updated = savedPins
+        updated[index].favorite = !updated[index].isFavorite
+        replaceSavedPins(updated)
     }
 
     func savedPin(at coordinate: CLLocationCoordinate2D) -> SavedPlace? {
@@ -2937,23 +2973,36 @@ final class SpoofSession: ObservableObject {
 
     func removeFavorite(_ place: SavedPlace) {
         guard let current = savedPins.first(where: { $0.id == place.id }) else { return }
-        guard RecentlyDeletedStore.shared.keep(.place(current.backupPlace)) != nil else {
+        guard let id = RecentlyDeletedStore.shared.keep(.place(current.backupPlace)) else {
             lastError = RecentlyDeletedStore.shared.error; return
         }
-        savedPins.removeAll { $0.id == place.id }
+        guard replaceSavedPins(savedPins.filter { $0.id != place.id }) else {
+            RecentlyDeletedStore.shared.remove(id)
+            return
+        }
         if pinIsPreview, let currentPin = pin, "\(currentPin.latitude),\(currentPin.longitude)" == place.id {
             pin = nil; pinIsPreview = false; previewSpotName = nil
         }
-        SavedPlace.save(savedPins, key: favoritesKey)
     }
 
-    func restoreFavorite(_ place: BackupPlace) -> Bool {
-        guard place.isValid, savedPins.count < 1000, !savedPins.contains(where: { $0.id == place.id }) else {
-            lastError = "Couldn't restore this place. Check your saved places and the 1,000-place limit."; return false
+    @discardableResult
+    private func replaceSavedPins(_ values: [SavedPlace]) -> Bool {
+        guard let original = storedPins, original.matches(AppDataWorkspace.shared.context) else {
+            lastError = BackupError.unreadablePins.localizedDescription
+            return false
         }
-        savedPins.insert(SavedPlace(name: place.name, latitude: place.latitude, longitude: place.longitude, folder: place.folder, icon: place.icon, color: place.color, favorite: place.favorite, address: place.address, emoji: place.emoji), at: 0)
-        SavedPlace.save(savedPins, key: favoritesKey)
+        if values == original.values { return true }
+        guard StoredPins.isValid(values), let update = try? original.replacing(with: values),
+              update.save(replacing: original, in: AppDataWorkspace.shared.context) else {
+            lastError = "Couldn’t save the pins. Your original data was kept."
+            return false
+        }
+        storedPins = update
         return true
+    }
+
+    func restoreFavorites(_ places: [BackupPlace]) -> Bool {
+        replaceSavedPins(places.reversed().map { $0.savedPlace } + savedPins)
     }
     func deleteNamedArea(_ area: NamedArea) {
         guard let current = namedAreas.first(where: { $0.id == area.id }) else { return }
@@ -2962,12 +3011,20 @@ final class SpoofSession: ObservableObject {
     }
     func rememberPlannedRoute(_ trip: SavedTrip, track: RouteTrack? = nil) { rememberRecentRoute(trip, track: track) }
     private func rememberRecentRoute(_ trip: SavedTrip, track: RouteTrack? = nil) {
-        guard canRecordTrips, trip.validatedTrack(reusing: track) != nil else { return }
+        guard canRecordTrips, !recentRouteReadFailed, trip.validatedTrack(reusing: track) != nil else { return }
         if let first = recentRoutes.first, first.trip == trip, Date().timeIntervalSince(first.visitedAt) < 10 { return }
         let previous = recentRoutes
         recentRoutes = RecentRoute.insertingValidated(RecentRoute(trip: trip, visitedAt: Date()), into: previous,
             retention: preferences.recentHistoryRetention, enabled: preferences.saveRecentLocations)
-        recentRouteStore.save(recentRoutes, replacing: previous)
+        saveRecentRoutes(replacing: previous)
+    }
+    private func saveRecentRoutes(replacing previous: [RecentRoute]) {
+        let generation = AppDataWorkspace.shared.context.generation
+        let rows = recentRoutes
+        recentRouteStore.save(rows, replacing: previous) { [weak self] in
+            guard let self, AppDataWorkspace.shared.context.generation == generation, self.recentRoutes == rows else { return }
+            self.recentRouteReadFailed = true
+        }
     }
     var canRecordTrips: Bool { preferences.saveRecentLocations && !recentRouteStore.hasPendingClear }
 
@@ -2983,6 +3040,8 @@ final class SpoofSession: ObservableObject {
         if !completedTrips.isEmpty { completedTrips = [] }
         do {
             try recentRouteStore.clearForOptOut(in: AppDataWorkspace.shared.context)
+            if recentRouteReadFailed { recentRouteReadFailed = false }
+            if completedHistoryReadFailed { completedHistoryReadFailed = false }
             if recentHistoryClearFailure != nil { recentHistoryClearFailure = nil }
         } catch {
             if recentHistoryClearFailure == nil {
@@ -2999,7 +3058,7 @@ final class SpoofSession: ObservableObject {
             if kept.count != recentRoutes.count {
                 let previous = recentRoutes
                 recentRoutes = kept
-                recentRouteStore.save(kept, replacing: previous)
+                saveRecentRoutes(replacing: previous)
             }
         }
         let loaded = SavedPlace.loadRecents(retention: preferences.recentHistoryRetention, saveEnabled: preferences.saveRecentLocations)
@@ -3008,11 +3067,13 @@ final class SpoofSession: ObservableObject {
     }
     private func reloadRecentRouteHistory() {
         failedRecentRoute = nil
+        recentRouteReadFailed = false
+        completedHistoryReadFailed = false
         guard (try? prepareTripHistory()) == true else { return }
         reloadCompletedTrips()
-        let loaded = recentRouteStore.load()
+        let loaded = recentRouteStore.load { self.recentRouteReadFailed = true }
         recentRoutes = RecentRoute.kept(loaded, retention: preferences.recentHistoryRetention, enabled: preferences.saveRecentLocations)
-        if recentRoutes != loaded { recentRouteStore.save(recentRoutes, replacing: loaded) }
+        if recentRoutes != loaded { saveRecentRoutes(replacing: loaded) }
     }
     func clearRecentHistory() throws {
         let recording = canRecordTrips
@@ -3020,6 +3081,7 @@ final class SpoofSession: ObservableObject {
             try clearCompletedTrips()
             try recentRouteStore.clear()
             recentRoutes = []
+            recentRouteReadFailed = false
         }
         recents = []
         AppDataWorkspace.defaults.removeObject(forKey: recentsKey)
@@ -3031,10 +3093,12 @@ final class SpoofSession: ObservableObject {
     func resetPlacesAndAreas() throws {
         precondition(!hasSession && !isBusy)
         try clearRecentHistory()
-        savedPins = []; recents = []; namedAreas = []; chosenNames = []
-        for key in [favoritesKey, recentsKey, "locus.favorites.recovery", "locus.recents.recovery", "locus.favorites.recovery.history", "locus.recents.recovery.history", "locus.namedAreas"] {
+        recents = []; chosenNames = []
+        for key in [favoritesKey, recentsKey, "locus.favorites.recovery", "locus.recents.recovery", "locus.favorites.recovery.history", "locus.recents.recovery.history", StoredAreas.storageKey] {
             AppDataWorkspace.defaults.removeObject(forKey: key)
         }
+        storedPins = try StoredPins.read(in: AppDataWorkspace.shared.context)
+        storedAreas = try StoredAreas.read(in: AppDataWorkspace.shared.context)
         savedPinRecoveryCount = 0; recentPinRecoveryCount = 0
         pinSelectionID = UUID(); pin = nil; pinIsPreview = false; resolvedPinAddress = nil
         previewSpotName = nil; sessionSpotName = nil; activeSavedTripID = nil
@@ -3071,14 +3135,12 @@ final class SpoofSession: ObservableObject {
         stopProgress = RouteStopProgress(); lastError = nil
         routeSectionSettingsEnabled = false; sectionSpeedOverrides = [:]; appliedSectionID = nil
         arrivalChoice = .stay
-        savedPins = SavedPlace.load(key: favoritesKey)
+        storedPins = StoredPins.loadForSession(in: AppDataWorkspace.shared.context)
         recents = SavedPlace.loadRecents(retention: preferences.recentHistoryRetention, saveEnabled: preferences.saveRecentLocations)
         refreshSavedPlaceRecoveryCounts()
         reloadRecentRouteHistory()
         let defaults = AppDataWorkspace.defaults
-        namedAreas = defaults.data(forKey: "locus.namedAreas")
-            .flatMap { try? JSONDecoder().decode([NamedArea].self, from: $0) }
-            .flatMap { $0.count <= 100 && $0.allSatisfy(\.isValid) ? $0 : nil } ?? []
+        storedAreas = try? StoredAreas.read(in: AppDataWorkspace.shared.context)
         usualSpeeds = defaults.dictionary(forKey: UsualSpeedRules.preferenceKey) as? [String: Double] ?? [:]
         modeSpeeds = defaults.dictionary(forKey: "locus.modeSpeeds") as? [String: Double] ?? [:]
         eBikeSpeedMPH = EBikeSpeed.clamped((defaults.object(forKey: EBikeSpeed.preferenceKey) as? Double)
@@ -3098,9 +3160,12 @@ final class SpoofSession: ObservableObject {
         recoveryAvailable = recovery.checkpoint != nil
     }
     func clearFavorites() {
+        guard storedPins?.matches(AppDataWorkspace.shared.context) == true else {
+            lastError = BackupError.unreadablePins.localizedDescription
+            return
+        }
         guard RecentlyDeletedStore.shared.clear(kind: "Saved place") else { lastError = RecentlyDeletedStore.shared.error; return }
-        savedPins = []
-        SavedPlace.save(savedPins, key: favoritesKey)
+        replaceSavedPins([])
     }
 
     var savedPinRecovery: SavedPlace.Recovery? { SavedPlace.recovery(key: favoritesKey) }
@@ -3111,8 +3176,9 @@ final class SpoofSession: ObservableObject {
     @discardableResult
     func restoreSavedPinRecovery(_ copy: SavedPlace.Recovery) -> Bool {
         defer { refreshSavedPlaceRecoveryCounts() }
-        guard let places = SavedPlace.restoreRecovery(copy, key: favoritesKey) else { return false }
-        savedPins = places
+        guard SavedPlace.restoreRecovery(copy, key: favoritesKey) != nil,
+              let restored = try? StoredPins.read(in: AppDataWorkspace.shared.context) else { return false }
+        storedPins = restored
         return true
     }
 
@@ -3127,6 +3193,7 @@ final class SpoofSession: ObservableObject {
 
     func discardSavedPinRecovery() {
         SavedPlace.discardRecovery(key: favoritesKey)
+        storedPins = StoredPins.loadForSession(in: AppDataWorkspace.shared.context)
         refreshSavedPlaceRecoveryCounts()
     }
 
@@ -3218,8 +3285,12 @@ final class SpoofSession: ObservableObject {
     private static let invalidAreaMessage = "Use a name and at least three different corners. You can save up to 100 areas."
 
     func restoreNamedAreas(_ restore: PreparedAreaRestore) -> Bool {
-        guard restore.commit(replacing: namedAreas) else { return false }
-        namedAreas = restore.areas
+        guard storedAreas?.matches(AppDataWorkspace.shared.context) == true,
+              restore.commit(replacing: namedAreas) else {
+            lastError = BackupError.unreadableAreas.localizedDescription
+            return false
+        }
+        storedAreas = restore.result
         publishActivity(force: true)
         return true
     }
@@ -3230,6 +3301,8 @@ final class SpoofSession: ObservableObject {
             return restoreNamedAreas(restore)
         } catch BackupError.overlappingArea(let name) {
             lastError = NamedArea.overlapMessage(name)
+        } catch BackupError.unreadableAreas {
+            lastError = BackupError.unreadableAreas.localizedDescription
         } catch {
             lastError = Self.invalidAreaMessage
         }
@@ -3238,8 +3311,11 @@ final class SpoofSession: ObservableObject {
 
     @discardableResult
     func replaceNamedAreas(_ areas: [NamedArea]) -> Bool {
-        guard areas.count <= 100, areas.allSatisfy(\.isValid), Set(areas.map(\.id)).count == areas.count,
-              let data = try? JSONEncoder().encode(areas) else {
+        guard let original = storedAreas, original.matches(AppDataWorkspace.shared.context) else {
+            lastError = BackupError.unreadableAreas.localizedDescription
+            return false
+        }
+        guard areas.count <= 100, areas.allSatisfy(\.isValid), Set(areas.map(\.id)).count == areas.count else {
             lastError = Self.invalidAreaMessage
             return false
         }
@@ -3256,8 +3332,12 @@ final class SpoofSession: ObservableObject {
             lastError = NamedArea.overlapMessage(conflict.name)
             return false
         }
-        AppDataWorkspace.defaults.set(data, forKey: "locus.namedAreas")
-        namedAreas = areas
+        guard let updated = try? original.replacing(with: areas),
+              updated.save(replacing: original, in: AppDataWorkspace.shared.context) else {
+            lastError = "Couldn’t save the areas. Your original data was kept."
+            return false
+        }
+        storedAreas = updated
         publishActivity(force: true)
         return true
     }
@@ -3301,10 +3381,4 @@ final class SpoofSession: ObservableObject {
         recents = SavedPlace.saveRecents(recents, retention: preferences.recentHistoryRetention, saveEnabled: preferences.saveRecentLocations)
     }
 
-    private func offset(coordinate: CLLocationCoordinate2D, eastMeters: Double, northMeters: Double) -> CLLocationCoordinate2D {
-        let earth = 6378137.0
-        let dLat = northMeters / earth * (180 / .pi)
-        let dLon = eastMeters / (earth * cos(coordinate.latitude * .pi / 180)) * (180 / .pi)
-        return CLLocationCoordinate2D(latitude: coordinate.latitude + dLat, longitude: coordinate.longitude + dLon)
-    }
 }

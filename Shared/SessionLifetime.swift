@@ -179,8 +179,19 @@ final class SessionLifetime: @unchecked Sendable {
         return true
     }
 
-    // One held-point heartbeat uses the same exclusive admission and native
-    // deadlines as a paused refresh, without starting a second refresh loop.
+    /// Moving and held writes both renew an active session. An opening or
+    /// explicit reconnect starts its own evidence window.
+    enum ActiveUpdate: Equatable, Sendable {
+        case held, movement
+
+        init?(phase: SessionPhase, refreshHeldPoint: Bool) {
+            guard phase == .active else { return nil }
+            self = refreshHeldPoint ? .held : .movement
+        }
+    }
+
+    // Each active update is also a heartbeat. Use the same exclusive admission
+    // and native deadlines as a paused refresh without a second refresh loop.
     func beginHeartbeat(_ token: UUID, previous: Date?, seconds: Int, now: Date = Date()) -> UUID? {
         guard let previous,
               let id = pauseWrites(token, confirmed: previous, next: now, seconds: seconds, owner: .heartbeat) else { return nil }

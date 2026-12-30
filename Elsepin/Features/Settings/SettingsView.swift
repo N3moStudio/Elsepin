@@ -1,4 +1,3 @@
-import CryptoKit
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -562,14 +561,15 @@ struct ConnectionSettingsView: View {
                     SettingsRowLabel("Review setup checklist", systemImage: "checklist")
                 }
                 .settingsIconSeparator()
-                .disabled(session.hasSession || session.isBusy)
+                .disabled(session.hasSession || session.isBusy || session.clearUnconfirmed)
                 NavigationLink { DevelopmentTunnelSettingsView() } label: {
                     SettingsRowLabel("Development tunnel", systemImage: "network")
                 }
                 .settingsIconSeparator()
                 .accessibilityIdentifier("settings.developmentTunnel")
             } footer: {
-                if session.hasSession { Text("Stop the current session before reviewing setup.") }
+                if session.clearUnconfirmed { Text("Tap Retry clear before reviewing setup.") }
+                else if session.hasSession { Text("Stop the current session before reviewing setup.") }
                 else if session.isBusy { Text("Setup will be available when the current request finishes.") }
             }.elsepinSettingsRows()
             Section("Connection checks") {
@@ -631,6 +631,7 @@ struct ConnectionPairingSection: View {
                     pasteFile
                     Button("Remove pairing file", role: .destructive) { confirmRemovePairing = true }
                         .elsepinRowAction(destructive: true)
+                        .disabled(session.clearUnconfirmed)
                     Text("Use an RPPairing file from idevice_pair. SideStore files are separate.")
                         .elsepinSupportingText(.footnote)
                 } label: {
@@ -656,6 +657,8 @@ struct ConnectionPairingSection: View {
                 Text("Stop spoofing before changing this iPhone’s pairing.")
             } else if session.isBusy {
                 Text("Wait for the current request to finish before changing pairing.")
+            } else if session.clearUnconfirmed && pairing.hasPairingFile {
+                Text("You can replace the pairing file if needed. Tap Retry clear on the map before removing it.")
             } else if !pairing.hasPairingFile && !supportsOnDevicePairing {
                 Text("Create an RPPairing file with idevice_pair on a computer.")
             }
@@ -671,7 +674,7 @@ struct ConnectionPairingSection: View {
         }
         .loggedConfirmationDialog("Remove this iPhone’s pairing?", isPresented: $confirmRemovePairing, titleVisibility: .visible) {
             Button("Remove pairing", role: .destructive) {
-                guard canReplacePairing() else { return }
+                guard !session.clearUnconfirmed, canReplacePairing() else { return }
                 do { try pairing.removePairing(); pairingError = nil }
                 catch { pairingError = error.localizedDescription }
             }
@@ -750,7 +753,7 @@ struct DevelopmentTunnelSettingsView: View {
                     .disabled(connection.nativeCheckOutstanding)
                 NavigationLink("Built-in VPN") {
                     DevelopmentTunnelSigningSection(canStart: {
-                        !session.hasSession && session.canChangeTunnelAddress
+                        !session.hasSession && !session.clearUnconfirmed && session.canChangeTunnelAddress
                     }, controller: builtIn, connection: localConnection)
                     .elsepinSettingsScreen().navigationTitle("Built-in VPN").navigationBarTitleDisplayMode(.inline)
                 }.accessibilityIdentifier("developmentTunnel.startupTest")
@@ -1092,7 +1095,7 @@ struct PlacesView: View {
             case .favorites:
                 favorites
             }
-            if bin.items.contains(where: { $0.isRetained(at: Date()) }) {
+            if bin.items.contains(where: { $0.isUnexpired(at: Date()) }) {
                 Section {
                     NavigationLink { RecentlyDeletedView() } label: {
                         Label("Recently Deleted", systemImage: "trash")
@@ -1191,9 +1194,9 @@ struct PlacesView: View {
 
     private func itemCount(_ category: Category) -> Int? {
         switch category {
-        case .pins: session.savedPins.count
+        case .pins: session.pinReadFailed ? nil : session.savedPins.count
         case .routes: library.isReady ? library.trips.count : nil
-        case .areas: session.namedAreas.count
+        case .areas: session.areaReadFailed ? nil : session.namedAreas.count
         case .favorites: library.isReady ? favoriteCount : nil
         }
     }
@@ -1203,7 +1206,7 @@ struct PlacesView: View {
             if category == .favorites {
                 Menu {
                     Button("Add favorite pin", systemImage: "mappin") { addPin(favorite: true) }
-                        .disabled(session.savedPins.count >= 1000)
+                        .disabled(session.pinReadFailed || session.savedPins.count >= 1000)
                     if let onCreateRoute {
                         Button("Create a route", systemImage: Category.routes.symbol, action: onCreateRoute)
                             .disabled(!canCreateRoute)
@@ -1255,9 +1258,9 @@ struct PlacesView: View {
 
     private var addDisabled: Bool {
         switch category {
-        case .pins: session.savedPins.count >= 1000
+        case .pins: session.pinReadFailed || session.savedPins.count >= 1000
         case .routes: !canCreateRoute
-        case .areas: session.namedAreas.count >= 100
+        case .areas: session.areaReadFailed || session.namedAreas.count >= 100
         case .favorites: false
         }
     }
@@ -1274,7 +1277,10 @@ struct PlacesView: View {
 
     @ViewBuilder private var pins: some View {
         Section {
-            if session.savedPins.isEmpty { Text("No pins").elsepinSupportingText() }
+            if session.pinReadFailed {
+                Text(BackupError.unreadablePins.localizedDescription)
+                    .elsepinSupportingText().foregroundStyle(ElsepinTheme.statusWarn)
+            } else if session.savedPins.isEmpty { Text("No pins").elsepinSupportingText() }
             ForEach(session.savedPins) { pinRow($0) }
         }.elsepinSettingsRows()
     }
@@ -1389,9 +1395,7 @@ private enum FavoriteEntry: Identifiable {
 
     var id: String {
         switch self {
-        case .pin(let pin):
-            // SavedPlace.id is a coordinate pair. Keep raw coordinates out of defaults.
-            return "pin:" + Data(SHA256.hash(data: Data(pin.id.utf8))).base64EncodedString()
+        case .pin(let pin): return pin.favoriteOrderID
         case .trip(let trip): return "route:" + trip.id.uuidString
         case .area(let area): return "area:" + area.id.uuidString
         }

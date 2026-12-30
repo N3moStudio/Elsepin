@@ -87,7 +87,7 @@ legacy compatibility identifiers as safe search-and-replace targets.
 | Units / library | `Shared/SpeedUnit.swift`, `Elsepin/Features/Settings/UsualSpeedsSettingsView.swift`, `SettingsView.swift`, `Shared/LibraryBackup.swift` | MPH/KPH at display boundary; saved speeds remain MPH; places/trips/backups |
 | Interface / icons | `Shared/ElsepinAppearance.swift`, `Shared/ElsepinBrandViews.swift`, `Elsepin/Support/ElsepinAppearanceController.swift`, `Elsepin/Features/Settings/AppearanceSettingsView.swift` | Eight light/dark themes, thirteen independent icon choices, saved preferences, shared widget marks, native appearance transition |
 | Approved icon sources / exports | `Brand/AppearanceIcons/design-approval.yaml`, `Brand/AppearanceIcons/approved-sources.json`, `scripts/prepare_approved_icons.py`, `scripts/check_appearance.py` | Approved complete artwork, source digests, reproducible sizing, automatic system appearances for four additions; preserves historical icons |
-| iPhone verification | `Elsepin/Support/LocationVerificationController.swift`, `Shared/LocationVerification.swift` | Fresh iOS location report compared to timestamped sent points; not proof of another app |
+| Location history | `Elsepin/Support/LocationVerificationController.swift`, `Shared/LocationVerification.swift` | Current search access and intervals for comparing reports to accepted points. Preserve gaps on retry. |
 | External reports | `Elsepin/Support/CompanionClient.swift`, `RemoteFindMyController.swift`, `Companion/`, `CloudFindMy/` | Windows Apple/Life360 adapters and Render Apple/Life360 adapters; independent auth/error/freshness states |
 | Cloud settings / help | `Elsepin/Features/Settings/RemoteFindMyView.swift`, `FindMyChecksView.swift`, `Elsepin/Support/RemoteFindMyController.swift`, `docs/CLOUD-GUIDE.md` | Compact existing settings, Advanced tutorial link, optional Nearby capability discovery; no new native polling or automatic movement |
 | Nearby place alerts (experimental) | `CloudFindMy/nearby.py`, `nearby_web.py`, `web_push.py`, `web_ui.py`, `static/`, `test_nearby.py` | Independent opt-in fixed-circle monitoring; existing Apple device or authorized Life360 Circle members; freshness/uncertainty/confirmation, explicit acknowledgement, repeat policy, encrypted private state and Web Push. No Find My People, moving real-me anchor, or native IPA push |
@@ -157,9 +157,7 @@ Settings search layout: `Elsepin/Features/Settings/SettingsView.swift` owns the 
 - `CompanionClient.PinnedCompanionDelegate` and `RemoteFindMyController.RemoteFindMyTrust`
   pin the first certificate from `SecTrustCopyCertificateChain`, not an intermediate.
   Preserve host checks and redirect rejection. Managed HTTPS remains system-validated.
-- `LocationVerificationController` creates its manager on MainActor. Its checked
-  `@preconcurrency` conformance relies on Core Location's creation-run-loop delivery;
-  do not move manager creation off that actor or remove the runtime isolation check.
+- Create the lazy location manager on the main actor for the search permission snapshot. Accepted points and report matching do not request an independent device reading.
 - Sources: [Apple Security trust header](https://github.com/apple-oss-distributions/Security/blob/main/trust/headers/SecTrust.h),
   [Core Location callback delivery](https://developer.apple.com/documentation/corelocation/cllocationmanager).
 

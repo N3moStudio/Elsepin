@@ -226,8 +226,8 @@ enum LocationEngine {
     }
 
     static func set(latitude: Double, longitude: Double, pairingPath: String, deviceIP: String,
-                    writeToken: UUID, explicit: Bool = false, checkInterval: TimeInterval = 10,
-                    heartbeat: Bool = false) async -> Result<TimeInterval, LocationEngineError> {
+                    writeToken: UUID, explicit: Bool = false,
+                    update: SessionLifetime.ActiveUpdate? = nil) async -> Result<TimeInterval, LocationEngineError> {
         await withCheckedContinuation { continuation in
             queue.async {
                 guard SessionLifetime.shared.acceptsWrite(writeToken) else {
@@ -241,7 +241,7 @@ enum LocationEngine {
                 // Capture acceptance on the writer queue before resuming the UI.
                 continuation.resume(returning: result.map { _ in
                     let uptime = ProcessInfo.processInfo.systemUptime
-                    if heartbeat {
+                    if update != nil {
                         _ = SessionLifetime.shared.finishRefresh(writeToken, acceptedAt: SessionLifetime.confirmationDate(at: uptime))
                     }
                     return uptime
@@ -301,10 +301,6 @@ enum LocationEngine {
         PhoneLink.endPairing(channelOwner)
         channelOwner = 0
     }
-
-    /// Foreground transitions no longer invalidate a probe cache. A fresh
-    /// service always probes, and a live service must answer the next command.
-    static func invalidateProbe() {}
 
     private static func tunnelIssue(_ ip: String, provider: DevelopmentProvider,
                                     wifiInterface: String?, explicit: Bool) -> SetupIssue? {

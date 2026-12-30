@@ -19,7 +19,7 @@ struct DeveloperLogExportSection: View {
                 .onChange(of: recording) { _, value in
                     DeveloperLogStore.shared.setEnabled(value)
                     DeveloperLogObserver.shared.updateEnergySampling()
-                    DeveloperLogObserver.shared.updateNetworkMonitors()
+                    DeveloperLogObserver.shared.updateDiagnosticMonitors()
                 }
             Button { confirmExport = true } label: {
                 Label(preparing ? "Preparing log…" : "Export data log for developer", systemImage: "doc.text.magnifyingglass")

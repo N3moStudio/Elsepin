@@ -86,6 +86,23 @@ final class DeveloperIncidentTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: url), input)
     }
 
+    func testLineEndingInThirdChunkStillRespectsSizeLimit() throws {
+        let url = try folder().appendingPathComponent("events.jsonl")
+        let edge = Data(repeating: 65, count: 128 * 1024)
+        let retained = try line("after", offset: 0)
+        try (edge + Data([10]) + retained).write(to: url)
+        let result = try DeveloperIncident.read(from: url, around: moment, marker: "mine")
+        XCTAssertEqual(result.malformedLines, 1)
+        XCTAssertEqual(result.data, retained)
+
+        let oversized = edge + Data([65, 10]) + retained
+        try oversized.write(to: url)
+        XCTAssertThrowsError(try DeveloperIncident.read(from: url, around: moment, marker: "mine")) {
+            guard case IncidentExportError.damaged = $0 else { return XCTFail("Unexpected error \($0)") }
+        }
+        XCTAssertEqual(try Data(contentsOf: url), oversized)
+    }
+
     func testStoreExportsRetainedMarkerWhileRecordingOffAndRejectsAfterClear() async throws {
         let name = "incident-test-" + UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: name))

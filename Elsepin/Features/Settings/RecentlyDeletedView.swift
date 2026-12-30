@@ -39,7 +39,7 @@ struct RecentlyDeletedView: View {
 
     var body: some View {
         let now = Date()
-        let grouped = Dictionary(grouping: bin.items.filter { $0.isRetained(at: now) }) { ItemKind($0.payload) }
+        let grouped = Dictionary(grouping: bin.items.filter { $0.isUnexpired(at: now) }) { ItemKind($0.payload) }
         let orderedItems = ItemKind.allCases.flatMap { grouped[$0] ?? [] }
         return List {
             ForEach(ItemKind.allCases, id: \.self) { group in
@@ -270,15 +270,22 @@ struct RecentlyDeletedView: View {
 
     private func restore(_ items: [DeletedLibraryItem]) {
         guard bin.canEdit, library.isCurrentWorkspace else { return }
-        var restoredIDs: Set<UUID> = []
-        var failures: [(name: String, message: String)] = []
-        for item in items {
-            if let error = restoreItem(item) {
-                failures.append((PlaceLabel.readable(item.payload.name), error))
-            } else {
-                restoredIDs.insert(item.id)
-            }
+        let now = Date()
+        let errors = DeletedItemsRestore(items: items).failures(
+            current: bin.items, now: now, savedPins: session.savedPins, savedTrips: library.trips,
+            restorePins: { pins in
+                session.restoreFavorites(pins) ? nil : session.lastError ?? "These pins couldn’t be restored."
+            }, restoreTrips: { trips in
+                library.restoreDeleted(trips) ? nil : library.error ?? "These routes couldn’t be restored."
+            }, restoreArea: { area in
+                guard !session.namedAreas.contains(where: { $0.id == area.id }) else { return DeletedItemsRestore.exists }
+                return session.restoreDeletedArea(area) ? nil : session.lastError ?? "This area couldn’t be restored."
+            })
+        let restoredIDs = Set(items.map(\.id)).subtracting(errors.keys)
+        let failures: [(name: String, message: String)] = items.compactMap { item in
+            errors[item.id].map { (PlaceLabel.readable(item.payload.name), $0) }
         }
+        if items.contains(where: { !$0.isUnexpired(at: now) }) { bin.prune(now: now) }
         if !restoredIDs.isEmpty, !bin.remove(restoredIDs) {
             let count = restoredIDs.count
             let title = items.count == 1 ? "Restored to your library" : "Restored \(count) of \(items.count)"
@@ -298,31 +305,6 @@ struct RecentlyDeletedView: View {
         }
     }
 
-    private func restoreItem(_ item: DeletedLibraryItem) -> String? {
-        guard item.isRetained(at: Date()), bin.items.contains(item) else {
-            bin.prune()
-            return "This item has expired or changed. Review Recently Deleted and try again."
-        }
-        do {
-            switch item.payload {
-            case .trip(let trip):
-                guard !library.trips.contains(where: { $0.id == trip.id }) else { throw RestoreError.exists }
-                guard try library.merge([trip]) else { return library.error ?? "This route couldn't be restored." }
-            case .place(let place):
-                guard !session.savedPins.contains(where: { $0.id == place.id }) else { throw RestoreError.exists }
-                guard session.restoreFavorite(place) else { return session.lastError ?? "This pin couldn't be restored." }
-            case .area(let area):
-                guard !session.namedAreas.contains(where: { $0.id == area.id }) else { throw RestoreError.exists }
-                guard session.restoreDeletedArea(area) else { return session.lastError ?? "This area couldn't be restored." }
-            }
-            return nil
-        } catch { return error.localizedDescription }
-    }
-
-    private enum RestoreError: LocalizedError {
-        case exists
-        var errorDescription: String? { "An item with this identity is already saved. Keep it, or delete it before restoring the older version." }
-    }
 }
 
 /// A list-level recognizer survives selection-driven cell replacement. Only

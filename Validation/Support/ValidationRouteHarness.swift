@@ -242,6 +242,102 @@ private final class ValidationRouteDriver: ObservableObject {
         if !condition { failures.append(message) }
     }
 
+    private func checkNextRoute(session: SpoofSession, failures: inout [String]) {
+        let count = requests.count
+        var route = ValidationFixture.route
+        route.stops = trip.stops
+        let length = route.track.length
+        let limits = RoadSpeedProfile(date: 20260810, zones: [
+            .init(start: 0, end: length / 2, metresPerSecond: 11)
+        ])
+        let gap = RoadSpeedProfile.Span(start: length / 2, end: length, metresPerSecond: nil)
+        route.roadLimits = limits.settingStretchMPH(19, for: gap, length: length)
+        route.mapCheck = .matched
+        route.manualDriveMPH = 41
+        var chosen = PreparedRoute.storedPath(route, mode: .drive, speedMPH: 30,
+            smoothMovement: true, arrival: .repeatTrip, editingTripID: nil)
+        let next = NextRoutePlan(prepared: chosen, waitSeconds: 15, automatically: true)
+        planner.edit(next.prepared)
+        check(planner.selectedRoute?.geometry === route.geometry && planner.selectedID == route.id
+                && planner.selectedRoute?.roadLimits?.stretchMPH(at: length * 0.75) == 19
+                && planner.selectedRoute?.manualDriveMPH == 41 && planner.selectedRoute?.mapCheck == .matched,
+              "Reopening the next route replaced its path or lost driving settings", failures: &failures)
+        check(planner.editingTripID == nil && planner.draftArrival == .repeatTrip && planner.draftSmoothMovement
+                && planner.draftSpeedMPH == 30 && planner.editableWaypoints == chosen.waypoints,
+              "An unsaved next route changed its identity, movement or waits", failures: &failures)
+        chosen.editingTripID = trip.id
+        chosen.nextRoute = next
+        let linked = NextRoutePlan(prepared: chosen, waitSeconds: 0, automatically: false)
+        planner.edit(linked.prepared)
+        check(planner.editingTripID == trip.id && planner.draftNextRoute == nil && requests.count == count,
+              "The next route lost its saved ID, queued a third departure or requested directions", failures: &failures)
+        var unmapped = route
+        unmapped.roadLimits = nil
+        unmapped.setActiveDriveMPH(42, mode: .drive)
+        let edit = unmapped.draftForEditing(in: session)
+        check(edit.speedMPH == 90 && edit.route.manualDriveMPH == nil && unmapped.manualDriveMPH == 42
+                && edit.route.geometry === route.geometry,
+              "Editing an unmapped route saved a temporary target or rebuilt its path", failures: &failures)
+        let mixed = savedTripWithMixedFirstLeg().plannedRoute
+        let first = mixed?.plannedStart(in: session)
+        check(first == RouteLegChoice(mode: .walk, speedMPH: 1.4),
+              "Saving a mixed route during Drive lost its first movement", failures: &failures)
+    }
+
+    private func checkPauseDirections(_ split: SavedTrip, failures: inout [String]) async {
+        enum Edit: CaseIterable { case reorder, swap, refresh, moveStart }
+        for edit in Edit.allCases {
+            planner.useSaved(split)
+            planner.addPathStop(name: "Jog", fraction: 0.25, wait: 20)
+            let stops = planner.editableWaypoints
+            guard stops.count == 3, let route = planner.selectedRoute else {
+                failures.append("Missing added pause")
+                return
+            }
+            let count = requests.count
+            let pause = stops[0].id
+            let expected = RouteLegChoice(mode: .run, speedMPH: 7)
+            check(planner.sectionChoice(for: pause, defaultMode: .walk) == expected,
+                  "Pause did not show its incoming movement", failures: &failures)
+            switch edit {
+            case .reorder:
+                planner.reorderWaypoints([stops[1].id, pause, stops[2].id], routeID: route.id, generation: planner.generation)
+            case .swap: planner.swap(mode: .walk)
+            case .refresh: planner.rebuild(mode: .walk)
+            case .moveStart:
+                let start = RoutePoint(latitude: route.origin.coordinate.latitude + 0.001,
+                                       longitude: route.origin.coordinate.longitude)
+                planner.applyMapEdit(origin: start, destination: RoutePoint(route.destination.coordinate), stops: stops, mode: .walk)
+            }
+            await waitForDirections()
+            let target = edit == .swap ? RouteLegChoice.destinationID : pause
+            check(requests.count == count + 1 && requests.last?.choices[target] == expected
+                    && planner.selectedRoute?.stops.first(where: { $0.id == pause })?.waitSeconds == 20,
+                  "Changing the route lost the new pause's movement or wait during \(edit)", failures: &failures)
+        }
+
+        // Driving roads at E-bike pace, with a final leg explicitly changed
+        // to running directions. Swap must reverse the path choices as well.
+        var route = ValidationFixture.route
+        let middle = route.track.length / 2
+        let stop = RouteStop(name: "Transfer", metres: middle, waitSeconds: 15)
+        route.stops = [stop]
+        let end = RouteLegChoice.destinationID
+        route.travelSections = [
+            .init(id: stop.id, startMetres: 0, endMetres: middle, mode: .eBike, speedMPH: 13),
+            .init(id: end, startMetres: middle, endMetres: route.track.length, mode: .run, speedMPH: 7)
+        ]
+        var plan = PreparedRoute.storedPath(route, mode: .eBike, speedMPH: 13,
+            smoothMovement: false, arrival: .stay, editingTripID: nil)
+        plan.directions = DraftDirections(preferred: .drive, editedLegs: [end])
+        planner.edit(plan)
+        planner.swap(mode: .eBike)
+        await waitForDirections()
+        check(requests.last?.choices[stop.id]?.mode == .run && requests.last?.choices[end]?.mode == .drive
+                && planner.selectedRoute?.travelSections.map(\.speedMPH) == [7, 13],
+              "Swap failed to reverse an explicit path independently of movement", failures: &failures)
+    }
+
     private func checkMapsImport(failures: inout [String]) async {
         planner.useSaved(trip)
         let savedID = planner.selectedID
@@ -333,6 +429,7 @@ private final class ValidationRouteDriver: ObservableObject {
         session.setSpeedMPH(90, for: .drive)
         check(session.speedMPH(for: .drive) == 90 && abs(session.cruiseSpeed(for: .drive) - 40.2336) < 0.0001,
               "Drive engine did not use 90 mph", failures: &failures)
+        checkNextRoute(session: session, failures: &failures)
         session.changeTravelMode(.eBike, keepCurrentPath: true)
         check(session.speedMPH(for: .eBike) == 31, "E-bike used a cached speed", failures: &failures)
         session.changeTravelMode(.walk, keepCurrentPath: true)
@@ -490,6 +587,7 @@ private final class ValidationRouteDriver: ObservableObject {
             check(planner.selectedRoute?.track.points == geometry && requests.count == beforeRequests,
                   "Choice backfill changed geometry or requested new directions", failures: &failures)
         } else { failures.append("Split pause fixture missing") }
+        await checkPauseDirections(split, failures: &failures)
 
         planner.useSaved(trip)
         planner.addPathStop(name: "Added pause", fraction: 0.5, wait: 45)
@@ -521,6 +619,23 @@ private final class ValidationRouteDriver: ObservableObject {
         let leg = longStops[0].id
         let originalChoices = planner.sectionChoices
         let originalPoints = planner.selectedRoute?.track.points
+        let generation = planner.generation
+        for operation in [
+            { self.planner.swap(mode: .walk) },
+            { self.planner.rebuild(mode: .walk) },
+            { self.planner.plan(to: longRoute.origin, defaultOrigin: longRoute.destination, mode: .walk) }
+        ] {
+            planner.error = nil
+            operation()
+            check(planner.error?.contains("eight stops") == true && planner.generation == generation
+                    && !planner.isLoading && planner.selectedID == longID && planner.editingTripID == longTrip.id
+                    && planner.editableWaypoints == longStops && planner.sectionChoices == originalChoices
+                    && planner.selectedRoute?.track.points == originalPoints && requests.count == requestCount,
+                  "A directions request changed the nine-pause route before rejecting it", failures: &failures)
+            check(planner.origin.map { RoutePoint($0.coordinate) } == longStart
+                    && planner.destination.map { RoutePoint($0.coordinate) } == longEnd,
+                  "Rejecting directions changed the stored endpoints", failures: &failures)
+        }
         let drive = RouteLegChoice(mode: .drive, speedMPH: 25)
         planner.setSectionChoice(drive, for: leg, defaultMode: .walk)
         check(planner.exceedsDirectionsStopLimit && planner.error?.contains("eight stops") == true
@@ -540,6 +655,7 @@ private final class ValidationRouteDriver: ObservableObject {
         let remaining = Array(longStops.dropLast())
         planner.removePathStop(longRoute.stops[8].id)
         check(!planner.exceedsDirectionsStopLimit && planner.editableWaypoints == remaining
+                && planner.sectionChoices[longRoute.stops[8].id] == nil
                 && planner.selectedRoute?.track.points == originalPoints && requests.count == requestCount,
               "Removing the ninth pause changed the stored path or remaining stops", failures: &failures)
         planner.applyMapEdit(origin: changedStart, destination: longEnd, stops: planner.editableWaypoints, mode: .walk)

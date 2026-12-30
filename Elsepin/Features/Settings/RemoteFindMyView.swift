@@ -1,5 +1,4 @@
 import SwiftUI
-import UniformTypeIdentifiers
 
 enum CloudHelp {
     // Published with the matching source update; no credentials in documentation URLs.
@@ -147,17 +146,10 @@ private struct RemoteFindMySetupView: View {
             }.elsepinSettingsRows()
         }.elsepinSettingsScreen().loggedNavigationTitle("Connect cloud helper").navigationBarTitleDisplayMode(.inline)
         .onDisappear { helperKey = "" }
-        .fileImporter(isPresented: $showImport, allowedContentTypes: [.json]) { result in
-            do {
-                let url = try result.get()
-                let access = url.startAccessingSecurityScopedResource()
-                defer { if access { url.stopAccessingSecurityScopedResource() } }
-                guard ((try url.resourceValues(forKeys: [.fileSizeKey])).fileSize ?? 0) <= 4096 else { throw RemoteFindMyController.RemoteError.invalid }
-                let data = try Data(contentsOf: url)
-                guard let link = try? JSONDecoder().decode(RemoteFindMyLink.self, from: data), link.valid else { throw RemoteFindMyController.RemoteError.invalid }
-                pending = data
-            } catch { if (error as NSError).code != NSUserCancelledError { self.error = error.localizedDescription } }
-        }
+        .modifier(HelperSetupImporter(show: $showImport, failure: $error, invalid: RemoteFindMyController.RemoteError.invalid) { data in
+            guard let link = try? JSONDecoder().decode(RemoteFindMyLink.self, from: data), link.valid else { throw RemoteFindMyController.RemoteError.invalid }
+            pending = data
+        })
         .loggedAlert("Connect your private cloud helper?", isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } })) {
             Button("Cancel", role: .cancel) { pending = nil }
             Button("Connect") {

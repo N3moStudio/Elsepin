@@ -27,13 +27,13 @@ final class RecentlyDeletedStore: ObservableObject {
         }
     }
     func prune(now: Date = Date()) {
-        let kept = items.filter { $0.isRetained(at: now) }
+        let kept = items.filter { $0.isUnexpired(at: now) }
         if kept != items { _ = write(kept) }
     }
     func keep(_ payload: DeletedPayload) -> UUID? {
         guard payload.isValid else { error = "This item could not be moved to Recently Deleted."; return nil }
         let entry = DeletedLibraryItem(payload: payload)
-        let updated = [entry] + items.filter { $0.isRetained(at: Date()) }
+        let updated = [entry] + items.filter { $0.isUnexpired(at: entry.deletedAt) }
         guard updated.count <= 2000 else { error = "Recently Deleted is full. Permanently delete an item there first."; return nil }
         return write(updated) ? entry.id : nil
     }

@@ -12,6 +12,52 @@ final class DeletedItemsSelectionTests: XCTestCase {
                 .init(deletedAt: now, payload: .trip(trip)),
                 .init(deletedAt: now, payload: .area(.init(name: "Area", points: points)))]
     }
+    func testRestoreGroupsWritesAndLeavesDuplicateExpiredOrFailedRowsInBin() throws {
+        let pins = (0..<1_000).map { BackupPlace(name: "Pin \($0)", latitude: Double($0) / 1_000, longitude: 2) }
+        let pinRows = pins.map { DeletedLibraryItem(deletedAt: now, payload: .place($0)) }
+        let duplicate = DeletedLibraryItem(deletedAt: now, payload: .place(pins[1]))
+        let full = DeletedLibraryItem(deletedAt: now, payload: .place(.init(name: "Overflow", latitude: 3, longitude: 4)))
+        var expired = items()[0]
+        expired.deletedAt = now.addingTimeInterval(-DeletedLibraryItem.lifetime)
+        let trips = [items()[1], items()[1]]
+        let area = items()[2]
+        let rows = pinRows + [duplicate, full, expired, area] + trips
+        var pinWrites = 0, tripWrites = 0, areaWrites = 0
+        let errors = DeletedItemsRestore(items: rows).failures(current: rows, now: now, savedPins: [], savedTrips: [],
+            restorePins: { entries in
+                pinWrites += 1
+                XCTAssertEqual(entries, pins)
+                return nil
+            }, restoreTrips: { entries in
+                tripWrites += 1
+                XCTAssertEqual(entries.count, 2)
+                return "Write failed"
+            }, restoreArea: { _ in areaWrites += 1; return nil })
+        XCTAssertEqual(pinWrites, 1)
+        XCTAssertEqual(tripWrites, 1)
+        XCTAssertEqual(areaWrites, 1)
+        XCTAssertEqual(Set(errors.keys), Set(([duplicate, full, expired] + trips).map(\.id)))
+        XCTAssertEqual(errors[duplicate.id], DeletedItemsRestore.exists)
+        XCTAssertEqual(errors[trips[1].id], "Write failed")
+    }
+
+    func testRestoreRechecksRowsAndRejectsFailedPinBatch() {
+        let rows = items()
+        var current = rows
+        current[1].deletedAt = now.addingTimeInterval(5)
+        current.removeLast()
+        let errors = DeletedItemsRestore(items: rows).failures(current: current, now: now, savedPins: [], savedTrips: [],
+            restorePins: { _ in "Pins could not be saved" },
+            restoreTrips: { _ in XCTFail("Changed trip"); return nil },
+            restoreArea: { _ in XCTFail("Removed area"); return nil })
+        XCTAssertEqual(Set(errors.keys), Set(rows.map(\.id)))
+        XCTAssertEqual(errors[rows[0].id], "Pins could not be saved")
+        XCTAssertTrue(rows[0].isUnexpired(at: now))
+        XCTAssertFalse(rows[0].isUnexpired(at: now.addingTimeInterval(DeletedLibraryItem.lifetime)))
+        current[0].deletedAt = Date(timeIntervalSince1970: .infinity)
+        XCTAssertFalse(current[0].isUnexpired(at: now))
+    }
+
     func testSelectingIndividualItemsAndTogglingOff() throws {
         let items = items()
         var selection = DeletedItemsSelection()

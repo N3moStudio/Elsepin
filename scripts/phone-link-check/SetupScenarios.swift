@@ -74,6 +74,7 @@ enum LocationEngine {
 }
 @main struct Checks {
     @MainActor static var scenarios = 0
+    enum Transition { case sessionBeforeDispatch, clearBeforeDispatch, clearDuringProbe, clearBeforeRetry }
 
     @MainActor static func wait(until ready: () -> Bool) async {
         for _ in 0..<600 {
@@ -88,7 +89,7 @@ enum LocationEngine {
         issue: SetupIssue? = nil, next: SetupIssue? = nil, paired: Bool = true,
         doctor: Bool = false, sessionActive: Bool = false, cancel: Bool = false,
         swap: Bool = false, forget: Bool = false, pendingClear: Bool = false,
-        interrupted: Bool = false, expect: SetupIssue? = nil, calls: Int = 1
+        interrupted: Bool = false, transition: Transition? = nil, expect: SetupIssue? = nil, calls: Int = 1
     ) async {
         scenarios += 1
         NWPathMonitor.wifi = wifi
@@ -104,13 +105,16 @@ enum LocationEngine {
         DeveloperLogStore.completedProbes = 0
         LocationEngine.onStart = { attempt in
             precondition(model.checking && model.didRetry == (attempt == 2), "Incorrect retry state at probe start")
+            if transition == .clearDuringProbe { session.clearUnconfirmed = true }
         }
         defer { LocationEngine.onStart = nil }
         model.startMonitoring(refreshPeriodically: false)
         await wait { model.wifiAvailable == wifi }
         if doctor { model.startDoctorCheck(pairing: pairing, session: session) }
         else { model.startCheck(pairing: pairing, session: session) }
-        if cancel || swap || forget {
+        if transition == .sessionBeforeDispatch { session.hasSession = true }
+        if transition == .clearBeforeDispatch { session.clearUnconfirmed = true }
+        if cancel || swap || forget || transition == .clearBeforeRetry {
             // Observe the first result independently of the UI's retry indicator.
             await wait { DeveloperLogStore.completedProbes == 1 }
             precondition(model.checking && !model.didRetry && LocationEngine.requests.count == 1,
@@ -118,6 +122,7 @@ enum LocationEngine {
             if cancel { model.cancelCheck() }
             if swap { TunnelConfig.provider = .clashMi }
             if forget { pairing.revision = UUID() }
+            if transition == .clearBeforeRetry { session.clearUnconfirmed = true }
         }
         await wait { !model.nativeCheckOutstanding }
         let name = "\(provider) \(String(describing: issue)) got \(model.lifecycle.state) \(LocationEngine.requests.count) attempts"
@@ -137,6 +142,9 @@ enum LocationEngine {
             precondition(shown(60) == .failed(.verificationExpired), name)
             precondition(shown(65) == .failed(.verificationExpired), name)
             precondition(shown(-1) == .failed(.verificationExpired), name)
+            session.clearUnconfirmed = true
+            precondition(!model.canFinish(pairing: pairing, session: session, now: issued), name)
+            session.clearUnconfirmed = false
             // A previous success cannot authorize a changed pairing or an expired session.
             precondition(!model.canFinish(pairing: pairing, session: session, now: Date().addingTimeInterval(65)))
             pairing.revision = UUID()
@@ -226,7 +234,15 @@ enum LocationEngine {
             await run(provider,paired:false,expect:.wifiRequired,calls:0)
             await run(provider,sessionActive:true,expect:.activeSession,calls:0)
             await run(provider,doctor:true,pendingClear:true,calls:0)
+            await run(provider,pendingClear:true,expect:.pendingClear,calls:0)
         }
+        await run(.directWiFi, wifi:true, detected:false, pendingClear:true, expect:.pendingClear, calls:0)
+        await run(.wireGuard, transition:.sessionBeforeDispatch, expect:.activeSession, calls:0)
+        await run(.wireGuard, transition:.clearBeforeDispatch, expect:.pendingClear, calls:0)
+        await run(.wireGuard, transition:.clearDuringProbe, expect:.pendingClear)
+        await run(.wireGuard, issue:.wireGuardRoute, transition:.clearBeforeRetry, expect:.pendingClear)
+        // A saved route alone does not prevent deliberate repair in setup.
+        await run(.wireGuard, interrupted:true)
         await run(.directWiFi,expect:.wifiRequired,calls:0)
         for issue in [SetupIssue.wireGuardProfile, .wireGuardHelper, .pairingRejected, .developerHandshakeFailed] {
             await run(.wireGuard,issue:issue,doctor:true,expect:issue)

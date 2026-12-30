@@ -53,10 +53,9 @@ enum DeveloperIncident {
                   let event = object["event"] as? String else {
                 result.malformedLines += 1; return
             }
-            let details = object["details"] as? [String: String]
             // A note added later still belongs to this incident. Other notes
             // outside the time window are excluded, including nearby markers.
-            let ownNote = event == "problem_note" && details?["marker"] == marker
+            let ownNote = event == "problem_note" && (object["details"] as? [String: String])?["marker"] == marker
             guard ownNote || (lower...upper).contains(milliseconds) else { return }
             guard let exportLine = PairingNotificationLog.exportLine(line, parsed: object) else {
                 result.malformedLines += 1; return
@@ -68,10 +67,14 @@ enum DeveloperIncident {
         }
         while let chunk = try reader.read(upToCount: 64 * 1024), !chunk.isEmpty {
             buffer.append(chunk)
-            while let newline = buffer.firstIndex(of: 0x0A) {
-                consume(Data(buffer[..<newline]))
-                buffer.removeSubrange(...newline)
+            var start = buffer.startIndex
+            while let newline = buffer[start...].firstIndex(of: 0x0A) {
+                guard newline - start <= 128 * 1024 else { throw IncidentExportError.damaged }
+                consume(buffer[start..<newline])
+                start = buffer.index(after: newline)
             }
+            // Retain only the unfinished line, moving it once per read.
+            buffer.removeSubrange(..<start)
             // Real records are bounded by DeveloperLogEvent. Reject a damaged
             // oversized line instead of letting corrupt storage exhaust memory.
             if buffer.count > 128 * 1024 { throw IncidentExportError.damaged }

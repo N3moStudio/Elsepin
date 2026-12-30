@@ -45,6 +45,28 @@ final class LocationVerificationTests: XCTestCase {
         samples.append(SentLocationSample(point: point, confirmedAt: Date(timeIntervalSince1970: 996)))
         XCTAssertEqual(VerificationResult.evaluate(report(), history: samples, now: now, active: true).kind, .unknown)
     }
+    func testRetryCannotReopenAnUnconfirmedInterval() {
+        var samples = history
+        let failed = Date(timeIntervalSince1970: 994)
+        samples[0].close(at: failed)
+        samples[0].close(at: Date(timeIntervalSince1970: 997))
+        samples[0].close(at: Date(timeIntervalSince1970: 998))
+        samples.append(SentLocationSample(point: point, confirmedAt: Date(timeIntervalSince1970: 999)))
+        XCTAssertEqual(samples[0].validUntil, failed)
+        XCTAssertEqual(RemoteFindMySample(samples[0]).validUntil, 994)
+        for provider in ["findmy-device", "life360"] {
+            func kind(_ time: Double, latitude: Double = 37) -> VerificationResult.Kind {
+                VerificationResult.evaluate(report(time: time, latitude: latitude, provider: provider),
+                    history: samples, now: now, active: true).kind
+            }
+            XCTAssertEqual(kind(993.9), .match)
+            XCTAssertEqual(kind(994), .unknown)
+            XCTAssertEqual(kind(995), .unknown)
+            XCTAssertEqual(kind(995, latitude: 38), .unknown)
+            XCTAssertEqual(kind(998.9), .unknown)
+            XCTAssertEqual(kind(999), .match)
+        }
+    }
     func testMovementUsesHistoricalPointNotNewestPoint() {
         var samples = history
         samples[0].validUntil = Date(timeIntervalSince1970: 996)

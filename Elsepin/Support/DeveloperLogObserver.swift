@@ -104,9 +104,8 @@ final class DeveloperLogObserver {
     func start(session: SpoofSession) {
         guard !started else { return }; started = true
         observedSession = session
-        SystemDiagnosticCollector.shared.start()
         updateEnergySampling()
-        updateNetworkMonitors()
+        updateDiagnosticMonitors()
         DeveloperLogStore.shared.record("observation_started", ["device": UIDevice.current.model])
         let names: [(Notification.Name, String)] = [
             (UIApplication.didBecomeActiveNotification, "app_active"),
@@ -133,7 +132,7 @@ final class DeveloperLogObserver {
                         Self.shared.finishRouteTurnCapture(reason: "app_inactive")
                     } else {
                         Self.shared.updateEnergySampling()
-                        Self.shared.updateNetworkMonitors()
+                        Self.shared.updateDiagnosticMonitors()
                     }
                     if name == ProcessInfo.thermalStateDidChangeNotification { Self.shared.recordEnergy(reason: "thermal_changed") }
                 }
@@ -142,7 +141,7 @@ final class DeveloperLogObserver {
         // Recording changes are also delivered by DeveloperLogStore.setEnabled.
         observers.append(NotificationCenter.default.addObserver(forName: .developerLoggingDidChange, object: nil, queue: .main) { _ in
             Task { @MainActor in
-                Self.shared.updateNetworkMonitors()
+                Self.shared.updateDiagnosticMonitors()
                 Self.shared.updateEnergySampling()
                 if !DeveloperLogStore.shared.enabled { Self.shared.finishRouteTurnCapture(reason: "logging_disabled") }
             }
@@ -185,9 +184,11 @@ final class DeveloperLogObserver {
         }
     }
 
-    func updateNetworkMonitors() {
+    func updateDiagnosticMonitors() {
+        let recording = DeveloperLogStore.shared.enabled
+        SystemDiagnosticCollector.shared.update(recording: recording)
         let needed = DiagnosticMonitorPolicy.observesNetwork(
-            loggingEnabled: DeveloperLogStore.shared.enabled,
+            loggingEnabled: recording,
             appActive: UIApplication.shared.applicationState == .active)
         monitorLifecycle.update(enabled: needed, start: { startNetworkMonitors(token: $0) }, stop: { stopNetworkMonitors() })
     }
@@ -295,18 +296,26 @@ final class DeveloperLogObserver {
 /// Passive observation on Elsepin's own window. No swizzling, keyboard text,
 /// accessibility labels, or touches from other apps. Never wins a gesture.
 struct DeveloperTouchAnchor: UIViewRepresentable {
+    @AppStorage(DeveloperLogStore.enabledKey, store: .standard) private var recording = false
     func makeUIView(context: Context) -> Anchor { Anchor() }
-    func updateUIView(_ uiView: Anchor, context: Context) {}
+    func updateUIView(_ uiView: Anchor, context: Context) { uiView.recording = recording }
     static func dismantleUIView(_ uiView: Anchor, coordinator: ()) { uiView.detach() }
 
     final class Anchor: UIView {
         private weak var observedWindow: UIWindow?
         private var observer: PassiveTouches?
+        var recording = false {
+            didSet { if recording != oldValue { syncWindow() } }
+        }
         override func didMoveToWindow() {
             super.didMoveToWindow()
-            guard observedWindow !== window else { return }
+            syncWindow()
+        }
+        private func syncWindow() {
+            let target = recording ? window : nil
+            guard observedWindow !== target else { return }
             detach()
-            guard let window else { return }
+            guard let window = target else { return }
             let recognizer = PassiveTouches(target: nil, action: nil)
             recognizer.cancelsTouchesInView = false
             recognizer.delaysTouchesBegan = false

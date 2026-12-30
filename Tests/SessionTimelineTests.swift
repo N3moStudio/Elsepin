@@ -20,6 +20,22 @@ final class SessionTimelineTests: XCTestCase {
         return defaults
     }
 
+    func testClearCommandAcknowledgementIsSeparateFromDeviceConfirmation() {
+        var archive = SessionTimelineArchive(windowStart: start)
+        for fields in [ClearCommandResult.accepted.details, ["result": "accepted"], ["confirmed": "true"]] {
+            XCTAssertTrue(archive.include(event("clear_result", fields)))
+            XCTAssertEqual(archive.entries.last?.title, "Stop command accepted")
+            XCTAssertEqual(archive.entries.last?.detail, "The iPhone accepted the request to clear the simulated location.")
+        }
+        XCTAssertTrue(archive.include(event("clear_result", ClearCommandResult.notNeeded.details)))
+        XCTAssertEqual(archive.entries.last?.title, "Stopped before sending a location")
+        for fields in [ClearCommandResult.failed.details, ClearCommandResult.timedOut.details,
+                       ["confirmed": "false"], ["result": "failed", "confirmed": "true"], [:]] {
+            XCTAssertTrue(archive.include(event("clear_result", fields)))
+            XCTAssertEqual(archive.entries.last?.title, "Stop couldn't be confirmed")
+        }
+    }
+
     func testAcceptedWritesGroupWithoutHidingFailureOrPause() {
         var archive = SessionTimelineArchive(windowStart: start)
         archive.include(event("location_write_result", ["result": "accepted"]))

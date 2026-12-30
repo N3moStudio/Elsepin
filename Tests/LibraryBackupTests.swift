@@ -478,6 +478,207 @@ final class LibraryBackupTests: XCTestCase {
         }
     }
 
+    private func withLibrary(_ test: (AppDataWorkspace, URL) throws -> Void) throws {
+        try withExportFolder { folder in
+            let suite = UUID().uuidString
+            let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+            let workspace = AppDataWorkspace(personal: defaults, directory: folder, suitePrefix: suite)
+            defer {
+                workspace.deactivateDemo()
+                defaults.removePersistentDomain(forName: suite)
+            }
+            try test(workspace, folder)
+        }
+    }
+
+    func testUnreadableDestinationBlocksMixedImportAndLibraryExportsButAllowsOtherSelections() throws {
+        try withLibrary { workspace, folder in
+            let context = workspace.context
+            let source = legacyArea(31)
+            var bad = legacyArea(20, longitude: 2)
+            bad.points.removeLast()
+            let incoming = legacyArea(120, longitude: 5)
+            let overLimit = (0...100).map { legacyArea(20, longitude: Double($0)) }
+            let encoder = JSONEncoder()
+            XCTAssertEqual(try StoredAreas.read(in: context).values, [])
+            var backup = fixture()
+            backup.areas = [source]
+            let original = try backup.encoded()
+            let file = folder.appendingPathComponent(BackupExportScope.everything.filename)
+            try original.write(to: file)
+            backup.areas = []
+            let corrupted: [Any] = ["old format", Data(), Data("{".utf8), try encoder.encode([source, bad]),
+                                    try encoder.encode([source, source]), try encoder.encode(overLimit)]
+            for value in corrupted {
+                context.defaults.set(value, forKey: StoredAreas.storageKey)
+                XCTAssertThrowsError(try StoredAreas.read(in: context))
+                var plan = BackupImportPlan(places: [], trips: [fixtureTrip()], areas: [incoming], preferences: nil, settingKeys: [])
+                var writes = 0
+                func apply() throws -> Bool {
+                    try plan.mergeTripsAndAreas(localAreas: [], workspace: context,
+                        mergeTrips: { _ in writes += 1; return true },
+                        restoreAreas: { _ in XCTFail("An unreadable destination must stop the area restore"); return true })
+                }
+                XCTAssertThrowsError(try apply()) { error in
+                    guard case BackupError.unreadableAreas = error else { return XCTFail("Unexpected error \(error)") }
+                }
+                XCTAssertEqual(writes, 0)
+                plan.areas = []
+                XCTAssertTrue(try apply())
+                XCTAssertEqual(writes, 1)
+                for scope in [BackupExportScope.everything, .library] {
+                    XCTAssertThrowsError(try PreparedBackupExport(backup.selecting(scope.categories), scope: scope,
+                                                                 workspace: context, folder: folder))
+                }
+                let settings = try PreparedBackupExport(backup.selecting([.settings]), scope: .settings,
+                                                        workspace: context, folder: folder)
+                XCTAssertEqual(try LibraryBackup.decode(settings.data).included, [.settings])
+                XCTAssertEqual(try Data(contentsOf: file), original)
+                let kept = context.defaults.object(forKey: StoredAreas.storageKey)
+                if let bytes = value as? Data { XCTAssertEqual(kept as? Data, bytes) }
+                else { XCTAssertEqual(kept as? String, value as? String) }
+            }
+        }
+    }
+
+    func testAreaCommitAndExportRejectChangedBytesAndKeepValidLegacyOverlaps() throws {
+        try withLibrary { workspace, folder in
+            let context = workspace.context
+            let legacy = [legacyArea(31), legacyArea(120, longitude: 0.25)]
+            let other = legacyArea(31, longitude: 3)
+            let defaults = context.defaults
+            defaults.set(Data("[]".utf8), forKey: StoredAreas.storageKey)
+            XCTAssertEqual(try StoredAreas.read(in: context).values, [])
+            let original = try JSONEncoder().encode(legacy)
+            defaults.set(original, forKey: StoredAreas.storageKey)
+            let source = try StoredAreas.read(in: context)
+            XCTAssertEqual(source.values, legacy)
+            let restoration = try PreparedAreaRestore(local: legacy, incoming: [other], workspace: context)
+            XCTAssertThrowsError(try PreparedAreaRestore(local: [], incoming: [other], workspace: context))
+            var backup = fixture()
+            backup.areas = legacy
+            let file = folder.appendingPathComponent(BackupExportScope.everything.filename)
+            let good = try fixture().encoded()
+            try good.write(to: file)
+            let prepared = try PreparedBackupExport(backup, scope: .everything, workspace: context, folder: folder)
+            XCTAssertTrue(prepared.canReplace)
+            let edit = try source.replacing(with: Array(legacy.prefix(1)))
+            for changed in [original + Data(" ".utf8), Data("partial".utf8), try JSONEncoder().encode([other])] {
+                defaults.set(changed, forKey: StoredAreas.storageKey)
+                XCTAssertFalse(edit.save(replacing: source, in: context))
+                XCTAssertFalse(restoration.commit(replacing: legacy, in: workspace))
+                XCTAssertThrowsError(try prepared.replace(in: workspace))
+                XCTAssertEqual(defaults.data(forKey: StoredAreas.storageKey), changed)
+                XCTAssertEqual(try Data(contentsOf: file), good)
+            }
+            try workspace.activateDemo { _ in }
+            XCTAssertTrue(try StoredAreas.read(in: workspace.context).values.isEmpty)
+            XCTAssertFalse(edit.save(replacing: source, in: workspace.context))
+            defaults.set(original, forKey: StoredAreas.storageKey)
+            workspace.deactivateDemo()
+            XCTAssertTrue(try PreparedAreaRestore(local: legacy, incoming: [other], workspace: workspace.context)
+                .commit(replacing: legacy, in: workspace))
+            XCTAssertEqual(try StoredAreas.read(in: workspace.context).values, legacy + [other])
+        }
+    }
+
+    func testUnreadablePinsProtectLibraryExportWithoutBlockingValidLiveListAndRecovery() throws {
+        try withLibrary { workspace, folder in
+            let context = workspace.context
+            let defaults = context.defaults
+            let key = StoredPins.storageKey
+            let good = try fixture().encoded()
+            let file = folder.appendingPathComponent(BackupExportScope.everything.filename)
+            try good.write(to: file)
+            let pin = fixture().places[0].savedPlace
+            let empty = try StoredPins.read(in: context)
+            let save = try empty.replacing(with: [pin])
+            let backup = try PreparedBackupExport(fixture(), scope: .everything, workspace: context, folder: folder)
+            let archive = RecoverableJSONList<SavedPlace>(key: key, store: defaults)
+            for damaged in [Data("partial".utf8), try JSONEncoder().encode([pin, pin])] {
+                defaults.set(damaged, forKey: key)
+                XCTAssertNil(StoredPins.loadForSession(in: context))
+                XCTAssertTrue(archive.recoveryCopies.contains(damaged))
+                XCTAssertFalse(save.save(replacing: empty, in: context))
+                XCTAssertThrowsError(try backup.replace(in: workspace))
+                XCTAssertThrowsError(try PreparedBackupExport(fixture(), scope: .everything, workspace: context, folder: folder))
+                XCTAssertNoThrow(try PreparedBackupExport(fixture().selecting([.settings]), scope: .settings,
+                                                        workspace: context, folder: folder))
+                XCTAssertEqual(defaults.data(forKey: key), damaged)
+                XCTAssertEqual(try Data(contentsOf: file), good)
+            }
+            archive.discardRecovery(validating: StoredPins.isValid)
+            XCTAssertNil(defaults.object(forKey: key))
+            XCTAssertTrue(save.save(replacing: empty, in: context))
+            defaults.set(Data("old".utf8), forKey: archive.recoveryKey)
+            XCTAssertEqual(StoredPins.loadForSession(in: context)?.values, [pin])
+            XCTAssertNoThrow(try PreparedBackupExport(fixture(), scope: .everything, workspace: context, folder: folder))
+            archive.discardRecovery(validating: StoredPins.isValid)
+            XCTAssertEqual(try StoredPins.read(in: context).values, [pin])
+        }
+    }
+
+    func testExportRetainsPinRevisionAcrossTripReadAndReplacement() throws {
+        try withLibrary { workspace, folder in
+            let context = workspace.context
+            let key = StoredPins.storageKey
+            let pin = fixture().places[0].savedPlace
+            var edited = pin
+            edited.name = "Changed during trip read"
+            let first = try JSONEncoder().encode([pin])
+            let changed = try JSONEncoder().encode([edited])
+            let file = folder.appendingPathComponent(BackupExportScope.everything.filename)
+            var previous = fixture()
+            previous.places = [edited.backupPlace]
+            let existing = try previous.encoded()
+            try existing.write(to: file)
+
+            let initial = try StoredPins.read(in: context)
+            context.defaults.set(first, forKey: key)
+            let captured = try StoredPins.read(in: context)
+            func prepare(_ source: StoredPins) throws -> PreparedBackupExport {
+                var backup = fixture()
+                backup.places = source.values.map(\.backupPlace)
+                return try PreparedBackupExport(backup, scope: .everything, workspace: context,
+                                                folder: folder, originalPins: source)
+            }
+            XCTAssertThrowsError(try prepare(initial))
+            let beforeEdit = try prepare(captured)
+            XCTAssertTrue(beforeEdit.canReplace)
+            for replacement in [changed, first + Data(" ".utf8)] {
+                context.defaults.set(replacement, forKey: key)
+                XCTAssertThrowsError(try prepare(captured)) { error in
+                    guard case BackupError.unreadablePins = error else { return XCTFail("Unexpected error \(error)") }
+                }
+                XCTAssertThrowsError(try beforeEdit.replace(in: workspace))
+                XCTAssertEqual(try Data(contentsOf: file), existing)
+            }
+            context.defaults.removeObject(forKey: key)
+            XCTAssertThrowsError(try prepare(captured))
+            XCTAssertThrowsError(try beforeEdit.replace(in: workspace))
+            XCTAssertEqual(try Data(contentsOf: file), existing)
+            XCTAssertNoThrow(try prepare(StoredPins.read(in: context)))
+        }
+    }
+
+    func testHistoryRemovalWarningFollowsSelectedChanges() throws {
+        var preferences = try XCTUnwrap(fixture().preferences)
+        preferences.display = displayFixture()
+        var incoming = fixture()
+        incoming.preferences = preferences
+        incoming.preferences?.display?.saveRecentLocations = false
+        incoming.preferences?.display?.recentHistoryRetention = .oneDay
+        let review = BackupImportReview(backup: incoming,
+            current: BackupImportContext(preferences: preferences, places: [], trips: [], areas: []))
+        XCTAssertNil(try review.plan(review.defaultSelection).historyRemovalNotice)
+        let limit = try review.plan(BackupImportSelection(settings: [.recentHistoryRetention]))
+        XCTAssertTrue(limit.historyRemovalNotice?.contains("older") == true)
+        for keys: Set<BackupSettingKey> in [[.saveRecentLocations], [.saveRecentLocations, .recentHistoryRetention]] {
+            let change = try review.plan(BackupImportSelection(settings: keys))
+            XCTAssertTrue(change.historyRemovalNotice?.contains("clears") == true)
+        }
+    }
+
     private func displayFixture() -> BackupDisplayPreferences {
         BackupDisplayPreferences(liveActivities: true, hideLocation: false, hideIslandLocation: false,
             lockScreenProgress: true, islandProgress: true, islandTimer: true,

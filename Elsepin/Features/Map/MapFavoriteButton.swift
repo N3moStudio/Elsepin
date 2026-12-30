@@ -71,9 +71,9 @@ struct MapFavoriteButton: View {
                 return
             }
             let active = session.activeRoute != nil
-            let mode = active ? session.travelMode : planner.preparedRoute?.mode ?? .walk
-            guard library.save(route: route, name: route.name, mode: mode,
-                speed: active ? session.speedMPH(for: mode) : planner.preparedRoute?.speedMPH ?? 3,
+            let start = active ? route.plannedStart(in: session) :
+                RouteLegChoice(mode: planner.preparedRoute?.mode ?? .walk, speedMPH: planner.preparedRoute?.speedMPH ?? 3)
+            guard library.save(route: route, name: route.name, mode: start.mode, speed: start.speedMPH,
                 smooth: active ? session.currentSmoothMovement : planner.preparedRoute?.smoothMovement ?? false,
                 arrival: active ? session.arrivalChoice : planner.preparedRoute?.arrival ?? .stay, favorite: favorite),
                 let id = library.lastSavedID else { session.lastError = library.error; return }

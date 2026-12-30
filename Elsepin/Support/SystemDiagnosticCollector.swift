@@ -7,7 +7,11 @@ import MetricKit
 @MainActor final class SystemDiagnosticCollector {
     static let shared = SystemDiagnosticCollector()
     private var owner: AnyObject?
-    func start() {
+#if ELSEPIN_UI_TESTING
+    var collectingReports: Bool { owner != nil }
+#endif
+    func update(recording: Bool) {
+        guard recording else { owner = nil; return }
         guard owner == nil else { return }
 #if ELSEPIN_SDK26
         owner = LegacySystemDiagnostics()

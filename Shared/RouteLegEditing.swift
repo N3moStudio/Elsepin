@@ -20,16 +20,35 @@ enum RouteLegEditing {
     /// Choices describe the segment *arriving at* a stop, not the stop itself.
     /// Reverse the segment order, then re-key it to the reversed destinations.
     /// Missing choices remain implicit defaults; waits and place IDs stay put.
-    static func reversed(waypoints: [TripWaypoint], choices: [UUID: RouteLegChoice])
-        -> (waypoints: [TripWaypoint], choices: [UUID: RouteLegChoice]) {
+    static func reversed(waypoints: [TripWaypoint], choices: [UUID: RouteLegChoice], editedLegs: Set<UUID> = [])
+        -> (waypoints: [TripWaypoint], choices: [UUID: RouteLegChoice], editedLegs: Set<UUID>) {
         let reversedWaypoints = Array(waypoints.reversed())
         let originalDestinations = waypoints.map(\.id) + [RouteLegChoice.destinationID]
         let reversedDestinations = reversedWaypoints.map(\.id) + [RouteLegChoice.destinationID]
         var reversedChoices: [UUID: RouteLegChoice] = [:]
+        var reversedEdits: Set<UUID> = []
         for (destination, original) in zip(reversedDestinations, originalDestinations.reversed()) {
             if let choice = choices[original] { reversedChoices[destination] = choice }
+            if editedLegs.contains(original) { reversedEdits.insert(destination) }
         }
-        return (reversedWaypoints, reversedChoices)
+        return (reversedWaypoints, reversedChoices, reversedEdits)
+    }
+
+    /// A pause can split a movement section without adding a new section ID.
+    /// Before changing the path, capture the movement that reaches each place.
+    static func incomingChoices(stops: [RouteStop], length: Double, sections: [RouteTravelSection],
+                                explicit: [UUID: RouteLegChoice]) -> [UUID: RouteLegChoice] {
+        guard !sections.isEmpty else { return explicit }
+        var choices: [UUID: RouteLegChoice] = [:]
+        func record(_ id: UUID, at metres: Double) {
+            if let choice = explicit[id] { choices[id] = choice }
+            else if let section = RouteTravelSection.incoming(in: sections, endingAt: metres) {
+                choices[id] = RouteLegChoice(mode: section.mode, speedMPH: section.speedMPH)
+            }
+        }
+        for stop in stops { record(stop.id, at: stop.metres) }
+        record(RouteLegChoice.destinationID, at: length)
+        return choices
     }
 
     static func range(to id: UUID, stops: [RouteStop], length: Double) -> ClosedRange<Double>? {

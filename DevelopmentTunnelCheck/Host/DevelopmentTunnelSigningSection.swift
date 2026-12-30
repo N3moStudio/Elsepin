@@ -18,7 +18,7 @@ struct DevelopmentTunnelSigningSection: View {
     // A lost connection must be recoverable before a pending Stop can clear.
     // During a session, reconnect the selected provider only. Never switch it.
     private var reconnect: Bool {
-        session.hasSession && !session.isBusy && TunnelConfig.provider == .builtIn
+        (session.hasSession || session.clearUnconfirmed) && !session.isBusy && TunnelConfig.provider == .builtIn
     }
     private var canConnect: Bool { canStart() || reconnect }
     private var busy: Bool {

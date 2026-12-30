@@ -1,5 +1,23 @@
 import Foundation
 
+/// The service can acknowledge a clear before a fresh device reading arrives.
+enum ClearCommandResult: String {
+    case accepted, notNeeded, failed, timedOut
+
+    var details: [String: String] {
+        ["result": rawValue, "confirmed": String(self == .accepted)]
+    }
+
+    init(details: [String: String]) {
+        if let result = details["result"] {
+            self = Self(rawValue: result) ?? .failed
+        } else {
+            // Earlier app versions recorded only the acknowledgement flag.
+            self = details["confirmed"] == "true" ? .accepted : .failed
+        }
+    }
+}
+
 struct SessionTimelineEntry: Codable, Identifiable, Equatable, Sendable {
     var id = UUID()
     let kind: String
@@ -61,9 +79,17 @@ struct SessionTimelineArchive: Codable, Sendable {
             detail = d["result"] == "accepted" ? "The iPhone accepted the command. Other apps haven't been checked."
                 : "Elsepin couldn't confirm this update. An earlier location may still remain."
         case "clear_result":
-            title = d["result"] == "accepted" ? "Stop command accepted" : "Stop couldn't be confirmed"
-            detail = d["result"] == "accepted" ? "The iPhone accepted the request to clear the simulated location."
-                : "The earlier simulated location may still remain."
+            switch ClearCommandResult(details: d) {
+            case .accepted:
+                title = "Stop command accepted"
+                detail = "The iPhone accepted the request to clear the simulated location."
+            case .notNeeded:
+                title = "Stopped before sending a location"
+                detail = "No location needed clearing."
+            case .failed, .timedOut:
+                title = "Stop couldn't be confirmed"
+                detail = "The earlier simulated location may still remain."
+            }
         case "route_state_changed":
             switch d["state"] {
             case "moving": title = "Route moving"

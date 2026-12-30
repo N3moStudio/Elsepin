@@ -137,19 +137,10 @@ private struct CompanionSetupView: View {
                 Link("Get Python", destination: URL(string: "https://www.python.org/downloads/windows/")!)
             }.elsepinSettingsRows()
         }.elsepinSettingsScreen().loggedNavigationTitle("Connect Windows helper").navigationBarTitleDisplayMode(.inline)
-        .fileImporter(isPresented: $showImport, allowedContentTypes: [.json], allowsMultipleSelection: false) { result in
-            do {
-                guard let url = try result.get().first else { return }
-                let access = url.startAccessingSecurityScopedResource()
-                defer { if access { url.stopAccessingSecurityScopedResource() } }
-                guard ((try url.resourceValues(forKeys: [.fileSizeKey])).fileSize ?? 0) <= 4096 else { throw CompanionClient.CompanionError.invalid }
-                let data = try Data(contentsOf: url)
-                guard let link = try? JSONDecoder().decode(CompanionLink.self, from: data), link.valid else { throw CompanionClient.CompanionError.invalid }
-                pendingLink = data
-            } catch {
-                if (error as NSError).code != NSUserCancelledError { importError = error.localizedDescription }
-            }
-        }
+        .modifier(HelperSetupImporter(show: $showImport, failure: $importError, invalid: CompanionClient.CompanionError.invalid) { data in
+            guard let link = try? JSONDecoder().decode(CompanionLink.self, from: data), link.valid else { throw CompanionClient.CompanionError.invalid }
+            pendingLink = data
+        })
         .loggedAlert("Pair this computer?", isPresented: Binding(get: { pendingLink != nil }, set: { if !$0 { pendingLink = nil } })) {
             Button("Cancel", role: .cancel) { pendingLink = nil }
             Button("Pair") {
@@ -160,5 +151,46 @@ private struct CompanionSetupView: View {
         .loggedAlert("Couldn’t use the setup file", isPresented: Binding(get: { importError != nil }, set: { if !$0 { importError = nil } })) {
             Button("OK", role: .cancel) { importError = nil }
         } message: { Text(importError ?? "") }
+    }
+}
+
+/// Share a bounded read between the two helper screens. Each still validates
+/// its own format and asks for confirmation before saving a link.
+struct HelperSetupImporter: ViewModifier {
+    @Binding var show: Bool
+    @Binding var failure: String?
+    let invalid: Error
+    let preview: (Data) throws -> Void
+    @State private var reading: Task<Void, Never>?
+
+    func body(content: Content) -> some View {
+        content
+            .disabled(reading != nil)
+            .fileImporter(isPresented: $show, allowedContentTypes: [.json]) { result in
+                guard reading == nil else { return }
+                switch result {
+                case .failure(let error):
+                    if (error as NSError).code != NSUserCancelledError { failure = error.localizedDescription }
+                case .success(let url):
+                    let access = url.startAccessingSecurityScopedResource()
+                    reading = Task { @MainActor in
+                        defer {
+                            if access { url.stopAccessingSecurityScopedResource() }
+                            if !Task.isCancelled { reading = nil }
+                        }
+                        do {
+                            let data = try await ImportFileReadCoordinator.helperData(url, invalid: invalid)
+                            guard !Task.isCancelled else { return }
+                            try preview(data)
+                        } catch {
+                            if !Task.isCancelled { failure = error.localizedDescription }
+                        }
+                    }
+                }
+            }
+            .onDisappear {
+                reading?.cancel()
+                reading = nil
+            }
     }
 }

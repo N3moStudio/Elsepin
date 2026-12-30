@@ -12,6 +12,13 @@ final class RecentRouteStore {
     // local save whose previous rows could still be verified on disk.
     private final class Writes: @unchecked Sendable {
         var pending: (generation: UUID, original: Data?, proposed: [RecentRoute])?
+        // A failed read has no writable revision. A missing file is a valid
+        // first-save revision and must still be missing when we commit.
+        var source: (generation: UUID, revision: TripFileRevision?)?
+        func didWrite(in context: AppDataWorkspace.Context) {
+            source = (context.generation, try? TripFileRevision.at(context.file(RecentRouteStore.relativePath)))
+            pending = nil
+        }
     }
     private let writes = Writes()
 
@@ -19,32 +26,45 @@ final class RecentRouteStore {
         self.workspace = workspace
     }
 
-    func load() -> [RecentRoute] {
+    func load(onFailure: () -> Void = {}) -> [RecentRoute] {
         let context = workspace.context
-        return Self.queue.sync {
+        let result: [RecentRoute]? = Self.queue.sync {
             writes.pending = nil
+            writes.source = (context.generation, nil)
             let file = context.file(Self.relativePath)
             if FileManager.default.fileExists(atPath: file.path) {
-                guard let size = try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize,
-                      size <= LibraryBackup.maximumBytes,
-                      let data = try? Data(contentsOf: file), let routes = Self.decode(data) else { return [] }
+                guard let snapshot = try? TripFileRevision.read(from: file, maximumBytes: LibraryBackup.maximumBytes,
+                    decode: { data, revision in (try JSONDecoder().decode([RecentRoute].self, from: data), revision) })
+                else { return nil }
+                writes.source = (context.generation, snapshot.1)
                 Self.removeLegacyKeys(from: context.defaults)
-                return routes
+                return snapshot.0
             }
             let defaults = context.defaults
             let legacy = defaults.data(forKey: Self.legacyKey)
-            guard defaults.object(forKey: Self.legacyAvailableKey) != nil || legacy != nil else { return [] }
+            guard defaults.object(forKey: Self.legacyAvailableKey) != nil || defaults.object(forKey: Self.legacyKey) != nil else {
+                guard TripFileRevision.missing.matches(file) else { return nil }
+                writes.source = (context.generation, .missing)
+                return []
+            }
             // Keep a readable legacy copy if the migration cannot write its replacement.
             if defaults.bool(forKey: Self.legacyAvailableKey), let legacy, let routes = Self.decode(legacy) {
                 try? Self.write(legacy, to: context)
+                writes.didWrite(in: context)
                 return routes
             }
+            // Only an explicit legacy clear permits us to remove the old bytes.
+            guard defaults.object(forKey: Self.legacyAvailableKey) as? Bool == false else { return nil }
             try? Self.write(Data("[]".utf8), to: context)
+            writes.didWrite(in: context)
             return []
         }
+        guard let result else { onFailure(); return [] }
+        return result
     }
 
-    func save(_ routes: [RecentRoute], replacing previous: [RecentRoute]? = nil) {
+    func save(_ routes: [RecentRoute], replacing previous: [RecentRoute]? = nil,
+              onConflict: @escaping @MainActor () -> Void = {}) {
         let context = workspace.context
         let commit: @Sendable () -> Void = { [writes] in
             let held = writes.pending?.generation == context.generation ? writes.pending : nil
@@ -55,8 +75,25 @@ final class RecentRouteStore {
                 }
                 let encoded = try Self.encode(routes)
                 if let held, try Self.readForDeletion(in: context) != held.original { return }
+                if held == nil {
+                    let current: Bool
+                    if let source = writes.source, source.generation == context.generation {
+                        current = source.revision?.matches(context.file(Self.relativePath)) == true
+                    } else if let existing = try Self.readForDeletion(in: context) {
+                        // A new store can be given an existing list before its
+                        // first load. Verify that list before replacing it.
+                        current = previous != nil && Self.decode(existing) == previous
+                    } else {
+                        current = context.defaults.object(forKey: Self.legacyKey) == nil &&
+                            context.defaults.object(forKey: Self.legacyAvailableKey) == nil
+                    }
+                    guard current else {
+                        DispatchQueue.main.async { onConflict() }
+                        return
+                    }
+                }
                 try Self.write(encoded, to: context)
-                writes.pending = nil
+                writes.didWrite(in: context)
             } catch {
                 guard !routes.isEmpty, held == nil, let previous else { return }
                 // A missing, corrupt or different prior visit list is never
@@ -85,7 +122,7 @@ final class RecentRouteStore {
         // file also prevents legacy fallback if the app exits during cleanup.
         try Self.queue.sync {
             try Self.write(Data("[]".utf8), to: context)
-            writes.pending = nil
+            writes.didWrite(in: context)
         }
     }
 
@@ -122,6 +159,7 @@ final class RecentRouteStore {
                 if !pending { context.defaults.set(true, forKey: Self.pendingKey) }
                 throw failure
             }
+            writes.didWrite(in: context)
             if pending { context.defaults.removeObject(forKey: Self.pendingKey) }
         }
     }
@@ -170,7 +208,7 @@ final class RecentRouteStore {
             try Self.queue.sync {
                 guard try Self.readForDeletion(in: context) == original else { throw CocoaError(.fileReadCorruptFile) }
                 try Self.write(replacement, to: context)
-                writes.pending = nil
+                writes.didWrite(in: context)
             }
             publish(remaining)
             return
@@ -222,21 +260,24 @@ final class RecentRouteStore {
     /// Completed trips share the protected, backup-excluded directory and
     /// serial queue. Clearing and Dev Mode transitions drain earlier writes.
     static func loadCompleted(in context: AppDataWorkspace.Context) throws -> [CompletedTrip] {
-        try queue.sync {
-            let file = context.file(completedPath)
-            guard FileManager.default.fileExists(atPath: file.path) else { return [] }
-            guard let size = try file.resourceValues(forKeys: [.fileSizeKey]).fileSize, size <= 524_288 else {
-                throw BackupError.tooLarge
-            }
-            return try JSONDecoder().decode([CompletedTrip].self, from: Data(contentsOf: file))
-        }
+        try queue.sync { try readCompleted(in: context) }
+    }
+
+    private static func readCompleted(in context: AppDataWorkspace.Context) throws -> [CompletedTrip] {
+        try TripFileRevision.read(from: context.file(completedPath), maximumBytes: 524_288) { data, _ in
+            try JSONDecoder().decode([CompletedTrip].self, from: data)
+        } ?? []
     }
 
     static func saveCompleted(_ trips: [CompletedTrip], in context: AppDataWorkspace.Context,
                               onFailure: @escaping @MainActor () -> Void) {
         queue.async {
-            do { try writeCompleted(trips, in: context) }
-            catch { DispatchQueue.main.async { onFailure() } }
+            do {
+                // A new arrival or a retention pass cannot authorize erasing
+                // an unreadable summary file. Explicit Clear remains available.
+                _ = try readCompleted(in: context)
+                try writeCompleted(trips, in: context)
+            } catch { DispatchQueue.main.async { onFailure() } }
         }
     }
 
@@ -248,7 +289,7 @@ final class RecentRouteStore {
     private static func writeCompleted(_ trips: [CompletedTrip], in context: AppDataWorkspace.Context) throws {
         if trips.isEmpty {
             let file = context.file(completedPath)
-            if FileManager.default.fileExists(atPath: file.path) { try FileManager.default.removeItem(at: file) }
+            if try regularFileSize(file) != nil { try FileManager.default.removeItem(at: file) }
             return
         }
         let data = try JSONEncoder().encode(trips)

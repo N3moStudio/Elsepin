@@ -126,7 +126,7 @@ final class SetupReadinessTests: XCTestCase {
         XCTAssertTrue(check.isVerified(now: now.addingTimeInterval(59), prerequisite: nil))
         XCTAssertFalse(check.isVerified(now: now.addingTimeInterval(60), prerequisite: nil))
         XCTAssertFalse(check.isVerified(now: now.addingTimeInterval(-1), prerequisite: nil))
-        for issue in [SetupIssue.wifiRequired, .vpnRequired, .pairingRequired, .activeSession] {
+        for issue in [SetupIssue.wifiRequired, .vpnRequired, .pairingRequired, .activeSession, .pendingClear] {
             XCTAssertFalse(check.isVerified(now: now, prerequisite: issue))
         }
     }
@@ -138,6 +138,8 @@ final class SetupReadinessTests: XCTestCase {
         XCTAssertEqual(SetupIssue.pairingRejected.step, .pairing)
         XCTAssertEqual(SetupIssue.serviceUnavailable.step, .connection)
         XCTAssertEqual(SetupIssue.timedOut.step, .connection)
+        XCTAssertEqual(SetupIssue.pendingClear.step, .connection)
+        XCTAssertTrue(SetupIssue.pendingClear.detail.contains("Retry clear"))
     }
 
     func testSuccessBelongsToTheExactPairingRevisionAndTunnelAddress() {

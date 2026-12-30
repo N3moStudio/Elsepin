@@ -2,6 +2,18 @@ import XCTest
 @testable import SessionPresentation
 
 final class SelectionRowHitTestTests: XCTestCase {
+    func testOverlappingRowsAndExactGapsPreferTheTopValidFrame() {
+        let frames = [
+            3: CGRect(x: 0, y: 180, width: 200, height: 40),
+            2: CGRect(x: 0, y: 140, width: 200, height: 20),
+            1: CGRect(x: 0, y: 100, width: 200, height: 50),
+            0: CGRect(x: 0, y: 170, width: 200, height: 0)
+        ]
+        XCTAssertEqual(SelectionRowHitTest.target(y: 145, frames: frames), 1)
+        XCTAssertEqual(SelectionRowHitTest.target(y: 170, frames: frames), 2)
+        XCTAssertEqual(SelectionRowHitTest.target(y: 171, frames: frames), 3)
+    }
+
     func testTallRowWinsOverCloserAdjacentCenter() {
         let frames = [1: CGRect(x: 0, y: 200, width: 200, height: 200),
                       2: CGRect(x: 0, y: 410, width: 200, height: 40)]

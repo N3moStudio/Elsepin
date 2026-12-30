@@ -183,11 +183,14 @@ class ProviderWorker:
 
     def snapshot(self):
         with self.lock:
+            if self.stop.is_set():
+                return missing(self.connector.provider, self.connector.target)
             return self.report
 
     def once(self):
-        with self.lock:
-            self.report = missing(self.connector.provider, self.connector.target)
+        # Serve the last completed observation with its original timestamps
+        # during a refresh. The phone still expires it and every failure below
+        # replaces it, including loss of location sharing.
         try:
             report = self.connector.fetch()
         except Exception as error:

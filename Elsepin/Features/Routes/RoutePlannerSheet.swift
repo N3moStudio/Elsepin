@@ -62,8 +62,7 @@ struct RoutePlannerSheet: View {
     @State private var showRenamePlace = false
     @State private var confirmLiveEdit = false
     @State private var showSmoothInfo = false
-    @State private var pendingEdit: SavedTrip?
-    @State private var pendingEditID: UUID?
+    @State private var pendingEdit: PreparedRoute?
     @State private var editingSection: SectionEdit?
     @State private var pendingSectionChoice: (leg: SectionEdit, choice: RouteLegChoice, path: RouteLegPathChoice)?
     @State private var pendingLiveSection: TimelinePlace?
@@ -284,9 +283,8 @@ struct RoutePlannerSheet: View {
             }
             .loggedAlert("Edit this route?", isPresented: $confirmLiveEdit) {
                 Button("Hold location and edit") {
-                    guard let route, !session.isBusy else { return }
-                    pendingEditID = session.activeSavedTripID
-                    pendingEdit = route.savedTrip(name: route.name, mode: displayMode, speed: displaySpeed, smooth: displaySmooth, arrival: session.arrivalChoice)
+                    guard let route = session.activeRoute, !session.isBusy else { return }
+                    pendingEdit = route.draftForEditing(in: session)
                     session.stopRoute()
                     finishLiveEditIfReady()
                 }
@@ -369,9 +367,9 @@ struct RoutePlannerSheet: View {
                 Button("Cancel", role: .cancel) { unsavedNameRoute = nil }
                 Button("Save") {
                     let replacingID = hasJourney ? session.activeSavedTripID : planner.editingTripID
-                    if let route, library.save(route: route, name: tripName,
-                        mode: hasJourney ? route.travelSections.first?.mode ?? displayMode : displayMode,
-                        speed: hasJourney ? route.travelSections.first?.speedMPH ?? displaySpeed : displaySpeed,
+                    guard let route else { return }
+                    let start = hasJourney ? route.plannedStart(in: session) : RouteLegChoice(mode: displayMode, speedMPH: displaySpeed)
+                    if library.save(route: route, name: tripName, mode: start.mode, speed: start.speedMPH,
                         smooth: displaySmooth, arrival: hasJourney ? session.arrivalChoice : planner.draftArrival,
                         favorite: replacingID == nil ? true : nil, replacingID: replacingID) {
                         if let id = library.lastSavedID {
@@ -382,7 +380,7 @@ struct RoutePlannerSheet: View {
                         savedNoticeID = UUID()
                     } else if library.recoveringEdit {
                         savedNoticeID = nil
-                        unsavedNameRoute = route?.id
+                        unsavedNameRoute = route.id
                     }
                 }.disabled(!canSaveTripName || library.recoveringEdit)
             } message: {
@@ -421,11 +419,9 @@ struct RoutePlannerSheet: View {
     }
 
     private func finishLiveEditIfReady() {
-        guard !hasJourney, let trip = pendingEdit else { return }
+        guard !hasJourney, let draft = pendingEdit else { return }
         pendingEdit = nil
-        planner.useSaved(trip)
-        planner.editingTripID = pendingEditID
-        pendingEditID = nil
+        planner.edit(draft)
         if let place = pendingLiveSection {
             pendingLiveSection = nil
             editTimelineLeg(to: place)
@@ -542,8 +538,10 @@ struct RoutePlannerSheet: View {
                         Button("Pause on this path", systemImage: "pause.circle") {
                             if let route { pathStop = PathStopTarget(id: route.id, live: false) }
                         }.disabled(route == nil || timelineStops.count >= 20)
-                        Button("Recalculate with another mode", systemImage: "arrow.triangle.branch") { showRecalculateRoute = true }
-                            .disabled(planner.origin == nil || planner.destination == nil)
+                        Button("Recalculate with another mode", systemImage: "arrow.triangle.branch") {
+                            if planner.checkDirectionsLimit() { showRecalculateRoute = true }
+                        }
+                        .disabled(planner.origin == nil || planner.destination == nil)
                         Button("Swap start and destination", systemImage: "arrow.up.arrow.down") { requestRecalculation(swap: true) }
                             .disabled(planner.origin == nil || planner.destination == nil)
                         Button("Refresh directions", systemImage: "arrow.clockwise") { requestRecalculation(swap: false) }
@@ -603,6 +601,7 @@ struct RoutePlannerSheet: View {
     }
 
     private func requestRecalculation(swap: Bool) {
+        guard planner.checkDirectionsLimit() else { return }
         if planner.usesStoredPath {
             swapBeforeRecalculation = swap; confirmStoredRecalculation = true
         } else if swap { planner.swap(mode: displayMode) }
@@ -1157,10 +1156,7 @@ struct RoutePlannerSheet: View {
             let change = PlaceChange(endpoint: choice.endpoint, place: choice.place, matchedMetres: choice.matchedMetres,
                 replacement: replacement, routeID: choice.routeID)
             if planner.usesStoredPath {
-                guard timelineStops.count <= 8 else {
-                    planner.error = "New directions support up to eight stops. Remove stops first, or keep this path."
-                    return
-                }
+                guard planner.checkDirectionsLimit() else { return }
                 pendingPathChange = change
                 confirmPathChange = true
             } else {

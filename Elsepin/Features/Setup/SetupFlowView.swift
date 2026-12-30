@@ -46,7 +46,7 @@ struct SetupFlowView: View {
         if #available(iOS 27.0, *) { return true }
         return false
     }
-    private var setupBlocked: Bool { session.hasSession || session.isBusy }
+    private var setupBlocked: Bool { session.hasSession || session.isBusy || session.clearUnconfirmed }
     private var changingProviderBlocked: Bool {
         setupBlocked || connection.checking || connection.nativeCheckOutstanding || pairingHost.isBusy
     }
@@ -106,7 +106,7 @@ struct SetupFlowView: View {
         .sheet(isPresented: $showLocal, onDismiss: { connection.refreshTunnel() }) {
             NavigationStack {
                 DevelopmentTunnelSigningSection(canStart: {
-                    !session.hasSession && session.canChangeTunnelAddress
+                    !setupBlocked && session.canChangeTunnelAddress
                 }, controller: localVPN, connection: connection, inChecklist: true)
                 .elsepinSettingsScreen().navigationTitle("Built-in VPN").navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { showLocal = false } } }
@@ -167,7 +167,8 @@ struct SetupFlowView: View {
                         .elsepinSupportingText(.footnote)
                 }
                 #endif
-                if setupBlocked { issueCard(.activeSession) }
+                if session.clearUnconfirmed { issueCard(.pendingClear) }
+                else if setupBlocked { issueCard(.activeSession) }
                 else if requiresWiFi && connection.wifiAvailable == false { issueCard(.wifiRequired) }
                 else if let issue = connection.issue { issueCard(issue) }
 
@@ -531,13 +532,13 @@ struct LocalDevVPNSetupView: View {
                         .disabled(blocked)
                     } else if let check {
                         Button {
-                            guard !blocked else { return }
+                            guard !blocked, !session.clearUnconfirmed else { return }
                             dismiss()
                             check()
                         } label: { Text("Check connection").frame(maxWidth: .infinity) }
                         .buttonStyle(ElsepinActionStyle(kind: .primary, compact: true))
                         .accessibilityIdentifier("localvpn.check")
-                        .disabled(blocked)
+                        .disabled(blocked || session.clearUnconfirmed)
                     }
                 } header: {
                     Text("Connect on this iPhone")
@@ -613,7 +614,7 @@ private struct WireGuardOpenIn: UIViewRepresentable {
     static func dismantleUIView(_ button: UIButton, coordinator: Coordinator) { coordinator.finish() }
 
     @MainActor
-    final class Coordinator: NSObject, UIDocumentInteractionControllerDelegate {
+    final class Coordinator: NSObject, @MainActor UIDocumentInteractionControllerDelegate {
         var file: URL?
         var unavailable: (() -> Void)?
         private var controller: UIDocumentInteractionController?

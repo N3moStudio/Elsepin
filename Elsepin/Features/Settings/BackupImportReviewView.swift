@@ -133,9 +133,8 @@ struct BackupImportReviewView: View {
                 widgetSection(review)
             }
             Section {
-                if let plan, plan.settingKeys.contains(.recentHistoryRetention),
-                   let retention = plan.preferences?.display?.recentHistoryRetention, retention != .forever {
-                    Text("Recent locations older than the selected limit (\(retention.title)) will be removed.")
+                if let warning = plan?.historyRemovalNotice {
+                    Text(warning)
                         .font(.footnote).foregroundStyle(.secondary)
                 }
                 Button("Import selected changes") {
@@ -150,7 +149,7 @@ struct BackupImportReviewView: View {
                         .accessibilityIdentifier("backup.review.confirmApply")
                     Button("Keep reviewing", role: .cancel) { }
                 } message: {
-                    Text(plan?.summary ?? "No changes selected")
+                    Text([plan?.summary ?? "No changes selected", plan?.historyRemovalNotice].compactMap { $0 }.joined(separator: "\n\n"))
                 }
                 Button("Cancel import", role: .cancel) { finished("Import canceled. Nothing was changed.") }
                     .frame(minHeight: 44)
@@ -259,7 +258,8 @@ struct BackupImportReviewView: View {
                 return
             }
             guard plan.count > 0 else { return }
-            let places = plan.places.isEmpty ? [] : try LibraryMerge.places(local: context.places, incoming: plan.places)
+            try session.checkLibrarySources(pins: !plan.places.isEmpty, areas: !plan.areas.isEmpty)
+            let pins = try session.preparePinImport(plan.places)
             var saveWidgets: (() -> Void)?
             if !plan.widgets.isEmpty {
                 guard library.isReady else {
@@ -283,9 +283,7 @@ struct BackupImportReviewView: View {
             }
             guard try plan.mergeTripsAndAreas(localAreas: context.areas, workspace: AppDataWorkspace.shared.context,
                 mergeTrips: library.merge, restoreAreas: session.restoreNamedAreas) else { message = library.error; return }
-            if !plan.places.isEmpty || plan.preferences != nil {
-                session.importLibraryPlaces(places, settings: plan.preferences, updatePlaces: !plan.places.isEmpty)
-            }
+            try session.importLibraryPlaces(pins, settings: plan.preferences)
             if let settings = plan.preferences { planner.preferWalkingPaths = settings.preferWalkingPaths }
             var result = "Import complete. \(plan.summary)."
             if let saveWidgets {
@@ -301,6 +299,10 @@ struct BackupImportReviewView: View {
                 result += " " + warning
             }
             finished(result)
+        } catch BackupError.unreadableAreas {
+            message = BackupError.unreadableAreas.localizedDescription + " Deselect named areas to import other items."
+        } catch BackupError.unreadablePins {
+            message = BackupError.unreadablePins.localizedDescription + " Deselect pins to import other items."
         } catch { message = error.localizedDescription }
     }
 }

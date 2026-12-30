@@ -105,15 +105,7 @@ struct ElsepinSignature: View {
             .accessibilityLabel("Elsepin")
     }
 }
-struct ElsepinWidgetBrand: View {
-    var design: ElsepinIconDesign?
-    var body: some View {
-        HStack(spacing: 7) {
-            ElsepinAppMark(design: design).foregroundStyle(.primary).frame(width: 18, height: 18).accessibilityHidden(true)
-            Text("Elsepin").font(.subheadline.weight(.semibold))
-        }.accessibilityElement(children: .combine)
-    }
-}
+
 enum ElsepinWidgetAppearance {
     static func read() -> ElsepinAppearanceSelection {
         guard let folder = WidgetLibrary.containerURL,

@@ -9,18 +9,16 @@ import CoreGraphics
 enum SelectionRowHitTest {
     static func target<ID: Hashable>(y: CGFloat, frames: [ID: CGRect]) -> ID? {
         guard y.isFinite else { return nil }
-        let rows = frames.filter {
-            $0.value.minY.isFinite && $0.value.maxY.isFinite && $0.value.height > 0
-        }.sorted { $0.value.minY < $1.value.minY }
-        if let row = rows.first(where: { y >= $0.value.minY && y <= $0.value.maxY }) {
-            return row.key
+        // One pass per drag event. Preserve the top row on an equal gap,
+        // including overlapping frames during a list animation.
+        var nearest: (id: ID, gap: CGFloat, top: CGFloat)?
+        for (id, frame) in frames {
+            let top = frame.minY, bottom = frame.maxY
+            guard top.isFinite, bottom.isFinite, frame.height > 0 else { continue }
+            let gap = max(top - y, y - bottom, 0)
+            if let nearest, (nearest.gap, nearest.top) <= (gap, top) { continue }
+            nearest = (id, gap, top)
         }
-        return rows.min {
-            distance(y, from: $0.value) < distance(y, from: $1.value)
-        }?.key
-    }
-
-    private static func distance(_ y: CGFloat, from frame: CGRect) -> CGFloat {
-        max(frame.minY - y, y - frame.maxY, 0)
+        return nearest?.id
     }
 }

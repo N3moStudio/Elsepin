@@ -253,6 +253,16 @@ struct BackupImportPlan {
     func needsStoppedSession(hasSession: Bool, isBusy: Bool) -> Bool {
         !settingKeys.isEmpty && (hasSession || isBusy)
     }
+    var historyRemovalNotice: String? {
+        guard let display = preferences?.display else { return nil }
+        if settingKeys.contains(.saveRecentLocations), !display.saveRecentLocations {
+            return "Turning off history clears recent pins, recent routes, trip history and recent-pin recovery copies."
+        }
+        if settingKeys.contains(.recentHistoryRetention), display.recentHistoryRetention != .forever {
+            return "Recent locations and trip history older than the selected limit (\(display.recentHistoryRetention.title)) will be removed."
+        }
+        return nil
+    }
     var summary: String {
         var parts: [String] = []
         if !places.isEmpty { parts.append("\(places.count) \(places.count == 1 ? "pin" : "pins")") }
@@ -364,7 +374,7 @@ struct BackupImportReview {
         guard places.isEmpty || current.places.count + places.count <= 1000,
               areas.isEmpty || current.areas.count + areas.count <= 100,
               trips.isEmpty || (current.trips.count + trips.count <= 50 &&
-                  current.trips.reduce(0, { $0 + $1.points.count }) + trips.reduce(0, { $0 + $1.points.count }) <= 500_000)
+                  current.trips.reduce(0, { $0 + $1.points.count }) + trips.reduce(0, { $0 + $1.points.count }) <= LibraryBackup.maximumTripPoints)
         else { throw BackupError.capacity }
         if !selected.widgets.isEmpty && current.widgets == nil { throw BackupError.unreadableWidgets }
         let widgets = selected.widgets.isEmpty ? [] : widgetChanges(selected).filter {

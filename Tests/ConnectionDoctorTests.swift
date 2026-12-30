@@ -8,7 +8,7 @@ final class ConnectionDoctorTests: XCTestCase {
             XCTAssertTrue(ConnectionDoctor.shouldRetry(issue, retries: 0, sameConfiguration: true, prerequisite: nil))
             XCTAssertFalse(ConnectionDoctor.shouldRetry(issue, retries: 1, sameConfiguration: true, prerequisite: nil))
             XCTAssertFalse(ConnectionDoctor.shouldRetry(issue, retries: 0, sameConfiguration: false, prerequisite: nil))
-            for prerequisite in [SetupIssue.wifiRequired, .activeSession, .pairingRequired, .vpnConflict] {
+            for prerequisite in [SetupIssue.wifiRequired, .activeSession, .pendingClear, .pairingRequired, .vpnConflict] {
                 XCTAssertFalse(ConnectionDoctor.shouldRetry(issue, retries: 0, sameConfiguration: true, prerequisite: prerequisite))
             }
         }

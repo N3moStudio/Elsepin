@@ -20,6 +20,24 @@ final class AppResetTests: XCTestCase {
         for key in kept { XCTAssertEqual(defaults.string(forKey: key), "keep", key) }
         for key in AppResetRules.settingKeys { XCTAssertNil(defaults.object(forKey: key), key) }
     }
+    func testResetClearsWidgetChoicesButOnlyWipesRemoveLayoutsAndPinIdentities() throws {
+        for scope in AppResetScope.allCases {
+            let defaults = try storage()
+            defaults.set(HomeWidgetTheme.lagoon.rawValue, forKey: HomeWidgetTheme.key)
+            defaults.set(HomeWidgetLayout.grid.rawValue, forKey: HomeWidgetLayout.key)
+            defaults.set(["pin"], forKey: "locus.widget.selected")
+            defaults.set("pin", forKey: "locus.widget.primary")
+            defaults.set(["place": "pin"], forKey: "locus.widget.placeIDs")
+            defaults.set(Data("[]".utf8), forKey: SavedWidget.storageKey)
+            AppResetRules.clearPreferences(in: defaults, scope: scope)
+            for key in [HomeWidgetTheme.key, HomeWidgetLayout.key, "locus.widget.selected", "locus.widget.primary"] {
+                XCTAssertNil(defaults.object(forKey: key), key)
+            }
+            XCTAssertEqual(defaults.data(forKey: SavedWidget.storageKey), scope.wipesData ? nil : Data("[]".utf8))
+            XCTAssertEqual(defaults.dictionary(forKey: "locus.widget.placeIDs") as? [String: String],
+                           scope.wipesData ? nil : ["place": "pin"])
+        }
+    }
     func testDataWipesPreserveSetupAndIconUntilTheirSeparateFinalStages() throws {
         for scope in [AppResetScope.keepSetup, .full] {
             let defaults = try storage()
@@ -82,9 +100,10 @@ final class AppResetTests: XCTestCase {
         XCTAssertEqual(TurnJumpLead.stored(in: demo), 2)
     }
     func testEveryBusyConditionIndependentlyBlocksReset() {
-        XCTAssertTrue(AppResetRules.canReset(hasSession: false, busy: false, setupWorkerRunning: false, iconChanging: false))
-        for n in 0..<4 {
-            XCTAssertFalse(AppResetRules.canReset(hasSession: n == 0, busy: n == 1, setupWorkerRunning: n == 2, iconChanging: n == 3))
+        XCTAssertTrue(AppResetRules.canReset(hasSession: false, pendingClear: false, busy: false, setupWorkerRunning: false, iconChanging: false))
+        for n in 0..<5 {
+            XCTAssertFalse(AppResetRules.canReset(hasSession: n == 0, pendingClear: n == 4,
+                busy: n == 1, setupWorkerRunning: n == 2, iconChanging: n == 3))
         }
     }
     @MainActor func testEveryFailureStopsLaterStagesAndReportsWhatAlreadyCompleted() async {

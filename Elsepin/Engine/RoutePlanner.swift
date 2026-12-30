@@ -41,6 +41,43 @@ struct PreparedRoute: Identifiable {
     let sectionChoices: [UUID: RouteLegChoice]
     var pathAlternative: DraftPathAlternative? = nil
     var id: UUID { route.id }
+
+    static func storedPath(_ route: PlannedRoute, mode: TravelMode, speedMPH: Double,
+                           smoothMovement: Bool, arrival: ArrivalChoice, editingTripID: UUID?) -> Self {
+        let choices = Dictionary(uniqueKeysWithValues: route.travelSections.map {
+            ($0.id, RouteLegChoice(mode: $0.mode, speedMPH: $0.speedMPH))
+        })
+        return Self(route: route, mode: mode, speedMPH: speedMPH, smoothMovement: smoothMovement,
+                    arrival: arrival, editingTripID: editingTripID, historyID: editingTripID ?? route.id,
+                    waypoints: route.pathWaypoints, usesStoredPath: true,
+                    sectionChoices: RouteLegEditing.incomingChoices(stops: route.stops, length: route.track.length,
+                        sections: route.travelSections, explicit: choices))
+    }
+}
+
+extension PlannedRoute {
+    fileprivate var pathWaypoints: [TripWaypoint] {
+        stops.map { TripWaypoint(id: $0.id, name: $0.name, point: track.point(at: $0.metres), waitSeconds: $0.waitSeconds) }
+    }
+
+    /// A whole trip starts with the first leg. A live driving override is
+    /// temporary, even on routes with no explicit movement sections.
+    @MainActor func plannedStart(in session: SpoofSession) -> RouteLegChoice {
+        if let first = travelSections.first { return RouteLegChoice(mode: first.mode, speedMPH: first.speedMPH) }
+        let mode = session.travelMode
+        return RouteLegChoice(mode: mode, speedMPH: session.plannedSpeedMPH(for: mode))
+    }
+
+    @MainActor func draftForEditing(in session: SpoofSession) -> PreparedRoute {
+        let start = plannedStart(in: session)
+        var draft = self
+        draft.storedMode = start.mode
+        // Only a mapped override has a planner switch to restore the plan.
+        if draft.roadLimits?.zones.isEmpty != false { draft.manualDriveMPH = nil }
+        return .storedPath(draft, mode: start.mode, speedMPH: start.speedMPH,
+                           smoothMovement: session.currentSmoothMovement, arrival: session.arrivalChoice,
+                           editingTripID: session.activeSavedTripID)
+    }
 }
 
 @MainActor
@@ -397,8 +434,13 @@ final class RoutePlanner: ObservableObject {
     }
     func editPreparedRoute() {
         guard let preparedRoute else { return }
+        edit(preparedRoute)
+    }
+
+    func edit(_ preparedRoute: PreparedRoute) {
         cancel()
         clearDirectionsRecovery()
+        savesToLibraryOnCompletion = false
         cyclingUnavailable = false
         let route = preparedRoute.route
         origin = route.origin
@@ -450,6 +492,7 @@ final class RoutePlanner: ObservableObject {
     }
 
     func plan(to place: RoutePlace, defaultOrigin: RoutePlace?, mode: TravelMode) {
+        guard checkDirectionsLimit() else { return }
         let previous = draftSnapshot()
         destination = place
         origin = defaultOrigin ?? origin
@@ -486,23 +529,27 @@ final class RoutePlanner: ObservableObject {
     }
 
     func setOrigin(_ place: RoutePlace, mode: TravelMode) {
+        guard checkDirectionsLimit() else { return }
         let previous = draftSnapshot()
         origin = place
         rebuild(mode: mode, preserving: previous)
     }
     func setDestination(_ place: RoutePlace, defaultOrigin: RoutePlace?, mode: TravelMode) {
+        guard checkDirectionsLimit() else { return }
         let previous = draftSnapshot()
         destination = place
         if origin == nil { origin = defaultOrigin }
         rebuild(mode: mode, preserving: previous)
     }
     func swap(mode: TravelMode) {
+        guard checkDirectionsLimit() else { return }
         let previousDraft = draftSnapshot()
         syncPathStops()
-        let reversed = RouteLegEditing.reversed(waypoints: waypoints, choices: sectionChoices)
+        let reversed = RouteLegEditing.reversed(waypoints: waypoints, choices: sectionChoices, editedLegs: directions.editedLegs)
         usesStoredPath = false
         waypoints = reversed.waypoints
         sectionChoices = reversed.choices
+        directions.editedLegs = reversed.editedLegs
         let previous = origin
         origin = destination
         destination = previous
@@ -550,6 +597,7 @@ final class RoutePlanner: ObservableObject {
         continuationError = nil
     }
     func rebuild(mode: TravelMode) {
+        guard checkDirectionsLimit() else { return }
         let edit = selectedRoute == nil ? pendingPathEdit : PathEdit(legID: nil, choices: [:])
         rebuild(mode: mode, preserving: draftSnapshot(), pathEdit: edit)
     }
@@ -557,13 +605,9 @@ final class RoutePlanner: ObservableObject {
     /// Reuse the itinerary, not the old road geometry. This is an explicit
     /// draft edit; it must not change the Library copy or an active session.
     func recalculateAllLegs(using choice: RouteLegChoice) {
-        guard !isLoading, origin != nil, destination != nil, choice.isValid else { return }
+        guard !isLoading, origin != nil, destination != nil, choice.isValid, checkDirectionsLimit() else { return }
         let previous = draftSnapshot()
-        syncPathStops()
-        guard waypoints.count <= 8 else {
-            error = "New directions support up to eight stops. Remove stops first, or keep this path."
-            return
-        }
+        if usesStoredPath { waypoints = editableWaypoints }
         directions = DraftDirections()
         draftMode = choice.mode
         draftSpeedMPH = choice.speedMPH
@@ -715,43 +759,9 @@ final class RoutePlanner: ObservableObject {
     }
 
     func useSaved(_ trip: SavedTrip, prepared: PlannedRoute? = nil) {
-        draftNextRoute = nil
-        savesToLibraryOnCompletion = false
         guard let route = prepared ?? trip.plannedRoute else { error = "The saved trip is invalid."; return }
-        cancel()
-        pathAlternative = nil
-        clearDirectionsRecovery()
-        cyclingUnavailable = false
-        editingTripID = trip.id
-        draftHistoryID = trip.id
-        draftName = trip.name
-        draftArrival = trip.arrival ?? .stay
-        directions = DraftDirections()
-        draftMode = trip.mode
-        draftSpeedMPH = trip.speedMPH
-        draftSmoothMovement = trip.smoothMovement
-        draftSettingsInitialized = true
-        origin = route.origin
-        destination = route.destination
-        alternatives = [route]
-        selectedID = route.id
-        waypoints = route.stops.map { TripWaypoint(id: $0.id, name: $0.name, point: route.track.point(at: $0.metres), waitSeconds: $0.waitSeconds) }
-        usesStoredPath = true
-        var choices = Dictionary(uniqueKeysWithValues: route.travelSections.map { ($0.id, RouteLegChoice(mode: $0.mode, speedMPH: $0.speedMPH)) })
-        // Editing a leg can split a movement section and give the remainder a
-        // new ID. Reassociate those sections with their destination stops when
-        // reopening, so Swap and map edits retain the leg's mode and speed.
-        for target in waypoints.map(\.id) + [RouteLegChoice.destinationID] where choices[target] == nil {
-            if let range = RouteLegEditing.range(to: target, stops: route.stops, length: route.track.length),
-               // Playback intentionally advances at a boundary. Reopening needs
-               // the incoming section instead, without playback's epsilon.
-               let section = RouteTravelSection.incoming(in: route.travelSections, endingAt: range.upperBound) {
-                choices[target] = RouteLegChoice(mode: section.mode, speedMPH: section.speedMPH)
-            }
-        }
-        sectionChoices = choices
-        error = nil
-        isPresented = true
+        edit(.storedPath(route, mode: trip.mode, speedMPH: trip.speedMPH,
+                         smoothMovement: trip.smoothMovement, arrival: trip.arrival ?? .stay, editingTripID: trip.id))
     }
 
     func useRecent(_ trip: SavedTrip) {
@@ -769,9 +779,9 @@ final class RoutePlanner: ObservableObject {
     }
 
     func addWaypoint(_ place: RoutePlace, mode: TravelMode, speedMPH: Double? = nil, matchedMetres: Double? = nil) {
+        guard CLLocationCoordinate2DIsValid(place.coordinate), checkDirectionsLimit(stopCount: pathStopCount + 1) else { return }
         let previous = draftSnapshot()
         syncPathStops()
-        guard waypoints.count < 8, CLLocationCoordinate2DIsValid(place.coordinate) else { return }
         DeveloperLogStore.shared.record("route_stop_inserting", ["count_before": String(waypoints.count),
             "mode": mode.rawValue, "along_route": String(matchedMetres != nil)])
         usesStoredPath = false
@@ -785,6 +795,7 @@ final class RoutePlanner: ObservableObject {
         }
         if hasSectionSettings {
             let nextID = waypoints.indices.contains(insertion) ? waypoints[insertion].id : RouteLegChoice.destinationID
+            if directions.editedLegs.contains(nextID) { directions.editedLegs.insert(waypoint.id) }
             sectionChoices[waypoint.id] = sectionChoices[nextID] ?? (selectedRoute != nil
                 ? sectionChoice(for: nextID, defaultMode: mode)
                 : RouteLegChoice(mode: mode, speedMPH: mode.clampedSpeedMPH(speedMPH ?? mode.defaultSpeedMPH)))
@@ -793,9 +804,11 @@ final class RoutePlanner: ObservableObject {
         rebuild(mode: mode, preserving: previous)
     }
     func removeWaypoint(_ id: UUID, mode: TravelMode) {
+        guard !usesStoredPath else { return }
         let previous = draftSnapshot()
         waypoints.removeAll { $0.id == id }
         sectionChoices.removeValue(forKey: id)
+        directions.editedLegs.remove(id)
         rebuild(mode: mode, preserving: previous)
     }
     /// Rebuild once when the user applies the proposed stop order. Endpoints
@@ -805,13 +818,15 @@ final class RoutePlanner: ObservableObject {
               let reordered = RouteStopOrder.applying(ids, to: editableWaypoints) else { return }
         let previous = draftSnapshot()
         // syncPathStops would otherwise hydrate the previous order from a saved path.
+        syncPathMovement()
         usesStoredPath = false
         waypoints = reordered
         rebuild(mode: draftMode, preserving: previous)
     }
 
     func moveWaypoint(_ id: UUID, offset: Int, mode: TravelMode) {
-        guard let index = waypoints.firstIndex(where: { $0.id == id }), waypoints.indices.contains(index + offset) else { return }
+        guard !usesStoredPath, let index = waypoints.firstIndex(where: { $0.id == id }),
+              waypoints.indices.contains(index + offset) else { return }
         let previous = draftSnapshot()
         waypoints.swapAt(index, index + offset)
         rebuild(mode: mode, preserving: previous)
@@ -853,13 +868,20 @@ final class RoutePlanner: ObservableObject {
         alternatives = [updated]
         selectedID = updated.id
         usesStoredPath = true
-        syncPathStops()
+        waypoints = updated.pathWaypoints
+        if let index = waypoints.firstIndex(where: { $0.id == stop.id }) {
+            let nextID = index + 1 < waypoints.count ? waypoints[index + 1].id : RouteLegChoice.destinationID
+            if directions.editedLegs.contains(nextID) { directions.editedLegs.insert(stop.id) }
+        }
     }
     func removePathStop(_ id: UUID) {
         guard let index = alternatives.firstIndex(where: { $0.id == selectedID }) else { return }
         pathAlternative = nil
         alternatives[index].stops.removeAll { $0.id == id }
         waypoints.removeAll { $0.id == id }
+        sectionChoices.removeValue(forKey: id)
+        directions.editedLegs.remove(id)
+        if !exceedsDirectionsStopLimit, error == Self.stopLimitMessage { error = nil }
     }
 
     var hasSectionSettings: Bool { !sectionChoices.isEmpty }
@@ -880,6 +902,7 @@ final class RoutePlanner: ObservableObject {
     }
 
     func replaceWaypoint(_ id: UUID, with place: RoutePlace, mode: TravelMode) {
+        guard checkDirectionsLimit() else { return }
         let previous = draftSnapshot()
         syncPathStops()
         guard let index = waypoints.firstIndex(where: { $0.id == id }) else { return }
@@ -907,12 +930,9 @@ final class RoutePlanner: ObservableObject {
         let keepsGeometry = RouteLegPathPolicy.keepsGeometry(from: previous.mode, to: choice.mode,
                                                              exactPath: keepsExactPath, choice: pathChoice,
                                                              currentNetwork: selectedRoute?.network(to: id))
-        guard keepsGeometry || !exceedsDirectionsStopLimit else {
-            error = "New directions support up to eight stops. Remove stops first, or keep this path."
-            return
-        }
+        guard keepsGeometry || checkDirectionsLimit() else { return }
         let previousDraft = draftSnapshot()
-        syncPathStops()
+        if usesStoredPath { waypoints = editableWaypoints }
         let targets = waypoints.map(\.id) + [RouteLegChoice.destinationID]
         guard targets.contains(id) else { return }
         let fallback = RouteLegChoice(mode: defaultMode, speedMPH: defaultMode.clampedSpeedMPH(draftSpeedMPH))
@@ -954,11 +974,9 @@ final class RoutePlanner: ObservableObject {
         }
         // Stored paths allow twenty pauses. Accepting the unchanged map is a
         // no-op, even above MapKit's eight-stop directions limit.
-        guard stops.count <= 8 else {
-            error = "New directions support up to eight stops. Remove stops first, or keep this path."
-            return
-        }
+        guard checkDirectionsLimit(stopCount: stops.count) else { return }
         let previous = draftSnapshot()
+        syncPathMovement()
         cancel()
         let oldStart = origin, oldEnd = destination
         origin = RoutePlace(name: oldStart.map { RoutePoint($0.coordinate) == start ? $0.name : "Edited start" } ?? "Start", coordinate: start.coordinate)
@@ -967,6 +985,7 @@ final class RoutePlanner: ObservableObject {
         usesStoredPath = false
         let allowed = Set(stops.map(\.id) + [RouteLegChoice.destinationID])
         sectionChoices = sectionChoices.filter { allowed.contains($0.key) }
+        directions.editedLegs.formIntersection(allowed)
         if hasSectionSettings {
             for id in allowed where sectionChoices[id] == nil {
                 sectionChoices[id] = RouteLegChoice(mode: mode, speedMPH: mode.clampedSpeedMPH(speedMPH ?? mode.defaultSpeedMPH))
@@ -977,13 +996,26 @@ final class RoutePlanner: ObservableObject {
 
     var editableWaypoints: [TripWaypoint] {
         if usesStoredPath, let route = selectedRoute {
-            return route.stops.map { TripWaypoint(id: $0.id, name: $0.name, point: route.track.point(at: $0.metres), waitSeconds: $0.waitSeconds) }
+            return route.pathWaypoints
         }
         return waypoints
     }
 
-    var exceedsDirectionsStopLimit: Bool {
-        editableWaypoints.count > 8
+    private static let stopLimitMessage = "New directions support up to eight stops. Remove stops first, or keep this path."
+    private var pathStopCount: Int {
+        if usesStoredPath, let route = selectedRoute { return route.stops.count }
+        return waypoints.count
+    }
+    var exceedsDirectionsStopLimit: Bool { pathStopCount > 8 }
+
+    // Check before changing the itinerary, so a stored path with up to
+    // twenty pauses stays editable even if it cannot request new directions.
+    func checkDirectionsLimit(stopCount: Int? = nil) -> Bool {
+        guard (stopCount ?? pathStopCount) <= 8 else {
+            error = Self.stopLimitMessage
+            return false
+        }
+        return true
     }
 
     func applyPlaceEdits(_ places: [TripWaypoint], mode: TravelMode) {
@@ -995,6 +1027,7 @@ final class RoutePlanner: ObservableObject {
         let old = editableWaypoints
         let sameGeometry = RoutePoint(route.origin.coordinate) == start.point && RoutePoint(route.destination.coordinate) == end.point &&
             old.map(\.id) == stops.map(\.id) && zip(old, stops).allSatisfy { pair in pair.0.point == pair.1.point }
+        guard sameGeometry || checkDirectionsLimit(stopCount: stops.count) else { return }
         origin = RoutePlace(name: start.name, coordinate: start.point.coordinate)
         destination = RoutePlace(name: end.name, coordinate: end.point.coordinate)
         if sameGeometry {
@@ -1011,19 +1044,25 @@ final class RoutePlanner: ObservableObject {
             }
         } else {
             // Prevent syncPathStops from bringing the old positions back.
+            syncPathMovement()
             usesStoredPath = false
             waypoints = stops
             let allowed = Set(stops.map(\.id) + [RouteLegChoice.destinationID])
             sectionChoices = sectionChoices.filter { allowed.contains($0.key) }
+            directions.editedLegs.formIntersection(allowed)
             rebuild(mode: mode, preserving: previous)
         }
     }
 
     private func syncPathStops() {
         guard usesStoredPath, let route = selectedRoute else { return }
-        waypoints = route.stops.map { TripWaypoint(id: $0.id, name: $0.name, point: route.track.point(at: $0.metres), waitSeconds: $0.waitSeconds) }
+        waypoints = route.pathWaypoints
+        syncPathMovement()
     }
-}
 
-extension Notification.Name {
+    private func syncPathMovement() {
+        guard usesStoredPath, let route = selectedRoute, !route.travelSections.isEmpty else { return }
+        sectionChoices = RouteLegEditing.incomingChoices(stops: route.stops, length: route.track.length,
+            sections: route.travelSections, explicit: sectionChoices)
+    }
 }

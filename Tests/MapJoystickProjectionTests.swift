@@ -40,4 +40,45 @@ final class MapJoystickProjectionTests: XCTestCase {
             XCTAssertEqual(vector.north, 0)
         }
     }
+
+    func testJoystickCrossesDateLineInEitherDirectionAtWalkingSpeed() throws {
+        let metres = 3.0 * 0.44704 * 0.25
+        for sign in [-1.0, 1.0] {
+            let start = RoutePoint(latitude: 0, longitude: sign * 179.999999)
+            let end = try XCTUnwrap(MapJoystickProjection.offset(from: start, eastMeters: sign * metres, northMeters: 0))
+            XCTAssertLessThan(end.longitude * sign, 0)
+            XCTAssertEqual(end.latitude, 0, accuracy: 1e-12)
+            XCTAssertEqual(RoutePoint.longitudeDelta(end.longitude - start.longitude),
+                           sign * metres / 6_378_137 * 180 / .pi, accuracy: 1e-12)
+        }
+    }
+
+    func testJoystickDistanceAndDirectionSurvivePolarCrossings() throws {
+        for sign in [-1.0, 1.0] {
+            let near = RoutePoint(latitude: sign * 89.999999, longitude: 30)
+            let crossed = try XCTUnwrap(MapJoystickProjection.offset(from: near, eastMeters: 0, northMeters: sign))
+            XCTAssertEqual(crossed.longitude, -150, accuracy: 1e-8)
+            XCTAssertLessThan(abs(crossed.latitude), 90)
+            for latitude in [0, sign * 47, near.latitude, sign * 90] {
+                let start = RoutePoint(latitude: latitude, longitude: -179.999999)
+                for heading in stride(from: 0.0, to: 360, by: 15) {
+                    let vector = MapJoystickProjection.vector(right: 3, down: -4, heading: heading)
+                    let end = try XCTUnwrap(MapJoystickProjection.offset(from: start,
+                        eastMeters: vector.east, northMeters: vector.north))
+                    XCTAssertTrue(end.isValid)
+                    // RoutePoint uses the mean radius. Steering uses the equatorial radius.
+                    XCTAssertEqual(start.distance(to: end), 5 * 6_371_000 / 6_378_137, accuracy: 1e-6)
+                }
+            }
+        }
+    }
+
+    func testJoystickOffsetPreservesRestAndRejectsInvalidInput() {
+        let point = RoutePoint(latitude: 90, longitude: -180)
+        XCTAssertEqual(MapJoystickProjection.offset(from: point, eastMeters: 0, northMeters: 0), point)
+        XCTAssertNil(MapJoystickProjection.offset(from: point, eastMeters: .nan, northMeters: 1))
+        XCTAssertNil(MapJoystickProjection.offset(from: point, eastMeters: 1, northMeters: .infinity))
+        XCTAssertNil(MapJoystickProjection.offset(from: RoutePoint(latitude: 91, longitude: 1),
+                                                  eastMeters: 1, northMeters: 0))
+    }
 }

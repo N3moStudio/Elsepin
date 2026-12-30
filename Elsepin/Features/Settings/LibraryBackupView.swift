@@ -251,9 +251,11 @@ struct LibraryBackupView: View {
         }
         let workspace = AppDataWorkspace.shared.context
         let categories = scope.categories
-        var backup = LibraryBackup(places: session.savedPins.map(\.backupPlace), trips: [],
-            preferences: session.backupPreferences, areas: session.namedAreas).selecting(categories)
         do {
+            let withPlaces = categories.contains(.places)
+            let pinSource = try session.checkLibrarySources(pins: withPlaces, areas: withPlaces)
+            var backup = LibraryBackup(places: pinSource?.values.map(\.backupPlace) ?? [], trips: [],
+                preferences: session.backupPreferences, areas: withPlaces ? session.namedAreas : nil).selecting(categories)
             if includeWidgets && scope != .settings {
                 guard let layouts = try? SavedWidgetStore.load(from: AppDataWorkspace.defaults) else {
                     throw BackupError.unreadableWidgets
@@ -263,7 +265,8 @@ struct LibraryBackupView: View {
             if categories.contains(.trips) { backup.trips = try await library.tripsForBackup() }
             let exportBackup = backup
             let export = try await Task.detached(priority: .userInitiated) {
-                try PreparedBackupExport(exportBackup, scope: scope, workspace: workspace, folder: .documentsDirectory)
+                try PreparedBackupExport(exportBackup, scope: scope, workspace: workspace,
+                                         folder: .documentsDirectory, originalPins: pinSource)
             }.value
             try Task.checkCancellation()
             guard library.isCurrentWorkspace else { throw BackupError.exportWorkspaceChanged }
@@ -271,7 +274,11 @@ struct LibraryBackupView: View {
             else { saveInFiles(export) }
         } catch {
             guard !Task.isCancelled else { return }
-            message = error.localizedDescription
+            switch error {
+            case BackupError.unreadableAreas, BackupError.unreadablePins:
+                message = error.localizedDescription + " You can still export Settings."
+            default: message = error.localizedDescription
+            }
         }
         preparingExport = nil
     }

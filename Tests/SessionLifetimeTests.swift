@@ -15,6 +15,32 @@ final class SessionLifetimeTests: XCTestCase {
         defaults.removePersistentDomain(forName: suite)
     }
 
+    func testOnlyActiveUpdatesBorrowThePreviousReceipt() {
+        for phase in [SessionPhase.idle, .connecting, .reconnecting, .stopping, .disconnected, .unverified] {
+            XCTAssertNil(SessionLifetime.ActiveUpdate(phase: phase, refreshHeldPoint: false))
+            XCTAssertNil(SessionLifetime.ActiveUpdate(phase: phase, refreshHeldPoint: true))
+        }
+        XCTAssertEqual(SessionLifetime.ActiveUpdate(phase: .active, refreshHeldPoint: false), .movement)
+        XCTAssertEqual(SessionLifetime.ActiveUpdate(phase: .active, refreshHeldPoint: true), .held)
+    }
+
+    func testMovingReceiptCannotReviveOrInvalidateAReplacement() throws {
+        for replaceBeforeReply in [true, false] {
+            let gate = SessionLifetime(defaults: defaults)
+            let token = gate.beginWrites()
+            let start = Date()
+            let id = try XCTUnwrap(gate.beginHeartbeat(token, previous: start, seconds: 3, now: start))
+            XCTAssertTrue(gate.admitWrite(id))
+            if !replaceBeforeReply { XCTAssertTrue(gate.finishRefresh(id, acceptedAt: start)) }
+            let replacement = gate.beginWrites()
+            if replaceBeforeReply { XCTAssertFalse(gate.finishRefresh(id, acceptedAt: start)) }
+            XCTAssertNil(gate.heartbeatOrRevoke(token, id: id, previous: start, lifetime: 10, now: start))
+            gate.releaseRefresh(id)
+            XCTAssertTrue(gate.admitWrite(replacement))
+            XCTAssertFalse(gate.admitWrite(token))
+        }
+    }
+
     func testHeartbeatNeverStartsOnExpiredEvidenceOrAfterAnotherOwnerTakesOver() throws {
         let gate = SessionLifetime(defaults: defaults)
         let token = gate.beginWrites()

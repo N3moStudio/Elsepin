@@ -2,6 +2,16 @@ import XCTest
 @testable import SessionPresentation
 
 final class DiagnosticReportTests: XCTestCase {
+    func testReportChunkBoundariesAndPaddingMatchExistingExports() throws {
+        for count in [1, 2, 3, 674, 675, 676, 1350, DiagnosticReportChunks.maximumBytes] {
+            let bytes = Data((0..<count).map { UInt8(truncatingIfNeeded: $0) })
+            let parts = try XCTUnwrap(DiagnosticReportChunks.encode(bytes))
+            XCTAssertTrue(parts.dropLast().allSatisfy { $0.utf8.count == 900 })
+            XCTAssertTrue((1...900).contains(try XCTUnwrap(parts.last).utf8.count))
+            XCTAssertEqual(parts.joined(), bytes.base64EncodedString())
+        }
+    }
+
     func testOSReportSurvivesRealLogFieldLimitsAndUnicode() throws {
         let original = Data(String(repeating: "{\"reason\":\"Crash – café 🔎\"}", count: 150).utf8)
         let parts = try XCTUnwrap(DiagnosticReportChunks.encode(original))

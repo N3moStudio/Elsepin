@@ -32,6 +32,22 @@ struct ValidationGestureTraceView: View {
 /// Records the production map's actual filtered pins. Counters advance only in
 /// its continuous callback, never in its settled callback or synthetic engine.
 @MainActor final class ValidationPinVisibilityProbe: ObservableObject {
+    // Exercise the same cached map filter with both representations of the
+    // date line. Keep the synthetic samples out of the live camera counters.
+    let dateLinePins: String = {
+        let view = SavedPinMapViewport()
+        let pins = [
+            SavedPlace(name: "E", latitude: 0, longitude: 179.999),
+            SavedPlace(name: "Far", latitude: 0, longitude: 0),
+            SavedPlace(name: "W", latitude: 0, longitude: -179.999),
+            SavedPlace(name: "North", latitude: 1, longitude: -179.999)
+        ]
+        let world = MKMapRect.world
+        return [world.minX, world.maxX, world.midX].map { x in
+            view.deferMeasurement(rect: MKMapRect(x: x - 2000, y: world.midY - 2000, width: 4000, height: 4000))
+            return view.visiblePins(pins).map(\.name).joined()
+        }.joined(separator: "/")
+    }()
     @Published var width: Double = 0
     @Published var pins = 0
     @Published var liveShows = 0
@@ -210,6 +226,7 @@ struct ValidationPinVisibilityControls: View {
                 Text(String(probe.liveShows)).accessibilityIdentifier("validation.pinLiveShows")
                 Text(String(probe.liveHides)).accessibilityIdentifier("validation.pinLiveHides")
                 Text(String(probe.settled)).accessibilityIdentifier("validation.pinSettled")
+                Text(probe.dateLinePins).accessibilityIdentifier("validation.pinDateLine")
             }
             HStack {
                 ForEach(["near", "edge", "rotate", "feet", "miles"], id: \.self) { action in

@@ -251,8 +251,8 @@ enum LocationEngine {
         return .serviceUnavailable
     }
     static func set(latitude: Double, longitude: Double, pairingPath: String, deviceIP: String,
-                    writeToken: UUID, explicit: Bool = false, checkInterval: TimeInterval = 10,
-                    heartbeat: Bool = false) async -> Result<TimeInterval, LocationEngineError> {
+                    writeToken: UUID, explicit: Bool = false,
+                    update: SessionLifetime.ActiveUpdate? = nil) async -> Result<TimeInterval, LocationEngineError> {
         guard ValidationFixture.enabled else { return .failure(.notActive) }
         if ValidationFixture.directWiFiTest && (TunnelConfig.provider != .directWiFi || deviceIP != "192.0.2.40") {
             return .failure(.tunnelUnreachable)
@@ -282,7 +282,7 @@ enum LocationEngine {
         // Hold only a repeat of the confirmed destination. The test must
         // tap Start next route while the actual refresh still owns the slot.
         var departure: (TimeInterval?, TimeInterval?) = (nil, nil)
-        if ValidationFixture.routeChainOverlap, heartbeat, let last = confirmedPlaybackWrites().last,
+        if ValidationFixture.routeChainOverlap, update == .held, let last = confirmedPlaybackWrites().last,
            abs(latitude - 40.7705) < 1e-8, abs(longitude + 73.9802) < 1e-8,
            last.latitude == latitude, last.longitude == longitude {
             departure = await routeSeekWrite.holdDeparture(writeToken)
@@ -291,16 +291,16 @@ enum LocationEngine {
         try? await Task.sleep(for: .milliseconds(latency))
         // Fail after one accepted test command so recovery includes a location
         // that may remain, rather than the separate never-started case.
-        if heartbeat, ValidationFixture.heartbeatCase == "expired" { await ValidationHeldHeartbeat.hold(writeToken) }
+        if update == .held, ValidationFixture.heartbeatCase == "expired" { await ValidationHeldHeartbeat.hold(writeToken) }
         guard SessionLifetime.shared.admitWrite(writeToken) else {
-            if heartbeat, ValidationFixture.heartbeatCase != nil { await ValidationHeldHeartbeat.refusedAdmission(writeToken) }
+            if update == .held, ValidationFixture.heartbeatCase != nil { await ValidationHeldHeartbeat.refusedAdmission(writeToken) }
             return .failure(.notActive)
         }
         if shouldFailWrite(explicit: explicit) { return .failure(.tunnelUnreachable) }
         let acceptedAt = ProcessInfo.processInfo.systemUptime
-        if heartbeat {
+        if update != nil {
             _ = SessionLifetime.shared.finishRefresh(writeToken, acceptedAt: SessionLifetime.confirmationDate(at: acceptedAt))
-            if ValidationFixture.heartbeatCase == "delayed" { await ValidationHeldHeartbeat.hold(writeToken) }
+            if update == .held, ValidationFixture.heartbeatCase == "delayed" { await ValidationHeldHeartbeat.hold(writeToken) }
         }
         if observePlayback {
             recordPlaybackWrite(PlaybackWrite(latitude: latitude, longitude: longitude,
@@ -335,7 +335,6 @@ enum LocationEngine {
         return .success(SessionLifetime.shared.previousLocationMayRemain)
     }
     static func prepareForTermination() {}
-    static func invalidateProbe() {}
 }
 
 @MainActor final class PairingStore: ObservableObject {

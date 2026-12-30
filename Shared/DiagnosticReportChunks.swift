@@ -7,9 +7,11 @@ enum DiagnosticReportChunks {
     static let maximumBytes = 256 * 1024
     static func encode(_ data: Data) -> [String]? {
         guard !data.isEmpty, data.count <= maximumBytes else { return nil }
-        let text = Array(data.base64EncodedString())
+        // Base64 is ASCII. Slice bytes instead of building one Character
+        // for every encoded byte of a potentially 256 KiB report.
+        let text = data.base64EncodedData()
         return stride(from: 0, to: text.count, by: 900).map {
-            String(text[$0..<min($0 + 900, text.count)])
+            String(decoding: text[$0..<min($0 + 900, text.count)], as: UTF8.self)
         }
     }
 }

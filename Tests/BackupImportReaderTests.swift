@@ -2,6 +2,40 @@ import XCTest
 @testable import SessionPresentation
 
 final class BackupImportReaderTests: XCTestCase {
+    func testHelperReadHonorsFourKiBBoundAndLeavesTheFileAlone() async throws {
+        let directory = try temporaryFolder()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file = directory.appendingPathComponent("setup.json")
+        let data = Data(repeating: 97, count: 4096)
+        try data.write(to: file)
+        let loaded = try await ImportFileReadCoordinator.helperData(file, invalid: BackupImportError.invalidContent)
+        XCTAssertEqual(loaded, data)
+        try (data + Data([98])).write(to: file)
+        let remote = try XCTUnwrap(URL(string: "https://example.invalid/setup.json"))
+        for source in [directory, remote, file] {
+            do {
+                _ = try await ImportFileReadCoordinator.helperData(source, invalid: BackupImportError.invalidContent)
+                XCTFail("Expected invalid setup file")
+            } catch BackupImportError.invalidContent { }
+        }
+        XCTAssertEqual(try Data(contentsOf: file), data + Data([98]))
+    }
+
+    func testCancelledHelperReadCannotOfferAPreview() async throws {
+        let directory = try temporaryFolder()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file = directory.appendingPathComponent("setup.json")
+        try Data("{}".utf8).write(to: file)
+        let read = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return try await ImportFileReadCoordinator.helperData(file, invalid: BackupImportError.invalidContent)
+        }
+        do {
+            _ = try await read.value
+            XCTFail("Cancelled load offered data")
+        } catch is CancellationError { }
+    }
+
     func testDownloadableSampleImportsAllSettingsWithoutDuplicateRoutes() throws {
         let sample = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("docs/Shift-Import-Test.json")

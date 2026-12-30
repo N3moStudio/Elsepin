@@ -14,7 +14,7 @@ struct HomeWidgetsSettingsView: View {
     @State private var initializedGeneration: UUID?
     @State private var lastSaved: Selection?
     var body: some View {
-        let ready = library.isReady && library.isCurrentWorkspace
+        let ready = library.isReady && library.isCurrentWorkspace && !session.pinReadFailed
         let choices = ready ? HomeWidgetPublisher.choices(places: session.savedPins, trips: library.trips) : []
         List {
             if ready {
@@ -95,6 +95,10 @@ struct HomeWidgetsSettingsView: View {
                 } header: { Text("Up to 4 saved shortcuts") } footer: {
                     Text("Selected names are visible on your Home Screen.")
                 }.elsepinSettingsRows().disabled(!HomeWidgetPublisher.available)
+            } else if session.pinReadFailed {
+                Section {
+                    Text(BackupError.unreadablePins.localizedDescription).elsepinSupportingText()
+                }.elsepinSettingsRows()
             } else {
                 Section { TripLibraryLoadStatus() }.elsepinSettingsRows()
             }
@@ -115,7 +119,7 @@ struct HomeWidgetsSettingsView: View {
     }
 
     private func initializeIfReady(force: Bool = false) {
-        guard library.isReady, library.isCurrentWorkspace else {
+        guard library.isReady, library.isCurrentWorkspace, !session.pinReadFailed else {
             initializedGeneration = nil
             lastSaved = nil
             message = nil
@@ -140,7 +144,7 @@ struct HomeWidgetsSettingsView: View {
 
     private func save() {
         let context = AppDataWorkspace.shared.context
-        guard library.isReady, library.isCurrentWorkspace,
+        guard library.isReady, library.isCurrentWorkspace, !session.pinReadFailed,
               initializedGeneration == context.generation else { return }
         let selection = Selection(ids: selected, primary: primary, theme: theme, layout: layout)
         // Initialization updates both fields. Subsequent onChange callbacks must

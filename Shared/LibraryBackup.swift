@@ -1,5 +1,24 @@
 import Foundation
 
+struct SavedPlace: Identifiable, Codable, Equatable {
+    var id: String { "\(latitude),\(longitude)" }
+    var name: String
+    var displayName: String { PlaceLabel.readable(name) }
+    var latitude: Double
+    var longitude: Double
+    var visitedAt: Date? = nil
+    var folder: String? = nil
+    var icon: String? = nil
+    var color: String? = nil
+    var favorite: Bool? = nil
+    var address: String? = nil
+    var emoji: String? = nil
+    var isFavorite: Bool { favorite ?? true }
+    var symbol: SavedPlaceSymbol { icon.flatMap(SavedPlaceSymbol.init(rawValue:)) ?? .pin }
+    var tint: SavedPlaceTint { color.flatMap(SavedPlaceTint.init(rawValue:)) ?? .mint }
+    var backupPlace: BackupPlace { BackupPlace(name: name, latitude: latitude, longitude: longitude, folder: folder, icon: icon, color: color, favorite: favorite, address: address, emoji: emoji) }
+}
+
 struct BackupPlace: Codable, Equatable {
     var name: String
     var latitude: Double
@@ -16,6 +35,10 @@ struct BackupPlace: Codable, Equatable {
     var widgetID: UUID? = nil
     var isFavorite: Bool { favorite ?? true }
     var id: String { "\(latitude),\(longitude)" }
+    var savedPlace: SavedPlace {
+        SavedPlace(name: name, latitude: latitude, longitude: longitude, folder: folder, icon: icon,
+                   color: color, favorite: favorite, address: address, emoji: emoji)
+    }
     var isValid: Bool {
         !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && name.count <= 120 &&
         RoutePoint(latitude: latitude, longitude: longitude).isValid &&
@@ -150,6 +173,7 @@ struct LibraryBackup: Codable {
         return copy
     }
     static let maximumBytes = 32 * 1024 * 1024
+    static let maximumTripPoints = 500_000
     var isValid: Bool {
         ["Shift library", "Locus library"].contains(format) && [1, 2].contains(version) && !included.isEmpty &&
         (categories.map { Set($0).count == $0.count } ?? true) &&
@@ -163,7 +187,7 @@ struct LibraryBackup: Codable {
             $0.instructions.count <= 10_000 && $0.instructions.allSatisfy { $0.text.count <= 2000 }
         } &&
         Set(places.map(\.id)).count == places.count && Set(trips.map(\.id)).count == trips.count &&
-        trips.reduce(0, { $0 + $1.points.count }) <= 500_000 && validWidgets
+        trips.reduce(0, { $0 + $1.points.count }) <= Self.maximumTripPoints && validWidgets
     }
     static func decode(_ data: Data) throws -> Self {
         guard data.count <= maximumBytes else { throw BackupError.tooLarge }
@@ -211,12 +235,26 @@ struct PreparedBackupExport: Sendable {
     private let destination: URL
     private let previous: Data?
     private let generation: UUID
+    private let areaSource: StoredAreas?
+    private let pinSource: StoredPins?
 
     var canReplace: Bool { previous != nil }
 
     init(_ backup: LibraryBackup, scope: BackupExportScope, workspace: AppDataWorkspace.Context,
-         folder: URL) throws {
+         folder: URL, originalPins: StoredPins? = nil) throws {
         guard backup.included == scope.categories else { throw BackupError.invalid }
+        areaSource = scope.categories.contains(.places) ? try StoredAreas.read(in: workspace, expecting: backup.areas ?? []) : nil
+        // The asynchronous trip read can outlast a pin edit. Keep the exact
+        // revision that supplied the export rows through replacement.
+        if scope.categories.contains(.places), let originalPins {
+            guard originalPins.matches(workspace) else { throw BackupError.unreadablePins }
+            pinSource = originalPins
+        } else {
+            pinSource = scope.categories.contains(.places) ? try StoredPins.read(in: workspace) : nil
+        }
+        guard backup.trips.reduce(0, { $0 + $1.points.count }) <= LibraryBackup.maximumTripPoints else {
+            throw BackupError.tooManyTripPoints
+        }
         data = try backup.encoded()
         generation = workspace.generation
         let file = folder.appendingPathComponent(scope.filename)
@@ -254,6 +292,8 @@ struct PreparedBackupExport: Sendable {
             try Task.checkCancellation()
             guard try Self.read(url, at: destination) == previous else { throw BackupError.exportFileChanged }
             guard workspace.context.generation == generation else { throw BackupError.exportWorkspaceChanged }
+            guard pinSource?.matches(workspace.context) != false else { throw BackupError.unreadablePins }
+            guard areaSource?.matches(workspace.context) != false else { throw BackupError.unreadableAreas }
             // Do not remove the original first. Commit only the completely encoded file.
             try data.write(to: url, options: .atomic)
             guard try Self.read(url, at: destination) == data else { throw BackupError.exportNotVerified }
@@ -275,7 +315,7 @@ struct PreparedBackupExport: Sendable {
 
 enum BackupError: LocalizedError {
     case invalid, tooLarge, capacity, exportFileChanged, exportNotVerified
-    case overlappingArea(String), areaRestoreFailed
+    case overlappingArea(String), areaRestoreFailed, unreadableAreas, unreadablePins, tooManyTripPoints
     case unreadableTrips, missingTrips, exportWorkspaceChanged, unreadableWidgets, widgetCapacity
     var errorDescription: String? {
         switch self {
@@ -286,12 +326,101 @@ enum BackupError: LocalizedError {
         case .capacity: return "There isn't room for this backup. Elsepin supports 50 trips, 1,000 saved places, and 100 named areas. Nothing was imported."
         case .overlappingArea(let name): return NamedArea.overlapMessage(name) + " Uncheck the conflicting area and try again."
         case .areaRestoreFailed: return "Areas could not be saved. Your settings are unchanged. Any routes already added will be kept on retry."
+        case .unreadableAreas: return "Saved areas couldn’t be verified. Your original data was kept."
+        case .unreadablePins: return "Saved pins couldn’t be verified. Your original data was kept."
+        case .tooManyTripPoints: return "Your routes exceed the 500,000-point backup limit. You can still export Settings or save individual routes as GPX."
         case .unreadableTrips: return "Export stopped. Saved trips couldn’t be read. Your original file was kept. You can export Settings."
         case .missingTrips: return "Export stopped. The saved-trip file is missing. You can export Settings."
         case .unreadableWidgets: return "Saved widgets couldn’t be read. Deselect My widgets to continue."
         case .widgetCapacity: return "The selected widgets won’t fit in My widgets. Select fewer layouts and try again."
         case .exportWorkspaceChanged: return "The data workspace changed. Reopen Import & export and try again."
         }
+    }
+}
+
+/// A missing key is a new library. An unreadable value must never become
+/// permission to save an empty list or overwrite a previous export.
+struct StoredLibraryList<Item: Codable> {
+    let values: [Item]
+    private let key: String
+    private let generation: UUID
+    private let data: Data?
+
+    private static func read(key: String, in workspace: AppDataWorkspace.Context) -> Self? {
+        let raw = workspace.defaults.object(forKey: key)
+        let values: [Item]
+        if let raw {
+            guard let data = raw as? Data, data.count <= LibraryBackup.maximumBytes,
+                  let decoded = try? JSONDecoder().decode([Item].self, from: data) else { return nil }
+            values = decoded
+        } else {
+            values = []
+        }
+        return Self(values: values, key: key, generation: workspace.generation, data: raw as? Data)
+    }
+
+    func matches(_ workspace: AppDataWorkspace.Context) -> Bool {
+        guard workspace.generation == generation else { return false }
+        let raw = workspace.defaults.object(forKey: key)
+        guard let data else { return raw == nil }
+        return raw as? Data == data
+    }
+
+    func replacing(with values: [Item]) throws -> Self {
+        let data = try JSONEncoder().encode(values)
+        guard data.count <= LibraryBackup.maximumBytes else { throw BackupError.tooLarge }
+        return Self(values: values, key: key, generation: generation, data: data)
+    }
+
+    func save(replacing original: Self, in workspace: AppDataWorkspace.Context) -> Bool {
+        guard let data, key == original.key, workspace.generation == generation, original.matches(workspace) else { return false }
+        workspace.defaults.set(data, forKey: key)
+        return true
+    }
+}
+
+typealias StoredAreas = StoredLibraryList<NamedArea>
+extension StoredLibraryList where Item == NamedArea {
+    static var storageKey: String { "locus.namedAreas" }
+
+    static func read(in workspace: AppDataWorkspace.Context, expecting expected: [NamedArea]? = nil) throws -> Self {
+        // Pre-existing overlaps and stored names up to 120 characters remain
+        // valid. Only check changed boundaries and names when saving.
+        guard let list = read(key: storageKey, in: workspace), list.values.count <= 100,
+              Set(list.values.map(\.id)).count == list.values.count, list.values.allSatisfy(\.isValid),
+              expected == nil || expected == list.values else { throw BackupError.unreadableAreas }
+        return list
+    }
+}
+
+typealias StoredPins = StoredLibraryList<SavedPlace>
+extension StoredLibraryList where Item == SavedPlace {
+    static var storageKey: String { "locus.favorites" }
+
+    static func isValid(_ places: [SavedPlace]) -> Bool {
+        places.count <= 1_000 && Set(places.map(\.id)).count == places.count &&
+            places.allSatisfy { RoutePoint(latitude: $0.latitude, longitude: $0.longitude).isValid }
+    }
+
+    static func read(in workspace: AppDataWorkspace.Context) throws -> Self {
+        guard let list = read(key: storageKey, in: workspace), isValid(list.values) else {
+            throw BackupError.unreadablePins
+        }
+        return list
+    }
+
+    static func recoveryArchive(in store: PersistedDataStore) -> RecoverableJSONList<SavedPlace> {
+        RecoverableJSONList(key: storageKey, store: store, maximumBytes: LibraryBackup.maximumBytes)
+    }
+
+    /// Only a session load creates a recovery copy. Checking an export or
+    /// checking a selection before importing must be read-only.
+    static func loadForSession(in workspace: AppDataWorkspace.Context) -> Self? {
+        if let pins = try? read(in: workspace) { return pins }
+        if let data = workspace.defaults.data(forKey: storageKey) {
+            recoveryArchive(in: workspace.defaults).preserve(data)
+        }
+        return nil
     }
 }
 
@@ -311,24 +440,18 @@ extension BackupImportPlan {
 /// shorter limit for newly typed names. Prepare the whole write before trips
 /// are persisted, so a bad outline or name cannot leave a partial import.
 struct PreparedAreaRestore {
-    let areas: [NamedArea]
-    private let original: [NamedArea]
-    private let destination: AppDataWorkspace.Context
-    private let data: Data
+    let result: StoredAreas
+    private let original: StoredAreas
 
     init(local: [NamedArea], incoming: [NamedArea], workspace: AppDataWorkspace.Context) throws {
         guard Set(local.map(\.id)).count == local.count,
               Set(incoming.map(\.id)).count == incoming.count else { throw BackupError.invalid }
-        areas = try LibraryMerge.areas(local: local, incoming: incoming)
-        data = try JSONEncoder().encode(areas)
-        original = local
-        destination = workspace
+        original = try StoredAreas.read(in: workspace, expecting: local)
+        result = try original.replacing(with: LibraryMerge.areas(local: local, incoming: incoming))
     }
 
     func commit(replacing current: [NamedArea], in workspace: AppDataWorkspace = .shared) -> Bool {
-        guard destination.generation == workspace.context.generation, original == current else { return false }
-        destination.defaults.set(data, forKey: "locus.namedAreas")
-        return true
+        original.values == current && result.save(replacing: original, in: workspace.context)
     }
 }
 
@@ -345,7 +468,7 @@ enum LibraryMerge {
     static func trips(local: [SavedTrip], incoming: [SavedTrip]) throws -> [SavedTrip] {
         var ids = Set(local.map(\.id))
         let result = local + incoming.filter { ids.insert($0.id).inserted }
-        guard result.count <= 50, result.reduce(0, { $0 + $1.points.count }) <= 500_000 else { throw BackupError.capacity }
+        guard result.count <= 50, result.reduce(0, { $0 + $1.points.count }) <= LibraryBackup.maximumTripPoints else { throw BackupError.capacity }
         return result
     }
     static func places(local: [BackupPlace], incoming: [BackupPlace]) throws -> [BackupPlace] {

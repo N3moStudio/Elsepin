@@ -430,6 +430,83 @@ final class RecentRouteStoreTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: file), Data("[]".utf8))
     }
 
+    func testFailedReadAndLateCorruptionPreserveRouteHistoryUntilExplicitClear() async throws {
+        let workspace = try deletionWorkspace()
+        let context = workspace.context
+        let file = context.file(RecentRouteStore.relativePath)
+        let visits = DevModeDataset.make(at: now).recentRoutes
+        let store = RecentRouteStore(workspace: workspace)
+        try RecentRouteStore.seed(visits, in: context)
+        let damaged = Data(try Data(contentsOf: file).dropLast())
+        XCTAssertEqual(store.load(), visits)
+        try damaged.write(to: file, options: .atomic)
+        store.save([visits[0]], replacing: visits)
+        await store.finishPendingWrites()
+        XCTAssertEqual(try Data(contentsOf: file), damaged)
+        let fresh = RecentRouteStore(workspace: workspace)
+        fresh.save([visits[0]], replacing: [])
+        await fresh.finishPendingWrites()
+        XCTAssertEqual(try Data(contentsOf: file), damaged)
+
+        var failed = false
+        XCTAssertTrue(store.load { failed = true }.isEmpty)
+        XCTAssertTrue(failed)
+        store.save([visits[1]], replacing: [])
+        store.save([], replacing: [visits[1]])
+        XCTAssertEqual(try Data(contentsOf: file), damaged)
+        try workspace.activateDemo { try RecentRouteStore.seed(visits, in: $0) }
+        XCTAssertEqual(store.load(), visits)
+        store.save([visits[0]], replacing: visits)
+        await store.finishPendingWrites()
+        XCTAssertEqual(store.load(), [visits[0]])
+        workspace.deactivateDemo()
+        XCTAssertTrue(store.load().isEmpty)
+        XCTAssertEqual(try Data(contentsOf: file), damaged)
+
+        try store.clear()
+        store.save([visits[2]], replacing: [])
+        await store.finishPendingWrites()
+        XCTAssertEqual(store.load(), [visits[2]])
+    }
+
+    func testUnreadableLegacyVisitsAreKeptUntilOptOut() async throws {
+        let workspace = try deletionWorkspace()
+        let context = workspace.context
+        let store = RecentRouteStore(workspace: workspace)
+        let original = Data("unfinished legacy array".utf8)
+        context.defaults.set(original, forKey: legacyKey)
+        context.defaults.set(true, forKey: legacyAvailableKey)
+        XCTAssertTrue(store.load().isEmpty)
+        store.save(DevModeDataset.make(at: now).recentRoutes, replacing: [])
+        await store.finishPendingWrites()
+        XCTAssertEqual(context.defaults.data(forKey: legacyKey), original)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: context.file(RecentRouteStore.relativePath).path))
+        try store.clearForOptOut(in: context)
+        XCTAssertNil(context.defaults.data(forKey: legacyKey))
+        XCTAssertTrue(store.load().isEmpty)
+    }
+
+    func testAutomaticSummaryWritesDoNotEraseUnreadableHistory() async throws {
+        let workspace = try deletionWorkspace()
+        let context = workspace.context
+        let file = context.file(RecentRouteStore.completedPath)
+        let visit = CompletedTrip(id: UUID(), name: "West gate", completedAt: now, elapsed: 100, metres: 210)
+        try RecentRouteStore.replaceCompleted([visit], in: context)
+        let damaged = Data(try Data(contentsOf: file).dropLast())
+        try damaged.write(to: file)
+        XCTAssertThrowsError(try RecentRouteStore.loadCompleted(in: context))
+        let blocked = expectation(description: "Arrival and pruning both report the unreadable file")
+        blocked.expectedFulfillmentCount = 2
+        RecentRouteStore.saveCompleted([visit], in: context) { blocked.fulfill() }
+        RecentRouteStore.saveCompleted([], in: context) { blocked.fulfill() }
+        await fulfillment(of: [blocked], timeout: 5)
+        XCTAssertEqual(try Data(contentsOf: file), damaged)
+        try RecentRouteStore.replaceCompleted([], in: context)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+        RecentRouteStore.saveCompleted([visit], in: context) { XCTFail("Clearing should allow new summaries") }
+        XCTAssertEqual(try RecentRouteStore.loadCompleted(in: context), [visit])
+    }
+
     private func deletionWorkspace() throws -> AppDataWorkspace {
         let suite = "recent-route-delete." + UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

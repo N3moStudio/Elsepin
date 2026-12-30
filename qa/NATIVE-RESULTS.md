@@ -2,9 +2,13 @@
 
 See the [current work](../docs/CURRENT-WORK.md) and [change ledger](../docs/CHANGE-LEDGER.md). Run links record the source used for each check. Test packages require signing and separate phone acceptance.
 
+## Build 176 · LocalDevVPN handoff
+
+[First attempt](https://github.com/N3moStudio/Elsepin/actions/runs/52741617056) had no assigned runner. No code ran on a Mac in that attempt.
+
 ## Build 175 · Close Follow
 
-These additional checks are separate from the 47 cases below. The recordings use the same synthetic 90 mph route on iPhone 17 Pro Max, iOS 26.5. The origin of the screen coordinates is the top left.
+These additional checks are separate from the 47 cases below. The recordings use the same synthetic 90 mph route on iPhone 17 Pro Max, iOS 26.5 unless noted. The origin of the screen coordinates is the top left.
 
 | Run | Evidence |
 | --- | --- |
@@ -27,6 +31,12 @@ These additional checks are separate from the 47 cases below. The recordings use
 | [Earlier capture timeout](https://github.com/N3moStudio/Elsepin/actions/runs/52733910575) | No car in 52 playback frames at 300 m on the grid. A 13.5 s signal and a roughly 20 s screen read missed the 30 s limit. |
 | [Manual pan](https://github.com/N3moStudio/Elsepin/actions/runs/52734244097) | Passed. Recorded a fresh acknowledgement before tapping Jump. A 170 m pan and 1,050 m zoom stayed put after the 1,529 m jump. The following paused speed and Undo case never got past the start screen. |
 | [Caption and rounding](https://github.com/N3moStudio/Elsepin/actions/runs/52735061669) | The first 300 m playback frame showed the grid. The car and caption stayed centered together on the following 70 frames. Fifty sample gaps exceeded 100 ms. XCTest timed out obtaining the screen. No 170 m result. |
+| [45 mph and held pins](https://github.com/N3moStudio/Elsepin/actions/runs/52735120135) | Reviewed 59 images. Two more were missing. The 45 mph drive passed. Both held pins appeared but the marker reads timed out before steering. At 90 mph the close runs finished and the next launch timed out before Start. |
+| [Paused edit, jump and Undo](https://github.com/N3moStudio/Elsepin/actions/runs/52738432415) | Reviewed 43 images. The 4 mph edit persisted. The delayed write never arrived and confirmation expired at 17.329 s. The simulator performed its pan too late. No Undo result. |
+| [90 mph on iOS 26.4.1](https://github.com/N3moStudio/Elsepin/actions/runs/52740251721) | Both Follow zooms passed. Reviewed two captures and the recording. All 43 observed projections and all 2,133 recorded frames from first car appearance through each drive end held the badge inside. Capture gaps preclude frame timing conclusions. |
+| [Paused edit rerun](https://github.com/N3moStudio/Elsepin/actions/runs/52742316436) | No Mac assigned. No UI test started. |
+| [Held pins and wide camera](https://github.com/N3moStudio/Elsepin/actions/runs/52744920757) | No Mac assigned. No UI test started. |
+| [Paused edit on macOS 15](https://github.com/N3moStudio/Elsepin/actions/runs/52745690347) | No Mac assigned. No UI test started. |
 
 Frame indices start at zero. Missing frames cannot establish how long the car was out of view. Retain the interval, offset, movement, Follow and manual-pan assertions. A passing sample alone does not verify the edge of the car symbol.
 

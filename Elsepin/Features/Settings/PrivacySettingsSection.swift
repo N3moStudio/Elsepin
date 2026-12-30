@@ -20,7 +20,8 @@ struct PrivacySettingsView: View {
     @EnvironmentObject private var library: TripLibrary
     @State private var deletion: Deletion?
     @State private var historyError: String?
-    @State private var hasStoredSummaries = false
+    @ObservedObject private var bin = RecentlyDeletedStore.shared
+    private var unreadableHistory: Bool { session.recentRouteReadFailed || session.completedHistoryReadFailed }
 
     private enum Deletion: String, Identifiable {
         case recents, stopSaving, favorites, trips
@@ -45,12 +46,6 @@ struct PrivacySettingsView: View {
         .elsepinSettingsScreen()
         .loggedNavigationTitle(SettingsDestination.privacy.title)
         .navigationBarTitleDisplayMode(.inline)
-        .onAppear {
-            // A damaged history file must remain clearable even if no
-            // summaries or recent pins could be displayed.
-            hasStoredSummaries = session.completedTrips.isEmpty &&
-                FileManager.default.fileExists(atPath: AppDataWorkspace.file(RecentRouteStore.completedPath).path)
-        }
         .loggedAlert(deletion?.title ?? "Clear history?", isPresented: Binding(
             get: { deletion != nil }, set: { if !$0 { deletion = nil } }
         )) {
@@ -109,10 +104,13 @@ struct PrivacySettingsView: View {
                     .accessibilityIdentifier("privacy.tripHistory")
             }
             Button("Clear recent pins & routes", role: .destructive) { deletion = .recents }
-                .disabled(historyError == nil && session.recentHistoryClearFailure == nil && !hasStoredSummaries && session.recents.isEmpty &&
+                .disabled(historyError == nil && session.recentHistoryClearFailure == nil && !unreadableHistory && session.recents.isEmpty &&
                           session.recentRoutes.isEmpty && session.completedTrips.isEmpty)
             if let historyError = historyError ?? session.recentHistoryClearFailure {
                 Text(historyError).font(.footnote).foregroundStyle(ElsepinTheme.statusWarn)
+            } else if unreadableHistory {
+                Text("Some history couldn’t be read. The original file was kept. Clearing history removes it.")
+                    .font(.footnote).foregroundStyle(ElsepinTheme.statusWarn)
             }
             SettingsHelp(title: "About history", lines: [
                 "Your history stays on this phone. Old recents are removed when Elsepin is running or you reopen it.",
@@ -132,9 +130,9 @@ struct PrivacySettingsView: View {
     private var savedLibrary: some View {
         Section("Saved library") {
             Button("Delete all saved pins…", role: .destructive) { deletion = .favorites }
-                .disabled(session.savedPins.isEmpty)
+                .disabled(session.pinReadFailed || (session.savedPins.isEmpty && !bin.items.contains { $0.payload.kind == "Saved place" }))
             Button("Delete all saved routes…", role: .destructive) { deletion = .trips }
-                .disabled(library.trips.isEmpty && library.error == nil)
+                .disabled(library.trips.isEmpty && library.error == nil && !bin.items.contains { $0.payload.kind == "Saved trip" })
         }.elsepinSettingsRows()
     }
 
@@ -144,7 +142,6 @@ struct PrivacySettingsView: View {
             if action == .stopSaving { preferences.saveRecentLocations = false }
             do {
                 try session.clearRecentHistory()
-                hasStoredSummaries = false
                 historyError = nil
             } catch {
                 historyError = session.recentHistoryClearFailure == nil ? "Couldn’t clear all recent history. Try clearing it again." : nil

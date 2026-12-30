@@ -109,6 +109,7 @@ final class DeveloperLogStore: @unchecked Sendable {
 
     func resetForAppWipe() async throws {
         defaults.set(false, forKey: Self.enabledKey)
+        NotificationCenter.default.post(name: .developerLoggingDidChange, object: nil)
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
             queue.async {
                 do {

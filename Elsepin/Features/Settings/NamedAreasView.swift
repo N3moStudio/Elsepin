@@ -12,7 +12,10 @@ struct NamedAreasSection: View {
     var body: some View {
         let areas = onlyArea.map { [$0] } ?? (favoritesOnly ? session.namedAreas.filter { $0.favorite == true } : session.namedAreas)
         return Group {
-            if !favoritesOnly && areas.isEmpty {
+            if !favoritesOnly && session.areaReadFailed {
+                Text("Saved areas couldn’t be read. Your original data was kept.")
+                    .elsepinSupportingText().foregroundStyle(ElsepinTheme.statusWarn)
+            } else if !favoritesOnly && areas.isEmpty {
                 Text("No areas").elsepinSupportingText()
             }
             ForEach(areas) { area in

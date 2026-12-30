@@ -10,6 +10,7 @@ struct PairedDeveloperConnectionSection: View {
     private var sessionBlocked: Bool { session.hasSession || session.isBusy || !session.canChangeTunnelAddress }
 
     private var prerequisite: String? {
+        if session.clearUnconfirmed { return SetupIssue.pendingClear.setupAction }
         if sessionBlocked { return "Stop the active session first." }
         if !pairing.hasPairingFile { return "Pair in Settings → Connection." }
         return connection.directWiFiBlockReason

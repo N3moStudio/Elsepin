@@ -12,9 +12,13 @@ struct AppResetSection: View {
                 Label("Wipe everything…", systemImage: "trash").foregroundStyle(.red)
             }.frame(minHeight: 44)
         } header: { Text("Reset Elsepin") } footer: {
-            Text(AppDataWorkspace.shared.isDemo ? "Turn off Dev Mode before resetting the app." : "Stop spoofing and finish pairing or connection checks before resetting.")
+            if session.clearUnconfirmed {
+                Text("On the map, tap Retry clear before resetting.")
+            } else {
+                Text(AppDataWorkspace.shared.isDemo ? "Turn off Dev Mode before resetting the app." : "Stop spoofing and finish pairing or connection checks before resetting.")
+            }
         }.elsepinSettingsRows()
-        .disabled(reset.isResetting || session.hasSession || session.isBusy || AppDataWorkspace.shared.isDemo)
+        .disabled(reset.isResetting || session.hasSession || session.clearUnconfirmed || session.isBusy || AppDataWorkspace.shared.isDemo)
         .sheet(item: $reviewing) { AppResetReview(scope: $0) }
     }
 }
@@ -100,7 +104,7 @@ private struct AppResetReview: View {
                             await reset.perform(scope, session: session, pairing: pairing,
                                 preferences: preferences, library: library, privacy: privacy, updates: updates)
                         }
-                    }.frame(minHeight: 44).disabled(reset.isResetting || session.hasSession || session.isBusy || AppDataWorkspace.shared.isDemo)
+                    }.frame(minHeight: 44).disabled(reset.isResetting || session.hasSession || session.clearUnconfirmed || session.isBusy || AppDataWorkspace.shared.isDemo)
                         .accessibilityIdentifier("reset.confirm")
                 }.elsepinSettingsRows()
             }.elsepinSettingsScreen().loggedNavigationTitle("Confirm reset").navigationBarTitleDisplayMode(.inline)

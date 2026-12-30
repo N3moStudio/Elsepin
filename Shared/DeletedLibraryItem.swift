@@ -19,8 +19,12 @@ struct DeletedLibraryItem: Identifiable, Codable, Equatable {
     var payload: DeletedPayload
     static let lifetime: TimeInterval = 30 * 24 * 60 * 60
     var expiresAt: Date { deletedAt.addingTimeInterval(Self.lifetime) }
+    /// For display and pruning only, on the store's already validated rows.
+    func isUnexpired(at now: Date) -> Bool {
+        deletedAt.timeIntervalSince1970.isFinite && expiresAt > now
+    }
     func isRetained(at now: Date) -> Bool {
-        payload.isValid && deletedAt.timeIntervalSince1970.isFinite && expiresAt > now
+        isUnexpired(at: now) && payload.isValid
     }
 }
 
@@ -78,8 +82,9 @@ struct DeletedItemsDeletion: Identifiable {
     func commit(current: [DeletedLibraryItem], now: Date,
                 save: (Data) throws -> Void) throws -> [DeletedLibraryItem] {
         let ids = Set(items.map(\.id))
+        let indexed = Dictionary(grouping: current, by: \.id)
         guard !items.isEmpty, ids.count == items.count,
-              items.allSatisfy({ $0.isRetained(at: now) && current.contains($0) }) else {
+              items.allSatisfy({ $0.isRetained(at: now) && indexed[$0.id] == [$0] }) else {
             throw DeletionError.changed
         }
         let remaining = current.filter { !ids.contains($0.id) }
@@ -91,5 +96,55 @@ struct DeletedItemsDeletion: Identifiable {
     enum DeletionError: LocalizedError {
         case changed
         var errorDescription: String? { "The selected items changed or expired. Nothing was deleted. Review your selection and try again." }
+    }
+}
+
+/// Restore in selection order, once per destination list. Report only rows
+/// committed to the live library as safe to remove from Recently Deleted.
+struct DeletedItemsRestore {
+    static let exists = "An item with this identity is already saved. Keep it, or delete it before restoring the older version."
+    let items: [DeletedLibraryItem]
+
+    func failures(current: [DeletedLibraryItem], now: Date, savedPins: [SavedPlace], savedTrips: [SavedTrip],
+                  restorePins: ([BackupPlace]) -> String?, restoreTrips: ([SavedTrip]) -> String?,
+                  restoreArea: (NamedArea) -> String?) -> [UUID: String] {
+        let indexed = Dictionary(grouping: current, by: \.id)
+        var pinIDs = Set(savedPins.map(\.id))
+        var tripIDs = Set(savedTrips.map(\.id))
+        var pins: [(UUID, BackupPlace)] = []
+        var trips: [(UUID, SavedTrip)] = []
+        var failures: [UUID: String] = [:]
+        for item in items {
+            guard indexed[item.id] == [item], item.isRetained(at: now) else {
+                failures[item.id] = "This item has expired or changed. Review Recently Deleted and try again."
+                continue
+            }
+            switch item.payload {
+            case .place(let place):
+                if pinIDs.contains(place.id) { failures[item.id] = Self.exists }
+                else if pinIDs.count >= 1_000 { failures[item.id] = "Remove a saved pin before restoring another." }
+                else {
+                    pinIDs.insert(place.id)
+                    pins.append((item.id, place))
+                }
+            case .trip(let trip):
+                if tripIDs.contains(trip.id) { failures[item.id] = Self.exists }
+                else if tripIDs.count >= 50 { failures[item.id] = "Remove a saved route before restoring another." }
+                else {
+                    tripIDs.insert(trip.id)
+                    trips.append((item.id, trip))
+                }
+            case .area(let area):
+                // A conflict can depend on an earlier successful restoration.
+                failures[item.id] = restoreArea(area)
+            }
+        }
+        if !pins.isEmpty, let error = restorePins(pins.map(\.1)) {
+            for (id, _) in pins { failures[id] = error }
+        }
+        if !trips.isEmpty, let error = restoreTrips(trips.map(\.1)) {
+            for (id, _) in trips { failures[id] = error }
+        }
+        return failures
     }
 }

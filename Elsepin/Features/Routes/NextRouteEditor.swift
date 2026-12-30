@@ -34,7 +34,7 @@ struct NextRouteEditor: View {
                     Button("Return to start", systemImage: "arrow.uturn.backward") { plan(to: source.origin) }
                     Button("Choose another destination", systemImage: "magnifyingglass") { showSearch = true }
                     if let chosen {
-                        Button { nextPlanner.editPreparedRoute(); showPlanner = true } label: {
+                        Button { nextPlanner.edit(chosen); showPlanner = true } label: {
                             LabeledContent("Edit next route", value: chosen.route.destination.name)
                         }
                     }
@@ -81,9 +81,6 @@ struct NextRouteEditor: View {
                 guard chosen == nil else { return }
                 if let existing {
                     chosen = existing.prepared
-                    nextPlanner.useSaved(existing.route.savedTrip(name: existing.route.name, mode: existing.mode,
-                        speed: existing.speedMPH, smooth: existing.smoothMovement, arrival: existing.arrival))
-                    _ = nextPlanner.prepareSelectedRoute(mode: existing.mode, speedMPH: existing.speedMPH, smoothMovement: existing.smoothMovement)
                     waitSeconds = existing.waitSeconds
                     start = !existing.automatically ? .manually : (existing.waitSeconds > 0 ? .delayed : .arrival)
                 } else {
@@ -114,6 +111,7 @@ struct NextRouteEditor: View {
     }
     private func plan(to place: RoutePlace) {
         error = nil
+        if let chosen { nextPlanner.edit(chosen) }
         // plan sets both endpoints atomically; setOrigin first would start a
         // directions request to the old destination only to cancel it here.
         nextPlanner.plan(to: place, defaultOrigin: startingPlace, mode: nextPlanner.draftMode)
@@ -121,8 +119,7 @@ struct NextRouteEditor: View {
     }
     private func save() {
         guard let chosen else { return }
-        let plan = NextRoutePlan(route: chosen.route, mode: chosen.mode, speedMPH: chosen.speedMPH,
-            smoothMovement: chosen.smoothMovement, arrival: chosen.arrival,
+        let plan = NextRoutePlan(prepared: chosen,
             waitSeconds: start == .delayed ? StopDuration.normalized(waitSeconds) : 0,
             automatically: start != .manually)
         guard plan.begins(at: source) else {

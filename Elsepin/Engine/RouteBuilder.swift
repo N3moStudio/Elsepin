@@ -516,13 +516,6 @@ enum RouteBuilder {
         return plans
     }
 
-    static func distance(of coordinates: [CLLocationCoordinate2D]) -> Double {
-        zip(coordinates, coordinates.dropFirst()).reduce(0.0) { total, pair in
-            total + CLLocation(latitude: pair.0.latitude, longitude: pair.0.longitude)
-                .distance(from: CLLocation(latitude: pair.1.latitude, longitude: pair.1.longitude))
-        }
-    }
-
     static func customRoute(_ coordinates: [CLLocationCoordinate2D], source: RoutePathSource) -> PlannedRoute? {
         guard coordinates.count > 1, coordinates.allSatisfy({ CLLocationCoordinate2DIsValid($0) }),
               let first = coordinates.first, let last = coordinates.last else { return nil }
