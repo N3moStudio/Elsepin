@@ -7085,6 +7085,12 @@ final class ElsepinFlowUITests: XCTestCase {
         XCTAssertFalse(destination.label.isEmpty)
         XCTAssertTrue(remaining.label.contains("left"))
         let distanceBeforeRetry = remaining.label
+        let cue = app.staticTexts["Reconnecting keeps the trip paused."]
+        XCTAssertTrue(cue.exists)
+        let hintFrame = cue.frame
+        XCTAssertFalse(hintFrame.isEmpty)
+        XCTAssertTrue(app.frame.contains(hintFrame))
+        XCTAssertLessThanOrEqual(hintFrame.maxY, retry.frame.minY)
         capture("saved-route-connection-lost")
         retry.tap()
         let review = app.alerts["Reconnect here?"]
