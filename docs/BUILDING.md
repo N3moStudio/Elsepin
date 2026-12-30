@@ -87,6 +87,12 @@ bash scripts/build-ipa.sh
 python3 scripts/check-route-index-link.py build/DerivedData/Build/Products/Release-iphoneos/Elsepin.app/Elsepin
 ```
 
+Before signing, `scripts/build-ipa.sh` checks all five widget types in the
+Release extension. It also checks that the app and extension both declare
+the entity and query for each saved selection. Test the installed widget
+separately to confirm that iOS delivers the selection and both targets can
+open their shared container after signing.
+
 Install rustup before the native build. The Xcode prebuild phase uses pinned Rust
 1.100.0 and scripts/build-route-index.sh to compile Vendor/RouteIndex for the requested
 Apple platform/architectures. Generated archives belong in build output, not Git.
