@@ -3284,16 +3284,29 @@ final class ElsepinFlowUITests: XCTestCase {
         let saved = selection == .location
             ? spring.buttons.matching(NSPredicate(format: "label == %@ AND value == %@", title, "Widget, Small")).element
             : spring.buttons[title]
+        // During a gallery swipe SpringBoard can expose the next button with
+        // CGRect.null. Asking for its hit point then raises an XCTest error.
+        let screen = selection == .location ? spring.frame : .zero
+        func smallPreviewReady() -> Bool {
+            guard saved.exists else { return false }
+            guard let frame = try? saved.snapshot().frame, !frame.isEmpty,
+                  frame.minX.isFinite, frame.minY.isFinite, frame.width.isFinite, frame.height.isFinite
+            else { return false }
+            return screen.contains(frame) && frame.minX < screen.midX && screen.midX < frame.maxX
+        }
         for page in 1...7 {
-            if saved.exists && saved.isHittable { break }
+            if selection == .location ? smallPreviewReady() : (saved.exists && saved.isHittable) { break }
             let start = spring.coordinate(withNormalizedOffset: CGVector(dx: 0.77, dy: 0.58))
             let end = spring.coordinate(withNormalizedOffset: CGVector(dx: 0.17, dy: 0.58))
             start.press(forDuration: 0.08, thenDragTo: end)
-            let visible = XCTNSPredicateExpectation(
-                predicate: NSPredicate(format: "exists == true AND hittable == true"), object: saved)
+            let ready = selection == .location
+                ? NSPredicate { _, _ in smallPreviewReady() }
+                : NSPredicate(format: "exists == true AND hittable == true")
+            let visible = XCTNSPredicateExpectation(predicate: ready, object: saved)
             _ = XCTWaiter.wait(for: [visible], timeout: 1.5)
             snapshot("home-widget-1\(page)-choice")
         }
+        if selection == .location, !smallPreviewReady() { return XCTFail("Small preview never settled onscreen") }
         guard saved.exists, saved.isHittable else { return XCTFail("\(kind) missing in the system gallery") }
         if selection == .location {
             // The gallery exposes the actual square. The installed icon frame
