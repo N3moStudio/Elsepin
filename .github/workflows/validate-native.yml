@@ -273,6 +273,9 @@ jobs:
           VALIDATION_SELECTED_UI: ${{ inputs.ui_focus == 'selected-ui' && inputs.ui_test || '' }}
         run: |
           set -euo pipefail
+          # Validate the exact model/OS before downloading any build tools.
+          # The new simulator stays shut down until after compilation.
+          python3 scripts/prepare_validation_simulator.py
           if ! xcrun --sdk iphonesimulator metal --version; then
             xcodebuild -downloadComponent MetalToolchain
           fi
@@ -295,7 +298,6 @@ jobs:
           .build/validation-venv/bin/pip install 'PyYAML==6.0.2'
           .build/validation-venv/bin/python scripts/make_validation_project.py
           xcodegen generate --spec project.validation.json
-          python3 scripts/prepare_validation_simulator.py
       - name: Compile isolated simulator app and UI tests
         shell: bash
         run: |
@@ -351,6 +353,7 @@ jobs:
             echo '~~~'
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Run focused native UI checks
+        id: simulator_tests
         timeout-minutes: ${{ contains(inputs.ui_test, ',') && 115 || matrix.suite == 'focused' && 35 || 60 }}
         shell: bash
         env:
@@ -774,7 +777,7 @@ jobs:
             -parallel-testing-enabled NO -test-timeouts-enabled YES -only-testing:ElsepinValidationUITests/ElsepinFlowUITests/testFreshSystemInstallationOpensWelcome \
             CODE_SIGNING_ALLOWED=NO test-without-building 2>&1 | tee .build/simulator-evidence/reinstall-check.log | xcbeautify
       - name: Confirm the installed Share extension and all five widget kinds
-        if: (success() && (inputs.ui_focus == 'widgets' || inputs.ui_focus == 'recovery-130' || inputs.ui_focus == 'phone-polish' || inputs.ui_focus == 'phone-regression-127')) || (!cancelled() && contains(inputs.ui_test, 'FromHomeScreenGallery'))
+        if: (success() && (inputs.ui_focus == 'widgets' || inputs.ui_focus == 'recovery-130' || inputs.ui_focus == 'phone-polish' || inputs.ui_focus == 'phone-regression-127')) || (!cancelled() && steps.simulator_tests.outcome != 'skipped' && contains(inputs.ui_test, 'FromHomeScreenGallery'))
         run: |
           set -euo pipefail
           host=$(xcrun simctl get_app_container "$VALIDATION_SIMULATOR" com.n3mostudio.elsepin.validation app)

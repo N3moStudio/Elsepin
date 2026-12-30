@@ -97,6 +97,16 @@ class ValidationSimulatorTests(unittest.TestCase):
         runtime, _ = choose_destination({'runtimes': [requested, newer]}, '27.1', '27.1')
         self.assertEqual(runtime, requested)
 
+    def test_missing_patch_reports_only_versions_runnable_on_the_requested_model(self):
+        phone = 'iPhone 17 Pro Max'
+        patch_level = dict(self.runtime('26.4.1', phone), name='iOS 26.4')
+        inventory = {'runtimes': [patch_level, self.runtime('26.2', phone, False),
+                                  self.runtime('26.5', 'iPhone 17')]}
+        with self.assertRaisesRegex(RuntimeError, r'requested version 26\.4 .*Available versions: 26\.4\.1$'):
+            choose_destination(inventory, '26.5', '26.4', phone)
+        runtime, _ = choose_destination(inventory, '26.5', '26.4.1', phone)
+        self.assertEqual(runtime, patch_level)
+
     def test_missing_requested_runtime_does_not_silently_test_another_version(self):
         with self.assertRaisesRegex(RuntimeError, 'requested version 27.1'):
             choose_destination({'runtimes': [self.runtime('27.2', 'iPhone 17')]}, '27.1', '27.1')

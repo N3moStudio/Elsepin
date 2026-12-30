@@ -9,15 +9,19 @@ def run(*args):
 
 def choose_destination(data, sdk_version, requested_version=None, required_model=None):
     candidates = []
+    available = set()
     for runtime in data['runtimes']:
         if not runtime.get('isAvailable') or '.iOS-' not in runtime['identifier']:
-            continue
-        if requested_version and runtime['version'] != requested_version:
             continue
         supported = [t for t in runtime.get('supportedDeviceTypes', [])
                      if t.get('productFamily') == 'iPhone'
                      and (not required_model or t['name'] == required_model)]
         if not supported:
+            continue
+        # The display label may hide a patch (e.g. iOS 26.4 vs 26.4.1).
+        # Report exact runnable versions for this model without falling back.
+        available.add(runtime['version'])
+        if requested_version and runtime['version'] != requested_version:
             continue
         # Prefer a small portrait phone over a device-specific Duo runtime.
         # SDK and runtime minor versions need not match for this iOS 18+ app.
@@ -32,7 +36,8 @@ def choose_destination(data, sdk_version, requested_version=None, required_model
     if not candidates:
         raise RuntimeError('No available iOS runtime with a supported iPhone device type'
                            + (f' for requested version {requested_version}' if requested_version else '')
-                           + (f' for {required_model}' if required_model else ''))
+                           + (f' for {required_model}' if required_model else '')
+                           + ('. Available versions: ' + ', '.join(sorted(available)) if available else ''))
     _, runtime, device_type = max(candidates, key=lambda candidate: candidate[0])
     return runtime, device_type
 
@@ -59,9 +64,16 @@ def main():
     inventory = run('xcrun', 'simctl', 'list', '--json')
     (evidence / 'simulator-inventory.json').write_text(inventory)
     sdk = run('xcrun', '--sdk', 'iphonesimulator', '--show-sdk-version')
-    runtime, device_type = choose_destination(json.loads(inventory), sdk,
-                                             os.environ.get('VALIDATION_RUNTIME_VERSION'),
-                                             os.environ.get('VALIDATION_DEVICE_MODEL'))
+    try:
+        runtime, device_type = choose_destination(json.loads(inventory), sdk,
+                                                  os.environ.get('VALIDATION_RUNTIME_VERSION'),
+                                                  os.environ.get('VALIDATION_DEVICE_MODEL'))
+    except RuntimeError as error:
+        summary = os.environ.get('GITHUB_STEP_SUMMARY')
+        if summary:
+            with open(summary, 'a') as stream:
+                print(f'Simulator selection stopped before building. {error}', file=stream)
+        raise
     selected = os.environ.get('VALIDATION_SELECTED_UI')
     if selected:
         # The Linux check cannot know which OS is installed on an assigned Mac.
