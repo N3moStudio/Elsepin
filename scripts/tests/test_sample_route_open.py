@@ -3,6 +3,17 @@ from scripts.sample_route_open import main_thread, opening, opening_joystick_set
 
 
 class RouteOpenTests(unittest.TestCase):
+    def test_close_zoom_and_pan_sample_only_after_the_gesture(self):
+        header = "Test Case '-[Suite testJoystickCameraResponseAtRest]' started.\n"
+        for phase in ("zoom", "pan"):
+            started = header + f"MAP_TIMING {phase} ms=2100\n"
+            sent = started + "Synthesize event\nWait for app to idle\n"
+            self.assertIsNone(sample_phase(started, 10))
+            self.assertIsNone(sample_phase(sent, 1.99))
+            self.assertEqual(sample_phase(sent, 2), "camera-" + phase)
+            for end in (f"MAP_TIMING {phase}-returned ms=8000", "Tear Down", "error: -", "Test Case 'next'"):
+                self.assertIsNone(sample_phase(sent + end, 15))
+
     def test_mode_sample_ends_before_speed_sheet(self):
         method = "testCloseJoystickCameraFollowsDiagonalSteeringAfterPanInBothTrayStates"
         case = f"Test Case '-[Suite {method}]' started.\nMAP_TIMING drive ms=10000\n"

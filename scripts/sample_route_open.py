@@ -39,7 +39,20 @@ def opening_speed_menu(text):
     return bool(marker and "DRIVE_MENU " not in tail and "Tear Down" not in tail and "error: -" not in tail)
 
 
+CAMERA_TEST = "testJoystickCameraResponseAtRest"
+
+
 def sample_phase(text, quiet):
+    if quiet >= 2:
+        case = text.rsplit("Test Case '", 1)[-1]
+        header = case.partition("\n")[0]
+        if CAMERA_TEST + "]'" in header and "started" in header:
+            _, _, phase = case.rpartition("MAP_TIMING ")
+            action = phase.partition(" ")[0]
+            if (action in ("zoom", "pan") and "Synthesize event" in phase
+                    and "Tear Down" not in phase and "error: -" not in phase):
+                return "camera-" + action
+            return None
     if quiet >= 8:
         # The Drive tap can be held at the automation idle barrier before
         # the first element lookup. Capture it independently of the tab menu.
@@ -129,17 +142,18 @@ def watch():
     evidence = Path(".build/simulator-evidence")
     log = evidence / "ui-tests.log"
     parent = os.getppid()
+    camera = CAMERA_TEST in os.environ.get("UI_TEST", "")
     seen = set()
     previous = time.monotonic()
     while os.getppid() == parent and len(seen) < 2:
-        time.sleep(3)
+        time.sleep(0.5 if camera else 3)
         tick = time.monotonic()
         gap = tick - previous
         previous = tick
         if not log.exists():
             continue
         quiet = time.time() - log.stat().st_mtime
-        if quiet < 8 and gap < 8:
+        if quiet < (2 if camera else 8) and gap < 8:
             continue
         text = log.read_text(errors="replace")
         if session_in_progress(text):

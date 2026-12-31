@@ -1543,7 +1543,7 @@ final class ElsepinFlowUITests: XCTestCase {
         FileHandle.standardError.write(Data("MAP_TIMING \(phase) ms=\(uptime)\n".utf8))
     }
 
-    func testCloseJoystickCameraFollowsDiagonalSteeringAfterPanInBothTrayStates() throws {
+    private func openDriveJoystick() {
         launch("held-location", narrow: false, cellular: false, joystickViewport: true)
         let teleport = app.buttons["Teleport"]
         XCTAssertTrue(teleport.waitForExistence(timeout: 10))
@@ -1557,6 +1557,78 @@ final class ElsepinFlowUITests: XCTestCase {
         mapTiming("drive")
         app.buttons["Drive"].tap()
         mapTiming("speed")
+    }
+
+    private struct CameraReading {
+        let center: CLLocation
+        let point: CLLocation
+        let zoom: Double
+        let heading: Double
+        let marker: CGPoint
+        let manual: Bool
+
+        init?(_ label: String) {
+            let values = label.split(separator: "|").compactMap { Double($0) }
+            guard values.count == 9 else { return nil }
+            center = CLLocation(latitude: values[0], longitude: values[1])
+            point = CLLocation(latitude: values[2], longitude: values[3])
+            zoom = values[4]
+            heading = values[5]
+            marker = CGPoint(x: values[6], y: values[7])
+            manual = values[8] == 1
+        }
+    }
+
+    private func readJoystickCamera(_ evidence: XCUIElement, step: String,
+                                    record: @escaping (String) -> Void = { _ in },
+                                    matching predicate: @escaping (CameraReading) -> Bool) throws -> CameraReading {
+        var sample: CameraReading?
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            guard let state = try? evidence.snapshot(), let value = CameraReading(state.label),
+                  predicate(value) else { return false }
+            if let trace = state.value as? String, !trace.isEmpty { record(trace) }
+            sample = value
+            return true
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 8), .completed, "\(step): \(evidence.label)")
+        return try XCTUnwrap(sample)
+    }
+
+    // Measure the first close zoom and following pan separately from the
+    // tray and Settings journey. The host samples the main thread only on a delay.
+    func testJoystickCameraResponseAtRest() throws {
+        openDriveJoystick()
+        let close = app.buttons["validation.joystickCloseCamera"]
+        let evidence = app.staticTexts["validation.joystickViewport"]
+        XCTAssertTrue(close.waitForExistence(timeout: 5) && close.isHittable)
+        mapTiming("zoom")
+        close.tap()
+        mapTiming("zoom-returned")
+        let before = try readJoystickCamera(evidence, step: "close") {
+            abs($0.zoom - 335) < 15 && abs($0.heading - 30) < 2 && !$0.manual
+                && $0.center.distance(from: $0.point) < 10
+        }
+        captureLayout("camera-at-rest-close", app.screenshot())
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.30, dy: 0.46))
+        let end = start.withOffset(CGVector(dx: 180, dy: 18))
+        mapTiming("pan")
+        start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0)
+        mapTiming("pan-returned")
+        let after = try readJoystickCamera(evidence, step: "pan") {
+            $0.manual && $0.center.distance(from: before.center) > 20
+        }
+        XCTAssertEqual(before.point.distance(from: after.point), 0, accuracy: 1)
+        XCTAssertEqual(before.zoom, after.zoom, accuracy: 15)
+        // The pad's geometry probe intentionally returns nil from hitTest.
+        let pad = app.descendants(matching: .any)["validation.joystickPad"].firstMatch
+        XCTAssertTrue(pad.exists && pad.frame.width >= 44 && app.frame.contains(pad.frame))
+        XCTAssertTrue(app.buttons["Stop movement"].isEnabled && app.buttons["session.stop"].isHittable)
+        captureLayout("camera-at-rest-pan", app.screenshot())
+        confirmStop()
+    }
+
+    func testCloseJoystickCameraFollowsDiagonalSteeringAfterPanInBothTrayStates() throws {
+        openDriveJoystick()
         app.buttons["Adjust movement speed"].tap()
         let slider = app.sliders["movement.speedSlider"]
         XCTAssertTrue(slider.waitForExistence(timeout: 5))
@@ -1569,26 +1641,6 @@ final class ElsepinFlowUITests: XCTestCase {
         capture("joystick-speed-sheet")
         app.navigationBars["Mode & speed"].buttons["Done"].tap()
 
-        struct CameraReading {
-            let center: CLLocation
-            let point: CLLocation
-            let zoom: Double
-            let heading: Double
-            let marker: CGPoint
-            let manual: Bool
-
-            init?(_ label: String) {
-                let values = label.split(separator: "|").compactMap { Double($0) }
-                guard values.count == 9 else { return nil }
-                center = CLLocation(latitude: values[0], longitude: values[1])
-                point = CLLocation(latitude: values[2], longitude: values[3])
-                zoom = values[4]
-                heading = values[5]
-                marker = CGPoint(x: values[6], y: values[7])
-                manual = values[8] == 1
-            }
-        }
-
         let evidence = app.staticTexts["validation.joystickViewport"]
         var settingsTrace = ""
         let close = app.buttons["validation.joystickCloseCamera"]
@@ -1597,16 +1649,7 @@ final class ElsepinFlowUITests: XCTestCase {
         let stopMovement = app.buttons["Stop movement"]
         let pad = app.descendants(matching: .any)["validation.joystickPad"].firstMatch
         func reading(_ step: String, matching predicate: @escaping (CameraReading) -> Bool) throws -> CameraReading {
-            var sample: CameraReading?
-            let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-                guard let state = try? evidence.snapshot(), let value = CameraReading(state.label),
-                      predicate(value) else { return false }
-                if let trace = state.value as? String, !trace.isEmpty { settingsTrace = trace }
-                sample = value
-                return true
-            }, object: nil)
-            XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 8), .completed, "\(step): \(evidence.label)")
-            return try XCTUnwrap(sample)
+            try readJoystickCamera(evidence, step: step, record: { settingsTrace = $0 }, matching: predicate)
         }
         func verifyMap(name: String, minimized: Bool) throws {
             XCTAssertTrue(close.waitForExistence(timeout: 5) && close.isHittable)
