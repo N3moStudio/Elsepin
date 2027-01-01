@@ -180,6 +180,9 @@ final class AreaSearchUITests: XCTestCase {
             XCTAssertTrue(result.waitForExistence(timeout: 18), "No matching place inside \(city)")
             capture("live-\(city)-result")
             result.tap()
+            XCTAssertTrue(app.buttons["placeSearch.savePin"].waitForExistence(timeout: 8))
+            XCTAssertTrue(app.staticTexts[name].exists)
+            capture("live-\(city)-actions")
             let coordinates = openPinDraft(named: name)
             capture("live-\(city)-pin")
             let values = coordinates.components(separatedBy: ", ").compactMap { Double($0) }
