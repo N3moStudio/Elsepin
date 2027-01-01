@@ -2672,6 +2672,18 @@ final class ElsepinFlowUITests: XCTestCase {
         XCTAssertTrue(app.buttons["cellular.stop"].isEnabled)
         captureLayout("cellular-12-pin-returned", app.screenshot())
         XCTAssertEqual(XCTWaiter.wait(for: [second], timeout: 5), .completed)
+        let stop = app.buttons["cellular.stop"]
+        stop.tap()
+        let confirm = app.alerts["session.stopConfirmation"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        confirm.buttons["Stop spoofing"].tap()
+        XCTAssertTrue(confirm.waitForNonExistence(timeout: 5))
+        let film = app.descendants(matching: .any)["session.daisies"].firstMatch
+        XCTAssertTrue(film.waitForExistence(timeout: 6))
+        XCTAssertTrue(film.waitForNonExistence(timeout: 22))
+        XCTAssertFalse(stop.exists)
+        XCTAssertFalse(app.buttons["cellular.retryClear"].exists)
+        XCTAssertFalse(accepted.exists)
     }
 
     func testDevelopmentTunnelSettingsHasOneProviderActionAndAdvancedAddress() {

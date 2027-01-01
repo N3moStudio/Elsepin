@@ -6,7 +6,7 @@ Branch `codex/functional-core` on `97d1e44`. The pairing changes cover one revis
 
 The Linux Swift 6.1.2 scratch package passed 1,181 tests with the project fixtures linked. Its first run lacked app and documentation fixtures. The corrected rerun used the same test sources. The Linux package omits Combine-dependent GPXImportReviewModel.swift, Build92RegressionTests.swift and ReviewHardeningTests.swift. Python passed 226 tests. Identity, layout, appearance, helper archives, whitespace and Swift frontend parsing passed. Syntax parsing cannot establish iOS type correctness.
 
-Six UI method names passed selection validation. Still required on macOS are device compilation, SwiftPM and simulator runs covering both cellular entries, pairing navigation, preview during travel, GPX and Stop, followed by screenshot inspection. Physical iPhone evidence remains necessary for the actual Shortcut, local interface readiness, network recovery, private pairing lifecycle, Stop and movement through a route preview. No claim of a fix for the helper staying on Connecting.
+Six UI method names passed selection validation. The first Mac run is narrowed to two cellular flows with the unsigned device build and SwiftPM. Use selected-ui and the list in [cellular checks](../qa/cellular-review.txt). Inspect the returned screens. Defer pairing navigation, preview during travel, GPX and separate Stop layout checks until the corresponding UI is settled. Physical iPhone evidence remains necessary for the actual Shortcut, local interface readiness, network recovery, private pairing lifecycle, Stop and movement through a route preview. No claim of a fix for the helper staying on Connecting.
 
 ## After 180 · Production entitlements
 

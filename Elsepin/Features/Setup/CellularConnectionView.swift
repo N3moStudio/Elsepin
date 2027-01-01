@@ -174,6 +174,12 @@ struct CellularConnectionView: View {
             }
         }
         .onOpenURL(perform: receive)
+        .onChange(of: session.hasSession) { wasActive, active in
+            if wasActive && !active && phase == .restored {
+                restoreMessage = nil
+                phase = .idle
+            }
+        }
         .task(id: phase.handoff?.id) {
             guard let request = phase.handoff else { return }
             do { try await Task.sleep(for: .seconds(CellularHandoff.lifetime)) } catch { return }
