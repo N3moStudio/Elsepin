@@ -1,8 +1,8 @@
 import SwiftUI
 import UIKit
 
-/// The user runs their own shortcuts. A return can request a connection
-/// check, but cannot establish a session, send a location or select a VPN.
+/// Only a separately confirmed pin action may move the device. Shortcuts
+/// cannot supply a target, service verification, or an instruction to move.
 struct CellularConnectionView: View {
     @ObservedObject var connection: SetupConnectionModel
     let useSavedPairing: Bool
@@ -15,7 +15,24 @@ struct CellularConnectionView: View {
     @Environment(\.openURL) private var openURL
 
     @AppStorage(CellularHandoff.recoveryKey, store: .standard) private var checkData = false
-    @State private var confirmation: CellularHandoff.Action?
+    private enum Intent: Equatable {
+        case connect, restore, dataOnly, teleport(UUID)
+
+        var title: String {
+            switch self {
+            case .connect: return "Run Elsepin Cellular?"
+            case .restore: return "Run Elsepin Restore?"
+            case .dataOnly: return "Turn cellular data back on?"
+            case .teleport: return "Teleport to the selected pin?"
+            }
+        }
+    }
+    @State private var confirmation: Intent?
+    @State private var confirmedPin: UUID?
+    @State private var stage: CellularStage = .prepare
+    @State private var restoreMessage: String?
+    @State private var settingPin = false
+    @State private var dataOnly = false
     @State private var phase = Phase.idle
     #if ELSEPIN_UI_TESTING && targetEnvironment(simulator)
     @State private var simulatedCancel = true
@@ -23,7 +40,7 @@ struct CellularConnectionView: View {
 
     private enum Phase: Equatable {
         case idle, waiting(CellularHandoff), returned(CellularHandoff)
-        case interrupted, unavailable, noTunnel, checking, restored
+        case interrupted, unavailable, checking, restored
 
         var handoff: CellularHandoff? {
             switch self {
@@ -68,11 +85,13 @@ struct CellularConnectionView: View {
         switch phase {
         case .idle: return checkData ? "Check Cellular Data" : blockedReason
         case .waiting: return "Waiting for Shortcuts…"
-        case .returned: return "Checking LocalDevVPN…"
+        case .returned:
+            if settingPin { return "Waiting for iPhone…" }
+            if connection.checking { return connection.didRetry ? "Retrying…" : "Checking connection…" }
+            return "Checking LocalDevVPN…"
         case .interrupted: return "Check Cellular Data"
         case .unavailable: return "Couldn’t open Shortcuts"
-        case .noTunnel: return "LocalDevVPN not detected"
-        case .restored: return "Check your VPN"
+        case .restored: return restoreMessage ?? "Check your VPN"
         case .checking:
             if connection.checking { return connection.didRetry ? "Retrying…" : "Checking connection…" }
             if connection.tunnelDetected && connection.canFinish(pairing: pairing, session: session) {
@@ -88,15 +107,25 @@ struct CellularConnectionView: View {
                 if let message {
                     Text(message).accessibilityIdentifier("cellular.status")
                 }
+                if (session.hasSession || session.clearUnconfirmed) && !session.isStopping {
+                    ConnectionSessionActions(idPrefix: "cellular")
+                }
                 if phase.handoff != nil {
-                    Button("Stop waiting") { phase = .interrupted }.elsepinRowAction()
+                    Button("Stop waiting") { interrupt() }.elsepinRowAction()
                 } else {
                     Button("Connect over cellular") { confirmation = .connect }
                         .elsepinRowAction().accessibilityIdentifier("cellular.connect").disabled(!canStart)
+                    if session.pinIsPreview && session.pin != nil && !session.hasSession {
+                        Button("Teleport over cellular") { confirmation = .teleport(session.pinSelectionID) }
+                            .elsepinRowAction().accessibilityIdentifier("cellular.teleport").disabled(!canStart || awaitingClearFix)
+                    }
                     Button("Return to my VPN") { confirmation = .restore }
                         .elsepinRowAction().accessibilityIdentifier("cellular.restore")
                         .disabled(!canStart || awaitingClearFix)
                     if checkData {
+                        Button("Turn cellular data back on") { confirmation = .dataOnly }
+                            .elsepinRowAction().accessibilityIdentifier("cellular.data-only")
+                            .disabled(!foreground || reset.isResetting || demo.switching || demo.enabled)
                         Button("I checked Cellular Data", action: acknowledgeDataReminder)
                             .elsepinRowAction().accessibilityIdentifier("cellular.checked-data")
                             .accessibilityHint("Dismisses the reminder without checking the connection.")
@@ -109,12 +138,10 @@ struct CellularConnectionView: View {
                     Text("Open Settings → Cellular and make sure Cellular Data is on.")
                 } else if awaitingClearFix {
                     Text("Wait for a fresh iPhone location to confirm Stop before restoring your VPN.")
-                } else if phase == .restored {
-                    Text("Check that LocalDevVPN is off. Turn your usual VPN back on if needed.")
-                } else if phase == .noTunnel {
-                    Text("Open LocalDevVPN, connect, then check the connection in setup.")
+                } else if session.cellularPinAccepted || session.clearUnconfirmed {
+                    Text("Reconnect LocalDevVPN before Stop or Retry clear. A pin may still be active.")
                 } else {
-                    Text("Start with Cellular Data on. Keep LocalDevVPN connected until Elsepin confirms Stop.")
+                    Text("Start with Cellular Data on. For routes, stay connected until Stop finishes.")
                 }
             }.elsepinSettingsRows()
             Section {
@@ -125,39 +152,69 @@ struct CellularConnectionView: View {
                 }
                 .accessibilityIdentifier("cellular.instructions")
             } footer: {
-                Text("Set up both shortcuts once. They can change Cellular Data and your VPN.")
+                Text("Use Elsepin Cellular Connect. The older two shortcuts use different steps.")
             }.elsepinSettingsRows()
         }
         .elsepinSettingsScreen().loggedNavigationTitle("Cellular").navigationBarTitleDisplayMode(.inline)
-        .alert(confirmation == .connect ? "Run Elsepin Cellular?" : "Run Elsepin Restore?",
+        .alert(confirmation?.title ?? "",
                isPresented: Binding(get: { confirmation != nil }, set: { if !$0 { confirmation = nil } }),
                presenting: confirmation) { action in
             Button("Continue") { start(action) }
             Button("Cancel", role: .cancel) {}
         } message: { action in
-            Text(action == .connect
-                 ? "This shortcut briefly turns off cellular data, starts LocalDevVPN and turns data back on. If interrupted, turn data back on in Settings."
-                 : "This shortcut turns cellular data on and disconnects LocalDevVPN. It can restore your usual VPN if you set that up.")
+            switch action {
+            case .dataOnly:
+                Text("Ask Shortcuts to turn data on without changing VPNs or sending a location.")
+            case .teleport:
+                Text("Briefly turn off mobile data, verify LocalDevVPN, then send the selected pin once. Restore data and your configured VPN afterward. If interrupted, turn data on in Settings.")
+            case .connect:
+                Text("Briefly turn off mobile data and check LocalDevVPN. Turn data back on and keep the local tunnel for routes. If interrupted, turn data on in Settings.")
+            case .restore:
+                Text("Turn mobile data on, disconnect LocalDevVPN and restore your usual VPN if configured.")
+            }
         }
         .onOpenURL(perform: receive)
         .task(id: phase.handoff?.id) {
             guard let request = phase.handoff else { return }
             do { try await Task.sleep(for: .seconds(CellularHandoff.lifetime)) } catch { return }
-            if phase.handoff == request { phase = .interrupted }
+            if phase.handoff == request { interrupt() }
         }
         .task(id: returned) {
             if let request = returned { await verifyReturn(request) }
         }
         .onDisappear {
-            if phase.handoff != nil { phase = .interrupted }
+            if phase.handoff != nil { interrupt() }
             if phase == .checking && connection.checking { connection.cancelCheck() }
         }
     }
 
-    private func start(_ action: CellularHandoff.Action) {
-        guard canStart, action != .restore || !awaitingClearFix else { return }
-        let request = CellularHandoff(action: action, context: context)
-        guard let url = request.url else { phase = .unavailable; return }
+    private func interrupt() {
+        if connection.checking { connection.cancelCheck() }
+        confirmedPin = nil
+        settingPin = false
+        phase = .interrupted
+    }
+
+    private func start(_ action: Intent) {
+        guard foreground, phase.handoff == nil, !demo.enabled, !demo.switching, !reset.isResetting else { return }
+        dataOnly = action == .dataOnly
+        if dataOnly {
+            guard checkData else { return }
+        } else if !canStart || (action != .connect && awaitingClearFix) { return }
+        confirmedPin = nil
+        restoreMessage = nil
+        settingPin = false
+        if case .teleport(let id) = action {
+            guard session.pinIsPreview, session.pinSelectionID == id, session.pin != nil else { return }
+            confirmedPin = id
+        }
+        launch(dataOnly ? .data : (action == .restore ? .restore : .prepare))
+    }
+
+    private func launch(_ next: CellularStage) {
+        let request = CellularHandoff(action: next.action, context: context)
+        guard let url = next.url(for: request) else { phase = .unavailable; return }
+        stage = next
         connection.transportDidChange()
         phase = .waiting(request)
         let previousReminder = checkData
@@ -186,36 +243,123 @@ struct CellularConnectionView: View {
 
     private func receive(_ url: URL) {
         guard case .waiting(let request) = phase, let result = request.outcome(for: url) else { return }
-        phase = result == .success ? .returned(request) : .interrupted
+        if result == .success { phase = .returned(request) }
+        else { interrupt() }
     }
 
-    // A URL may arrive before the scene activates or the user unlocks Elsepin.
-    // Give the VPN interface a few seconds to appear. Wi-Fi alone cannot pass.
+    private func stillCurrent(_ request: CellularHandoff) -> Bool {
+        !Task.isCancelled && returned == request && !request.expired() && request.context == context
+            && !demo.enabled && !demo.switching && !reset.isResetting
+            && TunnelConfig.provider == .localDevVPN
+    }
+
     private func verifyReturn(_ request: CellularHandoff) async {
-        for attempt in 0...10 {
-            guard !Task.isCancelled, returned == request else { return }
-            guard blockedReason == nil, request.context == context, !request.expired() else {
+        guard stillCurrent(request) else {
+            if returned == request { interrupt() }
+            return
+        }
+        if stage == .restore {
+            checkData = false
+            confirmedPin = nil
+            phase = .restored
+            return
+        }
+        if stage == .data {
+            if dataOnly {
+                // This callback cannot establish whether iOS enabled data.
                 phase = .interrupted
                 return
             }
-            connection.refreshTunnel()
-            if request.action == .restore {
-                checkData = false
-                phase = .restored
-                return
-            }
-            if connection.tunnelDetected {
-                checkData = false
-                phase = .checking
-                connection.startCheck(pairing: pairing, session: session)
-                return
-            }
-            if attempt < 10 {
-                do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
-            }
+            checkData = false
         }
-        phase = .noTunnel
+        guard blockedReason == nil else { interrupt(); return }
+        let deadline = ProcessInfo.processInfo.systemUptime + CellularStage.readinessWindow
+        repeat {
+            guard stillCurrent(request) else { break }
+            connection.refreshTunnel()
+            if connection.tunnelDetected { break }
+            do { try await Task.sleep(for: .milliseconds(150)) } catch { return }
+        } while ProcessInfo.processInfo.systemUptime < deadline
+
+        guard stillCurrent(request), blockedReason == nil else {
+            if returned == request { interrupt() }
+            return
+        }
+        guard connection.tunnelDetected else {
+            restoreMessage = "LocalDevVPN not detected"
+            launch(.restore)
+            return
+        }
+
+        // A matching interface only permits the authenticated service check.
+        // The existing connection model owns cancellation and the native deadline.
+        let retryUntil = ProcessInfo.processInfo.systemUptime + CellularStage.readinessWindow
+        repeat {
+            guard stillCurrent(request), blockedReason == nil, connection.tunnelDetected else { break }
+            connection.startCheck(pairing: pairing, session: session)
+            while connection.checking && stillCurrent(request) {
+                do { try await Task.sleep(for: .milliseconds(100)) } catch { return }
+            }
+            guard stillCurrent(request), CellularStage.transient(connection.issue),
+                  blockedReason == nil, ProcessInfo.processInfo.systemUptime < retryUntil else { break }
+            do { try await Task.sleep(for: .milliseconds(150)) } catch { return }
+            connection.refreshTunnel()
+        } while ProcessInfo.processInfo.systemUptime < retryUntil
+        guard stillCurrent(request) else {
+            if returned == request { interrupt() }
+            return
+        }
+        guard !session.hasSession, !session.clearUnconfirmed, !session.isBusy, !session.isStopping else {
+            interrupt()
+            return
+        }
+        let verified = connection.tunnelDetected && connection.canFinish(pairing: pairing, session: session)
+        let pin = session.pinIsPreview ? session.pinSelectionID : nil
+        switch stage.afterCheck(verified: verified, issue: connection.issue,
+                                confirmedPin: confirmedPin, currentPin: pin) {
+        case .sendPin:
+            guard let selection = confirmedPin, let coordinate = session.pin, blockedReason == nil,
+                  confirmedPin == session.pinSelectionID, session.pinIsPreview else {
+                interrupt()
+                return
+            }
+            // Consume the explicit action before dispatch. Never replay on re-entry.
+            confirmedPin = nil
+            settingPin = true
+            guard session.sendCellularPin(selection, pairing: pairing) else {
+                settingPin = false
+                restoreMessage = "Couldn’t start Teleport"
+                if session.hasSession || session.clearUnconfirmed { interrupt() } else { launch(.restore) }
+                return
+            }
+            let ticket = session.commandGeneration
+            while session.isBusy && returned == request && ticket == session.commandGeneration && !request.expired() {
+                do { try await Task.sleep(for: .milliseconds(100)) } catch { return }
+            }
+            guard !Task.isCancelled, returned == request else { return }
+            settingPin = false
+            guard !request.expired(), ticket == session.commandGeneration, session.cellularPinAccepted,
+                  request.context.pairing == pairing.revision,
+                  request.context.workspace == context.workspace, request.context.address == context.address,
+                  session.simulated.map({ RoutePoint($0) }) == RoutePoint(coordinate),
+                  session.journey == nil, !session.isStopping, !session.clearUnconfirmed else {
+                // Keep the tunnel available to Stop an uncertain write.
+                interrupt()
+                return
+            }
+            restoreMessage = "Pin accepted. Check your VPN."
+            launch(.restore)
+        case .restoreData:
+            launch(.data)
+        case .restoreVPN, .failed:
+            guard !session.hasSession, !session.clearUnconfirmed else { interrupt(); return }
+            restoreMessage = connection.issue?.title ?? "Connection changed. Try again."
+            launch(.restore)
+        case .verified:
+            phase = .checking
+        }
     }
+
 }
 
 private struct CellularShortcutSetup: View {
@@ -226,16 +370,18 @@ private struct CellularShortcutSetup: View {
     var body: some View {
         List {
             Section {
-                recipe(.connect, steps: "Set Cellular Data off.\nOpen the link below with Open URLs.\nWait 2 seconds.\nSet Cellular Data on.")
-            } header: {
-                Text("In Shortcuts, use these exact names")
-            } footer: {
-                Text("If your usual VPN reconnects automatically, first turn off On Demand and disconnect that VPN.")
-            }.elsepinSettingsRows()
+                Text("Turn off Connect On Demand for LocalDevVPN in iPhone VPN settings. Name one shortcut Elsepin Cellular Connect. Use If with Shortcut Input as Text. Run only the matching branch, then finish to return to Elsepin.")
+            } header: { Text("In Shortcuts") }.elsepinSettingsRows()
             Section {
-                recipe(.restore, steps: "Set Cellular Data on.\nOpen the link below with Open URLs.\nWait 2 seconds.")
-            } footer: {
-                Text("To bring back your usual VPN, add Set VPN as the last action and turn On Demand back on for that VPN.")
+                recipe(.connect, steps: "If input is phase1, disconnect your usual VPN if needed. Turn Cellular Data off, open this URL, then wait 2 seconds. Leave data off until Elsepin returns.")
+            } header: { Text("phase1") }.elsepinSettingsRows()
+            Section {
+                Text("If input is restore_cellular, turn Cellular Data on. Leave LocalDevVPN connected.")
+            } header: { Text("restore_cellular") }.elsepinSettingsRows()
+            Section {
+                recipe(.restore, steps: "If input is restore_vpn, turn Cellular Data on. Disconnect LocalDevVPN, open this URL and wait 2 seconds.")
+            } header: { Text("restore_vpn") } footer: {
+                Text("If you use another VPN, disable its On Demand setting before disconnecting it in phase1 and set it off again before disconnecting LocalDevVPN, then restore On Demand at the end of restore_vpn. Otherwise skip those actions. For unknown input, turn data on only.")
             }.elsepinSettingsRows()
             Section {
                 Button("Create a shortcut") {
@@ -251,7 +397,7 @@ private struct CellularShortcutSetup: View {
     private func recipe(_ action: CellularHandoff.Action, steps: String) -> some View {
         let link = "localdevvpn://\(action == .connect ? "enable" : "disable")?scheme=shortcuts"
         return VStack(alignment: .leading, spacing: 8) {
-            Text(action.name).font(.headline).textSelection(.enabled)
+            Text(action == .connect ? "Start LocalDevVPN" : "Disconnect LocalDevVPN").font(.headline)
             Text(steps).fixedSize(horizontal: false, vertical: true)
             Text(link).font(.footnote.monospaced()).foregroundStyle(.primary)
                 .fixedSize(horizontal: false, vertical: true)

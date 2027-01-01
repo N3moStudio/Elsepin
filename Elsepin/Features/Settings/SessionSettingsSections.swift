@@ -63,6 +63,7 @@ struct SessionSettingsSections: View {
                 NavigationLink { ConnectionDoctorView() } label: {
                     SettingsRowLabel("Connection Doctor", systemImage: "stethoscope")
                 }.accessibilityIdentifier("connection.doctor")
+                CellularSettingsLink()
             }.elsepinSettingsRows()
         }
         if category == .connection && showsConnectionStatus {
@@ -195,5 +196,36 @@ struct NotificationSettingsActions: View {
         } label: {
             SettingsRowLabel("Open notification settings", systemImage: "gearshape")
         }.settingsIconSeparator()
+    }
+}
+
+private struct CellularSettingsLink: View {
+    @AppStorage(DevelopmentProvider.selectionKey) private var provider = DevelopmentProvider.localDevVPN.rawValue
+
+    var body: some View {
+        if provider == DevelopmentProvider.localDevVPN.rawValue {
+            NavigationLink { SavedCellularSettings() } label: {
+                SettingsRowLabel("Connect over cellular", systemImage: "antenna.radiowaves.left.and.right")
+            }
+            .settingsIconSeparator()
+            .accessibilityIdentifier("connection.cellular")
+        }
+    }
+}
+
+private struct SavedCellularSettings: View {
+    @StateObject private var connection = SetupConnectionModel()
+    @EnvironmentObject private var pairing: PairingStore
+    @Environment(\.scenePhase) private var scenePhase
+
+    var body: some View {
+        CellularConnectionView(connection: connection, useSavedPairing: pairing.hasPairingFile)
+            .onAppear { connection.startMonitoring() }
+            .onDisappear { connection.stopMonitoring() }
+            .onChange(of: scenePhase) { _, value in
+                if value == .active { connection.startMonitoring() }
+                else { connection.leftForeground() }
+            }
+            .onChange(of: pairing.revision) { connection.pairingDidChange() }
     }
 }

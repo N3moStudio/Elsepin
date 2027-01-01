@@ -252,7 +252,7 @@ struct SetupFlowView: View {
             if scenePhase == .active { connection.startMonitoring() }
         }
         .sheet(isPresented: $showLocalDevVPN, onDismiss: { connection.refreshTunnel() }) {
-            LocalDevVPNSetupView(connection: connection, useSavedPairing: !needsPairing,
+            LocalDevVPNSetupView(connection: connection, useSavedPairing: !needsPairing, showCellular: isReview,
                                  check: needsPairing || verified ? nil : checkLocalVPN)
         }
         .onDisappear { connection.stopMonitoring(); pairingHost.resetToIdle() }
@@ -463,6 +463,7 @@ struct LocalDevVPNSetupView: View {
     @EnvironmentObject private var pairing: PairingStore
     @ObservedObject var connection: SetupConnectionModel
     var useSavedPairing = true
+    var showCellular = true
     var check: (() -> Void)? = nil
     @AppStorage(DevelopmentProvider.selectionKey) private var provider = DevelopmentProvider.localDevVPN.rawValue
     @State private var canLaunch = LocalDevVPN.canLaunch
@@ -515,12 +516,14 @@ struct LocalDevVPNSetupView: View {
                     if selected {
                         LabeledContent("Connection", value: verified ? "Verified" : (connection.tunnelDetected ? "Tunnel detected" : "Not detected"))
                             .accessibilityIdentifier("localvpn.tunnel")
-                        NavigationLink {
-                            CellularConnectionView(connection: connection, useSavedPairing: useSavedPairing)
-                        } label: {
-                            Label("Connect over cellular", systemImage: "antenna.radiowaves.left.and.right")
+                        if showCellular {
+                            NavigationLink {
+                                CellularConnectionView(connection: connection, useSavedPairing: useSavedPairing)
+                            } label: {
+                                Label("Connect over cellular", systemImage: "antenna.radiowaves.left.and.right")
+                            }
+                            .accessibilityIdentifier("localvpn.cellular")
                         }
-                        .accessibilityIdentifier("localvpn.cellular")
                     }
                     if !selected {
                         Button {

@@ -2596,6 +2596,7 @@ final class ElsepinFlowUITests: XCTestCase {
         XCTAssertTrue(reminder.isHittable)
         XCTAssertFalse(app.staticTexts["Connection verified"].exists)
         captureLayout("cellular-07-cancelled", app.screenshot())
+        XCTAssertTrue(app.buttons["cellular.data-only"].exists)
         XCTAssertTrue(acknowledge.isHittable)
         acknowledge.tap()
         XCTAssertTrue(reminder.waitForNonExistence(timeout: 5))
@@ -2606,14 +2607,14 @@ final class ElsepinFlowUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [cancelledProbe], timeout: 0.3), .completed)
 
         // x-success still needs the independent setup check and its one transient retry.
-        let first = probe(1), retry = probe(2)
+        let first = probe(1), retry = probe(2), afterData = probe(3)
         request("cellular.connect")
-        XCTAssertEqual(XCTWaiter.wait(for: [first, retry], timeout: 10, enforceOrder: true), .completed)
+        XCTAssertEqual(XCTWaiter.wait(for: [first, retry, afterData], timeout: 10, enforceOrder: true), .completed)
         expectStatus("Connection verified")
         XCTAssertFalse(acknowledge.exists)
         captureLayout("cellular-08-verified", app.screenshot())
 
-        let restoreProbe = probe(3)
+        let restoreProbe = probe(4)
         restoreProbe.isInverted = true
         request("cellular.restore", cancel: true, capture: "cellular-09-confirm-restore")
         expectStatus("Connection verified")

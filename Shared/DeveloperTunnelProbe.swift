@@ -76,6 +76,21 @@ enum LocalVPNRoute {
         }
     }
 
+    /// LocalDevVPN currently assigns 10.7.1.1 for the 10.7.0.1 peer.
+    /// During startup the interface can appear before iOS selects a source.
+    /// Never substitute this hint for a known conflicting route or a probe.
+    static func localInterface(peer: String, vpnAddresses: [String],
+                               source: (String) -> String? = sourceAddress) -> Bool {
+        guard peer == DevelopmentProvider.loopbackIP else {
+            return matches(peer: peer, vpnAddresses: vpnAddresses, source: source)
+        }
+        guard !vpnAddresses.isEmpty else { return false }
+        if let selected = source(peer) {
+            return selected.hasPrefix("10.7.") && address(selected) != nil && vpnAddresses.contains(selected)
+        }
+        return vpnAddresses.contains { $0.hasPrefix("10.7.") && address($0) != nil }
+    }
+
     /// A stale profile may leave its interface present while another VPN
     /// handles this destination. A missing OS hint is inconclusive.
     static func wireGuardActive(addresses: [String], source: (String) -> String? = sourceAddress) -> Bool {

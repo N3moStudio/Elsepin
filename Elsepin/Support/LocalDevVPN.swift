@@ -44,7 +44,7 @@ enum LocalDevVPN {
         case .wireGuard: return hasWireGuardAddress
         case .clashMi: return hasClashRoute
         case .localDevVPN:
-            return LocalVPNRoute.matches(peer: TunnelConfig.externalIP,
+            return LocalVPNRoute.localInterface(peer: TunnelConfig.externalIP,
                                          vpnAddresses: ipv4InterfaceAddresses(includeOtherVPNs: true))
         }
     }

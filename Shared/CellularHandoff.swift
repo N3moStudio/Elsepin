@@ -65,3 +65,51 @@ struct CellularHandoff: Equatable {
         return expired(at: now) ? .expired : result
     }
 }
+
+/// One user-confirmed attempt. Shortcuts gets a stage name and per-launch
+/// callbacks only. A stage must never carry a location or pairing material.
+enum CellularStage: String {
+    case prepare = "phase1"
+    case data = "restore_cellular"
+    case restore = "restore_vpn"
+
+    static let shortcutName = "Elsepin Cellular Connect"
+    static let readinessWindow: TimeInterval = 12
+    var action: CellularHandoff.Action { self == .restore ? .restore : .connect }
+
+    func url(for handoff: CellularHandoff) -> URL? {
+        guard handoff.action == action, let base = handoff.url,
+              var parts = URLComponents(url: base, resolvingAgainstBaseURL: false),
+              let callbacks = parts.queryItems?.filter({ $0.name.hasPrefix("x-") }) else { return nil }
+        parts.queryItems = [URLQueryItem(name: "name", value: Self.shortcutName),
+                            URLQueryItem(name: "input", value: "text"),
+                            URLQueryItem(name: "text", value: rawValue)] + callbacks
+        return parts.url
+    }
+
+    static func transient(_ issue: SetupIssue?) -> Bool {
+        switch issue {
+        case .developerHandshakeFailed, .serviceUnavailable, .tunnelUnavailable: return true
+        default: return false
+        }
+    }
+
+    enum Decision: Equatable { case sendPin, restoreData, restoreVPN, verified, failed }
+
+    func afterCheck(verified: Bool, issue: SetupIssue?, confirmedPin: UUID?,
+                    currentPin: UUID?) -> Decision {
+        guard self != .restore else { return .failed }
+        if verified && issue == nil {
+            if let confirmedPin {
+                return confirmedPin == currentPin ? .sendPin : .restoreVPN
+            }
+            return self == .prepare ? .restoreData : .verified
+        }
+        if self == .prepare {
+            // A sleeping service can become available once data comes back.
+            // Do not retry rejected pairing, configuration changes or cancellation.
+            return Self.transient(issue) ? .restoreData : .restoreVPN
+        }
+        return .failed
+    }
+}

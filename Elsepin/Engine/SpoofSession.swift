@@ -918,8 +918,19 @@ final class SpoofSession: ObservableObject {
         sendTeleport(to: coordinate, pairing: pairing, ordinary: true)
     }
 
+    // A one-shot pin is distinct from a held location. Keep the Stop marker
+    // and the safety timer, but do not keep writing after restoring the VPN.
+    private var cellularAcknowledgment: Int?
+    var cellularPinAccepted: Bool { cellularAcknowledgment == epoch && hasSession && !stopInFlight }
+
+    func sendCellularPin(_ selection: UUID, pairing: PairingStore) -> Bool {
+        guard !hasSession, !clearUnconfirmed, pinIsPreview, pinSelectionID == selection,
+              let pin, TunnelConfig.provider == .localDevVPN, LocalDevVPN.hasMatchingInterface else { return false }
+        return sendTeleport(to: pin, pairing: pairing, ordinary: false, oneShot: true)
+    }
+
     private func sendTeleport(to coordinate: CLLocationCoordinate2D, pairing: PairingStore, ordinary: Bool,
-                              name: SessionSpotName? = nil) -> Bool {
+                              name: SessionSpotName? = nil, oneShot: Bool = false) -> Bool {
         DeveloperLogStore.shared.record("teleport_tapped", ["latitude": String(coordinate.latitude), "longitude": String(coordinate.longitude)])
         guard !isBusy, !stopInFlight else {
             lastError = "A location command is already pending. Wait for it to finish or tap Stop spoofing."
@@ -960,6 +971,16 @@ final class SpoofSession: ObservableObject {
             }
             guard ticket == epoch, sessionRequested else { return }
             let result = await apply(coordinate, pairing: pairing, markRecent: true, ticket: ticket, confirmedName: selectedName)
+            if oneShot, case .sent = result, ticket == epoch, !stopInFlight {
+                cellularAcknowledgment = ticket
+                verification.closeLastInterval(at: Date())
+                status = .unverified
+                sessionLocationKeepAlive = false
+                updateLocationTracking()
+                endBackground()
+                publishActivity(force: true)
+                return
+            }
             guard case .sent = result, ticket == epoch, ordinary, isSpoofing,
                   !joystickActive, journey == nil else { return }
             lastOrdinaryTeleport = point
@@ -2643,7 +2664,7 @@ final class SpoofSession: ObservableObject {
     }
 
     private var shouldRefreshHeldLocation: Bool {
-        monitorSchedule.pausedRefreshID == nil && RouteRefreshPolicy.shouldSend(workerActive: routeTask != nil, paused: routePaused,
+        !cellularPinAccepted && monitorSchedule.pausedRefreshID == nil && RouteRefreshPolicy.shouldSend(workerActive: routeTask != nil, paused: routePaused,
                                       waitingAtStop: stopProgress.currentID != nil, hasPendingSeek: pendingSeek != nil,
                                       phase: effectivePhase)
     }
