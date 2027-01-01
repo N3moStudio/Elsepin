@@ -2,6 +2,8 @@
 
 **N3mo Studio · 30 December 2026 · Review source 2.7.9 (180)**
 
+**After 180 · Stop and recovery under review.** Keep the existing Stop confirmation, progress and Retry clear controls. A late acknowledgement should settle the warning without replaying the Stop animation. Only a fresh device fix qualifies for “Simulation cleared.”
+
 **Build 180.** Settings → Minimize UI. A rightward drag should change a switch and keep the page open. Use Back or swipe from the leading edge to leave. The layout and default choices stay the same.
 
 **Build 179.** Map → Joystick. The same held point stays confirmed while you open the travel menu or switch tabs. Touching the pad ends idle confirmation before movement. A one-step command never queues behind an active location write. Keep the existing tray, controls and connection warning.

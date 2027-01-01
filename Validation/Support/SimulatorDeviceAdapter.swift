@@ -292,9 +292,13 @@ enum LocationEngine {
         // Fail after one accepted test command so recovery includes a location
         // that may remain, rather than the separate never-started case.
         if update == .held, ValidationFixture.heartbeatCase == "expired" { await ValidationHeldHeartbeat.hold(writeToken) }
-        guard SessionLifetime.shared.admitWrite(writeToken) else {
+        switch SessionLifetime.shared.admitWriteForNativeSet(writeToken) {
+        case .admitted: break
+        case .rejected:
             if update == .held, ValidationFixture.heartbeatCase != nil { await ValidationHeldHeartbeat.refusedAdmission(writeToken) }
             return .failure(.notActive)
+        case .evidenceStorage:
+            return .failure(.evidenceStorage)
         }
         if shouldFailWrite(explicit: explicit) { return .failure(.tunnelUnreachable) }
         let acceptedAt = ProcessInfo.processInfo.systemUptime
@@ -307,7 +311,6 @@ enum LocationEngine {
                 startedAt: startedAt, confirmedAt: acceptedAt, requestedLatencyMillis: latency,
                 departureWaitedAt: departure.0, departureCancelledAt: departure.1))
         }
-        _ = SessionLifetime.shared.locationMayRemain()
         return Result.success(acceptedAt) // TEST ONLY: UI command acceptance, not device spoofing.
     }
     static func clear(pairingPath: String, deviceIP: String, token: UUID) async -> Result<Bool, LocationEngineError> {
@@ -315,7 +318,12 @@ enum LocationEngine {
         if ValidationFixture.directWiFiTest && (TunnelConfig.provider != .directWiFi || deviceIP != "192.0.2.40") {
             return .failure(.tunnelUnreachable)
         }
-        if ProcessInfo.processInfo.arguments.contains("--inspect-pending-clear") {
+        if ProcessInfo.processInfo.arguments.contains("--release-late-clear") {
+            // The UI test releases this command only after Retry appears.
+            // Leave the app's real Stop deadline and token checks intact.
+            await pendingClear.wait(after: 0, timeout: 3 * SessionTiming.operationDeadline)
+            guard await pendingClear.revision > 0, !Task.isCancelled else { return .failure(.notActive) }
+        } else if ProcessInfo.processInfo.arguments.contains("--inspect-pending-clear") {
             let started = ContinuousClock.now
             await pendingClear.wait(after: 0, timeout: SessionTiming.operationDeadline)
             // A missed release fails the runner's acknowledgment check. Keep the

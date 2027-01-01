@@ -1,5 +1,9 @@
 # Current work
 
+## After 180 · Stop and recovery under review
+
+The map keeps Stop reachable after a timed-out opening if a location write was admitted. Retry clear stays available while clearing is uncertain. The session tests passed locally in a focused Linux package. Native validation and physical iPhone acceptance are pending. No new package.
+
 ## Build 180 · Verifying the switch gesture
 
 The joystick reached Settings with an active session in build 179. The first rightward drag on Minimize UI took the tester back to Settings. The next check repeats the same gesture and verifies Follow after reopening Camera. The changes are limited to navigation behavior on this screen and the simulator timing record.

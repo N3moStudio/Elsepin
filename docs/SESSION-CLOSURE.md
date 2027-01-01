@@ -11,6 +11,11 @@ failure also stays paused.
 Use Connection Doctor to review the last accepted update and any unresolved
 clear request. A clear acknowledgement confirms the device service received
 the request. Elsepin cannot verify what another app or emergency service sees.
+A clear acknowledgement completes only after the durable recovery marker is
+removed; a marker cleanup failure keeps the pending clear and Retry clear.
+A foreground clear timeout ends the visible wait without cancelling a clear
+that is still queued behind an earlier native command; a late success can
+finish it, while Retry, a newer session or termination invalidates its token.
 These rules supersede the earlier automatic resume behavior described below.
 
 ## Build 108 session policy
@@ -28,10 +33,12 @@ behavior. They do not invoke shutdown or clear the simulated location.
 
 If UIKit delivers `applicationWillTerminate`, Elsepin requests a final checkpoint,
 invalidates operation tickets, cancels process route/joystick/monitor work, requests
-reminder/activity removal and closes the process command gate. The engine attempts
-clear on its existing serial connection. No fresh connection, main-thread wait or
-retry loop is created. Queued writes are rejected; an already-running vendor call
-cannot be interrupted safely. Checkpoint saving and clear remain best effort.
+reminder/activity removal and closes the process command gate. Teardown does not
+authorize a location command: no clear is attempted, and the last location intent
+and unfinished-location evidence stay durable for the next launch. No fresh
+connection, main-thread wait or retry loop is created. Queued writes are rejected;
+an already-running vendor call cannot be interrupted safely. Checkpoint saving
+remains best effort.
 
 On reopening, a valid checkpoint restores the route line, saved point, progress,
 speed/mode and remaining stops. The saved marker is not a current-device position.

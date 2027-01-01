@@ -353,7 +353,7 @@ final class SpoofSession: ObservableObject {
         guard result != .unknown else { return }
         postClearFix = result
         clearAcceptedAt = nil
-        if result == .device { stopResult = clearTitle }
+        if result == .device, !clearUnconfirmed { stopResult = clearTitle }
         if result == .simulated {
             // A contradictory fresh sample must make a real retry possible,
             // including after the user leaves and reopens Elsepin.
@@ -441,10 +441,13 @@ final class SpoofSession: ObservableObject {
         reloadRecentRouteHistory()
         // Never adopt the old app process's green status after a crash/relaunch.
         if SessionLifetime.shared.stopPending {
+            // Honor the explicit Stop before dropping an orphaned flag. A
+            // pre-Stop checkpoint must not reappear on a subsequent launch.
+            recovery.discard()
+            SessionLifetime.shared.reconcileStopEvidence()
             stopResult = "Stopped"
             clearUnconfirmed = SessionLifetime.shared.previousLocationMayRemain
             lastConfirmedAt = LastAcceptedLocation.load(from: AppDataWorkspace.defaults)?.acceptedAt
-            recovery.discard()
         } else if SessionLifetime.shared.previousLocationMayRemain {
             requiresClear = true
             reopenedWithoutConnection = true
@@ -1109,19 +1112,24 @@ final class SpoofSession: ObservableObject {
         clearDeadline?.cancel()
         clearDeadline = Task {
             do { try await Task.sleep(for: .seconds(SessionTiming.operationDeadline)) } catch { return }
-            guard ticket == epoch, SessionLifetime.shared.acceptsClear(token) else { return }
-            SessionLifetime.shared.revokeClear(token)
+            // End the visible wait but keep the token authorized. The clear may
+            // be queued behind an earlier native set or handshake; a late
+            // success can finish it. Retry, a newer session or termination
+            // still invalidates the token.
+            guard ticket == epoch, stopInFlight, SessionLifetime.shared.acceptsClear(token) else { return }
             DeveloperLogStore.shared.record("clear_result", ClearCommandResult.timedOut.details)
             stopInFlight = false
             isBusy = false
             clearDeadline = nil
             if automaticStop { reportUnconfirmedAutoStop() }
             else { endBackground() }
-            // Subsequent writes still use the same serial native queue.
         }
         Task {
             let result = await LocationEngine.clear(pairingPath: path, deviceIP: endpoint, token: token)
             guard ticket == epoch, SessionLifetime.shared.acceptsClear(token) else { return }
+            // The deadline already ended the Stop wait; a late completion must
+            // not replay the Stop film over another screen.
+            let waitTimedOut = !stopInFlight
             clearDeadline?.cancel()
             clearDeadline = nil
             stopInFlight = false
@@ -1130,7 +1138,16 @@ final class SpoofSession: ObservableObject {
             if case .success(let acknowledged) = result {
                 let outcome: ClearCommandResult = acknowledged ? .accepted : .notNeeded
                 DeveloperLogStore.shared.record("clear_result", outcome.details)
-                SessionLifetime.shared.locationCleared()
+                guard SessionLifetime.shared.locationCleared(for: token) else {
+                    // The device accepted the clear, but the recovery marker
+                    // remains. Keep the unconfirmed state and Retry clear on
+                    // this screen and after relaunch; never claim success.
+                    DeveloperLogStore.shared.record("clear_evidence_cleanup_failed")
+                    clearUnconfirmed = true
+                    if automaticStop { reportUnconfirmedAutoStop() }
+                    else { stopResult = "Clear unconfirmed" }
+                    return
+                }
                 clearUnconfirmed = false
                 stopResult = acknowledged ? clearTitle : "Stopped"
                 if automaticStop {
@@ -1156,7 +1173,7 @@ final class SpoofSession: ObservableObject {
                 AppDataWorkspace.defaults.removeObject(forKey: LastAcceptedLocation.key)
                 // The presenting scene owns foreground eligibility. appActive tracks
                 // engine lifecycle callbacks and can predate the first active scene.
-                if acknowledged, !clearUnconfirmed { onCleared?() }
+                if acknowledged, !clearUnconfirmed, !waitTimedOut { onCleared?() }
             } else {
                 DeveloperLogStore.shared.record("clear_result", ClearCommandResult.failed.details)
                 if automaticStop { reportUnconfirmedAutoStop() }
@@ -2105,8 +2122,9 @@ final class SpoofSession: ObservableObject {
                 epoch += 1
                 openingDeadline = nil
                 operationStartedAt = nil
-                // A synchronous native set already admitted may still finish. Its
-                // durable marker preserves the option to clear in that case.
+                // Admission and its durable marker share one gate lock, so an
+                // already admitted native set remains visible here even while
+                // its completion is still in flight.
                 requiresClear = SessionLifetime.shared.previousLocationMayRemain || locationMayRemainBeforeAttempt
                 sessionRequested = requiresClear
                 if !requiresClear { startedAt = nil; cancelSafety() }
@@ -2319,18 +2337,24 @@ final class SpoofSession: ObservableObject {
             requiresClear = SessionFailureRules.needsClear(previousLocationMayRemain: locationMayRemainBeforeAttempt,
                                                           failedBeforeWrite: error.failedBeforeWrite)
             if !requiresClear {
-                sessionRequested = false
-                SessionLifetime.shared.locationCleared()
-                locationKeeper.acceptDeviceFixes = true
-                pinIsPreview = pin != nil
-                if let pin {
-                    let point = RoutePoint(pin)
-                    if previewSpotName?.point != point {
-                        previewSpotName = confirmedName?.point == point ? confirmedName : nil
+                if SessionLifetime.shared.locationCleared() {
+                    sessionRequested = false
+                    locationKeeper.acceptDeviceFixes = true
+                    pinIsPreview = pin != nil
+                    if let pin {
+                        let point = RoutePoint(pin)
+                        if previewSpotName?.point != point {
+                            previewSpotName = confirmedName?.point == point ? confirmedName : nil
+                        }
                     }
+                    startedAt = nil
+                    cancelSafety()
+                } else {
+                    // Evidence still exists or could not be removed. Keep the
+                    // session and its Stop action so the user can clear it.
+                    DeveloperLogStore.shared.record("clear_evidence_cleanup_failed")
+                    requiresClear = true
                 }
-                startedAt = nil
-                cancelSafety()
             }
             monitorTask?.cancel(); monitorTask = nil
             status = .dropped(error.localizedDescription)

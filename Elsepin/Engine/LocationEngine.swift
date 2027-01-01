@@ -124,6 +124,7 @@ enum LocationEngine {
     private static let locationSet: Int32 = 11
     private static let locationClear: Int32 = 12
     private static let terminating: Int32 = 13
+    private static let evidenceStorageCode: Int32 = 14
 
     private static func logError(_ error: UnsafeMutablePointer<IdeviceFfiError>, stage: String) {
         DeveloperLogStore.shared.record("engine_error", ["stage": stage,
@@ -235,8 +236,14 @@ enum LocationEngine {
                     return
                 }
                 let result = runCommand(pairingPath: pairingPath, deviceIP: deviceIP, explicit: explicit) {
-                    guard SessionLifetime.shared.admitWrite(writeToken) else { return terminating }
-                    return setLocked(latitude: latitude, longitude: longitude)
+                    switch SessionLifetime.shared.admitWriteForNativeSet(writeToken) {
+                    case .admitted: return setLocked(latitude: latitude, longitude: longitude)
+                    case .rejected: return terminating
+                    case .evidenceStorage:
+                        DeveloperLogStore.shared.record("engine_recovery_marker_failed")
+                        cleanup()
+                        return evidenceStorageCode
+                    }
                 }
                 // Capture acceptance on the writer queue before resuming the UI.
                 continuation.resume(returning: result.map { _ in
@@ -349,13 +356,6 @@ enum LocationEngine {
 
     private static func setLocked(latitude: Double, longitude: Double) -> Int32 {
         guard let locationSimulation else { return simulationCreate }
-        // Persist immediately before the first operation that can change the
-        // device. An exit during mere connection setup creates no false warning.
-        guard SessionLifetime.shared.locationMayRemain() else {
-            DeveloperLogStore.shared.record("engine_recovery_marker_failed")
-            cleanup()
-            return 14
-        }
         if let err = location_simulation_set(locationSimulation, latitude, longitude) {
             logError(err, stage: "set")
             idevice_error_free(err)

@@ -1,5 +1,11 @@
 # Elsepin Change Ledger
 
+## After 180 · Stop and recovery
+
+On the build 180 review baseline at `558269d`, persist the recovery marker as part of write admission. Keep a queued clear eligible after the visible wait, reject stale completions and retain recovery on cleanup failure. Discard stopped trip state before reconciling an orphaned Stop flag. No background expiry or pairing changes.
+
+Linux Swift 6.1.2 passed 117 selected tests including 63 SessionLifetimeTests. The scratch package excluded the Combine-dependent GPX review model and two related test files. The repository Python suite passed 220 tests. Added a simulator check that releases the original clear after Retry appears. Native compilation, UI results and physical location restoration require separate verification.
+
 ## Build 180 · Minimize UI switch
 
 **Settings → Minimize UI.** The [179 simulator check](https://github.com/N3moStudio/Elsepin/actions/runs/52849538975) started the drag on the switch thumb and returned to Settings with Minimize UI still off. Reserve horizontal drags for switches on this page. Keep the Back button and leading-edge swipe. Restore the previous navigation behavior on exit.

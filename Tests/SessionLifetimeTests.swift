@@ -890,10 +890,324 @@ final class SessionLifetimeTests: XCTestCase {
         queue.resume()
         wait(for: [finished], timeout: 2)
     }
+
+    // MARK: - STOP-01 / RECOVER-01 closure regressions
+
+    private func makeMarkerURL() -> URL {
+        FileManager.default.temporaryDirectory
+            .appendingPathComponent("SessionLifetimeTests-\(UUID().uuidString)/location-may-remain")
+    }
+
+    func testNormalStopClearRemovesDurableEvidence() {
+        let marker = makeMarkerURL()
+        defer { try? FileManager.default.removeItem(at: marker.deletingLastPathComponent()) }
+        let gate = SessionLifetime(defaults: defaults, markerURL: marker)
+        let write = gate.beginWrites(deadline: ProcessInfo.processInfo.systemUptime + 60)
+        XCTAssertEqual(gate.admitWriteForNativeSet(write), .admitted)
+        let clear = gate.requestStop()
+        XCTAssertTrue(gate.acceptsClear(clear))
+        XCTAssertTrue(gate.locationCleared(for: clear))
+        XCTAssertFalse(gate.acceptsClear(clear))
+        XCTAssertFalse(gate.locationCleared(for: clear), "Completion must be single-use")
+        XCTAssertFalse(gate.previousLocationMayRemain)
+        XCTAssertFalse(gate.stopPending)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: marker.path))
+        XCTAssertFalse(SessionLifetime(defaults: defaults, markerURL: marker).previousLocationMayRemain)
+    }
+
+    func testOpeningTimeoutAfterAdmissionKeepsDurableEvidenceAndStopAvailable() {
+        let marker = makeMarkerURL()
+        defer { try? FileManager.default.removeItem(at: marker.deletingLastPathComponent()) }
+        let gate = SessionLifetime(defaults: defaults, markerURL: marker)
+        let write = gate.beginWrites(deadline: ProcessInfo.processInfo.systemUptime + 60)
+        XCTAssertEqual(gate.admitWriteForNativeSet(write), .admitted)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: marker.path),
+                      "Admission must persist the marker before the native set")
+        XCTAssertTrue(gate.previousLocationMayRemain)
+
+        // The opening deadline revokes later writes while the admitted set
+        // completes late. Its evidence and Stop's clear stay available.
+        gate.revokeWrites(write)
+        XCTAssertFalse(gate.acceptsWrite(write))
+        XCTAssertTrue(gate.previousLocationMayRemain)
+        let clear = gate.requestStop()
+        XCTAssertTrue(gate.acceptsClear(clear))
+        XCTAssertTrue(gate.stopPending)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: marker.path))
+
+        XCTAssertTrue(gate.locationCleared(for: clear))
+        XCTAssertFalse(gate.previousLocationMayRemain)
+        XCTAssertFalse(gate.stopPending)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: marker.path))
+    }
+
+    func testOpeningTimeoutWhileAdmissionPublishesEvidence() {
+        let observed = ObservedSessionDefaults(suiteName: suite)!
+        let marker = makeMarkerURL()
+        defer { try? FileManager.default.removeItem(at: marker.deletingLastPathComponent()) }
+        let gate = SessionLifetime(defaults: observed, markerURL: marker)
+        let write = gate.beginWrites()
+        let publishing = DispatchSemaphore(value: 0)
+        let resume = DispatchSemaphore(value: 0)
+        observed.beforeMutation = { key, value in
+            guard key == "locus.unfinishedSession", value == true else { return }
+            publishing.signal()
+            XCTAssertEqual(resume.wait(timeout: .now() + 3), .success)
+        }
+        let finished = expectation(description: "first write returns after opening timeout")
+        DispatchQueue.global().async {
+            XCTAssertEqual(gate.admitWriteForNativeSet(write), .admitted)
+            finished.fulfill()
+        }
+        XCTAssertEqual(publishing.wait(timeout: .now() + 3), .success)
+        gate.revokeWrites(write)
+        XCTAssertTrue(gate.previousLocationMayRemain)
+        XCTAssertTrue(SessionLifetime(defaults: defaults, markerURL: marker).previousLocationMayRemain)
+        XCTAssertFalse(gate.acceptsWrite(write))
+        resume.signal()
+        wait(for: [finished], timeout: 3)
+        let clear = gate.requestStop()
+        XCTAssertTrue(gate.locationCleared(for: clear))
+    }
+
+    func testOpeningTimeoutBeforeAdmissionLeavesNoEvidenceOrClearAction() {
+        let marker = makeMarkerURL()
+        defer { try? FileManager.default.removeItem(at: marker.deletingLastPathComponent()) }
+        let gate = SessionLifetime(defaults: defaults, markerURL: marker)
+        let write = gate.beginWrites(deadline: ProcessInfo.processInfo.systemUptime + 60)
+        gate.revokeWrites(write)
+        XCTAssertEqual(gate.admitWriteForNativeSet(write), .rejected)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: marker.path))
+        XCTAssertFalse(gate.previousLocationMayRemain)
+        XCTAssertFalse(gate.stopPending)
+
+        let expired = gate.beginWrites(deadline: ProcessInfo.processInfo.systemUptime - 1)
+        XCTAssertEqual(gate.admitWriteForNativeSet(expired), .rejected)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: marker.path))
+        XCTAssertFalse(gate.previousLocationMayRemain)
+    }
+
+    func testEvidenceStorageFailureRefusesAdmissionAndClearsOnPreWriteFailure() throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try Data([1]).write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let marker = file.appendingPathComponent("location-may-remain")
+        let gate = SessionLifetime(defaults: defaults, markerURL: marker)
+        let write = gate.beginWrites()
+        XCTAssertEqual(gate.admitWriteForNativeSet(write), .evidenceStorage)
+        XCTAssertFalse(gate.admitWrite(write))
+        XCTAssertTrue(gate.previousLocationMayRemain, "Uncertainty stays until the failure path clears it")
+        XCTAssertTrue(gate.locationCleared())
+        XCTAssertFalse(gate.previousLocationMayRemain)
+        XCTAssertFalse(SessionLifetime(defaults: defaults, markerURL: marker).previousLocationMayRemain)
+    }
+
+    func testQueuedClearRetainsEvidenceUntilCompletion() {
+        let marker = makeMarkerURL()
+        defer { try? FileManager.default.removeItem(at: marker.deletingLastPathComponent()) }
+        let gate = SessionLifetime(defaults: defaults, markerURL: marker)
+        let write = gate.beginWrites()
+        XCTAssertEqual(gate.admitWriteForNativeSet(write), .admitted)
+        let clear = gate.requestStop()
+        XCTAssertTrue(gate.acceptsClear(clear))
+        let pending = SessionLifetime(defaults: defaults, markerURL: marker)
+        XCTAssertTrue(pending.stopPending)
+        XCTAssertTrue(pending.previousLocationMayRemain)
+        XCTAssertTrue(gate.locationCleared(for: clear))
+        XCTAssertFalse(gate.previousLocationMayRemain)
+        XCTAssertFalse(SessionLifetime(defaults: defaults, markerURL: marker).previousLocationMayRemain)
+    }
+
+    func testQueuedClearStaysAuthorizedUntilRetryThenOnlyNewestTokenWins() {
+        let marker = makeMarkerURL()
+        defer { try? FileManager.default.removeItem(at: marker.deletingLastPathComponent()) }
+        let gate = SessionLifetime(defaults: defaults, markerURL: marker)
+        let write = gate.beginWrites()
+        XCTAssertEqual(gate.admitWriteForNativeSet(write), .admitted)
+        let first = gate.requestStop()
+        XCTAssertTrue(gate.acceptsClear(first))
+
+        let retry = gate.requestStop()
+        XCTAssertFalse(gate.acceptsClear(first), "A stale completion is rejected after Retry")
+        XCTAssertFalse(gate.locationCleared(for: first))
+        XCTAssertTrue(gate.acceptsClear(retry))
+        XCTAssertTrue(gate.stopPending)
+        XCTAssertTrue(gate.previousLocationMayRemain)
+
+        XCTAssertTrue(gate.locationCleared(for: retry))
+        XCTAssertFalse(gate.previousLocationMayRemain)
+        XCTAssertFalse(gate.stopPending)
+        XCTAssertFalse(SessionLifetime(defaults: defaults, markerURL: marker).previousLocationMayRemain)
+    }
+
+    func testRepeatedStopLeavesOnlyNewestClearAuthorized() {
+        let gate = SessionLifetime(defaults: defaults)
+        let write = gate.beginWrites()
+        XCTAssertTrue(gate.admitWrite(write))
+        let first = gate.requestStop()
+        let second = gate.requestStop()
+        XCTAssertFalse(gate.acceptsClear(first))
+        XCTAssertTrue(gate.acceptsClear(second))
+        XCTAssertTrue(gate.stopPending)
+        XCTAssertTrue(gate.previousLocationMayRemain)
+    }
+
+    func testStaleClearCompletionCannotClearANewerSession() {
+        let marker = makeMarkerURL()
+        defer { try? FileManager.default.removeItem(at: marker.deletingLastPathComponent()) }
+        let gate = SessionLifetime(defaults: defaults, markerURL: marker)
+        let firstWrite = gate.beginWrites()
+        XCTAssertEqual(gate.admitWriteForNativeSet(firstWrite), .admitted)
+        let staleClear = gate.requestStop()
+        XCTAssertTrue(gate.acceptsClear(staleClear))
+
+        let newerWrite = gate.beginWrites()
+        XCTAssertFalse(gate.acceptsClear(staleClear))
+        XCTAssertEqual(gate.admitWriteForNativeSet(newerWrite), .admitted)
+        XCTAssertFalse(gate.locationCleared(for: staleClear))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: marker.path))
+        XCTAssertTrue(gate.previousLocationMayRemain,
+                      "A stale clear completion cannot remove the newer session's evidence")
+        XCTAssertFalse(gate.acceptsWrite(firstWrite))
+
+        let newestClear = gate.requestStop()
+        XCTAssertTrue(gate.acceptsClear(newestClear))
+        XCTAssertTrue(gate.locationCleared(for: newestClear))
+        XCTAssertFalse(gate.previousLocationMayRemain)
+        XCTAssertFalse(SessionLifetime(defaults: defaults, markerURL: marker).previousLocationMayRemain)
+    }
+
+    func testFailedMarkerCleanupKeepsPendingClearAndRetryRemovesAllEvidence() {
+        let marker = makeMarkerURL()
+        defer { try? FileManager.default.removeItem(at: marker.deletingLastPathComponent()) }
+        let gate = SessionLifetime(defaults: defaults, markerURL: marker,
+                                   removeMarker: { _ in throw MarkerRemovalError() })
+        let write = gate.beginWrites()
+        XCTAssertEqual(gate.admitWriteForNativeSet(write), .admitted)
+        let clear = gate.requestStop()
+        XCTAssertTrue(gate.acceptsClear(clear))
+        XCTAssertFalse(gate.locationCleared(for: clear), "A marker cleanup failure must not report success")
+        XCTAssertTrue(gate.stopPending)
+        XCTAssertTrue(gate.previousLocationMayRemain)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: marker.path))
+
+        let relaunched = SessionLifetime(defaults: defaults, markerURL: marker)
+        XCTAssertTrue(relaunched.stopPending)
+        XCTAssertTrue(relaunched.previousLocationMayRemain)
+        XCTAssertFalse(relaunched.reconcileStopEvidence())
+        XCTAssertFalse(relaunched.acceptsClear(clear), "Old clear tokens never survive relaunch")
+        let retry = relaunched.requestStop()
+        XCTAssertTrue(relaunched.acceptsClear(retry))
+        XCTAssertTrue(relaunched.locationCleared(for: retry))
+        XCTAssertFalse(relaunched.stopPending)
+        XCTAssertFalse(relaunched.previousLocationMayRemain)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: marker.path))
+        XCTAssertFalse(SessionLifetime(defaults: defaults, markerURL: marker).previousLocationMayRemain)
+    }
+
+    func testFailedClearRetainsStopIntentAcrossRelaunchUntilRetry() {
+        let marker = makeMarkerURL()
+        defer { try? FileManager.default.removeItem(at: marker.deletingLastPathComponent()) }
+        let gate = SessionLifetime(defaults: defaults, markerURL: marker)
+        let write = gate.beginWrites()
+        XCTAssertEqual(gate.admitWriteForNativeSet(write), .admitted)
+        let clear = gate.requestStop()
+        // The native clear fails, so no accepted-clear cleanup runs.
+        XCTAssertTrue(gate.acceptsClear(clear))
+        XCTAssertTrue(gate.stopPending)
+        XCTAssertTrue(gate.previousLocationMayRemain)
+
+        let relaunched = SessionLifetime(defaults: defaults, markerURL: marker)
+        XCTAssertTrue(relaunched.stopPending)
+        XCTAssertTrue(relaunched.previousLocationMayRemain)
+        XCTAssertFalse(relaunched.acceptsClear(clear))
+        XCTAssertFalse(relaunched.acceptsWrite(write))
+        let retry = relaunched.requestStop()
+        XCTAssertTrue(relaunched.acceptsClear(retry))
+        XCTAssertTrue(relaunched.locationCleared(for: retry))
+        XCTAssertFalse(relaunched.stopPending)
+        XCTAssertFalse(relaunched.previousLocationMayRemain)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: marker.path))
+        XCTAssertFalse(SessionLifetime(defaults: defaults, markerURL: marker).previousLocationMayRemain)
+    }
+
+    func testStaleStopFlagWithoutEvidenceIsReconciledOnRelaunch() {
+        let first = SessionLifetime(defaults: defaults)
+        first.requestStop()
+        XCTAssertTrue(first.stopPending)
+        XCTAssertFalse(first.previousLocationMayRemain)
+
+        let relaunched = SessionLifetime(defaults: defaults)
+        XCTAssertTrue(relaunched.stopPending)
+        XCTAssertFalse(relaunched.previousLocationMayRemain)
+        XCTAssertTrue(relaunched.reconcileStopEvidence())
+        XCTAssertFalse(relaunched.stopPending)
+        XCTAssertFalse(SessionLifetime(defaults: defaults).stopPending)
+        XCTAssertFalse(relaunched.reconcileStopEvidence())
+    }
+
+    func testReconcileKeepsStopPendingWhenAnyEvidenceRemains() {
+        defaults.set(true, forKey: "elsepin.explicitStopPending")
+        defaults.set(true, forKey: "locus.unfinishedSession")
+        let unfinished = SessionLifetime(defaults: defaults)
+        XCTAssertFalse(unfinished.reconcileStopEvidence())
+        XCTAssertTrue(unfinished.stopPending)
+        XCTAssertTrue(unfinished.previousLocationMayRemain)
+
+        let suite = "SessionLifetimeTests.marker.\(UUID().uuidString)"
+        let markerDefaults = UserDefaults(suiteName: suite)!
+        defer { markerDefaults.removePersistentDomain(forName: suite) }
+        let marker = makeMarkerURL()
+        defer { try? FileManager.default.removeItem(at: marker.deletingLastPathComponent()) }
+        try? FileManager.default.createDirectory(at: marker.deletingLastPathComponent(), withIntermediateDirectories: true)
+        XCTAssertTrue(FileManager.default.createFile(atPath: marker.path, contents: Data([1])))
+        markerDefaults.set(true, forKey: "elsepin.explicitStopPending")
+        let markerOnly = SessionLifetime(defaults: markerDefaults, markerURL: marker)
+        XCTAssertFalse(markerOnly.reconcileStopEvidence())
+        XCTAssertTrue(markerOnly.stopPending)
+        XCTAssertTrue(markerOnly.previousLocationMayRemain)
+    }
+
+    func testClearAuthorizationEndsOnlyOnRetryNewSessionOrTermination() {
+        let gate = SessionLifetime(defaults: defaults)
+        let write = gate.beginWrites()
+        XCTAssertTrue(gate.admitWrite(write))
+        let clear = gate.requestStop()
+        XCTAssertTrue(gate.acceptsClear(clear), "The wait deadline alone does not revoke the clear")
+        let retry = gate.requestStop()
+        XCTAssertFalse(gate.acceptsClear(clear))
+        XCTAssertTrue(gate.acceptsClear(retry))
+        _ = gate.beginWrites()
+        XCTAssertFalse(gate.acceptsClear(retry))
+        let third = gate.requestStop()
+        XCTAssertTrue(gate.acceptsClear(third))
+        XCTAssertTrue(gate.beginTermination())
+        XCTAssertFalse(gate.acceptsClear(third))
+        XCTAssertFalse(gate.locationCleared(for: third))
+        XCTAssertTrue(gate.stopPending)
+    }
+
+    func testClearSynchronizesRemovedEvidenceBeforeReturning() {
+        let observed = ObservedSessionDefaults(suiteName: suite)!
+        let lifetime = SessionLifetime(defaults: observed)
+        lifetime.locationMayRemain()
+        lifetime.requestStop()
+        let before = observed.synchronizeCount
+        XCTAssertTrue(lifetime.locationCleared())
+        XCTAssertEqual(observed.synchronizeCount, before + 1)
+    }
 }
+
+private struct MarkerRemovalError: Error {}
 
 private final class ObservedSessionDefaults: UserDefaults, @unchecked Sendable {
     var beforeMutation: ((String, Bool?) -> Void)?
+    var synchronizeCount = 0
+
+    override func synchronize() -> Bool {
+        synchronizeCount += 1
+        return super.synchronize()
+    }
 
     override func set(_ value: Bool, forKey defaultName: String) {
         beforeMutation?(defaultName, value)

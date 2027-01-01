@@ -23,11 +23,14 @@ final class SessionLifetime: @unchecked Sendable {
     private var autoStopDeadline: Date?
     private var evidence: Evidence
     private let markerURL: URL?
+    private let removeMarker: (URL) throws -> Void
     private var markerPersisted = false
 
-    init(defaults: UserDefaults, markerURL: URL? = nil) {
+    init(defaults: UserDefaults, markerURL: URL? = nil,
+         removeMarker: @escaping (URL) throws -> Void = { try FileManager.default.removeItem(at: $0) }) {
         self.defaults = defaults
         self.markerURL = markerURL
+        self.removeMarker = removeMarker
         evidence = Evidence(unfinished: defaults.bool(forKey: Self.unfinishedKey),
                             stopPending: defaults.bool(forKey: Self.stopKey))
         markerPersisted = markerURL.map { FileManager.default.fileExists(atPath: $0.path) } ?? false
@@ -64,18 +67,41 @@ final class SessionLifetime: @unchecked Sendable {
             return true
         } catch { return false }
     }
-    // Call only after an accepted clear, or proof no location was ever sent.
-    func locationCleared() {
+    // Check ownership and remove evidence under the same lock. The tokenless
+    // path is for a failed opening with proof no location was ever sent.
+    @discardableResult func locationCleared(for token: UUID? = nil) -> Bool {
         let cleared = lock.withLock {
+            if let token, terminating || token != clearToken { return false }
             if let markerURL, FileManager.default.fileExists(atPath: markerURL.path) {
-                do { try FileManager.default.removeItem(at: markerURL) }
+                do { try removeMarker(markerURL) }
                 catch { return false } // A cleanup failure preserves uncertainty on relaunch.
             }
+            clearToken = nil
             markerPersisted = false
             evidence = Evidence(unfinished: false, stopPending: false)
             return true
         }
-        if cleared { publishEvidence() }
+        if cleared {
+            publishEvidence()
+            defaults.synchronize()
+        }
+        return cleared
+    }
+
+    /// A marker removal can finish just before an abrupt exit while the old
+    /// stop flag is still in defaults. Discard that flag only when neither
+    /// the marker nor unfinished-session evidence remains.
+    @discardableResult func reconcileStopEvidence() -> Bool {
+        let changed = lock.withLock {
+            guard evidence.stopPending, !markerPersisted, !evidence.unfinished else { return false }
+            evidence.stopPending = false
+            return true
+        }
+        if changed {
+            publishEvidence()
+            defaults.synchronize()
+        }
+        return changed
     }
 
     var stopPending: Bool {
@@ -253,13 +279,30 @@ final class SessionLifetime: @unchecked Sendable {
         lock.withLock { acceptsWriteLocked(token) }
     }
 
-    // Called on the serialized writer immediately before the native set.
+    enum WriteAdmission: Equatable {
+        case admitted, rejected, evidenceStorage
+    }
+
+    /// Called on the serialized writer immediately before the native set.
+    /// Admission and durable evidence share one lock: a timeout that revokes
+    /// writes never observes an admitted native write without its marker.
+    func admitWriteForNativeSet(_ token: UUID) -> WriteAdmission {
+        let outcome = lock.withLock { () -> (WriteAdmission, Bool) in
+            guard acceptsWriteLocked(token) else { return (.rejected, false) }
+            let changed = !evidence.unfinished
+            evidence.unfinished = true
+            guard persistMarkerIfNeeded() else { return (.evidenceStorage, changed) }
+            paused?.admitted = true
+            firstWriteDeadline = nil
+            return (.admitted, changed || markerURL == nil)
+        }
+        if outcome.1 { publishEvidence() }
+        return outcome.0
+    }
+
+    @discardableResult
     func admitWrite(_ token: UUID) -> Bool {
-        lock.lock(); defer { lock.unlock() }
-        guard acceptsWriteLocked(token) else { return false }
-        paused?.admitted = true
-        firstWriteDeadline = nil
-        return true
+        admitWriteForNativeSet(token) == .admitted
     }
 
     func revokeWrites(_ token: UUID) {
@@ -305,11 +348,6 @@ final class SessionLifetime: @unchecked Sendable {
             }
             if lock.withLock({ evidence == snapshot }) { return }
         }
-    }
-
-    func revokeClear(_ token: UUID) {
-        lock.lock(); defer { lock.unlock() }
-        if clearToken == token { clearToken = nil }
     }
 
     var acceptsCommands: Bool {

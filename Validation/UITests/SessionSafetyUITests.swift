@@ -300,6 +300,25 @@ final class SessionSafetyUITests: XCTestCase {
         capture("T09-map-retry-available")
     }
 
+    func testQueuedClearCanFinishAfterVisibleTimeout() {
+        startHold("--auto-stop-due", "--inspect-pending-clear", "--release-late-clear")
+        XCTAssertTrue(app.staticTexts["safety.pending"].waitForExistence(timeout: 5))
+        let retry = app.buttons["safety.retry"]
+        XCTAssertTrue(retry.waitForExistence(timeout: 20))
+        XCTAssertTrue(app.staticTexts["safety.unconfirmed"].exists)
+        let status = app.staticTexts["safety.cleared"]
+        XCTAssertFalse(status.exists)
+
+        // Do not tap Retry. Only the original queued clear can resolve this.
+        let release = CFNotificationName(rawValue: "com.n3mostudio.elsepin.validation.release-clear" as CFString)
+        CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), release, nil, nil, true)
+        XCTAssertTrue(status.waitForExistence(timeout: 8))
+        XCTAssertEqual(status.label, "Clear request accepted")
+        XCTAssertFalse(retry.exists)
+        XCTAssertFalse(app.staticTexts["safety.unconfirmed"].exists)
+        capture("T14-late-clear-accepted")
+    }
+
     func testClearAcceptedAwaitingFreshLocation() {
         startHold("--auto-stop-due")
         let status = app.staticTexts["safety.cleared"]

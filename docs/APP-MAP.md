@@ -174,9 +174,11 @@ the existing callers; the visual must never trigger work or delay completion.
 
 `ElsepinApp.swift` / `SessionLifecycleDelegate` receives UIKit's optional termination
 callback. `SpoofSession.prepareForTermination` preserves recovery, stops process
-workers and asks `LocationEngine` to clear existing handles. `SessionLifetime` owns
-its process command gate and legacy unfinished-location evidence. Never run this
-cleanup for ordinary background/inactive scenes or block waiting for the C queue.
+workers and closes the location command gate through
+`LocationEngine.prepareForTermination`; teardown does not send a location clear.
+`SessionLifetime` owns its process command gate and legacy unfinished-location
+evidence. Never run this cleanup for ordinary background/inactive scenes or block
+waiting for the C queue.
 
 `TripResumePolicy` and `TripRecoveryStore` persist/consume automatic recovery intent
 separately from asynchronous checkpoint writes, so Pause/Stop cannot be overwritten
