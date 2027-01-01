@@ -681,3 +681,25 @@ extension DoctorUITests {
         XCTAssertTrue(browser || app.buttons["Done"].exists || app.otherElements["SafariViewService"].exists)
     }
 }
+
+extension DoctorUITests {
+    func testReferenceBackupContents() {
+        launch("home-professional-demo")
+        defer { app.terminate() }
+        app.tabBars.buttons["Settings"].tap()
+        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 8))
+        openSettingsRow("Import & export")
+        XCTAssertTrue(app.navigationBars["Import & export"].waitForExistence(timeout: 8))
+        openSettingsRow("Backup contents")
+        let settings = app.buttons["Settings"].firstMatch
+        let presented = settings.waitForExistence(timeout: 6)
+        Thread.sleep(forTimeInterval: 0.6)
+        capture("ref-B1-backup-contents")
+        XCTAssertTrue(presented)
+        settings.tap()
+        let scope = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Backup contents'")).firstMatch
+        XCTAssertTrue(scope.waitForExistence(timeout: 6))
+        XCTAssertTrue((scope.value as? String) == "Settings" || scope.label.contains("Settings"))
+        capture("ref-B1-settings-only")
+    }
+}

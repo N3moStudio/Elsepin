@@ -2658,7 +2658,9 @@ final class ElsepinFlowUITests: XCTestCase {
         XCTAssertEqual(actions.firstMatch.label, "Set up LocalDevVPN")
         XCTAssertTrue(revealLayoutElement(actions.firstMatch).isHittable)
 
+        referenceFrame("S2-tunnel")
         revealLayoutElement(app.buttons["Advanced connection settings"]).tap()
+        referenceFrame("S2-advanced")
         XCTAssertEqual(app.textFields["Device tunnel IP"].value as? String, "10.7.0.1")
         XCTAssertTrue(app.buttons["Save tunnel IP"].isEnabled)
     }
