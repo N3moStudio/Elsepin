@@ -4740,15 +4740,25 @@ final class ElsepinFlowUITests: XCTestCase {
         XCTAssertTrue(list.waitForExistence(timeout: 5))
         XCTAssertTrue(routes.isSelected)
         XCTAssertTrue(app.buttons["library.importGPX"].exists)
-        XCTAssertFalse(app.buttons["library.importGPX"].isEnabled, "Import cannot replace an active route")
+        XCTAssertTrue(app.buttons["library.importGPX"].isEnabled, "Import should allow an isolated preview")
         let reason = app.descendants(matching: .any)["library.routeAvailability"].firstMatch
         XCTAssertTrue(reason.waitForExistence(timeout: 5))
         let saved = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Untouched route 1")).firstMatch
         XCTAssertTrue(saved.exists)
-        XCTAssertFalse(saved.isEnabled)
+        XCTAssertTrue(saved.isEnabled)
         XCTAssertTrue(app.buttons["Options for Untouched route 1"].isHittable)
         XCTAssertLessThanOrEqual(reason.frame.maxY, saved.frame.minY)
         captureLayout("library-active-route-availability", app.screenshot())
+        saved.tap()
+        let close = app.buttons["Close"]
+        XCTAssertTrue(app.buttons["library.review.return"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["library.review.stop"].exists)
+        XCTAssertFalse(app.buttons["Start route"].exists)
+        XCTAssertFalse(app.buttons["library.review.save"].exists)
+        captureLayout("library-while-moving-preview", app.screenshot())
+        close.tap()
+        XCTAssertTrue(reason.waitForExistence(timeout: 5))
+        XCTAssertTrue(saved.isEnabled)
         list.swipeUp()
         XCTAssertFalse(routes.exists && routes.isHittable, "Category selector stayed fixed above the rows")
         for _ in 0..<8 {

@@ -997,6 +997,10 @@ struct PlacesView: View {
     private var favoriteCount: Int {
         session.favorites.count + library.trips.lazy.filter(\.isFavorite).count + session.namedAreas.lazy.filter { $0.favorite == true }.count
     }
+    private var canImportGPX: Bool {
+        onImportGPX != nil && library.isReady && !session.isBusy && !session.isStopping &&
+            !session.routeStopping && !session.clearUnconfirmed
+    }
     private var canCreateRoute: Bool {
         onCreateRoute != nil && library.isReady && session.journey == nil && !session.isBusy
     }
@@ -1026,8 +1030,8 @@ struct PlacesView: View {
                                 library.cancelSelection()
                                 choosingGPX = true
                             }
-                            .disabled(!canCreateRoute)
-                            .opacity(canCreateRoute ? 1 : 0.45)
+                            .disabled(!canImportGPX)
+                            .opacity(canImportGPX ? 1 : 0.45)
                             .accessibilityIdentifier("library.importGPX")
                             .accessibilityHint("Choose a downloaded route to review before starting.")
                         }
@@ -1130,7 +1134,7 @@ struct PlacesView: View {
     }
 
     private var routeAvailability: some View {
-        Label("End your current route to open or import another.", systemImage: "lock")
+        Label("Preview or import another route without changing your current trip.", systemImage: "map")
             .elsepinSupportingText()
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityIdentifier("library.routeAvailability")

@@ -2,6 +2,7 @@ import SwiftUI
 
 struct GPXImportReviewView: View {
     @ObservedObject var model: GPXImportReviewModel
+    var reviewingDuringTrip = false
     var onChooseAnother: (() -> Void)? = nil
     var onImport: (GPXSelection) -> Void
     var body: some View {
@@ -56,7 +57,7 @@ struct GPXImportReviewView: View {
                         Button("Use this path") { if let selection = model.takeSelection() { onImport(selection) } }
                             .disabled(!model.canImport).accessibilityIdentifier("gpx.apply")
                     } footer: {
-                        Text("Review the path in the planner before you start. Your saved routes stay unchanged.")
+                        Text(reviewingDuringTrip ? "Preview the path without changing your current route." : "Review the path in the planner before you start. Your saved routes stay unchanged.")
                     }
                 }
             }

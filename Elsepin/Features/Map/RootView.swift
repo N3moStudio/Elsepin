@@ -25,6 +25,19 @@ struct RootView: View {
     @State private var noticeID = UUID()
     @StateObject private var gpxImport = GPXImportReviewModel()
     @State private var pendingGPX: GPXSelection?
+    @State private var importContext: RouteReviewContext?
+    @State private var review: LibraryRouteReview?
+    private var reviewContext: RouteReviewContext {
+        RouteReviewContext(workspace: AppDataWorkspace.shared.context.generation,
+                           generation: session.commandGeneration,
+                           journeyID: session.journey == nil ? nil : session.activeRoute?.id)
+    }
+    private var reviewBlocked: Bool {
+        reset.isResetting || !tripLibrary.isCurrentWorkspace || !privacy.canOpenContent ||
+            session.isBusy || session.routeStopping || session.isStopping || session.clearUnconfirmed ||
+            (session.journey != nil && session.activeRoute == nil) ||
+            planner.isDrawing || planner.isPresented || reviewingShare || reviewingReminder || showSessionDetails
+    }
 
     @MainActor
     init(incomingShortcut: Binding<ElsepinShortcut?>, incomingSessionDetails: Binding<Bool>,
@@ -78,13 +91,13 @@ struct RootView: View {
 
     private var tabsWithPresenters: some View {
         presentedTabs
-        .modifier(SessionSafetyPresenter(canPresent: !planner.isPresented && !showSessionDetails && !gpxImport.isPresented && !reviewingShare && !reviewingReminder))
-        .modifier(RouteReminderPresenter(library: tripLibrary, reviewing: $reviewingReminder, canPresent: !planner.isPresented && !planner.isDrawing && !showSessionDetails && !gpxImport.isPresented && tour == nil && !reviewingShare) { trip in
+        .modifier(SessionSafetyPresenter(canPresent: review == nil && !planner.isPresented && !showSessionDetails && !gpxImport.isPresented && !reviewingShare && !reviewingReminder))
+        .modifier(RouteReminderPresenter(library: tripLibrary, reviewing: $reviewingReminder, canPresent: review == nil && !planner.isPresented && !planner.isDrawing && !showSessionDetails && !gpxImport.isPresented && tour == nil && !reviewingShare) { trip in
             selectedTab = .map
             planner.useSaved(trip)
         })
         .modifier(SharedMapPresenter(library: tripLibrary, planner: planner, reviewing: $reviewingShare,
-                                     available: !reviewingReminder && !showSessionDetails && !gpxImport.isPresented && tour == nil && incomingShortcut == nil && !incomingSessionDetails) { action in
+                                     available: review == nil && !reviewingReminder && !showSessionDetails && !gpxImport.isPresented && tour == nil && incomingShortcut == nil && !incomingSessionDetails) { action in
             switch action {
             case .pin(let place):
                 selectedTab = .map
@@ -112,20 +125,23 @@ struct RootView: View {
         .onReceive(NotificationCenter.default.publisher(for: .elsepinImportGPX)) { note in
             if let url = note.object as? URL { importGPX(url) }
         }
-        .sheet(isPresented: $gpxImport.isPresented, onDismiss: {
-            gpxImport.cancel()
-            guard let selection = pendingGPX else { return }
-            pendingGPX = nil
-            guard !reset.isResetting, tripLibrary.isCurrentWorkspace,
-                  session.journey == nil, !session.isBusy, !planner.isDrawing, !planner.isPresented else { return }
-            selectedTab = .map
-            planner.useGPX(selection)
-            if let error = planner.error { session.lastError = error }
-        }) {
-            GPXImportReviewView(model: gpxImport) { pendingGPX = $0 }
+        .sheet(isPresented: $gpxImport.isPresented, onDismiss: finishGPX) {
+            GPXImportReviewView(model: gpxImport, reviewingDuringTrip: importContext?.journeyID != nil) {
+                pendingGPX = $0
+            }
         }
-        .onDisappear { gpxImport.cancel(); pendingGPX = nil }
-        .onChange(of: reset.isResetting) { _, resetting in if resetting { gpxImport.cancel(); pendingGPX = nil } }
+        .sheet(item: $review, onDismiss: { openShortcutIfAllowed() }) { item in
+            LibraryRouteReviewSheet(review: item) {
+                review = nil
+                selectedTab = .map
+            }
+        }
+        .onChange(of: reviewContext) { _, current in
+            if let review, current != review.context { self.review = nil }
+            if let importContext, current != importContext { cancelGPX() }
+        }
+        .onDisappear { cancelGPX(); review = nil }
+        .onChange(of: reset.isResetting) { _, resetting in if resetting { cancelGPX(); review = nil } }
         .onChange(of: reviewingReminder) { _, active in if !active { openShortcutIfAllowed() } }
         .onChange(of: reviewingShare) { _, active in if !active { openShortcutIfAllowed() } }
     }
@@ -191,11 +207,49 @@ struct RootView: View {
 
     private func importGPX(_ url: URL) {
         guard !reset.isResetting, tripLibrary.isCurrentWorkspace, privacy.canOpenContent else { return }
-        guard session.journey == nil, !session.isBusy, !planner.isDrawing, !planner.isPresented else {
-            session.lastError = "Close the current editor and end any moving route before importing a GPX file."
+        guard !reviewBlocked, review == nil, !gpxImport.isPresented, importContext == nil else {
+            showNotice("Finish the current action before importing a GPX file.")
             return
         }
+        importContext = reviewContext
         gpxImport.start(url)
+    }
+
+    private func cancelGPX() {
+        gpxImport.cancel()
+        pendingGPX = nil
+        importContext = nil
+    }
+
+    private func finishGPX() {
+        let context = importContext, selection = pendingGPX
+        cancelGPX()
+        guard let selection, let context, review == nil,
+              let destination = context.destination(now: reviewContext, blocked: reviewBlocked) else { return }
+        if destination == .planner {
+            selectedTab = .map
+            planner.useGPX(selection)
+            if let error = planner.error { session.lastError = error }
+            return
+        }
+        let draft = RoutePlanner()
+        draft.initializeNewRouteIfNeeded(session: session, smooth: session.currentSmoothMovement)
+        draft.useGPX(selection)
+        guard let route = draft.selectedRoute, let current = session.activeRoute else {
+            showNotice(draft.error ?? "Couldn’t open this path.")
+            return
+        }
+        let mode = draft.draftMode, speed = draft.draftSpeedMPH, smooth = draft.draftSmoothMovement
+        review = LibraryRouteReview(context: context, route: route, currentName: current.name) {
+            guard context.destination(now: reviewContext, blocked: reviewBlocked) == .preview,
+                  tripLibrary.isReady else { return "The current route or library changed." }
+            guard !tripLibrary.trips.contains(where: { $0.points == route.track.points }) else {
+                return "This path is already in Library."
+            }
+            let saved = tripLibrary.save(route: route, name: NameLimit.route.suggestion(route.name),
+                                         mode: mode, speed: speed, smooth: smooth)
+            return saved ? nil : (tripLibrary.error ?? "Couldn’t save the route.")
+        }
     }
 
     @ViewBuilder private var noticeOverlay: some View {
@@ -287,7 +341,11 @@ struct RootView: View {
     private func openSavedTrip(_ trip: SavedTrip, route: PlannedRoute) {
         guard selectedTab == .library, !reset.isResetting, tripLibrary.isReady,
               tripLibrary.isCurrentWorkspace, !planner.isPresented, !planner.isDrawing else { return }
-        guard session.journey == nil, !session.isBusy else { showNotice("End the current route before opening another."); return }
+        guard !reviewBlocked, review == nil, importContext == nil else { return }
+        if session.journey != nil, let current = session.activeRoute {
+            review = LibraryRouteReview(context: reviewContext, route: route, currentName: current.name, saveImport: nil)
+            return
+        }
         selectedTab = .map
         planner.useSaved(trip, prepared: route)
     }
@@ -318,7 +376,7 @@ struct RootView: View {
     private func openShortcutIfAllowed() {
         // Let the map install its preview receiver before consuming a cold-start link.
         DispatchQueue.main.async {
-            guard privacy.canOpenContent, !reset.isResetting, !reviewingShare, !reviewingReminder, tripLibrary.isCurrentWorkspace else { return }
+            guard review == nil, importContext == nil, privacy.canOpenContent, !reset.isResetting, !reviewingShare, !reviewingReminder, tripLibrary.isCurrentWorkspace else { return }
             if incomingSessionDetails {
                 incomingSessionDetails = false
                 guard !planner.isPresented, !planner.isDrawing else {

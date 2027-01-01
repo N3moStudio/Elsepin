@@ -170,9 +170,9 @@ struct SavedTripsSection: View {
             }
             // Options still apply to this route while opening it is unavailable.
             .buttonStyle(ElsepinActionStyle(kind: .row, disabledRowOpacity: 0.86))
-            .disabled(session.journey != nil || session.isBusy)
+            .disabled(!canReview)
             .accessibilityValue(preparing ? "Preparing route" : "")
-            .accessibilityHint("Opens the saved path in the planner. You choose when to start.")
+            .accessibilityHint(session.journey == nil ? "Opens the saved path in the planner. You choose when to start." : "Preview without changing your current route.")
             .onDisappear { library.cancelSelection(for: trip.id) }
             Menu { tripActions(trip) } label: {
                 Image(systemName: "ellipsis").font(.body.weight(.medium))
@@ -211,11 +211,17 @@ struct SavedTripsSection: View {
         renaming = trip
     }
 
+    private var canReview: Bool {
+        !session.isBusy && !session.routeStopping && !session.isStopping && !session.clearUnconfirmed
+    }
+
     private func open(_ trip: SavedTrip) {
-        guard session.journey == nil, !session.isBusy else { return }
+        guard canReview else { return }
         let generation = session.commandGeneration
+        let journey = session.journey == nil ? nil : session.activeRoute?.id
         library.prepareTrip(trip.id) { saved, route in
-            guard session.commandGeneration == generation, session.journey == nil, !session.isBusy else { return }
+            guard session.commandGeneration == generation, canReview,
+                  journey == (session.journey == nil ? nil : session.activeRoute?.id) else { return }
             onChoose(saved, route)
         }
     }
