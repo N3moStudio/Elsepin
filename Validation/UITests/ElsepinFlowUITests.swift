@@ -9980,3 +9980,112 @@ extension ElsepinFlowUITests {
         record("11-stopped")
     }
 }
+
+extension ElsepinFlowUITests {
+    private func referenceFrame(_ id: String) {
+        Thread.sleep(forTimeInterval: 0.65)
+        captureLayout("ref-" + id, XCUIScreen.main.screenshot())
+    }
+
+    func testReferencePreparedMenu() {
+        launch("route-reconnect", narrow: false, guidedCapture: true)
+        XCTAssertTrue(app.tabBars.buttons["Library"].waitForExistence(timeout: 15))
+        openLibrary()
+        let trip = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Test park loop")).firstMatch
+        XCTAssertTrue(trip.waitForExistence(timeout: 10))
+        trip.tap()
+        let show = app.buttons["Show route"]
+        XCTAssertTrue(show.waitForExistence(timeout: 10))
+        show.tap()
+        let start = app.buttons["Start route"]
+        XCTAssertTrue(start.waitForExistence(timeout: 10))
+        let handle = app.buttons["map.trayHandle"]
+        XCTAssertTrue(handle.waitForExistence(timeout: 8))
+        referenceFrame("R2a-expanded")
+        if handle.label == "Collapse controls" { handle.tap() }
+        referenceFrame("R2b-collapsed")
+        XCTAssertEqual(handle.label, "Expand controls")
+        app.buttons["Route options"].tap()
+        let edit = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Edit route")).firstMatch
+        let opened = edit.waitForExistence(timeout: 5)
+        referenceFrame("R3-route-options")
+        XCTAssertTrue(opened)
+    }
+
+    func testReferenceIonLibrary() {
+        launch("home-native-library", narrow: false, guidedCapture: true, retainedLibraryItem: true)
+        openInterfaceScale()
+        let themes = app.buttons["appearance.themes"]
+        revealLayoutElement(themes, towardTop: true).tap()
+        let ion = app.buttons["appearance.theme.ion"]
+        let grid = app.scrollViews.firstMatch
+        XCTAssertTrue(grid.waitForExistence(timeout: 8))
+        for _ in 0..<4 {
+            if ion.exists && ion.isHittable { break }
+            grid.swipeUp()
+        }
+        XCTAssertTrue(ion.isHittable)
+        ion.tap()
+        XCTAssertTrue(ion.isSelected)
+        referenceFrame("L0-theme")
+        app.navigationBars["Themes"].buttons.firstMatch.tap()
+        XCTAssertTrue(themes.waitForExistence(timeout: 5))
+        XCTAssertEqual(themes.value as? String, "Ion")
+        app.navigationBars["Appearance"].buttons.firstMatch.tap()
+        XCTAssertTrue(app.tabBars.buttons["Library"].waitForExistence(timeout: 6))
+        openLibrary()
+        for category in ["pins", "routes", "areas", "favorites"] {
+            let tab = app.buttons["library.category." + category]
+            XCTAssertTrue(tab.waitForExistence(timeout: 6))
+            tab.tap()
+            XCTAssertTrue(tab.isSelected)
+            referenceFrame("L3-" + category)
+        }
+        revealLayoutElement(app.buttons["library.recentlyDeleted"]).tap()
+        let select = app.buttons["recentlyDeleted.select"]
+        XCTAssertTrue(select.waitForExistence(timeout: 7))
+        XCTAssertEqual(select.label, "Select")
+        referenceFrame("L1-before-select")
+        select.tap()
+        let all = app.buttons["recentlyDeleted.selectAll"]
+        XCTAssertTrue(all.waitForExistence(timeout: 6))
+        referenceFrame("L2a-none-selected")
+        all.tap()
+        XCTAssertTrue(app.staticTexts["3 selected"].waitForExistence(timeout: 6))
+        referenceFrame("L2b-selected")
+        select.tap()
+        XCTAssertFalse(app.buttons["recentlyDeleted.deleteSelected"].exists)
+    }
+
+    func testReferenceDarkTurn() {
+        launch("route-directions-step", dark: true, narrow: false, guidedCapture: true)
+        let instruction = app.buttons["map.routeInstruction"]
+        XCTAssertTrue(instruction.waitForExistence(timeout: 12))
+        app.buttons["session.pause"].tap()
+        instruction.tap()
+        let next = app.buttons["directions.step.1"]
+        XCTAssertTrue(next.waitForExistence(timeout: 8))
+        referenceFrame("O1-directions")
+        next.tap()
+        let picker = app.segmentedControls["directions.approach"]
+        XCTAssertTrue(picker.waitForExistence(timeout: 8))
+        referenceFrame("O1-turn-auto")
+        for option in ["Closer", "Farther back"] {
+            picker.buttons[option].tap()
+            XCTAssertTrue(picker.buttons[option].isSelected)
+            referenceFrame(option == "Closer" ? "O1-turn-close" : "O1-turn-far")
+        }
+    }
+
+    func testReferenceClashInstructions() {
+        launch("empty", narrow: false, guidedCapture: true)
+        XCTAssertTrue(app.tabBars.buttons["Settings"].waitForExistence(timeout: 12))
+        app.tabBars.buttons["Settings"].tap()
+        revealLayoutElement(app.buttons["settings.connection"]).tap()
+        revealLayoutElement(app.buttons["settings.developmentTunnel"]).tap()
+        revealLayoutElement(app.buttons["developmentTunnel.clashMi"]).tap()
+        XCTAssertTrue(app.navigationBars["Clash Mi"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["clash.export"].exists)
+        referenceFrame("W2-clash")
+    }
+}

@@ -628,3 +628,56 @@ final class DoctorUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["Following route"].exists)
     }
 }
+
+extension DoctorUITests {
+    func testReferenceServiceChecks() {
+        launch("direct-wifi-no-reply")
+        defer { app.terminate() }
+        app.tabBars.buttons["Settings"].tap()
+        let connection = app.buttons["settings.connection"]
+        ready(connection, checkSize: false)
+        connection.tap()
+        XCTAssertTrue(app.navigationBars["Connection"].waitForExistence(timeout: 8))
+        app.collectionViews.firstMatch.swipeUp()
+        capture("ref-S1-connection")
+        openSettingsRow("Find My & Life360")
+        XCTAssertTrue(app.navigationBars["Find My & Life360"].waitForExistence(timeout: 8))
+        capture("ref-S3-helpers")
+    }
+
+    func testReferenceProblemPicker() {
+        launch("direct-wifi-no-reply")
+        defer { app.terminate() }
+        app.tabBars.buttons["Settings"].tap()
+        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 8))
+        openSettingsRow("Report a problem")
+        XCTAssertTrue(app.navigationBars["Report a problem"].waitForExistence(timeout: 8))
+        capture("ref-B4-form")
+        openSettingsRow("What went wrong")
+        let other = app.buttons["Something else"].firstMatch
+        let found = other.waitForExistence(timeout: 5)
+        capture("ref-B5-picker")
+        XCTAssertTrue(found)
+        other.tap()
+        XCTAssertTrue(app.navigationBars["Report a problem"].waitForExistence(timeout: 5))
+        capture("ref-B6-other")
+    }
+
+    func testReferenceBackupViewer() {
+        launch("home-professional-demo")
+        defer { app.terminate() }
+        app.tabBars.buttons["Settings"].tap()
+        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 8))
+        openSettingsRow("Import & export")
+        XCTAssertTrue(app.navigationBars["Import & export"].waitForExistence(timeout: 8))
+        capture("ref-B2-entry")
+        let help = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] %@", "Optional online JSON viewer")).firstMatch
+        XCTAssertTrue(help.waitForExistence(timeout: 6))
+        help.tap()
+        // Only open the empty help website. Never supply an export or clipboard text.
+        let browser = app.webViews.firstMatch.waitForExistence(timeout: 10)
+        Thread.sleep(forTimeInterval: 2)
+        capture("ref-B2-viewer")
+        XCTAssertTrue(browser || app.buttons["Done"].exists || app.otherElements["SafariViewService"].exists)
+    }
+}

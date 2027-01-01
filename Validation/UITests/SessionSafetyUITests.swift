@@ -372,3 +372,22 @@ final class SessionSafetyUITests: XCTestCase {
         XCTAssertTrue(app.buttons["session.stop"].waitForNonExistence(timeout: 6))
     }
 }
+
+extension SessionSafetyUITests {
+    func testReferenceClearedDetails() {
+        startHold("--auto-stop-due", "--post-clear-device")
+        defer { app.terminate() }
+        XCTAssertTrue(app.staticTexts["safety.cleared"].waitForExistence(timeout: 20))
+        XCTAssertEqual(app.staticTexts["safety.cleared"].label, "Simulation cleared")
+        capture("ref-M3a-auto-clear")
+        app.buttons["Done"].firstMatch.tap()
+        let status = app.buttons["map.connectionStatus"]
+        ready(status)
+        capture("ref-M3b-map")
+        status.tap()
+        XCTAssertTrue(app.navigationBars["Connection details"].waitForExistence(timeout: 8))
+        capture("ref-M3c-details")
+        XCTAssertTrue(app.staticTexts["connection.status"].waitForExistence(timeout: 6))
+        XCTAssertEqual(app.staticTexts["connection.status"].label, "Simulation cleared")
+    }
+}

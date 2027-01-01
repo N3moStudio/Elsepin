@@ -499,3 +499,36 @@ final class DriveModeUITests: XCTestCase {
         capture("speed-mode-05-mapped")
     }
 }
+
+extension DriveModeUITests {
+    func testReferenceSpeedMaps() {
+        openDrive(imported: false)
+        defer { app.terminate() }
+        openRoadLimits()
+        func openSection(_ title: String) {
+            let row = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", title)).firstMatch
+            for _ in 0..<5 {
+                if row.exists && row.isHittable { break }
+                app.swipeUp()
+            }
+            XCTAssertTrue(row.isHittable, title)
+            row.tap()
+        }
+        openSection("Manage speed maps")
+        let choose = app.buttons["roadLimits.choose"]
+        XCTAssertTrue(choose.waitForExistence(timeout: 6))
+        app.swipeUp()
+        capture("ref-R4-manage")
+        openSection("Map sources")
+        app.swipeUp()
+        capture("ref-R5a-sources")
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "MotoSema")).firstMatch.exists)
+        XCTAssertTrue(choose.isHittable)
+        choose.tap()
+        let files = app.navigationBars["FullDocumentManagerViewControllerNavigationBar"]
+        let ready = files.waitForExistence(timeout: 12)
+        Thread.sleep(forTimeInterval: 1)
+        capture("ref-R5b-files")
+        XCTAssertTrue(ready || app.buttons["Cancel"].exists || app.navigationBars["Recents"].exists)
+    }
+}
