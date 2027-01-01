@@ -315,7 +315,12 @@ final class SetupConnectionModel: ObservableObject {
                 // screen or changed session can never schedule another handshake.
                 do { try await Task.sleep(for: .seconds(1)) } catch { return }
             }
+            guard stillCurrent() else { return }
             self.lifecycle.finish(id, issue: resultIssue, now: Date())
+            if resultIssue == nil, case .verified = self.lifecycle.state,
+               sameConfiguration(), prerequisite() == nil {
+                pairing.verifiedPairing(candidate.pairingRevision)
+            }
             guard !diagnostic, resultIssue == nil, provider == .directWiFi || provider == .builtIn else { return }
             // Save only the interface name. A fresh command resolves the phone's
             // current address and performs a separate authenticated handshake.

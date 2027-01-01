@@ -600,6 +600,7 @@ struct ConnectionPairingSection: View {
     @State private var showImporter = false
     @Binding var showPairOnDevice: Bool
     @State private var confirmRemovePairing = false
+    @State private var confirmRestorePairing = false
     @State private var pairingError: String?
     private var pairingChangeBlocked: Bool { session.hasSession || session.isBusy }
     private var supportsOnDevicePairing: Bool {
@@ -621,10 +622,26 @@ struct ConnectionPairingSection: View {
                 .foregroundStyle(pairing.hasPairingFile ? ElsepinTheme.statusGood : ElsepinTheme.statusWarn)
                 .settingsIconSeparator()
                 .accessibilityIdentifier("connection.pairingStatus")
-            if let pairingError {
+            if let pairingError = pairingError ?? pairing.lastError {
                 Text(pairingError).font(.footnote).foregroundStyle(ElsepinTheme.statusWarn)
             }
-            if pairing.hasPairingFile || pairing.unreadable {
+            if pairing.canRestorePairing {
+                Button("Restore previous pairing", systemImage: "arrow.uturn.backward") {
+                    confirmRestorePairing = true
+                }.disabled(pairingChangeBlocked)
+                .confirmationDialog("Restore the previous pairing?", isPresented: $confirmRestorePairing,
+                                    titleVisibility: .visible) {
+                    Button("Restore pairing") {
+                        guard canReplacePairing(), pairing.canRestorePairing else { return }
+                        do { try pairing.restorePreviousPairing(); pairingError = nil }
+                        catch { pairingError = "The previous pairing could not be restored." }
+                    }
+                    Button("Cancel", role: .cancel) {}
+                } message: {
+                    Text("This replaces the current pairing. Check the connection afterward.")
+                }
+            }
+            if pairing.hasPairingFile || pairing.unreadable || pairing.canRestorePairing {
                 DisclosureGroup {
                     if supportsOnDevicePairing { pairOnDevice }
                     importFile
@@ -678,7 +695,7 @@ struct ConnectionPairingSection: View {
                 do { try pairing.removePairing(); pairingError = nil }
                 catch { pairingError = error.localizedDescription }
             }
-        } message: { Text("You’ll need to pair this iPhone again before sending another location. Saved places and routes stay here.") }
+        } message: { Text("This removes the pairing and any recovery copy. Saved places and routes stay here.") }
     }
 
     private var pairOnDevice: some View {

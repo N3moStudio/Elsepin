@@ -347,6 +347,9 @@ enum LocationEngine {
 
 @MainActor final class PairingStore: ObservableObject {
     let unreadable = false
+    let canRestorePairing = false
+    func restorePreviousPairing() throws { throw PairingImportError.invalidContents }
+    func verifiedPairing(_ checkedRevision: UUID) {}
     @Published private(set) var hasPairingFile = ValidationFixture.enabled && !ValidationFixture.firstLaunch
         && !ProcessInfo.processInfo.arguments.contains("--missing-pairing-fixture")
     @Published private(set) var revision = UUID()

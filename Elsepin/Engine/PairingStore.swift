@@ -9,6 +9,8 @@ final class PairingStore: ObservableObject {
     private var fileState = PairingFileState()
     @Published private(set) var unreadable = false
     @Published private(set) var revision: UUID
+    private var recovery: PairingRecovery { PairingRecovery(live: pairingURL) }
+    @Published private(set) var canRestorePairing = false
     @Published var lastError: String?
 
     static let fileName = "rp_pairing_file.plist"
@@ -56,6 +58,8 @@ final class PairingStore: ObservableObject {
         if hasPairingFile != ready { hasPairingFile = ready }
         let invalid = fileState.status == .unreadable
         if unreadable != invalid { unreadable = invalid }
+        let copy = recovery.hasCopy
+        if canRestorePairing != copy { canRestorePairing = copy }
         if revision != fileState.revision { revision = fileState.revision }
     }
 
@@ -108,10 +112,28 @@ final class PairingStore: ObservableObject {
     func removePairing() throws {
         PairOnDeviceService.cancelCurrentAttempt()
         try removeAbandonedStagingFiles()
-        if FileManager.default.fileExists(atPath: pairingURL.path) {
-            try FileManager.default.removeItem(at: pairingURL)
-        }
+        defer { refresh() }
+        try recovery.removeAll()
+    }
+
+    func restorePreviousPairing() throws {
+        PairOnDeviceService.cancelCurrentAttempt()
+        try recovery.restore(validate: Self.validate)
         refresh(changed: true)
+        lastError = nil
+    }
+
+    func verifiedPairing(_ checkedRevision: UUID) {
+        guard canRestorePairing, revision == checkedRevision else { return }
+        refresh()
+        guard revision == checkedRevision, hasPairingFile else { return }
+        do {
+            try recovery.discardCopy()
+            canRestorePairing = false
+            lastError = nil
+        } catch {
+            lastError = "The previous pairing could not be removed. Check the connection again."
+        }
     }
 
     private func removeAbandonedStagingFiles() throws {
@@ -128,7 +150,12 @@ final class PairingStore: ObservableObject {
     }
 
     private func installPairingData(_ data: Data, replacingOnDeviceAttempt: Bool = false) throws {
-        try PairingFileImport.install(data, at: pairingURL, validate: Self.validate)
+        do {
+            try recovery.replace(with: data, preserveCurrent: hasPairingFile, validate: Self.validate)
+        } catch {
+            refresh()
+            throw error
+        }
         refresh(changed: true)
         lastError = nil
         DeveloperLogStore.shared.record("pairing_file_installed", ["source": replacingOnDeviceAttempt ? "on_device" : "import"])
