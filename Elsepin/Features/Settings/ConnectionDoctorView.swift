@@ -110,6 +110,7 @@ struct ConnectionDoctorView: View {
     }
 
     private func pairingStatus(_ state: SetupCheckLifecycle.State) -> String {
+        if pairing.unreadable { return "Unreadable" }
         if !pairing.hasPairingFile { return "Missing" }
         if connection.issue == .pairingRejected { return "Rejected" }
         if case .verified = state, evidence.canProbe { return "Verified" }

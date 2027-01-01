@@ -616,7 +616,7 @@ struct ConnectionPairingSection: View {
 
     var body: some View {
         Section {
-            Label(pairing.hasPairingFile ? "Pairing file ready" : "Pairing needed",
+            Label(pairing.unreadable ? "Pairing file unreadable" : (pairing.hasPairingFile ? "Pairing file ready" : "Pairing needed"),
                   systemImage: pairing.hasPairingFile ? "checkmark.circle" : "exclamationmark.circle")
                 .foregroundStyle(pairing.hasPairingFile ? ElsepinTheme.statusGood : ElsepinTheme.statusWarn)
                 .settingsIconSeparator()
@@ -624,7 +624,7 @@ struct ConnectionPairingSection: View {
             if let pairingError {
                 Text(pairingError).font(.footnote).foregroundStyle(ElsepinTheme.statusWarn)
             }
-            if pairing.hasPairingFile {
+            if pairing.hasPairingFile || pairing.unreadable {
                 DisclosureGroup {
                     if supportsOnDevicePairing { pairOnDevice }
                     importFile

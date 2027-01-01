@@ -155,7 +155,7 @@ struct SetupFlowView: View {
                     .accessibilityIdentifier("setup.clashMi")
                     .disabled(changingProviderBlocked || localVPNBusy)
                     rowDivider
-                    connectionRow("iPhone pairing", status: pairing.hasPairingFile ? "Saved" : "Not paired",
+                    connectionRow("iPhone pairing", status: pairing.unreadable ? "Unreadable" : (pairing.hasPairingFile ? "Saved" : "Not paired"),
                                   symbol: "iphone", complete: pairing.hasPairingFile)
                 }
                 .background(ElsepinPalette.color(.surface, style: style),
@@ -248,6 +248,7 @@ struct SetupFlowView: View {
             if TunnelConfig.provider == .builtIn { DevelopmentTunnelController.shared.refresh() }
             #endif
             if !SetupGate.isComplete { SetupGate.markInProgress() }
+            if pairing.unreadable { pairingOptionsExpanded = true }
             if scenePhase == .active { connection.startMonitoring() }
         }
         .sheet(isPresented: $showLocalDevVPN, onDismiss: { connection.refreshTunnel() }) {
@@ -261,12 +262,12 @@ struct SetupFlowView: View {
         }
         .onChange(of: pairingHost.phase) { _, phase in
             if phase == .succeeded {
-                pairing.refresh(); wantsNewPairing = false; pairingOptionsExpanded = false
+                wantsNewPairing = false; pairingOptionsExpanded = false
             }
         }
         .onChange(of: pairing.revision) { _, _ in connection.pairingDidChange() }
         .onChange(of: connection.issue) { _, issue in
-            if issue == .pairingRejected { pairingOptionsExpanded = true }
+            if issue == .pairingRejected || issue == .pairingRequired { pairingOptionsExpanded = true }
         }
         .onChange(of: setupBlocked) { _, blocked in
             if blocked { showImporter = false; connection.cancelCheck(); pairingHost.resetToIdle() }

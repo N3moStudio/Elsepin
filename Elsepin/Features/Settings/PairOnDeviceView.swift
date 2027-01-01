@@ -19,11 +19,6 @@ struct PairOnDeviceView: View {
         .onChange(of: session.hasSession) { _, active in
             if active { host.resetToIdle() }
         }
-        .onChange(of: host.phase) { _, phase in
-            if case .succeeded = phase {
-                pairing.refresh()
-            }
-        }
 
     }
 

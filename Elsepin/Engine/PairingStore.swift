@@ -6,7 +6,9 @@ import idevice
 @MainActor
 final class PairingStore: ObservableObject {
     @Published private(set) var hasPairingFile = false
-    @Published private(set) var revision = UUID()
+    private var fileState = PairingFileState()
+    @Published private(set) var unreadable = false
+    @Published private(set) var revision: UUID
     @Published var lastError: String?
 
     static let fileName = "rp_pairing_file.plist"
@@ -40,18 +42,32 @@ final class PairingStore: ObservableObject {
     var pairingPath: String { pairingURL.path }
 
     init() {
+        revision = fileState.revision
         refresh()
         try? removeAbandonedStagingFiles()
     }
 
-    func refresh() {
+    func refresh(changed: Bool = false) {
         try? PairingFileImport.prepareDirectory(directoryURL)
-        hasPairingFile = FileManager.default.fileExists(atPath: pairingURL.path)
-        // Also repair the resource flags on installations made before exclusion.
-        if hasPairingFile { try? PairingFileImport.excludeFromBackup(pairingURL) }
-        // A manual refresh conservatively invalidates prior connection proof
-        // and any on-device result prepared against an older file revision.
-        revision = UUID()
+        let url = pairingURL
+        fileState.refresh(at: url, changed: changed, validate: Self.validate)
+        let ready = fileState.status == .readable
+        if fileState.status != .missing { try? PairingFileImport.excludeFromBackup(url) }
+        if hasPairingFile != ready { hasPairingFile = ready }
+        let invalid = fileState.status == .unreadable
+        if unreadable != invalid { unreadable = invalid }
+        if revision != fileState.revision { revision = fileState.revision }
+    }
+
+    private static func validate(_ url: URL) throws {
+        var handle: OpaquePointer?
+        let error = url.path.withCString { rp_pairing_file_read($0, &handle) }
+        defer { if let handle { rp_pairing_file_free(handle) } }
+        if let error {
+            idevice_error_free(error)
+            throw PairingImportError.invalidContents
+        }
+        guard handle != nil else { throw PairingImportError.invalidContents }
     }
 
     func importPairing(from sourceURL: URL) throws {
@@ -95,8 +111,7 @@ final class PairingStore: ObservableObject {
         if FileManager.default.fileExists(atPath: pairingURL.path) {
             try FileManager.default.removeItem(at: pairingURL)
         }
-        hasPairingFile = false
-        revision = UUID()
+        refresh(changed: true)
     }
 
     private func removeAbandonedStagingFiles() throws {
@@ -113,18 +128,8 @@ final class PairingStore: ObservableObject {
     }
 
     private func installPairingData(_ data: Data, replacingOnDeviceAttempt: Bool = false) throws {
-        try PairingFileImport.install(data, at: pairingURL) { staged in
-            var handle: OpaquePointer?
-            let error = staged.path.withCString { rp_pairing_file_read($0, &handle) }
-            defer { if let handle { rp_pairing_file_free(handle) } }
-            if let error {
-                idevice_error_free(error)
-                throw PairingImportError.invalidContents
-            }
-            guard handle != nil else { throw PairingImportError.invalidContents }
-        }
-        hasPairingFile = true
-        revision = UUID()
+        try PairingFileImport.install(data, at: pairingURL, validate: Self.validate)
+        refresh(changed: true)
         lastError = nil
         DeveloperLogStore.shared.record("pairing_file_installed", ["source": replacingOnDeviceAttempt ? "on_device" : "import"])
         if !replacingOnDeviceAttempt { PairOnDeviceService.cancelCurrentAttempt() }

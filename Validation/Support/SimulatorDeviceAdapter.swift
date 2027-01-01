@@ -346,6 +346,7 @@ enum LocationEngine {
 }
 
 @MainActor final class PairingStore: ObservableObject {
+    let unreadable = false
     @Published private(set) var hasPairingFile = ValidationFixture.enabled && !ValidationFixture.firstLaunch
         && !ProcessInfo.processInfo.arguments.contains("--missing-pairing-fixture")
     @Published private(set) var revision = UUID()
