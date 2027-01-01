@@ -89,7 +89,7 @@ struct CellularConnectionView: View {
             if settingPin { return "Waiting for iPhone…" }
             if connection.checking { return connection.didRetry ? "Retrying…" : "Checking connection…" }
             return "Checking LocalDevVPN…"
-        case .interrupted: return "Check Cellular Data"
+        case .interrupted: return checkData ? "Check Cellular Data" : "Connection check interrupted"
         case .unavailable: return "Couldn’t open Shortcuts"
         case .restored: return restoreMessage ?? "Check your VPN"
         case .checking:
@@ -338,13 +338,21 @@ struct CellularConnectionView: View {
             }
             guard !Task.isCancelled, returned == request else { return }
             settingPin = false
-            guard !request.expired(), ticket == session.commandGeneration, session.cellularPinAccepted,
+            guard !request.expired(), ticket == session.commandGeneration,
                   request.context.pairing == pairing.revision,
                   request.context.workspace == context.workspace, request.context.address == context.address,
-                  session.simulated.map({ RoutePoint($0) }) == RoutePoint(coordinate),
-                  session.journey == nil, !session.isStopping, !session.clearUnconfirmed else {
-                // Keep the tunnel available to Stop an uncertain write.
+                  !demo.enabled, !demo.switching, !reset.isResetting,
+                  TunnelConfig.provider == .localDevVPN, session.journey == nil, !session.isStopping else {
                 interrupt()
+                return
+            }
+            guard session.cellularPinAccepted, !session.clearUnconfirmed,
+                  session.simulated.map({ RoutePoint($0) }) == RoutePoint(coordinate) else {
+                // Never replay a failed write. If it may have reached the phone,
+                // return data only and keep the local tunnel available for Stop.
+                restoreMessage = "Pin not confirmed. Check your VPN."
+                dataOnly = session.hasSession || session.clearUnconfirmed
+                launch(dataOnly ? .data : .restore)
                 return
             }
             restoreMessage = "Pin accepted. Check your VPN."

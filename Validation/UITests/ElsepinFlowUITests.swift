@@ -2588,6 +2588,8 @@ final class ElsepinFlowUITests: XCTestCase {
         }
 
         // The first simulated Shortcuts return is x-cancel. No service check should start.
+        let noWrite = XCTDarwinNotificationExpectation(notificationName: "com.n3mostudio.elsepin.validation.cellular-write-1")
+        noWrite.isInverted = true
         let cancelledProbe = probe(1)
         cancelledProbe.isInverted = true
         request("cellular.connect", capture: "cellular-06-confirm")
@@ -2630,11 +2632,46 @@ final class ElsepinFlowUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["Setup changed — check again"].firstMatch.waitForExistence(timeout: 5))
         XCTAssertFalse(app.staticTexts["Check the connection again."].exists)
         XCTAssertTrue(app.buttons["Try again"].isHittable)
-        XCTAssertEqual(XCTWaiter.wait(for: [restoreProbe], timeout: 0.3), .completed)
+        XCTAssertEqual(XCTWaiter.wait(for: [restoreProbe, noWrite], timeout: 0.3), .completed)
         captureLayout("cellular-11-checklist-after-restore", app.screenshot())
         app.buttons["Close checklist"].tap()
         XCTAssertTrue(app.navigationBars["Connection"].waitForExistence(timeout: 6))
         XCTAssertFalse(app.buttons["session.stop"].exists)
+    }
+
+    func testDirectCellularPinRequiresConfirmationAndStopsRefreshing() {
+        launch("home-local-vpn-no-url", narrow: false, cellularHandoff: true, guidedCapture: true)
+        let settings = app.tabBars.buttons["Settings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 12))
+        settings.tap()
+        revealLayoutElement(app.buttons["settings.connection"]).tap()
+        XCTAssertTrue(app.buttons["connection.doctor"].waitForExistence(timeout: 8))
+        revealLayoutElement(app.buttons["connection.cellular"]).tap()
+        let pin = app.buttons["cellular.teleport"]
+        XCTAssertTrue(pin.waitForExistence(timeout: 6))
+        let first = XCTDarwinNotificationExpectation(notificationName: "com.n3mostudio.elsepin.validation.cellular-write-1")
+        let second = XCTDarwinNotificationExpectation(notificationName: "com.n3mostudio.elsepin.validation.cellular-write-2")
+        second.isInverted = true
+        func confirmPin() {
+            revealLayoutElement(pin).tap()
+            let alert = app.alerts["Teleport to the selected pin?"]
+            XCTAssertTrue(alert.waitForExistence(timeout: 5))
+            alert.buttons["Continue"].tap()
+        }
+        confirmPin() // The fixture cancels the first Shortcut.
+        let dismissReminder = app.buttons["cellular.checked-data"]
+        XCTAssertTrue(dismissReminder.waitForExistence(timeout: 6))
+        XCTAssertFalse(app.buttons["cellular.stop"].exists)
+        dismissReminder.tap()
+        confirmPin()
+        XCTAssertEqual(XCTWaiter.wait(for: [first], timeout: 10), .completed)
+        let accepted = app.staticTexts.matching(NSPredicate(format: "identifier == %@ AND label == %@",
+            "cellular.status", "Pin accepted. Check your VPN.")).firstMatch
+        XCTAssertTrue(accepted.waitForExistence(timeout: 8))
+        XCTAssertFalse(pin.exists)
+        XCTAssertTrue(app.buttons["cellular.stop"].isEnabled)
+        captureLayout("cellular-12-pin-returned", app.screenshot())
+        XCTAssertEqual(XCTWaiter.wait(for: [second], timeout: 5), .completed)
     }
 
     func testDevelopmentTunnelSettingsHasOneProviderActionAndAdvancedAddress() {

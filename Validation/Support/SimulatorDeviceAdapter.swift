@@ -218,7 +218,13 @@ enum LocationEngine {
             return true
         }
         let fail = ValidationFixture.scenario == "failed" && acceptedWrites > 0
-        if !fail { acceptedWrites += 1 }
+        if !fail {
+            acceptedWrites += 1
+            if ValidationFixture.cellularHandoff {
+                let event = CFNotificationName(rawValue: "com.n3mostudio.elsepin.validation.cellular-write-\(acceptedWrites)" as CFString)
+                CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), event, nil, nil, true)
+            }
+        }
         return fail
     }
     @MainActor static func releaseRouteCameraWrite() { routeCameraWrite.signal() }

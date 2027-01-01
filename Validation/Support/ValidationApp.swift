@@ -1551,6 +1551,9 @@ private struct ValidationHost: View {
                     permissionStage = allowed ? "Authorized" : "Not authorized"
                     permissionsReady = true
                 }
+                if ValidationFixture.cellularHandoff {
+                    session.selectPin(ValidationFixture.points[0], name: "Test garden entrance")
+                }
                 if ValidationFixture.scenario == "pin-address-refresh" {
                     let destination = ValidationFixture.points[0]
                     let adjacent = CLLocationCoordinate2D(latitude: destination.latitude + 0.00001, longitude: destination.longitude)

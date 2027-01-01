@@ -38,6 +38,9 @@ enum LocalDevVPN {
     }
 
     static var hasMatchingInterface: Bool {
+        #if ELSEPIN_UI_TESTING && targetEnvironment(simulator)
+        if ValidationFixture.cellularHandoff && TunnelConfig.provider == .localDevVPN { return true }
+        #endif
         switch TunnelConfig.provider {
         case .directWiFi: return false
         case .builtIn: return hasBuiltInAddress
