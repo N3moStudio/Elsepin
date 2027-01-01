@@ -1,5 +1,11 @@
 # Current work
 
+## After 180 · Cellular, pairing and route previews
+
+Local review on `codex/functional-core`, based on the production signing fix and the Stop review. Settings → Connection now has a direct LocalDevVPN entry and pairing recovery. Use the new [Elsepin Cellular Connect recipe](CELLULAR-CONNECT.md) only with the matching review source. The build 176 two-shortcut instructions below are historical. A confirmed pin and a connection for continuous travel have different restoration steps. Library → Routes can preview a saved path or imported GPX while another trip continues. Starting a replacement route remains a separate design decision.
+
+Linux tests passed. Native compilation, screenshot review, actual VPN transitions, pin retention, Stop after VPN restoration, pairing checks and continued movement on a physical phone remain open. No new build number or release.
+
 ## After 180 · Production signing check
 
 On `codex/production-entitlements`, the production host omits the debugging permission. The identity check covers the host and both extensions. Inspect the re-signed IPA separately before accepting a candidate. No new package or screen changes.

@@ -1,5 +1,13 @@
 # Elsepin Change Ledger
 
+## After 180 · Local functional review
+
+Branch `codex/functional-core` on `97d1e44`. The pairing changes cover one revision per file change, decoding on refresh, recovery and cleanup. Settings → Connection → Connect over cellular uses the [staged LocalDevVPN flow](CELLULAR-CONNECT.md). In Library → Routes, saved and imported paths can open separately from the trip. A delayed selection cannot switch trips. No signing, packaging or build-number change.
+
+The Linux Swift 6.1.2 scratch package passed 1,181 tests with the project fixtures linked. Its first run lacked app and documentation fixtures. The corrected rerun used the same test sources. The Linux package omits Combine-dependent GPXImportReviewModel.swift, Build92RegressionTests.swift and ReviewHardeningTests.swift. Python passed 226 tests. Identity, layout, appearance, helper archives, whitespace and Swift frontend parsing passed. Syntax parsing cannot establish iOS type correctness.
+
+Six UI method names passed selection validation. Still required on macOS are device compilation, SwiftPM and simulator runs covering both cellular entries, pairing navigation, preview during travel, GPX and Stop, followed by screenshot inspection. Physical iPhone evidence remains necessary for the actual Shortcut, local interface readiness, network recovery, private pairing lifecycle, Stop and movement through a route preview. No claim of a fix for the helper staying on Connecting.
+
 ## After 180 · Production entitlements
 
 Based on `e629166`. Removed the host debug flag and added a check that the standard XcodeGen project selects the expected host and shared extension files. Reject an enabled or malformed debug flag and a missing or different App Group. Leave the optional development tunnel trial unchanged.
