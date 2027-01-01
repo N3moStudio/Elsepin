@@ -22,8 +22,14 @@ struct PairingRecovery {
         try PairingFileImport.install(data, at: live) { staged in
             try validate(staged)
             // A failed copy must abort the replacement before touching the live file.
-            if preserveCurrent && !hasCopy {
-                try PairingFileImport.install(bytes(live), at: previous, validate: validate)
+            if preserveCurrent {
+                if hasCopy {
+                    // Do not risk the live pairing if a prior copy is unreadable.
+                    _ = try bytes(previous)
+                    try validate(previous)
+                } else {
+                    try PairingFileImport.install(bytes(live), at: previous, validate: validate)
+                }
             }
         }
     }
@@ -32,14 +38,17 @@ struct PairingRecovery {
         try PairingFileImport.install(bytes(previous), at: live, validate: validate)
     }
 
-    func discardCopy() throws {
-        do { try manager.removeItem(at: previous) }
-        catch CocoaError.fileNoSuchFile { }
+    private func removeFile(_ url: URL) throws {
+        // Never recursively delete an unexpected directory at a file path.
+        guard unlink(url.path) == 0 || errno == ENOENT else {
+            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+        }
     }
+
+    func discardCopy() throws { try removeFile(previous) }
 
     func removeAll() throws {
         try discardCopy()
-        do { try manager.removeItem(at: live) }
-        catch CocoaError.fileNoSuchFile { }
+        try removeFile(live)
     }
 }

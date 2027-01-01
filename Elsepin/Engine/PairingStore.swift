@@ -114,6 +114,7 @@ final class PairingStore: ObservableObject {
         try removeAbandonedStagingFiles()
         defer { refresh() }
         try recovery.removeAll()
+        lastError = nil
     }
 
     func restorePreviousPairing() throws {

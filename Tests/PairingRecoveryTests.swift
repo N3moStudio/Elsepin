@@ -49,6 +49,17 @@ final class PairingRecoveryTests: XCTestCase {
         }
     }
 
+    func testUnexpectedDirectoryAtRecoveryPathProtectsBothLocations() throws {
+        let f = try fixture()
+        try FileManager.default.createDirectory(at: f.previous, withIntermediateDirectories: false)
+        let unrelated = f.previous.appendingPathComponent("unrelated")
+        try sample(3).write(to: unrelated)
+        XCTAssertThrowsError(try f.replace(with: sample(2), preserveCurrent: true) { _ in })
+        XCTAssertThrowsError(try f.removeAll())
+        XCTAssertEqual(try Data(contentsOf: f.live), try sample(1))
+        XCTAssertEqual(try Data(contentsOf: unrelated), try sample(3))
+    }
+
     func testBadRestoreLeavesLivePairingAndResetRemovesBoth() throws {
         let f = try fixture()
         try f.replace(with: sample(2), preserveCurrent: true) { _ in }
