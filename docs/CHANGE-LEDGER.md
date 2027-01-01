@@ -1,10 +1,16 @@
 # Elsepin Change Ledger
 
+## After 180 · Production entitlements
+
+Based on `e629166`. Removed the host debug flag and added a check that the standard XcodeGen project selects the expected host and shared extension files. Reject an enabled or malformed debug flag and a missing or different App Group. Leave the optional development tunnel trial unchanged.
+
+Five of the six new regression checks failed before the fix. All six passed afterward, along with the full 226-test Python suite, identity and source layout checks. These are source checks. The final re-signed host and each extension still need inspection.
+
 ## After 180 · Stop and recovery
 
 On the build 180 review baseline at `558269d`, persist the recovery marker as part of write admission. Keep a queued clear eligible after the visible wait, reject stale completions and retain recovery on cleanup failure. Discard stopped trip state before reconciling an orphaned Stop flag. No background expiry or pairing changes.
 
-Linux Swift 6.1.2 passed 117 selected tests including 63 SessionLifetimeTests. The scratch package excluded the Combine-dependent GPX review model and two related test files. The repository Python suite passed 220 tests. Added a simulator check that releases the original clear after Retry appears. Native compilation, UI results and physical location restoration require separate verification.
+Linux Swift 6.1.2 passed 117 selected tests including 63 SessionLifetimeTests. The scratch package excluded the Combine-dependent GPX review model and two related test files. The repository Python suite passed 220 tests. Added a simulator check that releases the original clear after Retry appears. The unsigned device build and 1,189 Swift tests passed. The six simulator cases each passed across two runs. Three iOS 27.2 setup failures and physical location restoration remain open. See [current work](CURRENT-WORK.md).
 
 ## Build 180 · Minimize UI switch
 

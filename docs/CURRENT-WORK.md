@@ -1,8 +1,12 @@
 # Current work
 
+## After 180 · Production signing check
+
+On `codex/production-entitlements`, the production host omits the debugging permission. The identity check covers the host and both extensions. Inspect the re-signed IPA separately before accepting a candidate. No new package or screen changes.
+
 ## After 180 · Stop and recovery under review
 
-The map keeps Stop reachable after a timed-out opening if a location write was admitted. Retry clear stays available while clearing is uncertain. The session tests passed locally in a focused Linux package. Native validation and physical iPhone acceptance are pending. No new package.
+The map keeps Stop reachable after a timed-out opening if a location write was admitted. Retry clear stays available while clearing is uncertain. The [unsigned build and Swift tests](https://github.com/N3moStudio/Elsepin/actions/runs/53106115811) passed. Three simulator checks passed on iOS 27.2. Three failed during setup there and [passed on iOS 26.5](https://github.com/N3moStudio/Elsepin/actions/runs/53107759576). Phone acceptance is pending. No new package.
 
 ## Build 180 · Verifying the switch gesture
 

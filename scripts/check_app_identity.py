@@ -27,9 +27,17 @@ def check():
     assert inventory['name'] == 'Elsepin'
     compatibility = inventory['compatibility']
     assert (compatibility['bundleIdentifier'], compatibility['extensionIdentifier'], compatibility['shareExtensionIdentifier'], compatibility['appGroup']) == (*ids, GROUP)
-    for path in ['Elsepin/Resources/Elsepin.entitlements', 'ElsepinActivity/ElsepinActivity.entitlements']:
+    # Both production extensions use the same App Group entitlement file.
+    host = 'Elsepin/Resources/Elsepin.entitlements'
+    extension = 'ElsepinActivity/ElsepinActivity.entitlements'
+    if project_values(project, 'CODE_SIGN_ENTITLEMENTS') != [host, extension, extension]:
+        raise ValueError('Unexpected production CODE_SIGN_ENTITLEMENTS in project.yml')
+    for path in (host, extension):
         entitlements = plistlib.loads((ROOT / path).read_bytes())
-        assert entitlements.get('com.apple.security.application-groups') == [GROUP], path
+        if entitlements.get('get-task-allow', False) is not False:
+            raise ValueError(f'{path} must not enable get-task-allow in production')
+        if entitlements.get('com.apple.security.application-groups') != [GROUP]:
+            raise ValueError(f'{path} must contain the shared App Group {GROUP}')
     widget_source = (ROOT / 'Shared/SharedMapInbox.swift').read_text(encoding='utf-8')
     assert f'static let group = "{GROUP}"' in widget_source, 'Widget group does not match signing entitlements'
     info = plistlib.loads((ROOT / 'Elsepin/Resources/Info.plist').read_bytes())
