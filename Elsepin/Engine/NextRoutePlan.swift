@@ -24,7 +24,7 @@ final class NextRoutePlan {
         let departure = automatically
             ? (waitSeconds == 0 ? "On arrival" : "After \(StopDuration.label(waitSeconds))")
             : "Manually"
-        return "\(route.destination.name) · \(departure)"
+        return "\(route.name) · \(departure)"
     }
     func begins(at source: PlannedRoute) -> Bool {
         StopDuration.isValid(waitSeconds) && route.supports(mode) &&

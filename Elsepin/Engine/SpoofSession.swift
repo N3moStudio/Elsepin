@@ -952,6 +952,7 @@ final class SpoofSession: ObservableObject {
                                                routeID: plan.id, now: Date()) else {
             trace.record("rejected", ["reason": "undo_unavailable_expired_or_connection_not_ready"]); return
         }
+        switchAuthorization.interrupt()
         cancelNextDeparture()
         routeSeekCompletion = nil
         pendingSeek = (accepted, undo.wasPaused, undo, trace)
@@ -987,7 +988,7 @@ final class SpoofSession: ObservableObject {
     private func sendTeleport(to coordinate: CLLocationCoordinate2D, pairing: PairingStore, ordinary: Bool,
                               name: SessionSpotName? = nil, oneShot: Bool = false) -> Bool {
         DeveloperLogStore.shared.record("teleport_tapped", ["latitude": String(coordinate.latitude), "longitude": String(coordinate.longitude)])
-        guard !isBusy, !stopInFlight else {
+        guard !isBusy, !stopInFlight, !routeSwitchPending else {
             lastError = "A location command is already pending. Wait for it to finish or tap Stop spoofing."
             return false
         }
@@ -1088,7 +1089,7 @@ final class SpoofSession: ObservableObject {
     }
 
     func reconnectReview(pairing: PairingStore) -> ReconnectReview? {
-        guard canRetryConnection, !isBusy, !sendInFlight else { return nil }
+        guard canRetryConnection, !isBusy, !sendInFlight, !routeSwitchPending else { return nil }
         let target: RoutePoint
         if let plan = activeRoute, let progress = journey {
             target = plan.track.point(at: progress.travelledMetres)
@@ -1358,6 +1359,170 @@ final class SpoofSession: ObservableObject {
         if pausedRefresh?.owner == .idleJoystick { closeIdleRefresh() }
     }
 
+    // MARK: Switching a live trip
+
+    private struct PendingRouteSwitch {
+        let review: RouteSwitchReview
+        let first: PreparedRoute
+        let onStarted: () -> Void
+    }
+    @Published private var switchAuthorization = RouteSwitchAuthorization()
+    @Published private(set) var routeSwitchIssue: String?
+    var routeSwitchPending: Bool { switchAuthorization.pending }
+    private var pendingSwitch: PendingRouteSwitch?
+    private var travelSource: RouteSwitchReview.Source?
+    private var openingTravelDeparture: Int?
+
+    private var switchSource: RouteSwitchReview.Source? {
+        guard appActive, !terminating, isSpoofing, sessionRequested, routeActive, routeTask != nil,
+              !isBusy, !routeStopping, !routeJumping, pendingSeek == nil, !recoveringRoute,
+              !clearUnconfirmed, !stopInFlight, !SessionLifetime.shared.stopPending,
+              let route = activeRoute, let progress = journey, progress.remainingMetres > 0.001,
+              [.moving, .waiting, .paused].contains(progress.state),
+              let pairing = activePairingStore, pairing.hasPairingFile else { return nil }
+        return .init(workspace: AppDataWorkspace.shared.context.generation, epoch: epoch,
+                     worker: routeWorkerID, route: route.id, savedID: activeSavedTripID,
+                     pairing: pairing.revision, pauseRevision: pauseRevision, paused: routePaused,
+                     waitRevision: waitRevision, stop: stopProgress.currentID)
+    }
+
+    private func switchDraft(_ prepared: PreparedRoute) -> RouteSwitchReview.Draft? {
+        let plan = prepared.route
+        guard plan.supports(prepared.mode), prepared.mode.speedRangeMPH.contains(prepared.speedMPH),
+              plan.name.count <= 120, plan.roadLimits?.isValid(length: plan.track.length) != false,
+              plan.traffic?.valid(length: plan.track.length, planned: plan.stops) != false else { return nil }
+        var trip = plan.savedTrip(name: plan.name, mode: prepared.mode, speed: prepared.speedMPH,
+                                  smooth: prepared.smoothMovement, arrival: prepared.arrival)
+        // Normalize the two generated save fields for comparison without writing a file.
+        trip.id = plan.id
+        trip.savedAt = plan.calculatedAt
+        guard trip.validatedTrack(reusing: plan.track) != nil else { return nil }
+        return .init(trip: trip, savedID: prepared.editingTripID, historyID: prepared.historyID,
+                     origin: RoutePoint(plan.origin.coordinate), destination: RoutePoint(plan.destination.coordinate),
+                     waypoints: prepared.waypoints, choices: prepared.sectionChoices,
+                     manualDriveMPH: plan.manualDriveMPH, limits: plan.roadLimits, traffic: plan.traffic)
+    }
+
+    private func switchAction(target: RouteSwitchReview.Draft, via approach: PreparedRoute?) -> RouteSwitchReview.Action? {
+        guard let approach else { return .jump }
+        guard let draft = switchDraft(approach), let next = approach.nextRoute, next.waitSeconds == 0,
+              next.begins(at: approach.route), switchDraft(next.prepared) == target else { return nil }
+        return .travel(draft, automatically: next.automatically)
+    }
+
+    private func switchIssue(_ review: RouteSwitchReview) -> RouteSwitchReview.Issue? {
+        review.issue(current: switchSource, point: simulated.map { RoutePoint($0) },
+                     queued: nextRoutePlan != nil, deadline: autoStopDeadline)
+    }
+
+    /// Presentation alone never grants a move. A later review supersedes this one.
+    func reviewRouteSwitch(to target: PreparedRoute, via approach: PreparedRoute? = nil,
+                           automatically: Bool = false) -> RouteSwitchReview? {
+        guard !routeSwitchPending else { return nil }
+        switchAuthorization = .init()
+        guard nextRoutePlan == nil, target.nextRoute == nil else {
+            routeSwitchIssue = RouteSwitchReview.Issue.conflict.rawValue
+            return nil
+        }
+        guard let source = switchSource else {
+            routeSwitchIssue = RouteSwitchReview.Issue.unavailable.rawValue
+            return nil
+        }
+        guard let draft = switchDraft(target), let action = switchAction(target: draft, via: approach),
+              (approach?.nextRoute?.automatically ?? false) == automatically else {
+            routeSwitchIssue = RouteSwitchReview.Issue.invalid.rawValue
+            return nil
+        }
+        let review = RouteSwitchReview(source: source, target: draft, action: action)
+        if let issue = switchIssue(review) { routeSwitchIssue = issue.rawValue; return nil }
+        routeSwitchIssue = nil
+        switchAuthorization.review(review.id)
+        return review
+    }
+
+    func dismissRouteSwitch(_ review: RouteSwitchReview) {
+        switchAuthorization.dismiss(review.id)
+    }
+
+    /// Only Switch and travel or Start travel route may enqueue this. The
+    /// original route worker owns the handoff, including any pending refresh.
+    @discardableResult
+    func commitRouteSwitch(_ review: RouteSwitchReview, to target: PreparedRoute, via approach: PreparedRoute? = nil,
+                           pairing: PairingStore, onStarted: @escaping () -> Void = {}) -> Bool {
+        guard !routeSwitchPending else { return false }
+        let issue = switchIssue(review)
+        guard issue == nil, pairing === activePairingStore, target.nextRoute == nil,
+              switchDraft(target) == review.target, switchAction(target: review.target, via: approach) == review.action,
+              switchAuthorization.confirm(review.id, now: ProcessInfo.processInfo.systemUptime) else {
+            switchAuthorization.dismiss(review.id)
+            routeSwitchIssue = (issue ?? .changed).rawValue
+            return false
+        }
+        routeSwitchIssue = nil
+        pendingSwitch = PendingRouteSwitch(review: review, first: approach ?? target, onStarted: onStarted)
+        closePausedRefresh()
+        routeControls.signal()
+        return true
+    }
+
+    private func resetRouteSwitch() {
+        if routeSwitchPending { routeSwitchIssue = RouteSwitchReview.Issue.interrupted.rawValue }
+        pendingSwitch = nil
+        switchAuthorization = .init()
+    }
+
+    /// Return true if the source worker must end. Before dispatch, any stale
+    /// input simply resumes that worker. After dispatch, only the normal
+    /// command acknowledgement can install a replacement.
+    private func sendRouteSwitch(_ request: PendingRouteSwitch, pairing: PairingStore) async -> Bool {
+        let review = request.review
+        let issue = switchIssue(review)
+        guard issue == nil, pairing === activePairingStore, SessionLifetime.shared.acceptsWrite(writeToken),
+              switchAuthorization.dispatch(review.id, now: ProcessInfo.processInfo.systemUptime) else {
+            resetRouteSwitch()
+            routeSwitchIssue = (issue ?? .changed).rawValue
+            return false
+        }
+        let prepared = request.first
+        let point = prepared.route.track.point(at: 0)
+        let outcome = await apply(point.coordinate, pairing: pairing, markRecent: false, ticket: review.source.epoch,
+                                  switchingRoute: true)
+        guard review.source.epoch == epoch, review.source.worker == routeWorkerID,
+              !Task.isCancelled, !routeStopping, !terminating else { return true }
+        guard case .sent = outcome else {
+            resetRouteSwitch()
+            return status.isDropped || !sessionRequested
+        }
+        let receipt = switchAuthorization.acknowledge(review.id)
+        guard receipt != .ignore else { return true }
+        let current = switchSource
+        // Nothing from the old route, including its recovery, is removed until
+        // the phone has accepted the first point of the new one.
+        cancelRoute()
+        epoch += 1
+        sessionSpotName = nil
+        guard receipt == .replace, current == review.source else {
+            routeSwitchIssue = RouteSwitchReview.Issue.interrupted.rawValue
+            publishActivity(force: true)
+            return true // Hold the accepted point. No route or departure can resume itself.
+        }
+        changeTravelMode(prepared.mode, keepCurrentPath: true)
+        setSpeedMPH(prepared.speedMPH, for: prepared.mode)
+        arrivalChoice = prepared.arrival
+        routeSmoothMovement = prepared.smoothMovement
+        installRoute(prepared.route)
+        routePaused = review.source.paused
+        if routePaused { journey?.state = .paused }
+        nextRoutePlan = prepared.nextRoute
+        travelSource = prepared.nextRoute == nil ? nil : review.source
+        recordPreparedRoute(prepared)
+        tripRun.begin(recording: canRecordTrips)
+        startRoutePlayback(prepared.route, pairing: pairing, ticket: epoch, initialWrite: false)
+        publishActivity(force: true)
+        request.onStarted()
+        return true
+    }
+
     @discardableResult
     func startPreparedRoute(_ prepared: PreparedRoute, pairing: PairingStore,
                             departureDeadline: TimeInterval? = nil,
@@ -1389,13 +1554,17 @@ final class SpoofSession: ObservableObject {
             // Queuing a worker is not confirmation that it reached the phone.
             // Keep the planner preview until apply receives the first success.
             preparedRouteConfirmation = (prepared.id, onStarted)
-            activeSavedTripID = prepared.editingTripID
-            var trip = prepared.route.savedTrip(name: prepared.route.name, mode: prepared.mode,
-                speed: prepared.speedMPH, smooth: prepared.smoothMovement, arrival: prepared.arrival)
-            trip.id = prepared.editingTripID ?? prepared.historyID ?? prepared.route.id
-            rememberRecentRoute(trip, track: prepared.route.track)
+            recordPreparedRoute(prepared)
         }
         return started
+    }
+
+    private func recordPreparedRoute(_ prepared: PreparedRoute) {
+        activeSavedTripID = prepared.editingTripID
+        var trip = prepared.route.savedTrip(name: prepared.route.name, mode: prepared.mode,
+            speed: prepared.speedMPH, smooth: prepared.smoothMovement, arrival: prepared.arrival)
+        trip.id = prepared.editingTripID ?? prepared.historyID ?? prepared.route.id
+        rememberRecentRoute(trip, track: prepared.route.track)
     }
 
     @discardableResult
@@ -1407,6 +1576,12 @@ final class SpoofSession: ObservableObject {
         routeSmoothMovement = smoothing ?? smoothMovement
         stopJoystick()
         guard beginSession(pairing: pairing, departureDeadline: departureDeadline) else { return false }
+        installRoute(plan)
+        startRoutePlayback(plan, pairing: pairing, ticket: epoch, initialWrite: true)
+        return true
+    }
+
+    private func installRoute(_ plan: PlannedRoute) {
         activeRoute = plan
         routeSectionSettingsEnabled = !plan.travelSections.isEmpty
         sectionSpeedOverrides = [:]
@@ -1419,8 +1594,6 @@ final class SpoofSession: ObservableObject {
         stopProgress = RouteStopProgress()
         motionSpeed = 0
         routeActive = true
-        startRoutePlayback(plan, pairing: pairing, ticket: epoch, initialWrite: true)
-        return true
     }
 
     private func startRoutePlayback(_ plan: PlannedRoute, pairing: PairingStore, ticket: Int,
@@ -1460,6 +1633,7 @@ final class SpoofSession: ObservableObject {
                 // the same session (for example an accepted jump after arrival).
                 if ticket == self.epoch, workerID == self.routeWorkerID {
                     let wasStopping = self.routeStopping
+                    self.resetRouteSwitch()
                     self.routeActive = false
                     self.routePaused = false
                     self.routeStopping = false
@@ -1499,6 +1673,11 @@ final class SpoofSession: ObservableObject {
                     needsInitialWrite = false
                     tripRun.begin(recording: canRecordTrips)
                     initialTrace?.record("completed", ["result": "location_command_accepted", "travel": routePaused ? "paused" : "moving"])
+                    resetMovementClock()
+                    continue
+                }
+                if let request = pendingSwitch {
+                    if await sendRouteSwitch(request, pairing: pairing) { return }
                     resetMovementClock()
                     continue
                 }
@@ -1619,7 +1798,7 @@ final class SpoofSession: ObservableObject {
                     resetMovementClock()
                     continue
                 }
-                if routePaused || pendingSeek != nil || sendInFlight || effectivePhase != .active { continue }
+                if routePaused || pendingSeek != nil || routeSwitchPending || sendInFlight || effectivePhase != .active { continue }
                 if sampledRevision != speedRevision {
                     // Replan from the last dispatch. Restarting the clock on every
                     // slider sample can defer all writes until the drag ends.
@@ -1761,7 +1940,7 @@ final class SpoofSession: ObservableObject {
         }
     }
 
-    var canEditRouteMovement: Bool { !isBusy && !routeStopping && !routeJumping }
+    var canEditRouteMovement: Bool { !isBusy && !routeStopping && !routeJumping && !routeSwitchPending }
 
     var currentPlannedSection: RouteTravelSection? {
         guard routeSectionSettingsEnabled, let route = activeRoute else { return nil }
@@ -1848,6 +2027,7 @@ final class SpoofSession: ObservableObject {
     }
 
     func setSpeedMPH(_ value: Double, for mode: TravelMode, coalesceSectionEdits: Bool = false) {
+        guard !routeSwitchPending else { return }
         if joystickActive, mode == travelMode {
             let speed = mode.clampedSpeedMPH(value)
             if joystickSpeedOverride != speed { joystickSpeedOverride = speed }
@@ -1971,6 +2151,7 @@ final class SpoofSession: ObservableObject {
             lastError = isSpoofing ? "Wait for the pending route command to finish." : "Reconnect before teleporting along this route."
             return false
         }
+        switchAuthorization.interrupt()
         cancelNextDeparture()
         routeSeekCompletion = nil
         pendingSeek = (accepted, routePaused, nil, trace)
@@ -2023,6 +2204,8 @@ final class SpoofSession: ObservableObject {
     }
 
     private func cancelRoute(clearJourney: Bool = true) {
+        resetRouteSwitch()
+        openingTravelDeparture = nil
         cancelNextRoute()
         recoveringRoute = false
         routeWorkerID = UUID()
@@ -2072,7 +2255,24 @@ final class SpoofSession: ObservableObject {
     /// This permission is deliberately absent from persistence and recovery.
     func cancelNextRoute() {
         cancelNextDeparture()
+        travelSource = nil
         nextRoutePlan = nil
+    }
+
+    // The target remains visible after interruption but requires an explicit
+    // arrival action. Leave unrelated, ordinary planner queues untouched.
+    private func interruptTravelDeparture() {
+        if openingTravelDeparture == epoch {
+            // The linked departure has consumed its slot but has not received
+            // its first acknowledgement. Revoke the writer before another leg
+            // can move. A late native reply cannot authorize resumption.
+            SessionLifetime.shared.revokeWrites(writeToken)
+            checkEvidence(rejectedHeartbeat: true)
+            return
+        }
+        guard travelSource != nil, let next = nextRoutePlan, next.automatically else { return }
+        cancelNextDeparture()
+        nextRoutePlan = NextRoutePlan(prepared: next.prepared, waitSeconds: 0, automatically: false)
     }
 
     func startNextRoute(pairing: PairingStore) {
@@ -2090,13 +2290,27 @@ final class SpoofSession: ObservableObject {
               ProcessInfo.processInfo.systemUptime < deadline else {
             return false
         }
+        let linked = travelSource != nil
+        if let travelSource {
+            guard appActive, pairing === activePairingStore, pairing.hasPairingFile,
+                  pairing.revision == travelSource.pairing,
+                  AppDataWorkspace.shared.context.generation == travelSource.workspace,
+                  !clearUnconfirmed, !SessionLifetime.shared.stopPending,
+                  autoStopDeadline.map({ Date() < $0 }) ?? true,
+                  RoutePoint(simulated).distance(to: next.route.track.point(at: 0)) <= 5 else { return false }
+        }
         // Consume before Start; failure or retry cannot launch the queue twice.
         cancelNextRoute()
-        return startPreparedRoute(next.prepared, pairing: pairing, departureDeadline: deadline)
+        let started = startPreparedRoute(next.prepared, pairing: pairing, departureDeadline: deadline) { [weak self] in
+            self?.openingTravelDeparture = nil
+        }
+        if linked && started { openingTravelDeparture = epoch }
+        return started
     }
 
     private func scheduleNextRoute(after routeID: UUID, pairing: PairingStore, manual: Bool = false) {
         guard let next = nextRoutePlan, next.automatically != manual, nextRouteTask == nil else { return }
+        if travelSource != nil && !appActive { interruptTravelDeparture(); return }
         let ticket = epoch
         let delay = manual ? 0 : next.waitSeconds
         let due = ProcessInfo.processInfo.systemUptime + delay
@@ -2109,7 +2323,7 @@ final class SpoofSession: ObservableObject {
                 do { try await Task.sleep(for: .seconds(remaining)) }
                 catch { return }
             }
-            guard let self, !Task.isCancelled, self.epoch == ticket, self.nextRoutePlan != nil else { return }
+            guard let self, !Task.isCancelled, self.epoch == ticket, self.nextRoutePlan === next else { return }
             // A held-location heartbeat can already own the native write slot
             // at the deadline. Await its signal instead of treating that normal
             // overlap as connection loss, while retaining the bounded deadline.
@@ -2123,7 +2337,7 @@ final class SpoofSession: ObservableObject {
                 }
                 #endif
                 await self.routeConnection.wait(after: revision, timeout: remaining)
-                guard !Task.isCancelled, self.epoch == ticket, self.nextRoutePlan != nil else { return }
+                guard !Task.isCancelled, self.epoch == ticket, self.nextRoutePlan === next else { return }
             }
             let atOrigin = self.simulated.map {
                 RoutePoint($0).distance(to: RoutePoint(next.route.origin.coordinate)) <= 5
@@ -2240,7 +2454,7 @@ final class SpoofSession: ObservableObject {
 
     private func apply(_ coordinate: CLLocationCoordinate2D, pairing: PairingStore, markRecent: Bool, ticket: Int,
                        confirmedName: SessionSpotName? = nil, trace: RouteDiagnosticAttempt? = nil,
-                       refreshHeldPoint: Bool = false) async -> CommandResult {
+                       refreshHeldPoint: Bool = false, switchingRoute: Bool = false) async -> CommandResult {
         guard ticket == epoch, sessionRequested, !stopInFlight, !Task.isCancelled else {
             trace?.record("invalidated_before_write"); return .invalidated
         }
@@ -2401,7 +2615,8 @@ final class SpoofSession: ObservableObject {
                 DeveloperLogStore.shared.record("prepared_route_confirmed")
                 confirmation.didStart()
             }
-            publishActivity(force: changed)
+            // The switch worker publishes the replacement and its checkpoint together.
+            if !switchingRoute { publishActivity(force: changed) }
 #if ELSEPIN_UI_TESTING && targetEnvironment(simulator)
             if !injectedSafetyBoundary {
                 let args = ProcessInfo.processInfo.arguments
@@ -2649,7 +2864,7 @@ final class SpoofSession: ObservableObject {
         let gate = SessionLifetime.shared
         let interval = connectionCheckInterval
         guard appActive, !routeStopping, !stopInFlight, !sendInFlight, !isBusy,
-              sessionRequested, pendingSeek == nil, let point = simulated,
+              sessionRequested, pendingSeek == nil, !routeSwitchPending, let point = simulated,
               let confirmed = lastConfirmedAt,
               let id = gate.pauseWrites(writeToken, confirmed: confirmed,
                   next: lastAttemptAt.addingTimeInterval(interval),
@@ -2679,7 +2894,7 @@ final class SpoofSession: ObservableObject {
                 await routeControls.wait(after: observed, timeout: interval)
                 guard !Task.isCancelled, ticket == epoch, worker == routeWorkerID else { break }
                 settleStopInterval()
-                guard (routePaused || stopProgress.currentID == stopID), pendingSeek == nil,
+                guard (routePaused || stopProgress.currentID == stopID), pendingSeek == nil, !routeSwitchPending,
                       appActive, effectivePhase == .active else { break }
             } else {
                 await routeControls.wait(after: observed)
@@ -2734,7 +2949,8 @@ final class SpoofSession: ObservableObject {
     }
 
     private var shouldRefreshHeldLocation: Bool {
-        !cellularPinAccepted && monitorSchedule.pausedRefreshID == nil && RouteRefreshPolicy.shouldSend(workerActive: routeTask != nil, paused: routePaused,
+        !cellularPinAccepted && !routeSwitchPending && monitorSchedule.pausedRefreshID == nil &&
+            RouteRefreshPolicy.shouldSend(workerActive: routeTask != nil, paused: routePaused,
                                       waitingAtStop: stopProgress.currentID != nil, hasPendingSeek: pendingSeek != nil,
                                       phase: effectivePhase)
     }
@@ -2856,6 +3072,12 @@ final class SpoofSession: ObservableObject {
         stopRecoveryMonitor()
         stopInterval?.foreground = false
         appActive = false
+        switchAuthorization.interrupt()
+        if !routeSwitchPending, pendingSwitch != nil {
+            pendingSwitch = nil
+            routeSwitchIssue = RouteSwitchReview.Issue.interrupted.rawValue
+        }
+        interruptTravelDeparture()
         // A manual tap waiting for a refresh cannot start travel after leaving the app.
         if nextRoutePlan?.automatically == false { cancelNextDeparture() }
         closeIdleRefresh()
