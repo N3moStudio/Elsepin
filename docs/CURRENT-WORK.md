@@ -1,8 +1,8 @@
 # Current work
 
-## Studio DESIGN-001 · visual review
+## Studio DESIGN-001 · native review
 
-Start from 0e4cc8f on the Studio branch. Validate the review flow in iPhone Simulator with a synthetic travel fixture and screenshots. Pending visual acceptance and device validation. The 5 m drift guard, hidden continuation conflict and short mapped zone limit remain with 01.
+On `codex/studio-design001`, Library → Routes → Switch covers inspection, editing, travel to the start, eligible joins, independent stop waits and two-leg previews. Appearance → Stop & Pause buttons controls the live pair. The review starts at `0e4cc8f`. See the [native checks and open issues](CHANGE-LEDGER.md#studio-design-001--native-visual-review). Both final movement actions are disabled. Preserve the device checks and keep Connection, 11A and shared material code separate. Owner visual review is pending.
 
 ## Connection review after build 180
 

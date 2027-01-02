@@ -1,8 +1,25 @@
 # Elsepin Change Ledger
 
-## Studio DESIGN-001 · review branch
+## Studio DESIGN-001 · native visual review
 
-Visual integration of the 16 Studio boards on the isolated route branch. Kept the live worker, pending Stop, shared finishes and Connection separate. Native movement from Switch and travel or Start travel route remains unavailable.
+Studio branch `codex/studio-design001` starts at [01’s frozen source](https://github.com/N3moStudio/Elsepin/commit/0e4cc8f0fee3503eef21da7c80f5185b136ca187). The [UI diff](https://github.com/N3moStudio/Elsepin/compare/0e4cc8f0fee3503eef21da7c80f5185b136ca187...6d78bf52c72a26fe60a152693b380a9e844da579) covers the 16 design boards. All native evidence below uses disposable data. Visual approval, a real phone run and movement authorization are outstanding. No change to the shared material store, Connection UI, signing settings or build number.
+
+| Revision and run | Result and limits |
+|---|---|
+| [01 frozen · 0e4cc8f](https://github.com/N3moStudio/Elsepin/actions/runs/53254453858) | Library scroll passed. The title swipe left the Switch sheet open. That frame did not prove return. |
+| [5aa167b](https://github.com/N3moStudio/Elsepin/actions/runs/53256262402) and [6a31243](https://github.com/N3moStudio/Elsepin/actions/runs/53256766027) | Corrected join gesture compilation. Canceled an intermediate check after spotting a misplaced brace. |
+| [27ab1a5 · planning](https://github.com/N3moStudio/Elsepin/actions/runs/53256795105) | Three of four passed. Verified join, cycling, moved point, skipped wait, map stops, 30 seconds, and travel to start with cancellation. Inspection hit the launch timeout before interaction. The café label was clipped and the footer covered On arrival. |
+| [27ab1a5 · controls](https://github.com/N3moStudio/Elsepin/actions/runs/53256838834) | Naming and appearance persistence passed. The paused Settings trip encountered Connection lost before the Resume assertion. |
+| [30ba136](https://github.com/N3moStudio/Elsepin/actions/runs/53257264255) and [4fc29f8](https://github.com/N3moStudio/Elsepin/actions/runs/53257761729) | Unsigned app and extension plus 1,241 Swift tests passed. Corrected a duplicate test variable. The 50-route Library passed. One inspection showed recovery and the Custom menu remained open in another. |
+| [1838d3a](https://github.com/N3moStudio/Elsepin/actions/runs/53259051447) | All three passed. Checked both Edit entrances, Cancel, header drag, updated draft after reopening, explicit return to Park loop, live 42/58 layout, both finishes, pause, resume, Stop confirmation and cancellation. The loss seen previously was not reproduced here. |
+| [06987f1](https://github.com/N3moStudio/Elsepin/actions/runs/53259436484) | Unsigned build and 1,241 Swift tests passed. Travel to start, cancellation and the two-stop flow passed, including 30 seconds, Apply to all stops at 15 minutes and a later 2-minute override. On arrival and the café text fit. Connection lost before the other join case could open Library. First combined two-stop image showed the Travel legend overlapping stop 1. |
+| [d3bcb20](https://github.com/N3moStudio/Elsepin/actions/runs/53260160278) | Unsigned compilation and Swift tests passed. The camera check reached Connection lost at Switch before opening the wait sheet. Kept this failure separate from evidence about the map. |
+| [6d78bf5 · overview](https://github.com/N3moStudio/Elsepin/actions/runs/53261783998) | The two-stop simulator flow passed. Verified the Travel caption clears the first pin by checking native accessibility frames and the screenshot. Reopened the draft, confirmed the wait survived, backed out to the overview and returned to the live map. A DNS failure blocked the separate unsigned build job and its evidence upload. |
+| [6d78bf5 · final](https://github.com/N3moStudio/Elsepin/actions/runs/53262404721) | Unsigned production app and extension compiled. The generated project matched the checked-in project. All 1,241 Swift tests and 226 Python tests passed. The join, cycling, retained wait, skipped wait and explicit return passed on this code. The other UI test reached the wait action, then Connection lost replaced the editor before XCTest could set the wheel. The native run was partially successful. The final marker clearance, camera return and on-map Apply to all transaction remain unverified. |
+
+**Keep open for 01.** Diagnose interruptions at Library, during planning and after Settings. Check recovery’s place label against the saved trip title. Keep the current 5 m drift and endpoint checks, ambiguity handling, 25 m mapped-zone minimum, paused state and route revision checks intact. Before enabling Switch and travel or Start travel route, establish a fresh review, recheck at dispatch and require matching acceptance. Confirm conflict handling for queued continuations and for more than eight pauses when new directions are needed. No automatic switch or fallback to Jump.
+
+**Coverage limits.** The Coffee result and travel path were simulated. Verify external GPX import, real search, offline reroute, stop reorder, pinch and drag, VoiceOver, larger text, partial waits, background survival and phone writes separately. All screenshots and raw data are outside the app repository.
 
 ## Connection review after build 180
 

@@ -2,7 +2,9 @@
 
 ## Studio DESIGN-001 · route inspection
 
-Use Show route for a preview and Switch to inspect choices. Cancel returns to the preview. The close circle returns to the live trip. Use one Join here marker, gray skipped path, blue approach, dark remaining path and explicit stop waits. Preserve the native name suggestion, per-leg movement editor and map-only wait edits. On the live map Stop leads and Pause or Resume is wider. The compact Stop & Pause buttons menu affects only that pair.
+Library → Routes opens an independent inspection while the current route continues. Keep its live name and Stop at the top. Show route opens a draft. Switch opens travel choices, Cancel or a downward drag dismisses those choices, and × returns to the current trip. Both Edit buttons open the inspected draft. Use a single join marker, gray skipped path, blue approach, dark remaining path and explicit waits. The planner keeps On arrival and Manually distinct. A fixed footer reserves space for Show route.
+
+Use the native endpoint suggestion on the first save. Keep existing custom and imported names. Custom wait offers hours, minutes and seconds. Done affects the selected stop. Apply to all stops changes only the stops currently in this approach. Review stops takes those edits back to the planner. Preserve the camera when the selected pin already fits and restore it after a temporary shift. On the live map Stop leads and the wider button pauses or resumes. Appearance → Stop & Pause buttons controls only that pair. Keep Solid as the default.
 
 **N3mo Studio · 30 December 2026 · Review source 2.7.9 (180)**
 
