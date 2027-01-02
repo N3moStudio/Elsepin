@@ -4917,6 +4917,32 @@ final class ElsepinFlowUITests: XCTestCase {
         XCTAssertTrue(app.buttons["travel.plan.show"].waitForExistence(timeout: 12))
     }
 
+    func testTravelLegBackAndDone() {
+        openTravelPlanner(join: true)
+        let leg = app.buttons["travel.plan.leg"].firstMatch
+        XCTAssertTrue(leg.waitForExistence(timeout: 8))
+        let original = leg.label
+        let mode = original.contains("Cycle") ? "Run" : "Cycle"
+        let option = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", mode)).firstMatch
+        leg.tap()
+        XCTAssertTrue(option.waitForExistence(timeout: 6))
+        option.tap()
+        let bar = app.navigationBars["Leg movement"]
+        let back = bar.buttons.matching(NSPredicate(format: "label != %@", "Done")).firstMatch
+        XCTAssertTrue(back.waitForExistence(timeout: 6))
+        captureLayout("travel-07-leg", app.screenshot())
+        back.tap()
+        XCTAssertTrue(leg.waitForExistence(timeout: 6))
+        XCTAssertEqual(leg.label, original)
+        leg.tap()
+        XCTAssertTrue(option.waitForExistence(timeout: 6))
+        option.tap()
+        bar.buttons["Done"].tap()
+        XCTAssertTrue(leg.waitForExistence(timeout: 6))
+        XCTAssertTrue(leg.label.contains(mode))
+        captureLayout("travel-07-leg-saved", app.screenshot())
+    }
+
     func testTravelJoinPreviewAndReturn() {
         openTravelPlanner(join: true)
         captureLayout("travel-07-plan", app.screenshot())

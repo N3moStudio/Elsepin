@@ -182,11 +182,15 @@ private struct TravelPlanEditor: View {
         }) {
             TravelStopWait(workspace: waitEditor)
         }
-        .sheet(item: $leg) { leg in
-            RouteSectionChoiceSheet(title: "To " + leg.title, choice: leg.choice, keepsExactPath: true,
-                                    pathFamily: "Current path", exceedsDirectionsStopLimit: stops.count > 8) { choice, path in
-                modify { try $0.setLeg(choice, to: leg.id, path: path) }
-            }.environment(\.elsepinEditorEmbedded, false)
+        // Stay inside this planner's stack. The system Back button and
+        // edge swipe discard only this leg's uncommitted mode or speed.
+        .navigationDestination(isPresented: Binding(get: { leg != nil }, set: { if !$0 { leg = nil } })) {
+            if let leg {
+                RouteSectionChoiceSheet(title: "To " + leg.title, choice: leg.choice, keepsExactPath: true,
+                                        pathFamily: "Current path", exceedsDirectionsStopLimit: stops.count > 8) { choice, path in
+                    modify { try $0.setLeg(choice, to: leg.id, path: path) }
+                }.environment(\.elsepinEditorEmbedded, true)
+            }
         }
         .sheet(isPresented: Binding(get: { order != nil }, set: { if !$0 { order = nil } })) {
             reorder
