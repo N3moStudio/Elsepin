@@ -750,8 +750,8 @@ enum ValidationFixture {
             SavedPlace.save([SavedPlace(name: longName, latitude: points[1].latitude,
                 longitude: points[1].longitude, favorite: true)], key: "locus.favorites")
             let library = TripLibrary()
-            library.save(route: route, name: longName, mode: .walk, speed: 1.4, smooth: false,
-                         favorite: scenario != "route-identity-unstarred")
+            library.save(route: route, name: scenario == "route-identity-inspect" ? "Park loop" : longName,
+                         mode: .walk, speed: 1.4, smooth: false, favorite: scenario != "route-identity-unstarred")
             // Generated titles can be shortened. Keep the identity returned by the actual save.
             if routeIdentityScenario { seededRouteID = library.lastSavedID }
         }
@@ -840,6 +840,11 @@ enum ValidationFixture {
             library.move(saved, folder: "Route QA")
             guard library.trips.contains(where: { $0.id == id && $0.folder == "Route QA" }) else {
                 preconditionFailure("Could not move the disposable route")
+            }
+            if scenario == "route-identity-inspect" {
+                let target = makeRoute(points, start: "Columbus Circle", end: "Bow Bridge")
+                precondition(library.save(route: target, name: "Bow Bridge walk", mode: .walk,
+                                          speed: 3, smooth: false, favorite: true))
             }
             if scenario == "route-identity-full" {
                 let fillers = (1...49).map { index in

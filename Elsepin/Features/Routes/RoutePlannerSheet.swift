@@ -18,6 +18,9 @@ private extension View {
 
 struct RoutePlannerSheet: View {
     var nextRouteMode = false
+    var inspecting = false
+    @State private var inspectionStop: StopRequest?
+    private var independentDraft: Bool { nextRouteMode || inspecting }
     var onPrepared: ((PreparedRoute) -> Void)? = nil
     @State private var checkingMapID: UUID?
     @State private var showNextRoute = false
@@ -107,7 +110,7 @@ struct RoutePlannerSheet: View {
         let replacement: UUID?
         let routeID: UUID?
     }
-    private var hasJourney: Bool { !nextRouteMode && session.journey != nil }
+    private var hasJourney: Bool { !independentDraft && session.journey != nil }
     private var route: PlannedRoute? { hasJourney ? session.activeRoute : planner.selectedRoute }
     private var displayMode: TravelMode { hasJourney ? session.travelMode : planner.draftMode }
     private var displaySpeed: Double { hasJourney ? session.speedMPH(for: session.travelMode) : planner.draftSpeedMPH }
@@ -126,7 +129,7 @@ struct RoutePlannerSheet: View {
                 List {
                     routePreview(route)
                     routeTimeline.elsepinSettingsRows()
-                    if !hasJourney && !nextRouteMode {
+                    if !hasJourney && !independentDraft {
                         Section {
                             NavigationLink {
                                 MapsRouteImportView()
@@ -143,7 +146,7 @@ struct RoutePlannerSheet: View {
                     }
                     if !hasJourney && planner.alternatives.count > 1 { alternatives.elsepinSettingsRows() }
                     if let route { routeSummary(route).elsepinSettingsRows() }
-                    if !nextRouteMode, !hasJourney, route != nil {
+                    if !independentDraft, !hasJourney, route != nil {
                         Section("After arrival") {
                             Button { showNextRoute = true } label: {
                                 LabeledContent("Next route") {
@@ -187,9 +190,18 @@ struct RoutePlannerSheet: View {
                 }
             }
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button(hasJourney ? "Done" : "Cancel") {
-                if !hasJourney && !nextRouteMode { planner.rememberDraft(in: session) }
+                if !hasJourney && !independentDraft { planner.rememberDraft(in: session) }
                 dismiss()
-            } } }
+            } }
+                if inspecting {
+                    ToolbarItem(placement: .primaryAction) {
+                        StopSpoofingButton(pendingStop: $inspectionStop) {
+                            Label("Stop current session", systemImage: "stop.circle")
+                        }.accessibilityIdentifier("library.review.editorStop")
+                    }
+                }
+            }
+            .background { if inspecting { StopConfirmationHost(pendingStop: $inspectionStop) } }
             .safeAreaInset(edge: .bottom, spacing: 0) { routeActions }
             .onAppear {
                 applyPendingSearchChoice()
@@ -200,10 +212,10 @@ struct RoutePlannerSheet: View {
                 if !hasJourney, planner.origin == nil, let current = session.defaultRouteOrigin {
                     planner.setOrigin(current, mode: displayMode)
                 }
-                if !hasJourney && !nextRouteMode { planner.rememberDraft(in: session) }
+                if !hasJourney && !independentDraft { planner.rememberDraft(in: session) }
             }
             .onChange(of: planner.selectedID) { _, _ in
-                if !hasJourney && !nextRouteMode { planner.rememberDraft(in: session) }
+                if !hasJourney && !independentDraft { planner.rememberDraft(in: session) }
             }
             .task(id: driveMapID) {
                 await checkDownloadedMaps()
@@ -626,7 +638,7 @@ struct RoutePlannerSheet: View {
             Button("Label in this route", systemImage: "pencil") {
                 renamePlaceID = place.id; placeName = place.name; renamePlaceOriginalName = place.name; showRenamePlace = true
             }.disabled(route == nil)
-            if place.id == RoutePlacesEditor.startID {
+            if !inspecting, place.id == RoutePlacesEditor.startID {
                 Button("Name route", systemImage: "point.topleft.down.curvedto.point.bottomright.up") {
                     if unsavedNameRoute != route?.id { tripName = suggestedTripName }
                     showSaveTrip = true
@@ -758,7 +770,7 @@ struct RoutePlannerSheet: View {
         guard !name.isEmpty, NameLimit.stop.acceptsSave(name, replacing: places[index].name) else { return }
         places[index].name = name
         planner.applyPlaceEdits(places, mode: displayMode)
-        if !nextRouteMode { planner.rememberDraft(in: session) }
+        if !independentDraft { planner.rememberDraft(in: session) }
         renamePlaceID = nil
     }
 
@@ -817,9 +829,11 @@ struct RoutePlannerSheet: View {
                         Button { showMapEditor = true } label: {
                             optionLabel("Move places on map", "hand.draw")
                         }.disabled(route == nil)
-                        Divider()
-                        Button { showImporter = true } label: {
-                            optionLabel("Import GPX", "square.and.arrow.down")
+                        if !inspecting {
+                            Divider()
+                            Button { showImporter = true } label: {
+                                optionLabel("Import GPX", "square.and.arrow.down")
+                            }
                         }
                     }
                     Divider()
@@ -1200,7 +1214,7 @@ struct RoutePlannerSheet: View {
         if let onPrepared, let prepared = planner.preparedRoute {
             onPrepared(prepared); dismiss(); return
         }
-        if !nextRouteMode { planner.rememberDraft(in: session) }
+        if !independentDraft { planner.rememberDraft(in: session) }
         dismiss()
     }
 
@@ -1225,7 +1239,7 @@ struct RoutePlannerSheet: View {
             } else {
                 planner.setSectionChoice(pending.choice, for: pending.leg.id, defaultMode: displayMode, pathChoice: pending.path)
             }
-            if !nextRouteMode { planner.rememberDraft(in: session) }
+            if !independentDraft { planner.rememberDraft(in: session) }
         }
     }
 
@@ -1306,7 +1320,7 @@ struct RoutePlannerSheet: View {
                     Text(JourneyText.duration(route.estimate(mode: displayMode, speed: SpeedConversion.metresPerSecond(mph: displaySpeed), smooth: displaySmooth))).font(.title3.weight(.semibold))
                 }.frame(maxWidth: .infinity, alignment: .leading)
             }.padding(.vertical, 5)
-            if !hasJourney, !nextRouteMode,
+            if !hasJourney, !independentDraft,
                DriveTraffic.supports(mode: displayMode, sections: route.travelSections) {
                 Picker("Simulated traffic", selection: Binding<DriveTraffic.Level?>(
                     get: { route.traffic?.pace.level },
@@ -1329,13 +1343,15 @@ struct RoutePlannerSheet: View {
             if hasJourney, RouteTravelSection.hasDrivingLeg(route.travelSections, fallback: displayMode) {
                 LabeledContent("Road speed limits", value: roadLimitSummary(route))
             }
-            Button {
-                if unsavedNameRoute != route.id { tripName = suggestedTripName }
-                showSaveTrip = true
-            } label: {
-                Label((hasJourney ? session.activeSavedTripID : planner.editingTripID) != nil ? "Save changes" : "Save route", systemImage: "star")
-                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
-            }.buttonStyle(.borderless)
+            if !inspecting {
+                Button {
+                    if unsavedNameRoute != route.id { tripName = suggestedTripName }
+                    showSaveTrip = true
+                } label: {
+                    Label((hasJourney ? session.activeSavedTripID : planner.editingTripID) != nil ? "Save changes" : "Save route", systemImage: "star")
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
+                }.buttonStyle(.borderless)
+            }
             if let savedNoticeID {
                 Text("Trip saved with its place names and stops.")
                     .font(.caption).foregroundStyle(.secondary)

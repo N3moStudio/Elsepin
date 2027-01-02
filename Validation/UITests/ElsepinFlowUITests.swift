@@ -4782,6 +4782,73 @@ final class ElsepinFlowUITests: XCTestCase {
         XCTAssertFalse(app.buttons["Clear trip history"].exists)
     }
 
+    func testInspectAlternativeRouteEditAndReturn() throws {
+        launch("route-identity-inspect", narrow: false, guidedCapture: true)
+        openLibrary()
+        let category = app.buttons["library.category.routes"]
+        XCTAssertTrue(category.waitForExistence(timeout: 8))
+        if !category.isSelected { category.tap() }
+        let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Bow Bridge walk")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 8))
+        captureLayout("route-02-01-library", app.screenshot())
+        row.tap()
+        let change = app.buttons["library.review.switch"]
+        let show = app.buttons["Show route"].firstMatch
+        let back = app.buttons["library.review.return"]
+        let edit = app.buttons["library.review.edit"]
+        let options = app.buttons["library.review.choiceEdit"]
+        let jump = app.buttons["library.review.jump"]
+        let travel = app.buttons["library.review.travel"]
+        XCTAssertTrue(change.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["library.review.stop"].exists)
+        XCTAssertFalse(app.buttons["Start route"].exists)
+        XCTAssertTrue(edit.isHittable)
+        captureLayout("route-02-02-inspect", app.screenshot())
+        change.tap()
+        XCTAssertTrue(options.waitForExistence(timeout: 6))
+        XCTAssertTrue(travel.isSelected)
+        captureLayout("route-02-03-choices", app.screenshot())
+        jump.tap()
+        XCTAssertTrue(jump.isSelected)
+        options.tap()
+        XCTAssertTrue(show.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["library.review.editorStop"].exists)
+        captureLayout("route-02-04-edit", app.screenshot())
+        show.tap()
+        XCTAssertTrue(change.waitForExistence(timeout: 8))
+        XCTAssertFalse(jump.exists)
+        captureLayout("route-02-05-return", app.screenshot())
+        change.tap()
+        XCTAssertTrue(travel.waitForExistence(timeout: 6))
+        XCTAssertTrue(travel.isSelected)
+        app.buttons["Cancel"].firstMatch.tap()
+        XCTAssertTrue(edit.waitForExistence(timeout: 6))
+        edit.tap()
+        XCTAssertTrue(show.waitForExistence(timeout: 8))
+        let origin = app.buttons["Options for Columbus Circle"].firstMatch
+        XCTAssertTrue(origin.waitForExistence(timeout: 5))
+        origin.tap()
+        app.buttons["Label in this route"].firstMatch.tap()
+        let field = app.alerts.textFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap()
+        field.typeText(" W")
+        app.alerts.buttons["Save"].tap()
+        let edited = app.buttons["Options for Columbus Circle W"].firstMatch
+        XCTAssertTrue(edited.waitForExistence(timeout: 5))
+        show.tap()
+        XCTAssertTrue(edit.waitForExistence(timeout: 6))
+        edit.tap()
+        XCTAssertTrue(edited.waitForExistence(timeout: 6))
+        captureLayout("route-02-06-reopen", app.screenshot())
+        app.buttons["Cancel"].firstMatch.tap()
+        XCTAssertTrue(back.waitForExistence(timeout: 6))
+        back.tap()
+        XCTAssertTrue(app.buttons["session.stop"].waitForExistence(timeout: 8))
+        XCTAssertFalse(change.exists)
+        captureLayout("route-02-07-live", app.screenshot())
+    }
+
     func testLibraryCategoriesScrollWithSavedRoutes() {
         launch("route-identity-full", narrow: false)
         openLibrary()
@@ -4802,13 +4869,16 @@ final class ElsepinFlowUITests: XCTestCase {
         XCTAssertLessThanOrEqual(reason.frame.maxY, saved.frame.minY)
         captureLayout("library-active-route-availability", app.screenshot())
         saved.tap()
-        let close = app.buttons["Close"]
+        let close = app.buttons["library.review.return"]
         XCTAssertTrue(app.buttons["library.review.return"].waitForExistence(timeout: 8))
         XCTAssertTrue(app.buttons["library.review.stop"].exists)
         XCTAssertFalse(app.buttons["Start route"].exists)
         XCTAssertFalse(app.buttons["library.review.save"].exists)
         captureLayout("library-while-moving-preview", app.screenshot())
         close.tap()
+        XCTAssertTrue(app.tabBars.buttons["Map"].isSelected)
+        openLibrary()
+        if !routes.isSelected { routes.tap() }
         XCTAssertTrue(reason.waitForExistence(timeout: 5))
         XCTAssertTrue(saved.isEnabled)
         list.swipeUp()

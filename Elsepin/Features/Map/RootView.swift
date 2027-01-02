@@ -134,11 +134,14 @@ struct RootView: View {
                 pendingGPX = $0
             }
         }
-        .sheet(item: $review, onDismiss: { openShortcutIfAllowed() }) { item in
-            LibraryRouteReviewSheet(review: item) {
-                review = nil
-                selectedTab = .map
-            }
+        .onChange(of: review?.id) { _, id in
+            if id == nil { openShortcutIfAllowed() }
+        }
+        .onChange(of: selectedTab) { _, tab in
+            if tab != .map { review = nil }
+        }
+        .onChange(of: session.clearUnconfirmed || session.isStopping || session.journey?.state == .interrupted) { _, unsafe in
+            if unsafe { review = nil }
         }
         .onChange(of: reviewContext) { _, current in
             if let review, current != review.context { self.review = nil }
@@ -243,15 +246,19 @@ struct RootView: View {
             showNotice(draft.error ?? "Couldn’t open this path.")
             return
         }
-        let mode = draft.draftMode, speed = draft.draftSpeedMPH, smooth = draft.draftSmoothMovement
-        review = LibraryRouteReview(context: context, route: route, currentName: current.name) {
+        let target = PreparedRoute.storedPath(route, mode: draft.draftMode, speedMPH: draft.draftSpeedMPH,
+            smoothMovement: draft.draftSmoothMovement, arrival: draft.draftArrival, editingTripID: nil)
+        selectedTab = .map
+        review = LibraryRouteReview(context: context, prepared: target, original: nil, currentName: current.name) { prepared in
+            let route = prepared.route
             guard context.destination(now: reviewContext, blocked: reviewBlocked) == .preview,
                   tripLibrary.isReady else { return "The current route or library changed." }
             guard !tripLibrary.trips.contains(where: { $0.points == route.track.points }) else {
                 return "This path is already in Library."
             }
-            let saved = tripLibrary.save(route: route, name: NameLimit.route.suggestion(route.name),
-                                         mode: mode, speed: speed, smooth: smooth)
+            let saved = tripLibrary.save(route: route, name: route.name,
+                                         mode: prepared.mode, speed: prepared.speedMPH, smooth: prepared.smoothMovement,
+                                         arrival: prepared.arrival)
             return saved ? nil : (tripLibrary.error ?? "Couldn’t save the route.")
         }
     }
@@ -308,10 +315,18 @@ struct RootView: View {
     private var tabs: some View {
         TabView(selection: $selectedTab) {
             Tab("Map", systemImage: "map.fill", value: RootTab.map) {
-                MapTabContent(incomingPlace: $mapPreview,
-                    toolsHeight: $mapToolsHeight,
-                    isVisible: selectedTab == .map && !planner.isPresented && !showSessionDetails && !reviewingShare && !reviewingReminder && privacy.canOpenContent,
-                    isDrawing: planner.isDrawing, showNotice: showNotice)
+                Group {
+                    if let review {
+                        LibraryRouteReviewSheet(review: review, now: reviewContext, blocked: reviewBlocked) {
+                            self.review = nil
+                        }.id(review.id)
+                    } else {
+                        MapTabContent(incomingPlace: $mapPreview,
+                            toolsHeight: $mapToolsHeight,
+                            isVisible: selectedTab == .map && !planner.isPresented && !showSessionDetails && !reviewingShare && !reviewingReminder && privacy.canOpenContent,
+                            isDrawing: planner.isDrawing, showNotice: showNotice)
+                    }
+                }
                     .safeAreaInset(edge: .bottom, spacing: 0) {
                         if session.joystickActive && !planner.isDrawing {
                             Menu {
@@ -356,7 +371,11 @@ struct RootView: View {
               tripLibrary.isCurrentWorkspace, !planner.isPresented, !planner.isDrawing else { return }
         guard !reviewBlocked, review == nil, importContext == nil else { return }
         if session.journey != nil, let current = session.activeRoute {
-            review = LibraryRouteReview(context: reviewContext, route: route, currentName: current.name, saveImport: nil)
+            let target = PreparedRoute.storedPath(route, mode: trip.mode, speedMPH: trip.speedMPH,
+                smoothMovement: trip.smoothMovement, arrival: trip.arrival ?? .stay, editingTripID: trip.id)
+            selectedTab = .map
+            review = LibraryRouteReview(context: reviewContext, prepared: target, original: trip,
+                                        currentName: current.name, saveImport: nil)
             return
         }
         selectedTab = .map
