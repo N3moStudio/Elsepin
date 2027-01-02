@@ -2513,7 +2513,9 @@ final class ElsepinFlowUITests: XCTestCase {
         revealLayoutElement(app.buttons["Need LocalDevVPN?"]).tap()
         XCTAssertTrue(revealLayoutElement(app.descendants(matching: .any)["localvpn.download"].firstMatch).isHittable)
         captureLayout("local-vpn-instructions", app.screenshot())
-        app.buttons["connection.check"].tap()
+        let check = app.buttons["connection.setupCheck"]
+        XCTAssertTrue(check.isHittable && check.isEnabled)
+        check.tap()
         XCTAssertTrue(local.waitForNonExistence(timeout: 12))
         XCTAssertTrue(method.waitForExistence(timeout: 5))
         XCTAssertEqual(phone.value as? String, "Verified")
@@ -2659,6 +2661,7 @@ final class ElsepinFlowUITests: XCTestCase {
         XCTAssertTrue(accepted.waitForExistence(timeout: 8))
         XCTAssertFalse(app.buttons["cellular.teleport"].exists)
         XCTAssertTrue(app.buttons["cellular.stop"].isEnabled)
+        XCTAssertFalse(app.buttons["cellular.retryConnection"].exists)
         let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons["Allow"]
         if allow.waitForExistence(timeout: 2), allow.isHittable { allow.tap() }
         captureLayout("cellular-11-pin-returned", app.screenshot())
@@ -2698,7 +2701,7 @@ final class ElsepinFlowUITests: XCTestCase {
         let ip = revealLayoutElement(app.textFields["developmentTunnel.ip"])
         XCTAssertEqual(ip.value as? String, "10.7.0.1")
         XCTAssertTrue(ip.isEnabled)
-        XCTAssertTrue(app.buttons["connection.check"].isEnabled)
+        XCTAssertTrue(app.buttons["connection.setupCheck"].isEnabled)
     }
 
     func testBookmarkSavesFixedPinAndReopensWithoutRenaming() {
@@ -3901,7 +3904,7 @@ final class ElsepinFlowUITests: XCTestCase {
         let export = app.buttons["wireguard.export"]
         XCTAssertTrue(export.waitForExistence(timeout: 8))
         XCTAssertFalse(app.buttons["wireguard.select"].exists)
-        XCTAssertTrue(app.buttons["connection.check"].exists)
+        XCTAssertTrue(app.buttons["connection.setupCheck"].exists)
         captureLayout("wireguard-01-setup", app.screenshot())
         revealWelcomeElement(export).tap()
 

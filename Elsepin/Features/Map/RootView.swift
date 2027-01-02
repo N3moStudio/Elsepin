@@ -706,7 +706,7 @@ struct BottomControlsView: View {
             } else if session.restoredRouteAwaitingConnection {
                 // The saved route needs review even when map details are minimized.
                 compactJourneyPanel
-            } else if session.canRetryConnection || session.showsClosedSessionNotice ||
+            } else if session.cellularPinAccepted || session.canRetryConnection || session.showsClosedSessionNotice ||
                         (session.hasSession && session.status.isDropped) {
                 reconnectPanel
             } else if session.journey == nil, planner.preparedRoute == nil, !session.joystickActive,
@@ -1534,10 +1534,11 @@ struct BottomControlsView: View {
 
     private var reconnectPanel: some View {
         let interrupted = session.showsClosedSessionNotice
-        let title = interrupted ? "Session interrupted" :
+        let acceptedPin = session.cellularPinAccepted && !session.status.isDropped
+        let title = acceptedPin ? "Pin accepted" : interrupted ? "Session interrupted" :
             (session.effectivePhase == .unverified ? "Connection unverified" : "Connection lost")
         return VStack(alignment: .leading, spacing: 8) {
-            Label(title, systemImage: interrupted ? "exclamationmark.triangle" : "wifi.slash")
+            Label(title, systemImage: acceptedPin ? "mappin" : interrupted ? "exclamationmark.triangle" : "wifi.slash")
                 .font(.headline)
             if let route = session.activeRoute, let trip = session.journey {
                 let summary = typeSize.isAccessibilitySize
@@ -1556,7 +1557,8 @@ struct BottomControlsView: View {
                 Text("Reconnecting keeps the trip paused.")
                     .font(.footnote)
             } else {
-                Text("The last simulated location may still be set.")
+                Text(acceptedPin ? "Your iPhone accepted the pin. Other apps may take time to update." :
+                     "The last simulated location may still be set.")
                     .font(.subheadline).foregroundStyle(.secondary)
             }
             recoveryActionsLayout {

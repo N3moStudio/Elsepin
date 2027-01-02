@@ -357,7 +357,7 @@ private struct ProviderSetup: View {
                 Label(connection.checking ? "Checking…" : (latestIssue == nil ? "Check connection" : "Try again"),
                       systemImage: "waveform.path.ecg").frame(maxWidth: .infinity)
             }.buttonStyle(ElsepinActionStyle(immediatePress: true)).disabled(busy || !pairing.hasPairingFile)
-                .accessibilityIdentifier("connection.check")
+                .accessibilityIdentifier("connection.setupCheck")
             if connection.checking {
                 Button("Stop waiting") { connection.cancelCheck() }.frame(minHeight: 44)
             } else if latestIssue != nil {

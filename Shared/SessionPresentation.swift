@@ -18,8 +18,12 @@ enum SessionPhase: String, Codable, Hashable {
 
     /// A restored trip has a separate checkpoint review. Retry must never replace
     /// a pending clear or interrupt a healthy session.
-    func allowsReconnect(hasSession: Bool, pendingClear: Bool, restoredTrip: Bool, hasTarget: Bool) -> Bool {
-        (self == .disconnected || self == .unverified) && hasSession && !pendingClear && !restoredTrip && hasTarget
+    /// Reconnect resends the last target. A completed one-time pin has no
+    /// standing target to resend even though its status becomes unverified.
+    func allowsReconnect(hasSession: Bool, pendingClear: Bool, restoredTrip: Bool, hasTarget: Bool,
+                         oneShotAccepted: Bool = false) -> Bool {
+        (self == .disconnected || self == .unverified) && hasSession && !pendingClear &&
+            !restoredTrip && hasTarget && !oneShotAccepted
     }
 
     func allowsTunnelAddressChange(sessionRequested: Bool, commandPending: Bool) -> Bool {

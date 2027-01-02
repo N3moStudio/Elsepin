@@ -153,6 +153,7 @@ struct ConnectionMethodSection: View {
         if provider == .builtIn { return "Connect Elsepin VPN, then check this iPhone." }
         if provider == .directWiFi { return "Choose a connection method." }
         if connection.tunnelDetected { return "Tap Check connection to verify this iPhone." }
+        if provider == .localDevVPN { return "Open LocalDevVPN from your Home Screen and turn it on." }
         if !canOpen { return "Open \(provider.rawValue) from your Home Screen and turn on the Elsepin profile." }
         return "Turn on the Elsepin profile, then return here."
     }

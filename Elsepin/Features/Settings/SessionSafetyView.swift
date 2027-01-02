@@ -39,15 +39,24 @@ struct SessionSafetyView: View {
                             }
                         }
                     }.frame(maxWidth: .infinity, alignment: .leading)
-                    Picker("Check in", selection: $preferences.reminderMinutes) {
-                        ForEach(SessionSafety.checkInOptions, id: \.self) { minutes in
-                            Text(Self.duration(minutes)).tag(minutes)
+                    Menu {
+                        Picker("Check in", selection: $preferences.reminderMinutes) {
+                            ForEach(SessionSafety.checkInOptions, id: \.self) { minutes in
+                                Text(Self.duration(minutes)).tag(minutes)
+                            }
+                        }.pickerStyle(.inline)
+                    } label: {
+                        HStack(spacing: 4) {
+                            Text(Self.duration(preferences.reminderMinutes))
+                            Image(systemName: "chevron.up.chevron.down").font(.caption)
                         }
+                        .padding(.horizontal, 10).padding(.vertical, 5)
+                        .background(Color.blue.opacity(0.09), in: Capsule())
+                        .frame(minHeight: 44).contentShape(Rectangle())
                     }
-                    .pickerStyle(.menu).labelsHidden().tint(.blue)
-                    .background(Color.blue.opacity(0.09), in: Capsule())
-                    .frame(minHeight: 44)
+                    .tint(.blue)
                     .accessibilityLabel("Check in")
+                    .accessibilityValue(Self.duration(preferences.reminderMinutes))
                     .accessibilityIdentifier("safety.interval")
                 }
             } footer: {

@@ -30,6 +30,9 @@ final class TripFeaturesTests: XCTestCase {
                 let allowed = phase.allowsReconnect(hasSession: flags & 1 != 0, pendingClear: flags & 2 != 0,
                                                     restoredTrip: flags & 4 != 0, hasTarget: flags & 8 != 0)
                 XCTAssertEqual(allowed, flags == 9 && [.unverified, .disconnected].contains(phase))
+                XCTAssertFalse(phase.allowsReconnect(hasSession: flags & 1 != 0, pendingClear: flags & 2 != 0,
+                                                     restoredTrip: flags & 4 != 0, hasTarget: flags & 8 != 0,
+                                                     oneShotAccepted: true))
             }
         }
     }

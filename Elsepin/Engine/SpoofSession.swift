@@ -781,6 +781,7 @@ final class SpoofSession: ObservableObject {
         if clearUnconfirmed { return "Location may still be simulated" }
         if let stopResult { return stopResult }
         if status.isDropped && hasSession { return "Connection lost" }
+        if cellularPinAccepted { return "Pin accepted" }
         if openingDeadline != nil && isBusy { return waitingForPhone ? "Waiting for iPhone…" : "Checking connection…" }
         if recoveringRoute && isBusy { return "Reconnecting route…" }
         if restoredRouteAwaitingConnection {
@@ -1080,7 +1081,8 @@ final class SpoofSession: ObservableObject {
         effectivePhase.allowsReconnect(hasSession: hasSession,
             pendingClear: clearUnconfirmed || stopInFlight || SessionLifetime.shared.stopPending,
             restoredTrip: restoredRouteAwaitingConnection,
-            hasTarget: simulated != nil || (activeRoute != nil && journey != nil))
+            hasTarget: simulated != nil || (activeRoute != nil && journey != nil),
+            oneShotAccepted: cellularPinAccepted)
     }
 
     func reconnectReview(pairing: PairingStore) -> ReconnectReview? {
