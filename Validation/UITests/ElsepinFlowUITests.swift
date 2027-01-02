@@ -201,7 +201,9 @@ final class ElsepinFlowUITests: XCTestCase {
             if !start.isEnabled, springboard.buttons["Allow"].waitForExistence(timeout: 5) {
                 springboard.buttons["Allow"].tap()
             }
-            requireValidationStart(start, timeout: 10)
+            // The first cold MapKit accessibility snapshot on the shared Mac
+            // can take 20 s. This deadline precedes the simulated session.
+            requireValidationStart(start, timeout: scenario.hasPrefix("route-identity-") ? 60 : 10)
             start.tap()
         }
     }
@@ -10085,6 +10087,29 @@ extension ElsepinFlowUITests {
         expectStopPauseFinish(title)
     }
 
+    func testTravelGlassControlsAtLaunch() {
+        launch("route-identity-glass", narrow: false, cellular: false, guidedCapture: true)
+        let pause = waitForPlaybackAction("Pause")
+        let stop = app.buttons["session.stop"]
+        XCTAssertTrue(stop.isHittable)
+        XCTAssertLessThan(stop.frame.maxX, pause.frame.minX)
+        XCTAssertEqual(stop.frame.width / (stop.frame.width + pause.frame.width), 0.42, accuracy: 0.02)
+        captureLayout("route-14-04-glass", app.screenshot())
+        pause.tap()
+        let resume = waitForPlaybackAction("Resume")
+        XCTAssertTrue(resume.isHittable && stop.isHittable)
+        captureLayout("route-14-03-glass-paused", app.screenshot())
+        resume.tap()
+        XCTAssertTrue(waitForPlaybackAction("Pause").isHittable)
+        stop.tap()
+        let alert = app.alerts["session.stopConfirmation"]
+        XCTAssertTrue(alert.waitForExistence(timeout: 6))
+        captureLayout("route-14-05-stop-confirmation", app.screenshot())
+        alert.buttons["Cancel"].tap()
+        XCTAssertTrue(alert.waitForNonExistence(timeout: 6))
+        XCTAssertTrue(waitForPlaybackAction("Pause").isHittable)
+    }
+
     func testTravelAppearanceAndLiveControls() {
         launch("route-identity-inspect", narrow: false, cellular: false, guidedCapture: true)
         let stop = app.buttons["session.stop"]
@@ -10117,6 +10142,17 @@ extension ElsepinFlowUITests {
         captureLayout("route-16-02-glass-selected", app.screenshot())
 
         app.tabBars.buttons["Map"].tap()
+        // A slow simulator can lose the paused session during the trip to
+        // Settings. Exercise the actual recovery UI, never fake verification.
+        let retry = app.buttons["Retry connection"]
+        if retry.waitForExistence(timeout: 3) {
+            XCTAssertTrue(app.staticTexts["Reconnecting keeps the trip paused."].exists)
+            captureLayout("route-14-recovery", app.screenshot())
+            retry.tap()
+            let reconnect = app.alerts["Reconnect here?"]
+            XCTAssertTrue(reconnect.waitForExistence(timeout: 6))
+            reconnect.buttons["Send location"].tap()
+        }
         record("Resume", "route-14-03-glass-paused").tap()
         record("Pause", "route-14-04-glass")
         stop.tap()

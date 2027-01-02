@@ -769,7 +769,7 @@ enum ValidationFixture {
             SavedPlace.save([SavedPlace(name: longName, latitude: points[1].latitude,
                 longitude: points[1].longitude, favorite: true)], key: "locus.favorites")
             let library = TripLibrary()
-            library.save(route: route, name: ["route-identity-inspect", "route-identity-travel"].contains(scenario) ? "Park loop" : longName,
+            library.save(route: route, name: ["route-identity-inspect", "route-identity-travel", "route-identity-glass"].contains(scenario) ? "Park loop" : longName,
                          mode: .walk, speed: 1.4, smooth: false, favorite: scenario != "route-identity-unstarred")
             // Generated titles can be shortened. Keep the identity returned by the actual save.
             if routeIdentityScenario { seededRouteID = library.lastSavedID }
@@ -1562,6 +1562,7 @@ private struct ValidationHost: View {
                     await updates.checkIfDue()
                 }
                 preferences.liveActivities = false; preferences.connectionAlerts = false
+                if ValidationFixture.scenario == "route-identity-glass" { preferences.stopPauseFinish = .glass }
                 if ValidationFixture.mapZoomWorkload == "route" {
                     _ = session.followRoute(ValidationFixture.mapZoomRoute(), pairing: pairing, smoothing: false)
                 }
