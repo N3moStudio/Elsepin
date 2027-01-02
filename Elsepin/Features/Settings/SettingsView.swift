@@ -572,7 +572,7 @@ struct ConnectionSettingsView: View {
                 }
                 .accessibilityIdentifier("connection.interval")
                 .padding(.horizontal, 18)
-                .frame(minHeight: 66)
+                .frame(minHeight: 62)
                 .connectionPanel()
             }.connectionRow()
             Section {
@@ -591,6 +591,7 @@ struct ConnectionSettingsView: View {
                 NavigationLink { FindMyChecksView() } label: {
                     SettingsRowLabel(SettingsDestination.remoteFindMy.title, systemImage: SettingsDestination.remoteFindMy.symbol)
                 }.settingsIconSeparator()
+                    .accessibilityIdentifier("connection.findMy")
             }
             .padding(.horizontal, 18)
             .frame(minHeight: 52)
@@ -599,7 +600,7 @@ struct ConnectionSettingsView: View {
         }
         .listStyle(.plain)
         .listRowSpacing(0)
-        .contentMargins(.top, 6, for: .scrollContent)
+        .contentMargins(.top, 0, for: .scrollContent)
         .scrollContentBackground(.hidden)
         .background { ElsepinSettingsCanvas() }
         .tint(ElsepinTheme.accent)

@@ -124,27 +124,27 @@ struct ConnectionMethodSection: View {
                 }.listRowBackground(Color.clear)
             }
             methodPanel
-            .onAppear {
-                visible = true
-                if scene == .active { connection.startMonitoring() }
-                #if ELSEPIN_TUNNEL_SIGNING_CHECK
-                builtIn.refresh()
-                #endif
-            }
-            .onDisappear { visible = false; connection.stopMonitoring() }
-            .onChange(of: scene) { _, next in
-                if next == .active && visible { connection.startMonitoring() }
-                if next == .background { connection.leftForeground(); methods.invalidateCheck() }
-            }
-            .onChange(of: provider) { _, _ in launchFailed = false; connection.refreshTunnel() }
-            .onChange(of: pairing.revision) { _, _ in connection.pairingDidChange(); methods.invalidateCheck() }
-            .onChange(of: connection.tunnelDetected) { _, detected in if !detected { methods.invalidateCheck() } }
-            .task(id: methods.lastVerification?.1) {
-                guard let date = methods.lastVerification?.1 else { return }
-                let delay = max(0, SetupReadiness.verificationLifetime - Date().timeIntervalSince(date))
-                do { try await Task.sleep(for: .seconds(delay)) } catch { return }
-                if methods.lastVerification?.1 == date { methods.invalidateCheck() }
-            }
+                .onAppear {
+                    visible = true
+                    if scene == .active { connection.startMonitoring() }
+                    #if ELSEPIN_TUNNEL_SIGNING_CHECK
+                    builtIn.refresh()
+                    #endif
+                }
+                .onDisappear { visible = false; connection.stopMonitoring() }
+                .onChange(of: scene) { _, next in
+                    if next == .active && visible { connection.startMonitoring() }
+                    if next == .background { connection.leftForeground(); methods.invalidateCheck() }
+                }
+                .onChange(of: provider) { _, _ in launchFailed = false; connection.refreshTunnel() }
+                .onChange(of: pairing.revision) { _, _ in connection.pairingDidChange(); methods.invalidateCheck() }
+                .onChange(of: connection.tunnelDetected) { _, detected in if !detected { methods.invalidateCheck() } }
+                .task(id: methods.lastVerification?.1) {
+                    guard let date = methods.lastVerification?.1 else { return }
+                    let delay = max(0, SetupReadiness.verificationLifetime - Date().timeIntervalSince(date))
+                    do { try await Task.sleep(for: .seconds(delay)) } catch { return }
+                    if methods.lastVerification?.1 == date { methods.invalidateCheck() }
+                }
 
             if map {
                 Section {
@@ -201,14 +201,14 @@ struct ConnectionMethodSection: View {
                         Divider()
                         ConnectionReadings(connection: connection, provider: provider, verified: verified, settings: true)
                             .padding(.horizontal, 4).padding(.vertical, 11)
-                        VStack(spacing: 4) { methodControls }
+                        VStack(spacing: 3) { methodControls }
                         if let issue = connection.issue, !blocked {
                             Text(issue.setupAction).elsepinSupportingText(.footnote).padding(.vertical, 8)
                         }
                     }
                 }
                 .padding(.horizontal, 14)
-                .padding(.bottom, !blocked && provider.external ? 6 : 14)
+                .padding(.bottom, !blocked && provider.external ? 4 : 14)
                 .connectionPanel()
             }
             .connectionRow()
@@ -264,10 +264,12 @@ struct ConnectionMethodSection: View {
     private var cellularLink: some View {
         Button { navigation.sheet = .cellular } label: {
             HStack(spacing: map ? nil : 11) {
-                Image(systemName: "antenna.radiowaves.left.and.right")
-                    .foregroundStyle(map ? Color.teal : ElsepinPalette.secondary)
-                    .font(map ? nil : .title3)
-                    .frame(width: map ? nil : 22)
+                if map {
+                    Image(systemName: "antenna.radiowaves.left.and.right").foregroundStyle(.teal)
+                } else {
+                    Image(systemName: "antenna.radiowaves.left.and.right")
+                        .font(.title3).foregroundStyle(ElsepinPalette.secondary).frame(width: 22)
+                }
                 VStack(alignment: .leading, spacing: map ? 2 : 4) {
                     if map { Text("Experimental").font(.caption).foregroundStyle(.blue) }
                     Text(map ? "Cellular" : "Cellular (Experimental)")

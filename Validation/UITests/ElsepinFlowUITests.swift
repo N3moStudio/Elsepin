@@ -2494,6 +2494,28 @@ final class ElsepinFlowUITests: XCTestCase {
         entry.tap()
         XCTAssertTrue(method.waitForExistence(timeout: 6))
         captureLayout("11A-03-reopened", app.screenshot())
+        let doctor = app.buttons["connection.doctor"]
+        let interval = app.steppers["connection.interval"]
+        if app.frame.width >= 400 && app.frame.height >= 870 {
+            let label = doctor.staticTexts["Connection Doctor"].firstMatch
+            XCTAssertTrue(label.exists)
+            XCTAssertLessThan(label.frame.height, 25, "Doctor should fit on one line at standard text size")
+            XCTAssertLessThanOrEqual(interval.frame.maxY, app.tabBars.firstMatch.frame.minY)
+        }
+        let increase = app.buttons["connection.interval-Increment"]
+        let decrease = app.buttons["connection.interval-Decrement"]
+        revealLayoutElement(increase).tap()
+        XCTAssertTrue(interval.label.contains("11 seconds"), interval.label)
+        decrease.tap()
+        XCTAssertTrue(interval.label.contains("10 seconds"), interval.label)
+        app.swipeUp()
+        let findMy = revealLayoutElement(app.buttons["connection.findMy"])
+        captureLayout("11A-04-checks", app.screenshot())
+        findMy.tap()
+        let destination = app.navigationBars["Find My & Life360"]
+        XCTAssertTrue(destination.waitForExistence(timeout: 6))
+        destination.buttons.firstMatch.tap()
+        XCTAssertTrue(bar.waitForExistence(timeout: 6))
     }
 
     func testLocalVPNTunnelWithoutURLHandlerCanFinishSetup() {

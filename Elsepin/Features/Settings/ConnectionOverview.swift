@@ -17,14 +17,14 @@ private struct ConnectionHandset: View {
                     .init(color: Color(red: 1, green: 0.91, blue: 0.79), location: 0),
                     .init(color: Color(red: 0.75, green: 0.63, blue: 0.90), location: 0.62),
                     .init(color: .clear, location: 1)
-                ], center: UnitPoint(x: 1.27, y: 0.04), endRadiusFraction: 1.1)
+                ], center: UnitPoint(x: 1.27, y: 0.04), endRadiusFraction: 0.9)
                 EllipticalGradient(stops: [
                     .init(color: Color(red: 0.71, green: 0.98, blue: 0.93), location: 0),
                     .init(color: Color(red: 0.58, green: 0.76, blue: 0.94), location: 0.62),
                     .init(color: Color(red: 0.73, green: 0.80, blue: 0.99), location: 0.64),
                     .init(color: .clear, location: 1)
-                ], center: UnitPoint(x: 0, y: 1.24), endRadiusFraction: 1.05)
-                ElsepinMapIcon(selection: selection, size: 30)
+                ], center: UnitPoint(x: 0, y: 1.24), endRadiusFraction: 0.92)
+                ElsepinMapIcon(selection: selection, size: 32)
             }
             .overlay(alignment: .top) {
                 Capsule().fill(.black).frame(width: 17, height: 5).padding(.top, 4)
@@ -44,7 +44,7 @@ private struct ConnectionHandset: View {
         }
         .compositingGroup()
         .shadow(color: .black.opacity(0.22), radius: 2, y: 2)
-        .shadow(color: Color.indigo.opacity(0.18), radius: 8, y: 8)
+        .shadow(color: Color(red: 0.07, green: 0.14, blue: 0.22).opacity(0.27), radius: 7, y: 9)
         .accessibilityHidden(true)
     }
 }
@@ -82,9 +82,9 @@ private struct OverviewSurface: View {
         ZStack {
             ElsepinPalette.surface
             if contrast != .increased {
-                EllipticalGradient(colors: [.mint.opacity(0.16), .clear],
+                EllipticalGradient(colors: [Color(red: 0.36, green: 0.76, blue: 0.79).opacity(0.15), .clear],
                                    center: .init(x: 0, y: 0.65), endRadiusFraction: 0.65)
-                EllipticalGradient(colors: [.indigo.opacity(0.17), .clear],
+                EllipticalGradient(colors: [Color(red: 0.26, green: 0.46, blue: 0.91).opacity(0.16), .clear],
                                    center: .topLeading, endRadiusFraction: 0.85)
                 OverviewContours()
                     .stroke(scheme == .dark ? Color.white : Color(red: 0.35, green: 0.56, blue: 0.65), lineWidth: 0.7)
@@ -99,6 +99,44 @@ private struct OverviewSurface: View {
     }
 }
 
+// Measure both labels before choosing the two-column presentation. One
+// naturally longer label should have room without squeezing its neighbor.
+private struct OverviewActions: Layout {
+    private let gap: CGFloat = 8
+
+    private func columns(_ width: CGFloat, _ items: Subviews) -> [CGFloat] {
+        guard items.count == 2 else { return items.map { _ in width } }
+        let remaining = width - gap
+        let first = items[0].sizeThatFits(.unspecified).width
+        let last = items[1].sizeThatFits(.unspecified).width
+        guard first + last <= remaining else { return [width, width] }
+        let doctor = min(remaining - last, max(first, (remaining * 0.53).rounded()))
+        return [doctor, remaining - doctor]
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? subviews.reduce(0) { $0 + $1.sizeThatFits(.unspecified).width } + gap
+        let widths = columns(width, subviews)
+        let heights = zip(subviews, widths).map { item, column in
+            item.sizeThatFits(.init(width: column, height: nil)).height
+        }
+        let stacked = widths.first == width
+        return CGSize(width: width, height: stacked ? heights.reduce(0, +) + gap : (heights.max() ?? 0))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let widths = columns(bounds.width, subviews)
+        let stacked = widths.first == bounds.width
+        var origin = bounds.origin
+        for (item, width) in zip(subviews, widths) {
+            let size = ProposedViewSize(width: width, height: stacked ? nil : bounds.height)
+            item.place(at: origin, anchor: .topLeading, proposal: size)
+            if stacked { origin.y += item.sizeThatFits(size).height + gap }
+            else { origin.x += width + gap }
+        }
+    }
+}
+
 private struct OverviewButtonStyle: ButtonStyle {
     @Environment(\.accessibilityReduceMotion) private var reduced
 
@@ -107,9 +145,12 @@ private struct OverviewButtonStyle: ButtonStyle {
             .font(.callout.weight(.medium))
             .padding(.horizontal, 4)
             .frame(maxWidth: .infinity, minHeight: 44)
-            .padding(.vertical, 0.5)
-            .background(ElsepinPalette.surface, in: RoundedRectangle(cornerRadius: 14))
-            .overlay(RoundedRectangle(cornerRadius: 14).fill(ElsepinPalette.secondary.opacity(0.095)).allowsHitTesting(false))
+            .background {
+                ZStack {
+                    ElsepinPalette.surface
+                    ElsepinPalette.secondary.opacity(0.095)
+                }.clipShape(RoundedRectangle(cornerRadius: 14))
+            }
             .contentShape(Rectangle())
             .opacity(configuration.isPressed ? 0.72 : 1)
             .scaleEffect(configuration.isPressed && !reduced ? 0.98 : 1)
@@ -149,15 +190,12 @@ struct ThisPhoneOverview: View {
     }
 
     private var tools: some View {
-        let stack = typeSize > .medium
-        let layout = stack ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
-        return layout {
+        OverviewActions {
             Button { navigation.doctor = true } label: {
                 HStack(spacing: 7) {
                     Image(systemName: "stethoscope").foregroundStyle(ElsepinPalette.secondary)
                     Text("Connection Doctor")
                 }
-                .padding(.horizontal, stack ? 0 : 10)
             }.accessibilityIdentifier("connection.doctor")
             Button { navigation.sheet = .manage } label: {
                 HStack(spacing: 7) {
@@ -190,7 +228,8 @@ struct ThisPhoneOverview: View {
 
 extension View {
     func connectionRow(top: CGFloat = 0) -> some View {
-        listRowInsets(EdgeInsets(top: top, leading: 18, bottom: 0, trailing: 18))
+        fontDesign(.default)
+            .listRowInsets(EdgeInsets(top: top, leading: 18, bottom: 0, trailing: 18))
             .listRowSeparator(.hidden)
             .listRowBackground(Color.clear)
     }
@@ -207,6 +246,6 @@ struct ConnectionGroupTitle: View {
 
     var body: some View {
         Text(title).font(.headline).accessibilityAddTraits(.isHeader)
-            .padding(.leading, 16).padding(.bottom, 8).padding(.top, 22)
+            .padding(.leading, 16).padding(.bottom, 7).padding(.top, 19)
     }
 }
