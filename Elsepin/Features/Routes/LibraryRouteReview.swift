@@ -395,8 +395,13 @@ private struct SwitchRouteChoices: View {
                 } else {
                     // Keep the route visible under the sheet. A second glass
                     // effect here compounds the blur of the iOS presentation.
-                    shape.fill(.ultraThinMaterial.opacity(0.68))
-                        .overlay { shape.fill(Color(uiColor: .systemBackground).opacity(0.30)) }
+                    let tint = Color(uiColor: .systemBackground)
+                    shape.fill(.ultraThinMaterial).opacity(0.56)
+                        .overlay {
+                            shape.fill(LinearGradient(
+                                colors: [tint.opacity(0.48), tint.opacity(0.27), tint.opacity(0.38)],
+                                startPoint: .topLeading, endPoint: .bottomTrailing))
+                        }
                 }
             }
             .overlay { shape.strokeBorder(inspectionEdge, lineWidth: 2) }

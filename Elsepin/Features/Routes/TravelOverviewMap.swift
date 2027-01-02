@@ -11,6 +11,7 @@ struct TravelOverviewMap: View {
     var currentPosition: CLLocationCoordinate2D? = nil
     @Environment(\.colorScheme) private var scheme
     @State private var visibleRegion: MKCoordinateRegion?
+    @State private var mapWidth: CGFloat = 0
     private var target: PlannedRoute { entry.target.route }
     private var timing: Double? {
         guard let approach, approach.nextRoute?.automatically == true else { return nil }
@@ -93,6 +94,9 @@ struct TravelOverviewMap: View {
         }
         .mapStyle(.standard(elevation: .flat))
         .mapControls { }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
+            if !compact { mapWidth = width }
+        }
         .onMapCameraChange(frequency: .onEnd) { context in
             if !compact { visibleRegion = context.region }
         }
@@ -182,9 +186,23 @@ struct TravelOverviewMap: View {
         return delta > visibleRegion.span.longitudeDelta * threshold
     }
 
+    // The approach can contain numbered pauses immediately to the west
+    // of a café. Keep the caption on the free side whenever it fits. The
+    // point stays anchored even when a pan moves the caption across it.
+    private func captionRoom(_ coordinate: CLLocationCoordinate2D) -> (left: Bool, width: CGFloat) {
+        guard let region = visibleRegion, region.span.longitudeDelta > 0, mapWidth > 0 else {
+            return (false, 112)
+        }
+        let delta = (coordinate.longitude - region.center.longitude).remainder(dividingBy: 360)
+        let x = CGFloat(0.5 + delta / region.span.longitudeDelta) * mapWidth
+        let room = mapWidth - x - 21
+        if room >= 100 { return (false, min(157, room)) }
+        return (true, min(157, max(100, x - 21)))
+    }
+
     private func stopLabel(_ stop: RouteStop) -> some View {
         let passed = !target.stops.contains { $0.id == stop.id }
-        let left = leftOfMarker(entry.whole.route.track.point(at: stop.metres).coordinate)
+        let room = captionRoom(entry.whole.route.track.point(at: stop.metres).coordinate)
         let title = stop.name.isEmpty ? "Stop" : "Stop · " + stop.name
         return Image(systemName: passed ? "minus" : stop.waitSeconds > 0 ? "pause.fill" : "circle.fill")
             .font(.caption.bold()).foregroundStyle(.white).frame(width: 21, height: 21)
@@ -193,13 +211,15 @@ struct TravelOverviewMap: View {
             .overlay { RoundedRectangle(cornerRadius: 6).stroke(.white, lineWidth: 2) }
             .overlay(alignment: .leading) {
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(title).font(.caption.bold()).lineLimit(1)
+                    Text(title).font(.caption.weight(.semibold)).lineLimit(1)
+                        .allowsTightening(true).minimumScaleFactor(0.86)
                     Text(entry.stopText(stop, approach: timing)).font(.caption2.weight(.medium))
-                }.padding(.horizontal, 9).padding(.vertical, 6)
+                        .lineLimit(2).allowsTightening(true)
+                }.padding(.horizontal, 6).padding(.vertical, 6)
                     .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 11))
-                    .frame(width: 157, alignment: left ? .trailing : .leading)
+                    .frame(width: room.width, alignment: room.left ? .trailing : .leading)
                     .fixedSize(horizontal: false, vertical: true)
-                    .offset(x: left ? -162 : 26, y: passed ? 28 : -17)
+                    .offset(x: room.left ? -room.width - 5 : 26, y: passed ? 19 : room.left ? 20 : -10)
             }
             .accessibilityLabel(title + ", " + entry.stopText(stop, approach: timing))
     }
