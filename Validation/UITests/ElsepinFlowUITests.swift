@@ -5131,24 +5131,24 @@ final class ElsepinFlowUITests: XCTestCase {
 
         // The duration row should edit its own stop directly. One snapshot
         // applies to all existing stops, then individual waits can differ.
-        let first = app.buttons["travel.plan.wait.1"]
-        let second = app.buttons["travel.plan.wait.2"]
-        XCTAssertTrue(first.waitForExistence(timeout: 6))
-        XCTAssertTrue(first.label.contains("1 min"))
-        XCTAssertTrue(second.label.contains("30 sec"))
-        first.tap()
+        let firstWait = app.buttons["travel.plan.wait.1"]
+        let secondWait = app.buttons["travel.plan.wait.2"]
+        XCTAssertTrue(firstWait.waitForExistence(timeout: 6))
+        XCTAssertTrue(firstWait.label.contains("1 min"))
+        XCTAssertTrue(secondWait.label.contains("30 sec"))
+        firstWait.tap()
         let all = app.buttons["travel.wait.applyAll"]
         XCTAssertTrue(all.waitForExistence(timeout: 6))
         app.pickerWheels.element(boundBy: 1).adjust(toPickerWheelValue: "15")
         all.tap()
         XCTAssertTrue(all.waitForNonExistence(timeout: 6))
-        XCTAssertTrue(first.label.contains("15 min") && second.label.contains("15 min"))
-        second.tap()
+        XCTAssertTrue(firstWait.label.contains("15 min") && secondWait.label.contains("15 min"))
+        secondWait.tap()
         XCTAssertTrue(done.waitForExistence(timeout: 6))
         app.pickerWheels.element(boundBy: 1).adjust(toPickerWheelValue: "2")
         done.tap()
         XCTAssertTrue(done.waitForNonExistence(timeout: 6))
-        XCTAssertTrue(first.label.contains("15 min") && second.label.contains("2 min"))
+        XCTAssertTrue(firstWait.label.contains("15 min") && secondWait.label.contains("2 min"))
         captureLayout("travel-12-independent", app.screenshot())
         app.buttons["travel.plan.show"].tap()
         let startTravel = app.buttons["travel.start"]
