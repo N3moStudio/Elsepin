@@ -2505,6 +2505,7 @@ final class ElsepinFlowUITests: XCTestCase {
         XCTAssertLessThan(builtIn.frame.midY, row.frame.midY)
         XCTAssertLessThan(row.frame.midY, clash.frame.midY)
         XCTAssertLessThan(clash.frame.midY, wireGuard.frame.midY)
+        captureLayout("local-vpn-method-picker", app.screenshot())
         row.tap()
         let local = app.navigationBars["LocalDevVPN"]
         XCTAssertTrue(local.waitForExistence(timeout: 6))
@@ -2594,11 +2595,15 @@ final class ElsepinFlowUITests: XCTestCase {
         tap("checked-data")
         XCTAssertTrue(acknowledge.waitForNonExistence(timeout: 5))
         XCTAssertEqual(XCTWaiter.wait(for: [cancelledProbe], timeout: 0.3), .completed)
-        let first = probe(1), retry = probe(2), afterData = probe(3)
+        // Inspect the ordered adapter trace instead of relying on delivery
+        // order of three Darwin notifications from two successive checks.
         request()
-        XCTAssertEqual(XCTWaiter.wait(for: [first, retry, afterData], timeout: 12, enforceOrder: true), .completed)
-        XCTAssertTrue(app.buttons["cellular.teleport"].waitForExistence(timeout: 6))
-        XCTAssertTrue(app.staticTexts["Verified"].exists)
+        XCTAssertTrue(app.buttons["cellular.teleport"].waitForExistence(timeout: 12))
+        let status = app.staticTexts["cellular.status"].firstMatch
+        XCTAssertEqual(status.label, "Connected")
+        XCTAssertEqual(status.value as? String, "prepare-unavailable,prepare-ok,fresh-ok")
+        let service = app.descendants(matching: .any)["cellular.service"].firstMatch
+        XCTAssertEqual(service.value as? String, "Verified")
         XCTAssertFalse(acknowledge.exists)
         captureLayout("cellular-06-verified", app.screenshot())
         let extra = probe(4)
@@ -2654,6 +2659,8 @@ final class ElsepinFlowUITests: XCTestCase {
         XCTAssertTrue(accepted.waitForExistence(timeout: 8))
         XCTAssertFalse(app.buttons["cellular.teleport"].exists)
         XCTAssertTrue(app.buttons["cellular.stop"].isEnabled)
+        let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons["Allow"]
+        if allow.waitForExistence(timeout: 2), allow.isHittable { allow.tap() }
         captureLayout("cellular-11-pin-returned", app.screenshot())
         // Observe the first real 10 s refresh deadline plus adapter latency.
         XCTAssertEqual(XCTWaiter.wait(for: [second], timeout: 12), .completed)
@@ -2661,6 +2668,7 @@ final class ElsepinFlowUITests: XCTestCase {
         stop.tap()
         let confirm = app.alerts["session.stopConfirmation"]
         XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        captureLayout("cellular-12-stop-confirm", app.screenshot())
         confirm.buttons["Stop spoofing"].tap()
         XCTAssertTrue(confirm.waitForNonExistence(timeout: 5))
         let film = app.descendants(matching: .any)["session.daisies"].firstMatch

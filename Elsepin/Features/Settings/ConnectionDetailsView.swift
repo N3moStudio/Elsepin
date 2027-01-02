@@ -8,9 +8,14 @@ struct ConnectionDetailsView: View {
     @EnvironmentObject private var session: SpoofSession
     @State private var showPairOnDevice = false
     @ObservedObject private var computer = CompanionClient.shared
+    @StateObject private var navigation = ConnectionNavigation()
+    private var needsSessionDetails: Bool {
+        session.hasSession || session.isBusy || session.clearUnconfirmed || session.clearVerificationPending ||
+            (session.clearWasAccepted && title == nil) || session.showsClosedSessionNotice
+    }
     var body: some View {
         List {
-            if session.hasSession || session.isBusy || session.clearUnconfirmed || session.clearVerificationPending || (session.clearWasAccepted && title == nil) || session.showsClosedSessionNotice {
+            if needsSessionDetails {
                 SessionSettingsSections(category: .connection)
                 ConnectionPairingSection(showPairOnDevice: $showPairOnDevice)
                 Section("Find My evidence") {
@@ -19,9 +24,11 @@ struct ConnectionDetailsView: View {
                 }.elsepinSettingsRows()
                 Section { NavigationLink("Connection settings") { ConnectionSettingsView() } }.elsepinSettingsRows()
             } else {
-                ConnectionMethodSection(map: true, title: title, routePreview: routePreview)
+                ConnectionMethodSection(navigation: navigation, map: true, title: title)
             }
         }.elsepinSettingsScreen().loggedNavigationTitle("Connection details").navigationBarTitleDisplayMode(.inline)
+        .modifier(ConnectionDestinations(navigation: navigation, routePreview: routePreview))
+        .safeAreaInset(edge: .bottom) { CellularReminder() }
         .navigationDestination(isPresented: $showPairOnDevice) { PairOnDeviceView() }
         .onReceive(NotificationCenter.default.publisher(for: Notification.Name("ElsepinReturnToMap"))) { _ in dismiss() }
     }

@@ -124,11 +124,17 @@ enum LocationEngine {
     static var validationAcceptedWrites: Int { lock.withLock { acceptedWrites } }
     private static var reconnectFailureSent = false
     private static var setupAttempts = 0
-    private static func transientSetupReply() -> SetupIssue? {
+    private static var probeTrace: [String] = []
+    static var validationProbeTrace: String { lock.withLock { probeTrace.joined(separator: ",") } }
+    private static func transientSetupReply(retaining: Bool) -> SetupIssue? {
         lock.lock()
         defer { lock.unlock() }
         setupAttempts += 1
         if ValidationFixture.cellularHandoff {
+            // Keep an ordered record as well as the notifications. The retry and
+            // the post-restore check may both complete before XCTWaiter starts.
+            let result = setupAttempts == 1 ? "unavailable" : "ok"
+            probeTrace.append((retaining ? "prepare" : "fresh") + "-" + result)
             // Number the actual adapter calls, independent of the Shortcuts callback and UI.
             let event = CFNotificationName(rawValue: "com.n3mostudio.elsepin.validation.cellular-probe-\(setupAttempts)" as CFString)
             CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), event, nil, nil, true)
@@ -238,7 +244,7 @@ enum LocationEngine {
             guard configuration.provider == expected,
                   configuration.tunnelAddress == expected.targetAddress(localDevVPN: DevelopmentProvider.loopbackIP, directWiFi: nil)
             else { return .configurationChanged }
-            return transientSetupReply()
+            return transientSetupReply(retaining: retainCellular != nil)
         }
         if ValidationFixture.welcomePairing {
             await welcomeCheck.wait(after: 0, timeout: 12)

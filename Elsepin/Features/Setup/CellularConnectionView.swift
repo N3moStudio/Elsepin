@@ -141,6 +141,7 @@ struct CellularConnectionView: View {
         .onChange(of: scenePhase) { _, value in
             if value == .active {
                 connection.refreshTunnel()
+                if phase == .startVPN && connection.tunnelDetected && foreground { checkVPN() }
                 resumeReturn()
             } else if value == .background && (phase == .warming || phase == .checking) {
                 interrupt()
@@ -153,12 +154,19 @@ struct CellularConnectionView: View {
         .onDisappear {
             visible = false
             if phase != .verified && phase != .idle { interrupt() }
+            if !sent, phase != .verified, let methodRevision {
+                ConnectionMethods.shared.cancelSelection(methodRevision)
+                self.methodRevision = nil
+            }
         }
     }
 
     private func title(_ text: String, _ detail: String) -> some View {
         VStack(spacing: 10) {
             Text(text).font(.title2.bold()).accessibilityIdentifier("cellular.status")
+                #if ELSEPIN_UI_TESTING && targetEnvironment(simulator)
+                .accessibilityValue(ValidationFixture.cellularHandoff ? LocationEngine.validationProbeTrace : "")
+                #endif
             if !detail.isEmpty { Text(detail).foregroundStyle(.secondary) }
         }.multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
     }
@@ -214,9 +222,14 @@ struct CellularConnectionView: View {
                     .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
             }
             NavigationLink { CellularShortcutSetup() } label: {
-                Label(guideStep > 0 ? "Resume setup" : "Set up shortcut", systemImage: "square.stack.3d.up")
-                    .frame(maxWidth: .infinity)
-            }.buttonStyle(ElsepinActionStyle(kind: .secondary)).accessibilityIdentifier("cellular.instructions")
+                HStack {
+                    Image(systemName: "square.stack.3d.up").foregroundStyle(.secondary)
+                    Text(guideStep > 0 ? "Resume setup" : "Set up shortcut")
+                    Spacer()
+                    Image(systemName: "chevron.right").font(.footnote).foregroundStyle(.secondary)
+                }.padding(.horizontal, 16).frame(minHeight: 54)
+                    .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18))
+            }.buttonStyle(.plain).accessibilityIdentifier("cellular.instructions")
         }
     }
     @ViewBuilder private var manualStep: some View {
@@ -230,9 +243,21 @@ struct CellularConnectionView: View {
             Text("Step 3 of 3").foregroundStyle(.secondary)
             title("Turn off Airplane Mode", "Turn off Airplane Mode. Make sure Cellular Data is on, then return to Elsepin and tap Finish setup.")
             primary("Finish setup", "finish") {
-                checkAirplane = false
-                startCheck(first: false)
+                guard foreground, current else { interrupt(); return }
+                phase = .restoring
+                work = Task {
+                    let available = await cellularPathAvailable()
+                    guard !Task.isCancelled, visible else { return }
+                    guard available, current, foreground else {
+                        if current { phase = .airplaneOff; message = "Cellular service hasn’t returned. Check Cellular Data and try again." }
+                        else { interrupt() }
+                        return
+                    }
+                    checkAirplane = false
+                    startCheck(first: false)
+                }
             }
+            if let message { Text(message).foregroundStyle(.secondary) }
             Text("Keep LocalDevVPN running for the final check.").font(.footnote).foregroundStyle(.secondary)
         }
     }
@@ -241,7 +266,7 @@ struct CellularConnectionView: View {
         ProgressView().controlSize(.large)
         switch phase {
         case .wait: title("Waiting for Shortcuts…", "Return to Elsepin when the shortcut finishes.")
-        case .restoring: title("Restoring cellular data…", "Keep LocalDevVPN connected.")
+        case .restoring: title(manual ? "Waiting for cellular service…" : "Restoring cellular data…", "Keep LocalDevVPN connected.")
         case .warming: title("Checking this iPhone…", manual ? "Keep Airplane Mode on briefly. We’ll tell you when to turn it off." : "Waiting for a response from this iPhone.")
         default: title("Verifying connection…", "Checking LocalDevVPN and this iPhone after service returns.")
         }
@@ -267,6 +292,8 @@ struct CellularConnectionView: View {
             LabeledContent("LocalDevVPN", value: connection.tunnelDetected ? "Detected" : "Not detected")
             Divider()
             LabeledContent("iPhone check", value: service)
+                .accessibilityElement(children: .ignore).accessibilityLabel("iPhone check")
+                .accessibilityValue(service).accessibilityIdentifier("cellular.service")
         }.padding().background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18))
     }
     @ViewBuilder private var success: some View {
@@ -328,6 +355,7 @@ struct CellularConnectionView: View {
         dataOnly = false
         openingFailed = false
         if manual {
+            if connection.wifiAvailable == true { fail("Turn off Wi-Fi first"); return }
             phase = .startVPN
             #if ELSEPIN_UI_TESTING && targetEnvironment(simulator)
             if ValidationFixture.cellularHandoff { checkVPN(); return }
@@ -340,6 +368,8 @@ struct CellularConnectionView: View {
 
     private func checkVPN() {
         guard foreground, blockedReason == nil else { return }
+        guard connection.wifiAvailable != true else { fail("Turn off Wi-Fi first"); return }
+        message = nil
         connection.refreshTunnel()
         guard connection.tunnelDetected else {
             message = "LocalDevVPN not detected. Start it in the app and check again."
@@ -475,6 +505,11 @@ struct CellularConnectionView: View {
 
     private func startCheck(first: Bool) {
         guard current, let id = attempt?.id, foreground, !connection.checking else { interrupt(); return }
+        if manual && connection.wifiAvailable == true {
+            if first { phase = .airplaneOff; firstFailure = .configurationChanged }
+            else { fail("Turn off Wi-Fi and try again") }
+            return
+        }
         if !first, let firstFailure, !CellularStage.transient(firstFailure) {
             fail(firstFailure.title)
             return
@@ -484,7 +519,7 @@ struct CellularConnectionView: View {
             // One bounded first pass. The service might only appear after data
             // returns. A native timeout cannot hold the user in Airplane Mode.
             let limit = ProcessInfo.processInfo.systemUptime + (first && manual ? 6 : CellularStage.readinessWindow)
-            func live() -> Bool { !Task.isCancelled && visible && current && attempt?.id == id }
+            @MainActor func live() -> Bool { !Task.isCancelled && visible && current && attempt?.id == id }
             func inTime() -> Bool { ProcessInfo.processInfo.systemUptime < limit }
             while live() && inTime() {
                 connection.refreshTunnel()
@@ -505,8 +540,10 @@ struct CellularConnectionView: View {
             guard live() else { if !Task.isCancelled { interrupt() }; return }
             let timeout = connection.checking
             if timeout { connection.cancelCheck() }
-            let passed = started && connection.tunnelDetected && connection.canFinish(pairing: pairing, session: session)
-            let issue: SetupIssue? = !started ? .tunnelUnavailable : timeout ? .timedOut : connection.issue
+            let passed = started && connection.wifiAvailable != true && connection.tunnelDetected &&
+                connection.canFinish(pairing: pairing, session: session)
+            let issue: SetupIssue? = connection.wifiAvailable == true ? .configurationChanged :
+                !started ? .tunnelUnavailable : timeout ? .timedOut : connection.issue
             // A short inactive scene, e.g. Control Center, must not cancel the
             // attempt or open another app while the screen is covered.
             while live() && !foreground {

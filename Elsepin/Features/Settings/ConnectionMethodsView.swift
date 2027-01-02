@@ -1,11 +1,57 @@
 import SwiftUI
 import UIKit
 
+// Present above the List. Sections can be recycled when a status row
+// changes, including while the new sheet is animating into view.
+@MainActor final class ConnectionNavigation: ObservableObject {
+    enum Sheet: Hashable, Identifiable {
+        case methods(DevelopmentProvider?), cellular, manage
+        var id: Self { self }
+    }
+    @Published var sheet: Sheet?
+    @Published var doctor = false
+    let connection = SetupConnectionModel()
+}
+
+struct ConnectionDestinations: ViewModifier {
+    @ObservedObject var navigation: ConnectionNavigation
+    var routePreview = false
+
+    func body(content: Content) -> some View {
+        content
+            .navigationDestination(isPresented: $navigation.doctor) { ConnectionDoctorView() }
+            .sheet(item: $navigation.sheet, onDismiss: { navigation.connection.refreshTunnel() }) { destination in
+                switch destination {
+                case .methods(let initial):
+                    MethodPicker(connection: navigation.connection, initial: initial, routePreview: routePreview)
+                        .presentationDetents([.large]).presentationDragIndicator(.visible)
+                case .cellular:
+                    NavigationStack { SavedCellularSettings(routePreview: routePreview) }
+                        .presentationDetents([.large]).presentationDragIndicator(.visible)
+                case .manage:
+                    ManagePairingSheet()
+                }
+            }
+    }
+}
+
+private struct DoctorButton: View {
+    let navigation: ConnectionNavigation
+    var body: some View {
+        Button { navigation.doctor = true } label: {
+            HStack(spacing: 5) {
+                Image(systemName: "stethoscope")
+                Text("Connection Doctor").minimumScaleFactor(0.9)
+            }.frame(maxWidth: .infinity)
+        }.accessibilityIdentifier("connection.doctor")
+    }
+}
+
 struct ThisPhoneOverview: View {
+    let navigation: ConnectionNavigation
     @EnvironmentObject private var pairing: PairingStore
     @EnvironmentObject private var preferences: SessionPreferences
     @EnvironmentObject private var session: SpoofSession
-    @State private var manage = false
     @Environment(\.dynamicTypeSize) private var typeSize
 
     private var summary: String {
@@ -33,12 +79,10 @@ struct ThisPhoneOverview: View {
                             .font(.footnote).foregroundStyle(pairing.isPairingVerified ? Color.green : Color.secondary)
                     }
                 }.padding(.leading, 10).fixedSize(horizontal: false, vertical: true)
-                let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
+                let layout = typeSize > .large ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
                 layout {
-                    NavigationLink { ConnectionDoctorView() } label: {
-                        Label("Connection Doctor", systemImage: "stethoscope").frame(maxWidth: .infinity)
-                    }.accessibilityIdentifier("connection.doctor")
-                    Button { manage = true } label: {
+                    DoctorButton(navigation: navigation)
+                    Button { navigation.sheet = .manage } label: {
                         Label("Manage pairing", systemImage: "key").frame(maxWidth: .infinity)
                     }.accessibilityIdentifier("connection.managePairing")
                 }
@@ -49,30 +93,33 @@ struct ThisPhoneOverview: View {
                                    startRadius: 15, endRadius: 195).padding(-25)
                 }
         }.elsepinSettingsRows()
-        .sheet(isPresented: $manage) { ManagePairingSheet() }
     }
 }
 
 /// Shared by the ordinary Settings surface and the map's connection sheet.
 /// Entry context affects explanatory copy only. It cannot authorize movement.
 struct ConnectionMethodSection: View {
+    let navigation: ConnectionNavigation
     var map: Bool
     var title: String? = nil
-    var routePreview = false
+    init(navigation: ConnectionNavigation, map: Bool, title: String? = nil) {
+        self.navigation = navigation
+        self.map = map
+        self.title = title
+        self.connection = navigation.connection
+    }
     @EnvironmentObject private var pairing: PairingStore
     @EnvironmentObject private var session: SpoofSession
     @Environment(\.scenePhase) private var scene
     @Environment(\.dynamicTypeSize) private var typeSize
-    @StateObject private var connection = SetupConnectionModel()
+    @ObservedObject private var connection: SetupConnectionModel
     @ObservedObject private var methods = ConnectionMethods.shared
-    @State private var picker = false
-    @State private var setupOnly = false
-    @State private var showManage = false
     @State private var launchFailed = false
     @State private var visible = false
     #if ELSEPIN_TUNNEL_SIGNING_CHECK
     @ObservedObject private var builtIn = DevelopmentTunnelController.shared
     @State private var connectRequested = false
+    @State private var stoppedWaiting = false
     #endif
     private var provider: DevelopmentProvider { methods.active }
     private var blocked: Bool {
@@ -145,11 +192,6 @@ struct ConnectionMethodSection: View {
             } header: {
                 if !map { SettingsSectionHeading("Connection method") }
             }.elsepinSettingsRows()
-            .sheet(isPresented: $showManage) { ManagePairingSheet() }
-            .sheet(isPresented: $picker, onDismiss: { connection.refreshTunnel() }) {
-                MethodPicker(connection: connection, initial: setupOnly ? provider : nil, routePreview: routePreview)
-                    .presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
-            }
             .onAppear {
                 visible = true
                 if scene == .active { connection.startMonitoring() }
@@ -157,7 +199,6 @@ struct ConnectionMethodSection: View {
                 builtIn.refresh()
                 #endif
             }
-            .safeAreaInset(edge: .bottom) { CellularReminder() }
             .onDisappear { visible = false; connection.stopMonitoring() }
             .onChange(of: scene) { _, next in
                 if next == .active && visible { connection.startMonitoring() }
@@ -175,15 +216,13 @@ struct ConnectionMethodSection: View {
 
             if map {
                 Section {
-                    let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
+                    let layout = typeSize > .large ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
                     layout {
-                        NavigationLink { ConnectionDoctorView() } label: {
-                            Label("Connection Doctor", systemImage: "stethoscope").frame(maxWidth: .infinity)
-                        }.accessibilityIdentifier("connection.doctor")
+                        DoctorButton(navigation: navigation)
                         if provider == .localDevVPN { cellularLink }
                     }.buttonStyle(ElsepinActionStyle(kind: .secondary, horizontalPadding: 6))
                     if !pairing.hasPairingFile || connection.issue == .pairingRejected {
-                        Button("Manage pairing") { showManage = true }.accessibilityIdentifier("connection.managePairing")
+                        Button("Manage pairing") { navigation.sheet = .manage }.accessibilityIdentifier("connection.managePairing")
                     }
                 }.listRowBackground(Color.clear)
             } else if provider == .localDevVPN {
@@ -194,8 +233,7 @@ struct ConnectionMethodSection: View {
 
     private func presentPicker(setup: Bool = false) {
         guard !locked else { return }
-        setupOnly = setup
-        picker = true
+        navigation.sheet = .methods(setup ? provider : nil)
     }
 
     private var methodButton: some View {
@@ -215,15 +253,16 @@ struct ConnectionMethodSection: View {
     }
 
     private var cellularLink: some View {
-        NavigationLink { SavedCellularSettings(routePreview: routePreview) } label: {
+        Button { navigation.sheet = .cellular } label: {
             HStack {
                 Image(systemName: "antenna.radiowaves.left.and.right").foregroundStyle(.teal)
                 VStack(alignment: .leading, spacing: 2) {
-                    if map { Text("Experimental").font(.caption).foregroundStyle(.teal) }
+                    if map { Text("Experimental").font(.caption).foregroundStyle(.blue) }
                     Text(map ? "Cellular" : "Cellular (Experimental)")
                     if !map { Text("Uses LocalDevVPN").elsepinSupportingText(.footnote) }
                 }.frame(maxWidth: .infinity, alignment: .leading)
-            }
+                if !map { Image(systemName: "chevron.right").font(.footnote).foregroundStyle(.secondary) }
+            }.frame(minHeight: 44).contentShape(Rectangle())
         }.accessibilityIdentifier("connection.cellular")
     }
 
@@ -264,7 +303,9 @@ struct ConnectionMethodSection: View {
         #if ELSEPIN_TUNNEL_SIGNING_CHECK
         let reconnect = !session.isBusy && !session.isStopping && !session.clearVerificationPending &&
             (session.clearUnconfirmed || session.status.isDropped)
-        if builtIn.activity == .starting || connection.checking {
+        if builtIn.activity == .starting && stoppedWaiting {
+            Text("Elsepin VPN may still connect. Check its status here or in Settings.").elsepinSupportingText()
+        } else if builtIn.activity == .starting || connection.checking {
             HStack {
                 ProgressView()
                 Text(connection.checking ? "Checking iPhone…" : "Connecting…")
@@ -272,7 +313,7 @@ struct ConnectionMethodSection: View {
             Button("Stop waiting") {
                 connectRequested = false
                 connection.cancelCheck()
-                if builtIn.activity == .starting { builtIn.disconnect() }
+                stoppedWaiting = true
             }
         } else if builtIn.isInUse {
             if !verified && !blocked { RegularCheckButton(connection: connection, disabled: locked || !builtIn.localReady) }
@@ -286,6 +327,7 @@ struct ConnectionMethodSection: View {
         } else if !blocked || reconnect {
             Button {
                 guard !LocalDevVPN.hasActiveIPv4Tunnel else { return }
+                stoppedWaiting = false
                 connectRequested = !reconnect
                 builtIn.connect(local: true) {
                     TunnelConfig.provider == .builtIn && !session.isBusy && !session.isStopping &&

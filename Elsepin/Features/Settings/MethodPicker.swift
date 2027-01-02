@@ -339,7 +339,7 @@ private struct ProviderSetup: View {
                 Text(title); Spacer()
                 Image(systemName: binding.wrappedValue ? "chevron.up" : "chevron.down").font(.caption)
             }.frame(minHeight: 44).contentShape(Rectangle())
-        }.accessibilityValue(binding.wrappedValue ? "Expanded" : "Collapsed")
+        }.accessibilityLabel(title).accessibilityValue(binding.wrappedValue ? "Expanded" : "Collapsed")
     }
 
     private var checkFooter: some View {

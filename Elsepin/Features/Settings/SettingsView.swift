@@ -112,7 +112,7 @@ struct SettingsView: View {
                     let undoMatches = MovementSettingSearch.undo(search)
                     let powerMatches = MovementSettingSearch.power(search)
                     #if ELSEPIN_TUNNEL_SIGNING_CHECK
-                    let vpnMatches = "Development VPN (Experimental) LocalDevVPN tunnel".localizedCaseInsensitiveContains(
+                    let vpnMatches = "Elsepin VPN (Experimental) LocalDevVPN tunnel".localizedCaseInsensitiveContains(
                         search.trimmingCharacters(in: .whitespacesAndNewlines))
                     #else
                     let vpnMatches = false
@@ -232,10 +232,10 @@ struct SettingsView: View {
 
     #if ELSEPIN_TUNNEL_SIGNING_CHECK
     private var developmentVPNLink: some View {
-        NavigationLink { DevelopmentTunnelSettingsView() } label: {
+        NavigationLink { ConnectionSettingsView() } label: {
             HStack(spacing: SettingsColumn.gap) {
                 SettingsDirectoryIcon(symbol: "lock.shield")
-                Text("Development VPN (Experimental)").foregroundStyle(.primary)
+                Text("Elsepin VPN (Experimental)").foregroundStyle(.primary)
             }.frame(minHeight: 44)
         }.settingsIconSeparator().accessibilityIdentifier("settings.vpn")
     }
@@ -546,17 +546,24 @@ struct SettingsHelp: View {
 }
 
 struct ConnectionSettingsView: View {
+    @StateObject private var navigation = ConnectionNavigation()
     @EnvironmentObject private var preferences: SessionPreferences
     @EnvironmentObject private var session: SpoofSession
 
     var body: some View {
         List {
-            ThisPhoneOverview()
+            ThisPhoneOverview(navigation: navigation)
             if session.hasSession || session.isBusy || session.clearUnconfirmed || session.clearWasAccepted || session.showsClosedSessionNotice {
                 SessionSettingsSections(category: .connection, statusOnly: true)
             }
-            ConnectionMethodSection(map: false)
+            ConnectionMethodSection(navigation: navigation, map: false)
             Section("Connection checks") {
+                #if ELSEPIN_TUNNEL_SIGNING_CHECK
+                if TunnelConfig.builtInAvailable || preferences.showVPNShortcut {
+                    Toggle("Show VPN icon on map", isOn: $preferences.showVPNShortcut)
+                        .accessibilityIdentifier("connection.showMapShortcut")
+                }
+                #endif
                 #if ELSEPIN_TUNNEL_SIGNING_CHECK && ELSEPIN_UI_TESTING && targetEnvironment(simulator)
                 // Keep the signing-check fixture reachable for its focused
                 // regression tests. This isn't a regular setup route.
@@ -575,6 +582,7 @@ struct ConnectionSettingsView: View {
             }.elsepinSettingsRows()
         }
         .elsepinSettingsScreen().loggedNavigationTitle("Connection").navigationBarTitleDisplayMode(.inline)
+        .modifier(ConnectionDestinations(navigation: navigation))
     }
 }
 

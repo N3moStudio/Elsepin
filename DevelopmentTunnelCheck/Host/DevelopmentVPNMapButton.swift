@@ -28,16 +28,23 @@ struct DevelopmentVPNMapButton: View {
         .accessibilityIdentifier("map.developmentVPN")
         .accessibilityLabel("Built-in VPN")
         .accessibilityValue(controller.statusText)
-        .accessibilityHint("Opens development VPN settings.")
+        .accessibilityHint("Opens connection details.")
         .onAppear { controller.refresh() }
         .onChange(of: scenePhase) { _, phase in if phase == .active { controller.refresh() } }
         .onReceive(NotificationCenter.default.publisher(for: .NEVPNStatusDidChange)) { _ in controller.updateStatus() }
         .sheet(isPresented: $showSettings) {
             NavigationStack {
+                #if ELSEPIN_UI_TESTING && targetEnvironment(simulator)
                 DevelopmentTunnelSettingsView()
                     .toolbar {
                         ToolbarItem(placement: .confirmationAction) { Button("Done") { showSettings = false } }
                     }
+                #else
+                ConnectionDetailsView()
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) { Button("Done") { showSettings = false } }
+                    }
+                #endif
             }
         }
     }

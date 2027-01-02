@@ -141,6 +141,11 @@ final class SessionSafetyUITests: XCTestCase {
     private func startHold(_ args: String...) {
         // Resolve the system prompt before the first write starts the safety clock.
         launch(args + ["--prepare-held-session"], scenario: "held-location")
+        // The preceding test can leave Settings selected in SceneStorage.
+        // Select the actual tab without changing the app’s restoration policy.
+        let map = app.tabBars.buttons["Map"]
+        ready(map)
+        if !map.isSelected { map.tap() }
         let teleport = app.buttons["Teleport"].firstMatch
         let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons["Allow"]
         if !teleport.exists, allow.waitForExistence(timeout: 3) { allow.tap() }
