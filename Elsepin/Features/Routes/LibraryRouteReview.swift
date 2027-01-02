@@ -355,7 +355,6 @@ private struct SwitchRouteChoices: View {
                 }
                 .padding(.horizontal, 18).padding(.bottom, 10)
             }
-            }
             .scrollBounceBehavior(.basedOnSize)
         }
         .presentationContentInteraction(.resizes)
