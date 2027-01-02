@@ -5016,7 +5016,11 @@ final class ElsepinFlowUITests: XCTestCase {
         change.tap()
         let heading = app.staticTexts["Switch route"].firstMatch
         XCTAssertTrue(heading.waitForExistence(timeout: 6))
-        heading.swipeDown()
+        // A fling within a small text element can end before the native
+        // sheet's dismissal threshold. Drag its header toward the home bar.
+        let top = heading.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        let bottom = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.96))
+        top.press(forDuration: 0.06, thenDragTo: bottom, withVelocity: .fast, thenHoldForDuration: 0)
         XCTAssertTrue(heading.waitForNonExistence(timeout: 6))
         XCTAssertTrue(change.waitForExistence(timeout: 6))
         XCTAssertTrue(edit.isHittable)

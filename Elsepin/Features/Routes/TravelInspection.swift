@@ -76,9 +76,9 @@ struct TravelInspection: View {
     var body: some View {
         MapReader { proxy in
             TravelOverviewMap(entry: entry, approach: approach, candidate: input.candidate, compact: false)
-                .gesture(JoinHold { event, location in
+                .gesture(JoinHold(enabled: picking && !blocked && !planner) { event, location in
                     hold(event, at: location, proxy: proxy)
-                }, isEnabled: picking && !blocked && !planner)
+                })
                 .accessibilityIdentifier("travel.map")
         }
         .safeAreaInset(edge: .top, spacing: 4) {
@@ -218,13 +218,18 @@ struct TravelInspection: View {
 }
 
 private struct JoinHold: UIGestureRecognizerRepresentable {
+    let enabled: Bool
     let update: (UIGestureRecognizer.State, CGPoint) -> Void
     func makeUIGestureRecognizer(context: Context) -> UILongPressGestureRecognizer {
         let gesture = UILongPressGestureRecognizer()
         gesture.minimumPressDuration = 0.35
         gesture.allowableMovement = 12
         gesture.numberOfTouchesRequired = 1
+        gesture.isEnabled = enabled
         return gesture
+    }
+    func updateUIGestureRecognizer(_ recognizer: UILongPressGestureRecognizer, context: Context) {
+        if recognizer.isEnabled != enabled { recognizer.isEnabled = enabled }
     }
     func handleUIGestureRecognizerAction(_ recognizer: UILongPressGestureRecognizer, context: Context) {
         update(recognizer.numberOfTouches > 1 ? .cancelled : recognizer.state, context.converter.location(in: .local))

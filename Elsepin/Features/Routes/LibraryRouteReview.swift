@@ -305,53 +305,60 @@ private struct SwitchRouteChoices: View {
     @ScaledMetric(relativeTo: .subheadline) private var detailSize: CGFloat = 14
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                HStack {
-                    headerButton("Cancel", action: cancel)
-                        .frame(minWidth: 78, alignment: .leading)
-                    Spacer(minLength: 4)
-                    Text("Switch route").font(.headline.weight(.heavy)).multilineTextAlignment(.center)
-                    Spacer(minLength: 4)
-                    headerButton("Edit", action: edit)
-                        .frame(minWidth: 78, alignment: .trailing)
-                        .accessibilityIdentifier("library.review.choiceEdit")
-                }
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack(spacing: 5) {
-                        Image(systemName: "bookmark").accessibilityHidden(true)
-                        Text(imported ? "Imported route" : "Saved route")
-                    }.font(.footnote.weight(.semibold)).foregroundStyle(inspectionDetail)
-                    Text(title).font(.title2.bold()).fixedSize(horizontal: false, vertical: true)
-                    Text(moving ? "\(live) keeps moving until you switch." : "\(live) · \(status)")
-                        .font(.system(size: detailSize)).fixedSize(horizontal: false, vertical: true)
-                }.padding(.horizontal, 4)
-                VStack(spacing: 0) {
-                    choice(false, "Travel to start", "Choose the path, stops and speeds.")
-                    Divider().padding(.leading, 50)
-                    choice(true, "Jump to start", "Move instantly, then follow the route.")
-                    if canJoin {
-                        Divider().padding(.leading, 50)
-                        choice(false, "Join partway", "Travel to a point along the route.", join: true)
-                    }
-                }.modifier(InspectionSurface(radius: 21))
-                // Only navigation into a draft is enabled. No dispatch from this sheet.
-                Button {
-                    guard canPlan, !jumping else { return }
-                    plan(joining)
-                } label: {
-                    Text(jumping ? "Switch and travel" : joining ? "Choose join point" : "Plan travel route").font(.headline)
-                        .frame(maxWidth: .infinity, minHeight: 50)
-                        .foregroundStyle(.white)
-                }
-                    .buttonStyle(.plain).disabled(jumping || !canPlan)
-                    .background(inspectionInk.opacity(0.92), in: RoundedRectangle(cornerRadius: 16))
-                    .accessibilityIdentifier("library.review.action")
-                    .accessibilityHint(jumping ? "Movement is unavailable during review" : "Create a separate travel plan")
+        VStack(spacing: 12) {
+            // The native sheet owns a drag on its fixed header, even if the
+            // option list has scrolled to accommodate a long imported name.
+            HStack {
+                headerButton("Cancel", action: cancel)
+                    .frame(minWidth: 78, alignment: .leading)
+                Spacer(minLength: 4)
+                Text("Switch route").font(.headline.weight(.heavy)).multilineTextAlignment(.center)
+                Spacer(minLength: 4)
+                headerButton("Edit", action: edit)
+                    .frame(minWidth: 78, alignment: .trailing)
+                    .accessibilityIdentifier("library.review.choiceEdit")
             }
-            .padding(.horizontal, 18).padding(.top, 20).padding(.bottom, 10)
+            .padding(.horizontal, 18).padding(.top, 20)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack(spacing: 5) {
+                            Image(systemName: "bookmark").accessibilityHidden(true)
+                            Text(imported ? "Imported route" : "Saved route")
+                        }.font(.footnote.weight(.semibold)).foregroundStyle(inspectionDetail)
+                        Text(title).font(.title2.bold()).fixedSize(horizontal: false, vertical: true)
+                        Text(moving ? "\(live) keeps moving until you switch." : "\(live) · \(status)")
+                            .font(.system(size: detailSize)).fixedSize(horizontal: false, vertical: true)
+                    }.padding(.horizontal, 4)
+                    VStack(spacing: 0) {
+                        choice(false, "Travel to start", "Choose the path, stops and speeds.")
+                        Divider().padding(.leading, 50)
+                        choice(true, "Jump to start", "Move instantly, then follow the route.")
+                        if canJoin {
+                            Divider().padding(.leading, 50)
+                            choice(false, "Join partway", "Travel to a point along the route.", join: true)
+                        }
+                    }.modifier(InspectionSurface(radius: 21))
+                    // Only navigation into a draft is enabled. No dispatch from this sheet.
+                    Button {
+                        guard canPlan, !jumping else { return }
+                        plan(joining)
+                    } label: {
+                        Text(jumping ? "Switch and travel" : joining ? "Choose join point" : "Plan travel route").font(.headline)
+                            .frame(maxWidth: .infinity, minHeight: 50)
+                            .foregroundStyle(.white)
+                    }
+                        .buttonStyle(.plain).disabled(jumping || !canPlan)
+                        .background(inspectionInk.opacity(0.92), in: RoundedRectangle(cornerRadius: 16))
+                        .accessibilityIdentifier("library.review.action")
+                        .accessibilityHint(jumping ? "Movement is unavailable during review" : "Create a separate travel plan")
+                }
+                .padding(.horizontal, 18).padding(.bottom, 10)
+            }
+            }
+            .scrollBounceBehavior(.basedOnSize)
         }
-        .scrollBounceBehavior(.basedOnSize)
+        .presentationContentInteraction(.resizes)
         .ignoresSafeArea(.container, edges: .bottom)
         .fontDesign(.default)
         .presentationDetents(textSize.isAccessibilitySize ? [.large] : [.height(canJoin ? 428 : 358), .large])
@@ -364,7 +371,7 @@ private struct SwitchRouteChoices: View {
                 if opaque || contrast == .increased {
                     shape.fill(Color(uiColor: .secondarySystemBackground))
                 } else if #available(iOS 26, *) {
-                    shape.fill(Color(uiColor: .systemBackground).opacity(0.18))
+                    shape.fill(Color(uiColor: .systemBackground).opacity(0.09))
                         .glassEffect(.clear, in: shape)
                 } else {
                     shape.fill(.ultraThinMaterial)
