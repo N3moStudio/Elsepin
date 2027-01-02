@@ -33,6 +33,13 @@ struct RouteInspection<Draft> {
         self.draft = draft
     }
 
+    /// Read from the current presenter at confirmation and again at dispatch.
+    /// While editing, the previous confirmation no longer describes a stable preview.
+    var switchRevision: UUID? {
+        if case .editing = pane { return nil }
+        return revision
+    }
+
     mutating func choose(_ choice: Choice) {
         guard case .choices = pane else { return }
         pane = .choices(choice)

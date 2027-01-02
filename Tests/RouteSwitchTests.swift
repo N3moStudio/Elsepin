@@ -8,6 +8,11 @@ final class RouteSwitchTests: XCTestCase {
     private let source = RouteSwitchReview.Source(workspace: UUID(), epoch: 3, worker: UUID(), route: UUID(),
         savedID: UUID(), pairing: UUID(), pauseRevision: 0, paused: false, waitRevision: 1, stop: nil)
 
+    private var inspection: RouteSelectionSnapshot {
+        let context = RouteReviewContext(workspace: source.workspace, generation: source.epoch, journeyID: source.route)
+        return RouteSelectionSnapshot(context: context, revision: UUID(), original: nil)
+    }
+
     private func draft(_ start: RoutePoint, _ end: RoutePoint) -> RouteSwitchReview.Draft {
         let trip = SavedTrip(name: "Loop", mode: .walk, speedMPH: 3, smoothMovement: false,
             originName: "Start", destinationName: "End", points: [start, end], source: .gpx,
@@ -87,22 +92,22 @@ final class RouteSwitchTests: XCTestCase {
 
     func testMovementOnlyInvalidatesAnApproachThatNeedsReplanning() {
         let target = draft(join, end), approach = draft(current, join)
-        let jump = RouteSwitchReview(source: source, target: target, action: .jump)
+        let jump = RouteSwitchReview(source: source, selection: inspection, target: target, action: .jump)
         let moved = RoutePoint(latitude: 0.00005, longitude: 0)
         XCTAssertNil(jump.issue(current: source, point: moved, queued: false, deadline: nil))
         for automatic in [false, true] {
-            let travel = RouteSwitchReview(source: source, target: target, action: .travel(approach, automatically: automatic))
+            let travel = RouteSwitchReview(source: source, selection: inspection, target: target, action: .travel(approach, automatically: automatic))
             XCTAssertNil(travel.issue(current: source, point: current, queued: false, deadline: nil))
             let near = RoutePoint(latitude: 0.00004, longitude: 0)
             XCTAssertNil(travel.issue(current: source, point: near, queued: false, deadline: nil))
             XCTAssertEqual(travel.issue(current: source, point: moved, queued: false, deadline: nil), .refresh)
-            let broken = RouteSwitchReview(source: source, target: target, action: .travel(draft(current, end), automatically: automatic))
+            let broken = RouteSwitchReview(source: source, selection: inspection, target: target, action: .travel(draft(current, end), automatically: automatic))
             XCTAssertEqual(broken.issue(current: source, point: current, queued: false, deadline: nil), .invalid)
         }
     }
 
     func testStaleJourneyAndUnavailableSessionCannotAuthorize() {
-        let review = RouteSwitchReview(source: source, target: draft(join, end), action: .jump)
+        let review = RouteSwitchReview(source: source, selection: inspection, target: draft(join, end), action: .jump)
         let mutations: [(inout RouteSwitchReview.Source) -> Void] = [
             { $0.worker = UUID() }, { $0.epoch += 1 }, { $0.workspace = UUID() }, { $0.route = UUID() },
             { $0.savedID = nil }, { $0.pairing = UUID() }, { $0.pauseRevision += 2 }, { $0.paused = true },
@@ -136,6 +141,28 @@ final class RouteSwitchTests: XCTestCase {
         let manual = RouteSwitchReview.Action.travel(initial, automatically: false)
         XCTAssertNotEqual(manual, .travel(initial, automatically: true))
         XCTAssertNotEqual(manual, .jump)
+    }
+
+    func testQueuedReviewCannotReuseTheOldRevisionAfterEditOrDismissal() throws {
+        let context = inspection.context
+        var preview: RouteInspection<String>? = .init(context: context, savedID: nil, draft: "A")
+        let revision = try XCTUnwrap(preview?.switchRevision)
+        let selection = RouteSelectionSnapshot(context: context, revision: revision, original: nil)
+        let review = RouteSwitchReview(source: source, selection: selection, target: draft(join, end), action: .jump)
+        let currentRevision = { preview?.switchRevision }
+        func stillCurrent() -> Bool {
+            review.selection.matches(now: context, revision: currentRevision(), current: nil)
+        }
+        var gate = RouteSwitchAuthorization()
+        gate.review(review.id)
+        XCTAssertTrue(stillCurrent())
+        XCTAssertTrue(gate.confirm(review.id, now: 1))
+        let ticket = try XCTUnwrap(preview?.beginEdit())
+        XCTAssertFalse(stillCurrent())
+        XCTAssertEqual(preview?.show("B", ticket: ticket, now: context, blocked: false), true)
+        XCTAssertFalse(stillCurrent())
+        preview = nil
+        XCTAssertFalse(stillCurrent())
     }
 
     func testSameIDChangedDestinationOrNewInspectionRequiresFreshConfirmation() {

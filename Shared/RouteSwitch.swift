@@ -37,6 +37,7 @@ struct RouteSwitchReview: Identifiable {
 
     let id = UUID()
     let source: Source
+    let selection: RouteSelectionSnapshot
     let target: Draft
     let action: Action
 
@@ -121,7 +122,7 @@ struct RouteSelectionSnapshot {
     let revision: UUID
     let original: SavedTrip?
 
-    func matches(now: RouteReviewContext, revision: UUID, current: SavedTrip?) -> Bool {
+    func matches(now: RouteReviewContext, revision: UUID?, current: SavedTrip?) -> Bool {
         self.revision == revision && context.destination(now: now, blocked: false) == .preview &&
             original == current
     }
