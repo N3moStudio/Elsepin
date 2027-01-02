@@ -391,3 +391,84 @@ final class SessionSafetyUITests: XCTestCase {
         XCTAssertTrue(app.buttons["session.stop"].waitForNonExistence(timeout: 6))
     }
 }
+
+/// Reference stills only. The app, simulator adapter and media are unchanged.
+extension SessionSafetyUITests {
+    private func referenceManualStop(_ key: String, active: String) {
+        XCTAssertTrue(app.staticTexts[active].waitForExistence(timeout: 16))
+        let button = app.buttons["session.stop"]
+        ready(button)
+        capture(key + "-01-active")
+        button.tap()
+        let prompt = app.alerts["session.stopConfirmation"]
+        XCTAssertTrue(prompt.waitForExistence(timeout: 8))
+        XCTAssertTrue(prompt.buttons["Cancel"].isHittable)
+        capture(key + "-02-confirmation")
+        prompt.buttons["Stop spoofing"].tap()
+    }
+
+    private func referenceSuccess(_ key: String, status title: String) {
+        let film = app.descendants(matching: .any)["session.daisies"].firstMatch
+        if film.waitForExistence(timeout: 7) {
+            capture(key + "-04-simulator-media")
+            XCTAssertTrue(film.waitForNonExistence(timeout: 25))
+        }
+        let status = app.buttons["map.connectionStatus"]
+        ready(status, timeout: 15)
+        capture(key + "-05-return")
+        XCTAssertFalse(app.buttons["session.stop"].exists)
+        XCTAssertFalse(app.staticTexts["safety.cleared"].exists)
+        XCTAssertEqual(status.label, title)
+        status.tap()
+        XCTAssertTrue(app.navigationBars["Connection details"].waitForExistence(timeout: 9))
+        capture(key + "-06-info")
+        XCTAssertEqual(app.staticTexts["connection.status"].label, title)
+    }
+
+    func testReferenceStopRoute() {
+        launch(["--wait-clear"], scenario: "moving")
+        defer { app.terminate() }
+        let start = app.buttons["validation.start"]
+        requireValidationStart(start, timeout: 18)
+        start.tap()
+        referenceManualStop("Route", active: "Following route")
+        XCTAssertTrue(app.staticTexts["map.clearPending"].waitForExistence(timeout: 5))
+        capture("Route-03-pending")
+        XCTAssertTrue(app.staticTexts["map.clearPending"].waitForNonExistence(timeout: 17))
+        referenceSuccess("Route", status: "Clear request accepted")
+    }
+
+    func testReferenceStopPin() {
+        startHold("--post-clear-device")
+        defer { app.terminate() }
+        referenceManualStop("Pin", active: "Holding location")
+        referenceSuccess("Pin", status: "Simulation cleared")
+    }
+
+    func testReferenceStopFailureDetails() {
+        startHold("--wait-clear", "--fail-clear")
+        defer { app.terminate() }
+        referenceManualStop("Failure", active: "Holding location")
+        XCTAssertTrue(app.staticTexts["map.clearPending"].waitForExistence(timeout: 5))
+        capture("Failure-03-pending")
+        let retry = app.buttons["map.retryClear"]
+        ready(retry, timeout: 20)
+        XCTAssertFalse(app.buttons["session.stop"].exists)
+        capture("Failure-04-warning")
+        app.buttons["map.clearDetails"].tap()
+        let details = app.navigationBars["Connection details"]
+        XCTAssertTrue(details.waitForExistence(timeout: 8))
+        capture("Failure-05-details")
+        let button = app.buttons["connection.retryClear"]
+        revealSettingsRow(button)
+        capture("Failure-06-retry-row")
+        button.tap()
+        capture("Failure-07-retry-wait")
+        ready(button, timeout: 19)
+        capture("Failure-08-retry-result")
+        details.buttons["Done"].tap()
+        ready(retry)
+        capture("Failure-09-map-again")
+        XCTAssertFalse(app.buttons["session.stop"].exists)
+    }
+}
