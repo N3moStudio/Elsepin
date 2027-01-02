@@ -16,12 +16,17 @@ struct TravelStopMap: View {
     private var stops: [RouteStop] { route.stops }
     private var selectedIndex: Int? { stops.firstIndex { $0.id == workspace.editor.selectedID } }
 
+    private var waitCover: CGFloat? {
+        guard workspace.showsWait, !textSize.isAccessibilitySize else { return nil }
+        return TravelStopWait.preferredHeight(textSize, multiple: workspace.editor.canApplyToAll)
+    }
+
     var body: some View {
         ZStack {
             if let geometry, geometry.id == route.id {
                 TravelStopCanvas(geometry: geometry, stops: stops, selected: workspace.editor.selectedID,
                                  current: currentPosition, centered: centered, reduceMotion: reduceMotion,
-                                 enabled: scenePhase == .active && !workspace.showsWait &&
+                                 waitCover: waitCover, enabled: scenePhase == .active && !workspace.showsWait &&
                                     workspace.routing == nil && workspace.notice == nil,
                                  action: perform, detour: detour, missed: showHint)
                     .ignoresSafeArea()
@@ -213,6 +218,7 @@ private struct TravelStopCanvas: UIViewRepresentable {
     let current: CLLocationCoordinate2D
     let centered: Bool
     let reduceMotion: Bool
+    let waitCover: CGFloat?
     let enabled: Bool
     let action: (TravelMapInput.Action) -> Void
     let detour: (RoutePoint, Double, UUID?) -> Void
@@ -233,6 +239,7 @@ private struct TravelStopCanvas: UIViewRepresentable {
         private var moveOffset = CGPoint.zero
         private var needsFit = true
         private var cameraChanged = false
+        private var previousCenter: CLLocationCoordinate2D?
         private lazy var tap = UITapGestureRecognizer(target: self, action: #selector(tapped(_:)))
         private lazy var hold = UILongPressGestureRecognizer(target: self, action: #selector(held(_:)))
         private lazy var pinch = UIPinchGestureRecognizer(target: self, action: #selector(pinched(_:)))
@@ -319,7 +326,33 @@ private struct TravelStopCanvas: UIViewRepresentable {
                 pin.accessibilityTraits = selected ? [.button, .selected] : .button
                 if selected { bringSubviewToFront(pin) }
             }
+            if previous?.waitCover != value.waitCover {
+                revealSelectedStop(above: value.waitCover)
+            }
             setNeedsLayout()
+        }
+
+        // The sheet changes the camera only if it would obscure this marker.
+        // Panning keeps the zoom, geometry and stop coordinates unchanged.
+        private func revealSelectedStop(above cover: CGFloat?) {
+            guard let content, !map.bounds.isEmpty else { return }
+            guard let cover else {
+                if let previousCenter {
+                    map.setCenter(previousCenter, animated: !content.reduceMotion)
+                    self.previousCenter = nil
+                }
+                return
+            }
+            guard let id = content.selected, let pin = pins[id] else { return }
+            let topEdge = bounds.maxY - cover - safeAreaInsets.bottom
+            guard topEdge > safeAreaInsets.top + 100 else { return }
+            let shift = pin.frame.maxY + 32 - topEdge
+            guard shift > 0 else { return }
+            let point = CGPoint(x: bounds.midX, y: bounds.midY + shift)
+            let center = map.convert(point, toCoordinateFrom: self)
+            guard CLLocationCoordinate2DIsValid(center) else { return }
+            if previousCenter == nil { previousCenter = map.centerCoordinate }
+            map.setCenter(center, animated: !content.reduceMotion)
         }
 
         private func marker(for id: UUID) -> UILabel {

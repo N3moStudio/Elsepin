@@ -5063,26 +5063,7 @@ final class ElsepinFlowUITests: XCTestCase {
         captureLayout("route-02-07-live", app.screenshot())
     }
 
-    func testTravelStopMapAndWait() throws {
-        openTravelPlanner(join: true)
-        let add = app.buttons["travel.plan.add"]
-        XCTAssertTrue(add.waitForExistence(timeout: 8))
-        add.tap()
-        let search = app.textFields["route.searchField"].firstMatch
-        let choose = app.buttons["travel.stops.chooseMap"]
-        XCTAssertTrue(search.waitForExistence(timeout: 8))
-        XCTAssertTrue(choose.isHittable)
-        let result = app.buttons["travel.stops.result.0"]
-        XCTAssertFalse(result.exists)
-        captureLayout("travel-09-empty-search", app.screenshot())
-        search.tap()
-        search.typeText("Coffee\n")
-        XCTAssertTrue(result.waitForExistence(timeout: 8))
-        captureLayout("travel-09-search-result", app.screenshot())
-        app.buttons["Clear search"].firstMatch.tap()
-        XCTAssertTrue(result.waitForNonExistence(timeout: 5))
-        choose.tap()
-
+    private func placeTravelStops() -> (XCUIElement, XCUIElement, XCUIElement) {
         // The fixture runs east, south, then east. Derive two safe points
         // on those eastbound legs from the actual map's projected anchors.
         let elements = app.descendants(matching: .any)
@@ -5105,6 +5086,85 @@ final class ElsepinFlowUITests: XCTestCase {
         let second = elements["travel.stops.pin.2"].firstMatch
         XCTAssertTrue(second.waitForExistence(timeout: 6))
         XCTAssertEqual(review.label, "Review stops · 2")
+        return (first, second, review)
+    }
+
+    func testTravelWaitCameraAndApplyAll() {
+        openTravelPlanner(join: true)
+        let add = app.buttons["travel.plan.add"]
+        XCTAssertTrue(add.waitForExistence(timeout: 8))
+        add.tap()
+        let choose = app.buttons["travel.stops.chooseMap"]
+        XCTAssertTrue(choose.waitForExistence(timeout: 8))
+        choose.tap()
+        let (first, second, review) = placeTravelStops()
+        let original = second.frame
+        let wait = app.buttons["travel.stops.wait"].firstMatch
+        XCTAssertTrue(wait.waitForExistence(timeout: 6))
+        wait.tap()
+        let custom = app.buttons.matching(NSPredicate(format: "identifier == %@ OR label == %@",
+                                                     "travel.wait.custom", "Custom…")).firstMatch
+        XCTAssertTrue(custom.waitForExistence(timeout: 6))
+        tapCenter(of: custom.frame, in: app.frame)
+        let all = app.buttons["travel.wait.applyAll"]
+        XCTAssertTrue(all.waitForExistence(timeout: 10))
+        app.pickerWheels.element(boundBy: 1).adjust(toPickerWheelValue: "15")
+        XCTAssertEqual(app.staticTexts["travel.wait.value"].label, "15 min")
+        captureLayout("travel-11-marker-15-min", app.screenshot())
+        all.tap()
+        XCTAssertTrue(all.waitForNonExistence(timeout: 8))
+        XCTAssertTrue(second.waitForExistence(timeout: 6))
+        XCTAssertEqual(first.value as? String, "15 min")
+        XCTAssertEqual(second.value as? String, "15 min")
+        XCTAssertTrue(second.isSelected)
+        XCTAssertTrue(review.isHittable)
+        XCTAssertEqual(original.midX, second.frame.midX, accuracy: 3)
+        XCTAssertEqual(original.midY, second.frame.midY, accuracy: 3)
+        captureLayout("travel-12-map-all", app.screenshot())
+
+        wait.tap()
+        let two = app.buttons.matching(NSPredicate(format: "identifier == %@ OR label == %@",
+                                                  "travel.wait.preset.120", "Wait 2 min")).firstMatch
+        XCTAssertTrue(two.waitForExistence(timeout: 6))
+        tapCenter(of: two.frame, in: app.frame)
+        XCTAssertTrue(custom.waitForNonExistence(timeout: 8))
+        XCTAssertEqual(first.value as? String, "15 min")
+        XCTAssertEqual(second.value as? String, "2 min")
+        review.tap()
+        let firstWait = app.buttons["travel.plan.wait.1"]
+        let secondWait = app.buttons["travel.plan.wait.2"]
+        XCTAssertTrue(firstWait.waitForExistence(timeout: 8))
+        XCTAssertTrue(firstWait.label.contains("15 min") && secondWait.label.contains("2 min"))
+        captureLayout("travel-12-map-independent", app.screenshot())
+        app.buttons["travel.plan.show"].tap()
+        let startTravel = app.buttons["travel.start"]
+        XCTAssertTrue(startTravel.waitForExistence(timeout: 8))
+        XCTAssertFalse(startTravel.isEnabled)
+        captureLayout("travel-13-combined", app.screenshot())
+    }
+
+    func testTravelStopMapAndWait() throws {
+        openTravelPlanner(join: true)
+        let add = app.buttons["travel.plan.add"]
+        XCTAssertTrue(add.waitForExistence(timeout: 8))
+        add.tap()
+        let search = app.textFields["route.searchField"].firstMatch
+        let choose = app.buttons["travel.stops.chooseMap"]
+        XCTAssertTrue(search.waitForExistence(timeout: 8))
+        XCTAssertTrue(choose.isHittable)
+        let result = app.buttons["travel.stops.result.0"]
+        XCTAssertFalse(result.exists)
+        captureLayout("travel-09-empty-search", app.screenshot())
+        search.tap()
+        search.typeText("Coffee\n")
+        XCTAssertTrue(result.waitForExistence(timeout: 8))
+        captureLayout("travel-09-search-result", app.screenshot())
+        app.buttons["Clear search"].firstMatch.tap()
+        XCTAssertTrue(result.waitForNonExistence(timeout: 5))
+        choose.tap()
+
+        let (first, second, review) = placeTravelStops()
+        let window = app.frame
         captureLayout("travel-10-two-stops", app.screenshot())
         let wait = app.buttons["travel.stops.wait"].firstMatch
         wait.tap()

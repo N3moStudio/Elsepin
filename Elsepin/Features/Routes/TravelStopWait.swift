@@ -8,6 +8,10 @@ struct TravelStopWait: View {
 
     private var duration: Double { workspace.editor.pendingWait ?? 0 }
 
+    static func preferredHeight(_ size: DynamicTypeSize, multiple: Bool) -> CGFloat {
+        size > .large ? 389 : multiple ? 345 : 294
+    }
+
     var body: some View {
         NavigationStack {
             ScrollView {
@@ -65,7 +69,8 @@ struct TravelStopWait: View {
                 }
             }
         }
-        .presentationDetents(textSize.isAccessibilitySize ? [.large] : [.height(textSize > .large ? 389 : workspace.editor.canApplyToAll ? 345 : 294), .large])
+        .presentationDetents(textSize.isAccessibilitySize ? [.large] : [.height(Self.preferredHeight(
+            textSize, multiple: workspace.editor.canApplyToAll)), .large])
         .presentationDragIndicator(.visible)
     }
 
