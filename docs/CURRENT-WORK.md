@@ -2,7 +2,7 @@
 
 ## Studio DESIGN-001 · native review
 
-On `codex/studio-design001`, Library → Routes → Switch covers inspection, editing, travel to the start, eligible joins, independent stop waits and two-leg previews. Appearance → Stop & Pause buttons controls the live pair. The review starts at `0e4cc8f`. See the [native checks and open issues](CHANGE-LEDGER.md#studio-design-001--native-visual-review). Both final movement actions are disabled. Preserve the device checks and keep Connection, 11A and shared material code separate. Owner visual review is pending.
+On `codex/studio-design001`, Library → Routes → Switch covers inspection, editing, travel to the start, eligible joins, independent stop waits and two-leg previews. Appearance → Stop & Pause buttons controls the live pair. The review starts at `0e4cc8f`. See the [native checks and open issues](CHANGE-LEDGER.md#studio-design-001--native-visual-review). Both final movement actions are disabled. Preserve the device checks and keep Connection, 11A and shared material code separate. The second Studio pass covers the Switch material, join markers, travel planner and pushed leg editor, stop search, precise waits and live controls. The simulator verified search and the two wait actions during a simulated trip. Owner visual review and physical-device checks remain open.
 
 ## Connection review after build 180
 
