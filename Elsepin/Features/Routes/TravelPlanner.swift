@@ -123,22 +123,21 @@ private struct TravelPlanEditor: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                if stops.isEmpty { overview }
-                destinations
-                arrival
-                if stale, let coordinate = session.simulated {
-                    Button {
-                        modify { try $0.proposeRefresh(from: RoutePoint(coordinate)) }
-                    } label: { Label("Refresh from current position", systemImage: "arrow.clockwise") }
-                        .font(.subheadline.weight(.medium)).frame(minHeight: 44)
-                        .accessibilityIdentifier("travel.plan.refresh")
-                }
-            }.frame(maxWidth: 600).padding(.horizontal, 18).padding(.vertical, 12)
-        }
-        .background(Color(uiColor: .systemGroupedBackground))
-        .safeAreaInset(edge: .bottom) {
+        VStack(spacing: 0) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 9) {
+                    if stops.isEmpty { overview }
+                    destinations
+                    arrival
+                    if stale, let coordinate = session.simulated {
+                        Button {
+                            modify { try $0.proposeRefresh(from: RoutePoint(coordinate)) }
+                        } label: { Label("Refresh from current position", systemImage: "arrow.clockwise") }
+                            .font(.subheadline.weight(.medium)).frame(minHeight: 44)
+                            .accessibilityIdentifier("travel.plan.refresh")
+                    }
+                }.frame(maxWidth: 600).padding(.horizontal, 18).padding(.vertical, 12)
+            }
             Button {
                 do { show(draft, try draft.preview()) }
                 catch { failure = "Review your stops before showing the route." }
@@ -149,6 +148,7 @@ private struct TravelPlanEditor: View {
             }.buttonStyle(.plain).padding(10).modifier(InspectionSurface(radius: 21))
                 .padding(.horizontal, 16).padding(.bottom, 8).accessibilityIdentifier("travel.plan.show")
         }
+        .background(Color(uiColor: .systemGroupedBackground))
         .disabled(routing != nil)
         .overlay {
             if let routing {
@@ -259,12 +259,12 @@ private struct TravelPlanEditor: View {
             } else {
                 waypoint("F", "Route start", entry.target.route.origin.name)
             }
-            Divider().padding(.vertical, 7)
+            Divider().padding(.vertical, 3)
             Button { add = true } label: {
                 Label("Add stop", systemImage: "plus.circle").font(.body.weight(.medium))
                     .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
             }.accessibilityIdentifier("travel.plan.add")
-        }.buttonStyle(.plain).padding(.horizontal, 16).padding(.vertical, 10)
+        }.buttonStyle(.plain).padding(.horizontal, 16).padding(.vertical, 5)
             .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 24))
     }
 
@@ -276,7 +276,7 @@ private struct TravelPlanEditor: View {
                 Text(subtitle).font(.caption).foregroundStyle(.secondary)
                 Text(title).font(.body.bold()).lineLimit(2)
             }
-        }.frame(minHeight: 46)
+        }.frame(minHeight: 40)
     }
 
     private func movement(_ id: UUID, _ title: String) -> some View {
@@ -285,7 +285,7 @@ private struct TravelPlanEditor: View {
             HStack(spacing: 6) {
                 Rectangle().fill(.tertiary).frame(width: 2, height: 32).padding(.horizontal, 12)
                 Label(choice.mode.title + " · " + preferences.speedUnit.formatted(mph: choice.speedMPH),
-                      systemImage: choice.mode.icon).foregroundStyle(.secondary)
+                      systemImage: choice.mode.icon).foregroundStyle(Color.primary.opacity(0.78))
                 Spacer(minLength: 2)
                 Text("Mode & speed").fontWeight(.semibold)
                 Image(systemName: "chevron.right").font(.caption2.bold()).foregroundStyle(.secondary)

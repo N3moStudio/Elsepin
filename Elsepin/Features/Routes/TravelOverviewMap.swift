@@ -9,6 +9,7 @@ struct TravelOverviewMap: View {
     var candidate: RouteJoinPoint?
     let compact: Bool
     @Environment(\.colorScheme) private var scheme
+    @State private var visibleRegion: MKCoordinateRegion?
     private var target: PlannedRoute { entry.target.route }
     private var timing: Double? {
         guard let approach, approach.nextRoute?.automatically == true else { return nil }
@@ -61,12 +62,13 @@ struct TravelOverviewMap: View {
                 Circle().fill(inspectionInk).frame(width: 18, height: 18)
                     .overlay { Circle().fill(.white).frame(width: 8, height: 8) }
                     .overlay { Circle().stroke(.white, lineWidth: 2.5) }
-                    .overlay(alignment: .leading) {
+                    .overlay(alignment: leftOfMarker(join, threshold: 0.19) ? .trailing : .leading) {
                         if !compact {
                             Text(entry.point == nil ? "Route start" : "Join here")
                                 .font(.caption.bold()).foregroundStyle(.white).fixedSize()
                                 .padding(.horizontal, 10).padding(.vertical, 6)
-                                .background(inspectionInk, in: Capsule()).offset(x: 24)
+                                .background(inspectionInk, in: Capsule())
+                                .offset(x: leftOfMarker(join, threshold: 0.19) ? -24 : 24)
                         }
                     }
                     .shadow(color: .black.opacity(0.18), radius: 3, y: 2)
@@ -75,6 +77,9 @@ struct TravelOverviewMap: View {
         }
         .mapStyle(.standard(elevation: .flat))
         .mapControls { }
+        .onMapCameraChange(frequency: .onEnd) { context in
+            if !compact { visibleRegion = context.region }
+        }
         .id(approach?.id)
     }
 
@@ -117,8 +122,17 @@ struct TravelOverviewMap: View {
             .padding(.trailing, 8)
     }
 
+    // Anchor markers to their actual coordinates. Only their captions change
+    // sides when the user pans or zooms, including near the date line.
+    private func leftOfMarker(_ coordinate: CLLocationCoordinate2D, threshold: Double = 0) -> Bool {
+        guard let visibleRegion else { return false }
+        let delta = (coordinate.longitude - visibleRegion.center.longitude).remainder(dividingBy: 360)
+        return delta > visibleRegion.span.longitudeDelta * threshold
+    }
+
     private func stopLabel(_ stop: RouteStop) -> some View {
         let passed = !target.stops.contains { $0.id == stop.id }
+        let left = leftOfMarker(entry.whole.route.track.point(at: stop.metres).coordinate)
         let title = stop.name.isEmpty ? "Stop" : "Stop · " + stop.name
         return Image(systemName: passed ? "minus" : stop.waitSeconds > 0 ? "pause.fill" : "circle.fill")
             .font(.caption.bold()).foregroundStyle(.white).frame(width: 21, height: 21)
@@ -131,7 +145,9 @@ struct TravelOverviewMap: View {
                     Text(entry.stopText(stop, approach: timing)).font(.caption2)
                 }.padding(.horizontal, 9).padding(.vertical, 6)
                     .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 11))
-                    .frame(width: 157, alignment: .leading).fixedSize(horizontal: false, vertical: true).offset(x: 26)
+                    .frame(width: 157, alignment: left ? .trailing : .leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .offset(x: left ? -162 : 26, y: left ? 28 : -15)
             }
             .accessibilityLabel(title + ", " + entry.stopText(stop, approach: timing))
     }

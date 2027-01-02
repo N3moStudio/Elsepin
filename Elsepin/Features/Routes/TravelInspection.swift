@@ -225,9 +225,9 @@ struct TravelInspection: View {
                     Label(approach == nil ? "Plan travel route" : "Start travel route",
                           systemImage: approach == nil ? "map" : "play.fill")
                         .font(.body.bold()).frame(maxWidth: .infinity, minHeight: 40)
-                        .foregroundStyle(.white).background(inspectionInk, in: RoundedRectangle(cornerRadius: 11))
-                        .frame(minHeight: 44)
-                }.disabled(approach != nil || blocked)
+                        .foregroundStyle(.white)
+                }.buttonStyle(TravelActionStyle(radius: 11))
+                    .disabled(approach != nil || blocked)
                     .accessibilityHint(approach != nil ? "Movement is unavailable during review" : "")
                     .accessibilityIdentifier(approach == nil ? "travel.plan" : "travel.start")
             }
@@ -261,5 +261,18 @@ private struct JoinHold: UIGestureRecognizerRepresentable {
     }
     func handleUIGestureRecognizerAction(_ recognizer: UILongPressGestureRecognizer, context: Context) {
         update(recognizer.numberOfTouches > 1 ? .cancelled : recognizer.state, context.converter.location(in: .local))
+    }
+}
+
+/// Keep a disabled preview action legible against a busy map.
+struct TravelActionStyle: ButtonStyle {
+    let radius: CGFloat
+    @Environment(\.isEnabled) private var enabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .background(inspectionInk, in: RoundedRectangle(cornerRadius: radius))
+            .opacity(!enabled ? 0.69 : configuration.isPressed ? 0.82 : 1)
+            .frame(minHeight: 44)
     }
 }

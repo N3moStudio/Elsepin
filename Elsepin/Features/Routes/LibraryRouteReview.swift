@@ -359,8 +359,7 @@ private struct SwitchRouteChoices: View {
                             .frame(maxWidth: .infinity, minHeight: 50)
                             .foregroundStyle(.white)
                     }
-                        .buttonStyle(.plain).disabled(jumping || !canPlan)
-                        .background(inspectionInk.opacity(0.92), in: RoundedRectangle(cornerRadius: 16))
+                        .buttonStyle(TravelActionStyle(radius: 16)).disabled(jumping || !canPlan)
                         .accessibilityIdentifier("library.review.action")
                         .accessibilityHint(jumping ? "Movement is unavailable during review" : "Create a separate travel plan")
                 }

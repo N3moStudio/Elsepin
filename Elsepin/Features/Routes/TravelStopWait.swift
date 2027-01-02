@@ -65,7 +65,7 @@ struct TravelStopWait: View {
                 }
             }
         }
-        .presentationDetents(textSize.isAccessibilitySize ? [.large] : [.height(396), .large])
+        .presentationDetents(textSize.isAccessibilitySize ? [.large] : [.height(textSize > .large ? 389 : workspace.editor.canApplyToAll ? 345 : 294), .large])
         .presentationDragIndicator(.visible)
     }
 
