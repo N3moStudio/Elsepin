@@ -48,7 +48,7 @@ enum LocationEngineError: LocalizedError {
     var errorDescription: String? {
         switch (TunnelConfig.provider, self) {
         case (.directWiFi, .invalidIP), (.directWiFi, .tunnelUnreachable):
-            return "Join Wi-Fi, turn off any VPN and check direct Wi-Fi again in Settings → Connection → Development tunnel."
+            return "Check Wi-Fi or choose another method in Settings → Connection."
         case (.directWiFi, .tunnelCreate), (.directWiFi, .remoteServer):
             return "The paired connection failed. Check Developer Mode and this iPhone’s pairing, then try again."
         case (.wireGuard, .tunnelCreate):
@@ -59,18 +59,18 @@ enum LocationEngineError: LocalizedError {
             return "Connect the Elsepin profile in Clash Mi, then run Connection Doctor."
         case (.builtIn, .tunnelUnreachable), (.builtIn, .tunnelCreate):
             #if ELSEPIN_TUNNEL_SIGNING_CHECK
-            return "Reconnect the built-in VPN in Settings → Connection → Development tunnel, then try again."
+            return "Reconnect Elsepin VPN in Settings → Connection, then try again."
             #else
-            return "The built-in VPN is unavailable in this build. Choose another connection in Settings → Connection → Development tunnel."
+            return "Elsepin VPN is unavailable in this build. Choose another method in Settings → Connection."
             #endif
         default: break
         }
         switch self {
-        case .invalidIP: return "Check the Device IP shown in LocalDevVPN and enter it in Connection → Advanced."
+        case .invalidIP: return "In Settings → Connection → Set up LocalDevVPN → Advanced, enter the Device IP shown in LocalDevVPN."
         case .pairingRejected: return SetupIssue.pairingRejected.detail
-        case .pairingRead: return "Could not read the RPPairing file. Generate one with idevice_pair in RPPairing mode."
+        case .pairingRead: return "Couldn’t read the pairing file. Open Settings → Connection → Manage pairing to import a file or pair again."
         case .tunnelCreate: return "Could not open a new developer connection. Check your VPN and pairing in Connection. If cellular setup fails, try again on Wi-Fi."
-        case .remoteServer: return "Connected to the tunnel but RemoteXPC handshake failed."
+        case .remoteServer: return "The VPN answered, but the iPhone check failed. Check Developer Mode and try again."
         case .simulationCreate: return "Could not open Apple’s location simulation service."
         case .locationSet: return "Failed to set simulated coordinates."
         case .locationClear: return "Failed to clear simulated location."

@@ -131,6 +131,20 @@ final class SetupReadinessTests: XCTestCase {
         }
     }
 
+    func testLocalConnectionRecoveryPointsAtThePeerAndPreservesPairing() {
+        let help = [SetupIssue.invalidAddress.detail, SetupIssue.invalidAddress.setupAction,
+                    SetupIssue.tunnelUnavailable.detail]
+        for text in help {
+            XCTAssertTrue(text.contains("Device IP"))
+            XCTAssertTrue(text.contains("Advanced"))
+            XCTAssertFalse(text.contains("Tunnel IP"))
+        }
+        for issue in [SetupIssue.serviceUnavailable, .timedOut, .tunnelUnavailable, .developerHandshakeFailed] {
+            XCTAssertFalse(issue.setupAction.contains("pair again"))
+            XCTAssertFalse(issue.detail.contains("pair again"))
+        }
+    }
+
     func testFailureHelpReturnsToTheRelevantSetupStep() {
         XCTAssertEqual(SetupIssue.wifiRequired.step, .wifi)
         XCTAssertEqual(SetupIssue.tunnelUnavailable.step, .vpn)
