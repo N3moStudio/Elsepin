@@ -60,6 +60,30 @@ final class PairingRecoveryTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: unrelated), try sample(3))
     }
 
+    func testCorruptRegularCopyIsRebuiltFromLiveBeforeCommittingReplacement() throws {
+        let f = try fixture()
+        let invalid = try sample(9)
+        let validate: (URL) throws -> Void = { url in
+            if try Data(contentsOf: url) == invalid { throw PairingFileImport.Failure.invalid }
+        }
+        try f.replace(with: sample(2), preserveCurrent: true, validate: validate)
+        try invalid.write(to: f.previous)
+        XCTAssertFalse(f.canRestore(validate: validate))
+        XCTAssertThrowsError(try f.replace(with: invalid, preserveCurrent: true, validate: validate))
+        XCTAssertEqual(try Data(contentsOf: f.live), try sample(2))
+        XCTAssertEqual(try Data(contentsOf: f.previous), invalid)
+        try f.replace(with: sample(3), preserveCurrent: true, validate: validate)
+        XCTAssertEqual(try Data(contentsOf: f.live), try sample(3))
+        XCTAssertEqual(try Data(contentsOf: f.previous), try sample(2))
+        XCTAssertTrue(f.canRestore(validate: validate))
+        try f.restore(validate: validate)
+        XCTAssertFalse(f.canRestore(validate: validate))
+        XCTAssertTrue(f.hasCopy)
+        try f.replace(with: sample(4), preserveCurrent: true, validate: validate)
+        XCTAssertTrue(f.canRestore(validate: validate))
+        XCTAssertEqual(try Data(contentsOf: f.previous), try sample(2))
+    }
+
     func testBadRestoreLeavesLivePairingAndResetRemovesBoth() throws {
         let f = try fixture()
         try f.replace(with: sample(2), preserveCurrent: true) { _ in }

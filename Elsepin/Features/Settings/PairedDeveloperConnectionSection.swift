@@ -3,7 +3,8 @@ import SwiftUI
 struct PairedDeveloperConnectionSection: View {
     @EnvironmentObject private var pairing: PairingStore
     @EnvironmentObject private var session: SpoofSession
-    @AppStorage(DevelopmentProvider.selectionKey) private var provider = DevelopmentProvider.localDevVPN.rawValue
+    @ObservedObject private var methods = ConnectionMethods.shared
+    private var provider: String { methods.active.rawValue }
     @ObservedObject var connection: SetupConnectionModel
 
     private var selected: Bool { provider == DevelopmentProvider.directWiFi.rawValue }
@@ -59,7 +60,7 @@ struct PairedDeveloperConnectionSection: View {
             if selected {
                 Button("Use LocalDevVPN for Teleport") {
                     guard !sessionBlocked, !connection.nativeCheckOutstanding else { return }
-                    provider = DevelopmentProvider.localDevVPN.rawValue
+                    guard methods.select(.localDevVPN) else { return }
                     connection.transportDidChange()
                 }.buttonStyle(ElsepinActionStyle(kind: .row)).disabled(sessionBlocked || connection.nativeCheckOutstanding)
             }

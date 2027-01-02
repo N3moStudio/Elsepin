@@ -8,6 +8,14 @@ struct PairingRecovery {
     private var manager: FileManager { .default }
     var hasCopy: Bool { manager.fileExists(atPath: previous.path) }
 
+    /// A saved copy may be corrupt or may already have been restored. Never
+    /// offer either as another rollback. The copy stays until authentication.
+    func canRestore(validate: (URL) throws -> Void) -> Bool {
+        guard let saved = try? bytes(previous), !saved.isEmpty,
+              (try? validate(previous)) != nil else { return false }
+        return (try? bytes(live)) != saved
+    }
+
     private func bytes(_ url: URL) throws -> Data {
         let attributes = try manager.attributesOfItem(atPath: url.path)
         guard attributes[.type] as? FileAttributeType == .typeRegular,
@@ -24,12 +32,20 @@ struct PairingRecovery {
             // A failed copy must abort the replacement before touching the live file.
             if preserveCurrent {
                 if hasCopy {
-                    // Do not risk the live pairing if a prior copy is unreadable.
-                    _ = try bytes(previous)
-                    try validate(previous)
-                } else {
-                    try PairingFileImport.install(bytes(live), at: previous, validate: validate)
+                    let attributes = try manager.attributesOfItem(atPath: previous.path)
+                    guard attributes[.type] as? FileAttributeType == .typeRegular else {
+                        throw PairingFileImport.Failure.invalid
+                    }
+                    // A temporary I/O failure is not evidence of corruption.
+                    // Only replace a regular copy that fails content validation.
+                    if let size = attributes[.size] as? UInt64, size <= UInt64(PairingFileImport.maximumBytes) {
+                        let old = try bytes(previous)
+                        if !old.isEmpty, (try? validate(previous)) != nil { return }
+                    }
                 }
+                // Staging validates and protects this fallback before committing
+                // either file. A failed candidate never touches the live data.
+                try PairingFileImport.install(bytes(live), at: previous, validate: validate)
             }
         }
     }

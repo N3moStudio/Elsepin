@@ -9,6 +9,21 @@ struct PairOnDeviceView: View {
     @ScaledMetric(relativeTo: .largeTitle) private var codeSize: CGFloat = 44
     @StateObject private var host = PairOnDeviceService()
 
+    private var wifiReady: Bool { Self.canPairOnWiFi(session.wifiAvailable) }
+    private var canStart: Bool {
+        wifiReady && !session.hasSession && !session.isBusy && !session.isStopping && !session.clearVerificationPending
+    }
+
+    static func canPairOnWiFi(_ available: Bool?) -> Bool {
+        #if ELSEPIN_UI_TESTING && targetEnvironment(simulator)
+        if ValidationFixture.enabled {
+            let args = ProcessInfo.processInfo.arguments
+            if args.contains("--missing-pairing-fixture") && args.contains("--stop-wifi") { return true }
+        }
+        #endif
+        return available == true
+    }
+
     // Push from the stable parent, never present another sheet from a lazy list row.
     var body: some View {
         scrollContent
@@ -25,7 +40,7 @@ struct PairOnDeviceView: View {
     private var scrollContent: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                if session.wifiAvailable == false && !host.isBusy && host.phase != .succeeded {
+                if !wifiReady && !host.isBusy && host.phase != .succeeded {
                     Label("Join Wi-Fi or another device’s hotspot to start a new connection.", systemImage: "wifi.slash")
                         .elsepinSupportingText()
                 }
@@ -131,7 +146,7 @@ struct PairOnDeviceView: View {
         switch host.phase {
         case .idle, .failed:
             Button {
-                guard !session.hasSession, !session.isBusy else { return }
+                guard canStart, !LocationEngine.setupCheckIsRunning else { return }
                 host.acknowledgeFailure()
                 host.start(pairingStore: pairing, preferences: preferences)
             } label: {
@@ -139,7 +154,7 @@ struct PairOnDeviceView: View {
                     .frame(maxWidth: .infinity, minHeight: 52)
             }
             .buttonStyle(ElsepinActionStyle())
-            .disabled(session.hasSession || session.isBusy)
+            .disabled(!canStart)
         case .succeeded:
             Button {
                 dismiss()

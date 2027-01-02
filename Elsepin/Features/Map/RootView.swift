@@ -52,6 +52,10 @@ struct RootView: View {
 
     var body: some View {
         tabsWithActivityHandoff
+        .onReceive(NotificationCenter.default.publisher(for: Notification.Name("ElsepinReturnToMap"))) { _ in
+            guard privacy.canOpenContent else { return }
+            selectedTab = .map
+        }
         .onChange(of: incomingSessionDetails) { _, _ in openShortcutIfAllowed() }
         .onChange(of: incomingShortcut) { _, _ in openShortcutIfAllowed() }
         .onChange(of: privacy.canOpenContent) { _, _ in openShortcutIfAllowed() }
@@ -326,6 +330,7 @@ struct RootView: View {
             Tab("Library", systemImage: "square.stack.fill", value: RootTab.library) {
                 PlacesView(isRoot: true, onTrip: openSavedTrip, onPlace: openSavedPin,
                            onCreateRoute: createRoute, onImportGPX: importGPX)
+                    .safeAreaInset(edge: .bottom) { if selectedTab == .library { deadlineStatus } }
                     .modifier(ElsepinTabBarSurface())
             }
             Tab("Settings", systemImage: "gearshape.fill", value: RootTab.settings) {
@@ -333,8 +338,16 @@ struct RootView: View {
                 let _ = ValidationJoystickSettingsTrace.current?.mark(.tabContent)
                 #endif
                 SettingsView(isRoot: true, guide: $tour)
+                    .safeAreaInset(edge: .bottom) { if selectedTab == .settings { deadlineStatus } }
                     .modifier(ElsepinTabBarSurface())
             }
+        }
+    }
+
+    @ViewBuilder private var deadlineStatus: some View {
+        if session.autoStopTriggered, privacy.canOpenContent {
+            StopStatusTray(showDetails: $showSessionDetails)
+                .padding(.horizontal, 12)
         }
     }
 
@@ -590,6 +603,50 @@ struct StatusBarView: View {
     }
 }
 
+/// Carries only the reason for opening Connection. There is no pending
+/// movement to replay when the sheet closes or a check finishes.
+struct MapConnectionPrompt: View {
+    var routePreview = false
+    @Environment(\.dismiss) private var dismiss
+
+    static func needed(_ session: SpoofSession, _ pairing: PairingStore) -> Bool {
+        guard !session.hasSession, !session.isBusy, !session.isStopping else { return false }
+        guard pairing.hasPairingFile, !session.clearUnconfirmed, !session.clearVerificationPending else { return true }
+        #if ELSEPIN_UI_TESTING && targetEnvironment(simulator)
+        // Validation supplies a simulated connected transport for ordinary
+        // movement fixtures and a separate offline startup case.
+        if ValidationFixture.enabled {
+            return ProcessInfo.processInfo.arguments.contains("--fresh-cellular") && !ValidationFixture.cellularHandoff
+        }
+        #endif
+        switch TunnelConfig.provider {
+        case .builtIn: return !TunnelConfig.builtInReady
+        case .directWiFi: return TunnelConfig.targetIP.isEmpty || session.wifiAvailable != true
+        case .wireGuard, .localDevVPN, .clashMi:
+            if LocalDevVPN.hasMatchingInterface { return false }
+            // Some working external providers have no visible matching route.
+            // A recent authenticated check allows an explicit start attempt.
+            guard session.wifiAvailable != false, pairing.isPairingVerified,
+                  let (config, date) = ConnectionMethods.shared.lastVerification,
+                  config.provider == TunnelConfig.provider, config.tunnelAddress == TunnelConfig.targetIP,
+                  config.pairingRevision == pairing.revision else { return true }
+            let age = Date().timeIntervalSince(date)
+            return age < 0 || age >= SetupReadiness.verificationLifetime
+        }
+    }
+
+    var body: some View {
+        NavigationStack {
+            ConnectionDetailsView(title: routePreview ? "Connect to start your route" : "Connect to teleport",
+                                  routePreview: routePreview)
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+                }
+        }
+        .presentationDetents([.medium, .large])
+    }
+}
+
 struct BottomControlsView: View {
     @Environment(\.interfaceScale) private var scale
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -614,6 +671,7 @@ struct BottomControlsView: View {
     @GestureState private var handleTouchActive = false
     @State private var detailHeight: CGFloat = 0
     @State private var simplePinEditor: PinDraft?
+    @State private var showPinConnection = false
     private var activeTrayInset: CGFloat { 16 }
     private var traySpacing: CGFloat { scale.compactMetric(regular: 10, compact: 4, textSize: typeSize) }
     private let activeTrayRadius: CGFloat = 27
@@ -639,11 +697,12 @@ struct BottomControlsView: View {
 
     var body: some View {
         VStack(spacing: traySpacing) {
+            CellularReminder()
             if planner.preparedRoute == nil, let undo = session.availableTeleportUndo {
                 TeleportUndoButton(undo: undo).id(undo.id)
             }
-            if session.isStopping || session.clearUnconfirmed {
-                clearPanel
+            if session.autoStopTriggered || session.isStopping || session.clearUnconfirmed {
+                StopStatusTray(showDetails: $showClearDetails)
             } else if session.restoredRouteAwaitingConnection {
                 // The saved route needs review even when map details are minimized.
                 compactJourneyPanel
@@ -687,6 +746,7 @@ struct BottomControlsView: View {
         }
         .background { StopConfirmationHost(pendingStop: $pendingStop, isVisible: controlsEnabled) }
         .sheet(isPresented: $showMovementSheet) { MovementControlsSheet() }
+        .sheet(isPresented: $showPinConnection) { MapConnectionPrompt() }
         .sheet(item: $simplePinEditor) { draft in
             PinEditor.presented(draft)
         }
@@ -869,6 +929,10 @@ struct BottomControlsView: View {
                 planner.cancelPendingPreview()
                 session.clearPinPreview()
             }, route: { routeFromSelection(pin, name: name) }, teleport: {
+                guard !MapConnectionPrompt.needed(session, pairing) else {
+                    showPinConnection = true
+                    return
+                }
                 planner.cancelPendingPreview()
                 session.teleport(to: pin, pairing: pairing)
             })
@@ -1448,7 +1512,12 @@ struct BottomControlsView: View {
 
     private var teleportPin: some View {
         Button {
-            if let pin = session.pin { session.teleport(to: pin, pairing: pairing) }
+            guard let pin = session.pin else { return }
+            guard !MapConnectionPrompt.needed(session, pairing) else {
+                showPinConnection = true
+                return
+            }
+            session.teleport(to: pin, pairing: pairing)
         } label: {
             Label("Teleport", systemImage: "location.fill")
                 .font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 44)
@@ -1505,36 +1574,6 @@ struct BottomControlsView: View {
         .modifier(ControlPanelStyle())
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("map.reconnect")
-    }
-
-    private var clearPanel: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            if session.isStopping {
-                HStack {
-                    ProgressView().controlSize(.small)
-                    Text("Clearing location…").font(.headline)
-                        .accessibilityIdentifier("map.clearPending")
-                }
-                Text("Waiting for your iPhone to confirm.").font(.subheadline).foregroundStyle(.secondary)
-            } else {
-                Label("Clear not confirmed", systemImage: "exclamationmark.triangle").font(.headline)
-                Text(session.postClearFix == .simulated ? session.clearDetail : SpoofSession.stoppedNote)
-                    .font(.subheadline)
-            }
-            recoveryActionsLayout {
-                if !session.isStopping {
-                    Button { session.retryClear(pairing: pairing) } label: {
-                        Text("Retry clear").frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
-                    }
-                    .buttonStyle(ElsepinActionStyle(immediatePress: true, compact: true, cornerRadius: activeActionRadius))
-                    .disabled(session.isBusy)
-                    .accessibilityIdentifier("map.retryClear")
-                }
-                connectionDetailsButton
-            }
-        }
-        .padding(activeTrayInset)
-        .modifier(ControlPanelStyle())
     }
 
     private var connectionDetailsButton: some View {
@@ -1617,6 +1656,7 @@ private struct PreparedRouteControls: View {
     @EnvironmentObject private var planner: RoutePlanner
     let prepared: PreparedRoute
     var minimized = false
+    @State private var showRouteConnection = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -1636,6 +1676,10 @@ private struct PreparedRouteControls: View {
                 }.buttonStyle(.plain).accessibilityLabel("Discard route preview")
                     .disabled(session.isBusy || session.routeActive)
                 Button {
+                    guard !MapConnectionPrompt.needed(session, pairing) else {
+                        showRouteConnection = true
+                        return
+                    }
                     var linked = prepared
                     if linked.editingTripID == nil, let id = linked.historyID, library.trips.contains(where: { $0.id == id }) {
                         linked.editingTripID = id
@@ -1656,6 +1700,123 @@ private struct PreparedRouteControls: View {
             if let note = prepared.continuationNote {
                 Text(note).font(.caption).foregroundStyle(.primary)
             }
+        }
+        .sheet(isPresented: $showRouteConnection) { MapConnectionPrompt(routePreview: true) }
+    }
+}
+
+/// One tray per visible tab. Hiding progress never cancels a clear or
+/// dismisses an unresolved location warning.
+private struct StopStatusTray: View {
+    @EnvironmentObject private var session: SpoofSession
+    @EnvironmentObject private var pairing: PairingStore
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.scenePhase) private var phase
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    @Binding var showDetails: Bool
+
+    private var automatic: Bool { session.autoStopTriggered }
+    private var warning: Bool { session.clearUnconfirmed && !session.isStopping }
+    private var dismissSuccess: Bool {
+        automatic && !warning && !session.isStopping && !session.clearVerificationPending &&
+            phase == .active && !showDetails && !voiceOver && !UIAccessibility.isSwitchControlRunning && !typeSize.isAccessibilitySize
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if warning {
+                HStack(spacing: 6) {
+                    Image(systemName: "exclamationmark.triangle").accessibilityHidden(true)
+                    Text("Clear not confirmed")
+                        .accessibilityIdentifier(automatic ? "safety.unconfirmed" : "map.clearUnconfirmed")
+                }.font(.headline)
+                Text(SpoofSession.stoppedNote).font(.subheadline)
+                if typeSize.isAccessibilitySize {
+                    VStack(spacing: 10) { details; retry }
+                } else {
+                    ClearActionLayout { details; retry }
+                }
+            } else if automatic {
+                HStack(alignment: .top, spacing: 8) {
+                    if session.isStopping {
+                        ProgressView().controlSize(.small)
+                    } else if session.postClearFix == .device {
+                        Image(systemName: "checkmark.circle").foregroundStyle(ElsepinTheme.statusGood)
+                    }
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Time limit reached").font(.headline)
+                        if session.isStopping {
+                            Text("Clearing location…").accessibilityIdentifier("safety.pending")
+                        } else if session.clearVerificationPending {
+                            Text("Clear request accepted. Waiting for a fresh iPhone location.")
+                                .accessibilityIdentifier("safety.accepted")
+                        } else if session.postClearFix == .device {
+                            Text("Simulation cleared.").accessibilityIdentifier("safety.cleared")
+                        } else {
+                            Text("The session ended before a location was sent.")
+                        }
+                    }.font(.subheadline).frame(maxWidth: .infinity, alignment: .leading)
+                    Button { session.autoStopTriggered = false } label: {
+                        Image(systemName: "xmark").font(.footnote.weight(.semibold))
+                            .frame(width: 26, height: 26).background(.primary.opacity(0.08), in: Circle())
+                            .frame(width: 44, height: 44).contentShape(Rectangle())
+                    }.buttonStyle(.plain).accessibilityLabel("Hide").accessibilityIdentifier("safety.hide")
+                }
+                if session.isStopping { details }
+            } else {
+                HStack {
+                    ProgressView().controlSize(.small)
+                    Text("Clearing location…").font(.headline).accessibilityIdentifier("map.clearPending")
+                }
+                Text("Waiting for your iPhone to confirm.").font(.subheadline).foregroundStyle(.secondary)
+                details
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(16)
+        .modifier(ControlPanelStyle())
+        .task(id: dismissSuccess) {
+            guard dismissSuccess else { return }
+            do { try await Task.sleep(for: .seconds(4)) } catch { return }
+            if !Task.isCancelled, dismissSuccess { session.autoStopTriggered = false }
+        }
+    }
+
+    private var details: some View {
+        Button { showDetails = true } label: {
+            Text("Details").frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
+        }
+        .buttonStyle(ElsepinActionStyle(kind: .secondary, immediatePress: true, compact: true,
+                                       cornerRadius: 11, horizontalPadding: 6))
+        .accessibilityIdentifier("map.clearDetails")
+    }
+
+    private var retry: some View {
+        Button { session.retryClear(pairing: pairing) } label: {
+            Text("Retry clear").frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
+        }
+        .buttonStyle(ElsepinActionStyle(immediatePress: true, compact: true, cornerRadius: 11))
+        .disabled(session.isBusy)
+        .accessibilityIdentifier(automatic ? "safety.retry" : "map.retryClear")
+    }
+}
+
+private struct ClearActionLayout: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? 300
+        let usable = max(0, width - 10)
+        let height = subviews.enumerated().map { index, item in
+            item.sizeThatFits(.init(width: usable * (index == 0 ? 0.35 : 0.65), height: nil)).height
+        }.max() ?? 44
+        return CGSize(width: width, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let usable = max(0, bounds.width - 10)
+        for (index, item) in subviews.enumerated() {
+            let width = usable * (index == 0 ? 0.35 : 0.65)
+            item.place(at: .init(x: index == 0 ? bounds.minX : bounds.maxX - width, y: bounds.midY),
+                       anchor: .leading, proposal: .init(width: width, height: bounds.height))
         }
     }
 }

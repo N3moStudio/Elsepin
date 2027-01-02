@@ -1,5 +1,9 @@
 # Elsepin Change Ledger
 
+## Connection review after build 180
+
+The review branch builds on the functional work at `699dc2f`. The first Linux pass ran 1,187 Swift tests without failures in a scratch package omitting GPXImportReviewModel and its two Combine-dependent test files. The connection model passed 50 scenarios. The 226 Python tests, source layout, identity and appearance checks passed. The two cellular simulator tests cover the guide, cancellation, independent checks, explicit pin confirmation, one write past the first refresh deadline and Stop. Apple platform and device results are recorded separately when available.
+
 ## After 180 · Local functional review
 
 Branch `codex/functional-core` on `97d1e44`. The pairing changes cover one revision per file change, decoding on refresh, recovery and cleanup. Settings → Connection → Connect over cellular uses the [staged LocalDevVPN flow](CELLULAR-CONNECT.md). In Library → Routes, saved and imported paths can open separately from the trip. A delayed selection cannot switch trips. No signing, packaging or build-number change.

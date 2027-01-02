@@ -170,9 +170,11 @@ final class BackupImportReviewTests: XCTestCase {
         backup.preferences?.display?.autoStopMinutes = 300
         backup.preferences?.display?.reminderMinutes = 240
         let review = BackupImportReview(backup: backup, current: current)
-        let imported = try XCTUnwrap(review.plan(BackupImportSelection(settings: [.autoStopMinutes])).preferences)
-        XCTAssertEqual(imported.display?.reminderMinutes, current.preferences.display?.reminderMinutes)
-        XCTAssertEqual(imported.display?.autoStopMinutes, 300)
+        XCTAssertFalse(review.changes.contains { $0.key == .autoStopMinutes })
+        XCTAssertNil(try review.plan(BackupImportSelection(settings: [.autoStopMinutes])).preferences)
+        let imported = try XCTUnwrap(review.plan(BackupImportSelection(settings: [.reminderMinutes, .autoStopMinutes])).preferences)
+        XCTAssertEqual(imported.display?.reminderMinutes, 240)
+        XCTAssertEqual(imported.display?.autoStopMinutes, 180, "Never re-arm a timer from an old backup")
         XCTAssertEqual(backup.preferences?.display?.isValid, true)
         backup.preferences?.display?.autoStopMinutes = 12
         XCTAssertEqual(backup.preferences?.display?.isValid, false)

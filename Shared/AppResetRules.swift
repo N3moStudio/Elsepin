@@ -61,8 +61,9 @@ final class AppResetWorkGate: @unchecked Sendable {
 
 enum AppResetRules {
     static let setupKeys: Set<String> = ["locus.setupComplete", "locus.setupDeferred", "locus.setupInProgress", "shift.setup.lastStep",
-                                         "locus.targetDeviceIP", DevelopmentProvider.selectionKey, DevelopmentProvider.directInterfaceKey,
-                                         CellularHandoff.recoveryKey]
+                                         "locus.targetDeviceIP", DevelopmentProvider.selectionKey, DevelopmentProvider.directInterfaceKey, ProviderRouting.recoveryKey,
+                                         CellularHandoff.recoveryKey, CellularRecovery.airplaneKey,
+                                         CellularRecovery.dismissedKey, CellularRecovery.guideKey]
     // Settings reset never removes saved data, pairing or update-network throttles.
     static let settingKeys: Set<String> = Set([
         "liveActivities", "hideLocation", "hideIslandLocation", "lockScreenProgress", "islandProgress", "islandTimer",
@@ -72,7 +73,7 @@ enum AppResetRules {
         "appLockEnabled", "hideInAppSwitcher", "saveRecentLocations", "recentHistoryRetention", "panelShortcuts",
         "modeSpeeds", "usualSpeeds", "eBikeSpeedMPH", "smoothMovement", "turnJumpLeadSeconds", "preferWalkingPaths", "tripRecovery", "tripRecoveryAutoResume",
         "keepTroubleshootingEvents", "developerLogEnabled", "widget.selected", "widget.primary", "remoteFindMy.enabled", "remoteFindMy.alerts"
-    ].map { "locus." + $0 } + [HomeWidgetTheme.key, HomeWidgetLayout.key, NewRouteDefaults.pathKey, NewRouteDefaults.movementKey, "shift.speedUnit", "shift.connectionCheckSeconds", "shift.visualStyle", AppearanceOverrides.defaultsKey, InterfaceScale.defaultsKey, MapLocationSymbol.Usage.held.rawValue, MapLocationSymbol.Usage.moving.rawValue, "shift.appearancePresetMigration.v1", "shift.cloud.findMy", "shift.cloud.life360", "shift.computerChecks.enabled"])
+    ].map { "locus." + $0 } + [SessionSafety.nextLimitKey, HomeWidgetTheme.key, HomeWidgetLayout.key, NewRouteDefaults.pathKey, NewRouteDefaults.movementKey, "shift.speedUnit", "shift.connectionCheckSeconds", "shift.visualStyle", AppearanceOverrides.defaultsKey, InterfaceScale.defaultsKey, MapLocationSymbol.Usage.held.rawValue, MapLocationSymbol.Usage.moving.rawValue, "shift.appearancePresetMigration.v1", "shift.cloud.findMy", "shift.cloud.life360", "shift.computerChecks.enabled"])
 
     static func canReset(hasSession: Bool, pendingClear: Bool, busy: Bool, setupWorkerRunning: Bool, iconChanging: Bool) -> Bool {
         !hasSession && !pendingClear && !busy && !setupWorkerRunning && !iconChanging

@@ -546,33 +546,23 @@ struct SettingsHelp: View {
 }
 
 struct ConnectionSettingsView: View {
-    @State private var showPairOnDevice = false
-    @EnvironmentObject private var pairing: PairingStore
-    @EnvironmentObject private var session: SpoofSession
     @EnvironmentObject private var preferences: SessionPreferences
-    @State private var showSetupChecklist = false
+    @EnvironmentObject private var session: SpoofSession
 
     var body: some View {
         List {
-            SessionSettingsSections(category: .connection)
-            ConnectionPairingSection(showPairOnDevice: $showPairOnDevice)
-            Section {
-                Button { showSetupChecklist = true } label: {
-                    SettingsRowLabel("Review setup checklist", systemImage: "checklist")
-                }
-                .settingsIconSeparator()
-                .disabled(session.hasSession || session.isBusy || session.clearUnconfirmed)
-                NavigationLink { DevelopmentTunnelSettingsView() } label: {
-                    SettingsRowLabel("Development tunnel", systemImage: "network")
-                }
-                .settingsIconSeparator()
-                .accessibilityIdentifier("settings.developmentTunnel")
-            } footer: {
-                if session.clearUnconfirmed { Text("Tap Retry clear before reviewing setup.") }
-                else if session.hasSession { Text("Stop the current session before reviewing setup.") }
-                else if session.isBusy { Text("Setup will be available when the current request finishes.") }
-            }.elsepinSettingsRows()
+            ThisPhoneOverview()
+            if session.hasSession || session.isBusy || session.clearUnconfirmed || session.clearWasAccepted || session.showsClosedSessionNotice {
+                SessionSettingsSections(category: .connection, statusOnly: true)
+            }
+            ConnectionMethodSection(map: false)
             Section("Connection checks") {
+                #if ELSEPIN_TUNNEL_SIGNING_CHECK && ELSEPIN_UI_TESTING && targetEnvironment(simulator)
+                // Keep the signing-check fixture reachable for its focused
+                // regression tests. This isn't a regular setup route.
+                NavigationLink("VPN diagnostics") { DevelopmentTunnelSettingsView() }
+                    .accessibilityIdentifier("validation.vpnDiagnostics")
+                #endif
                 Stepper(value: $preferences.connectionCheckSeconds, in: 3...15) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Check interval")
@@ -585,153 +575,21 @@ struct ConnectionSettingsView: View {
             }.elsepinSettingsRows()
         }
         .elsepinSettingsScreen().loggedNavigationTitle("Connection").navigationBarTitleDisplayMode(.inline)
-        .navigationDestination(isPresented: $showPairOnDevice) { PairOnDeviceView() }
-        .sheet(isPresented: $showSetupChecklist) {
-            SetupFlowView(initialStep: SetupGate.initialStep(hasPairingFile: pairing.hasPairingFile), isReview: true, onFinished: {
-                SetupGate.markComplete(); showSetupChecklist = false
-            }, onSkip: { showSetupChecklist = false })
-        }
     }
 }
 
 struct ConnectionPairingSection: View {
-    @EnvironmentObject private var pairing: PairingStore
-    @EnvironmentObject private var session: SpoofSession
-    @State private var showImporter = false
     @Binding var showPairOnDevice: Bool
-    @State private var confirmRemovePairing = false
-    @State private var confirmRestorePairing = false
-    @State private var pairingError: String?
-    private var pairingChangeBlocked: Bool { session.hasSession || session.isBusy }
-    private var supportsOnDevicePairing: Bool {
-        #if ELSEPIN_UI_TESTING && targetEnvironment(simulator)
-        // Exercise navigation without calling an iOS pairing service. The two
-        // OS-gated jobs use the normal availability check on iOS 27.
-        if ValidationFixture.enabled && ProcessInfo.processInfo.arguments.contains("--pairing-ui-fixture") {
-            return true
-        }
-        #endif
-        if #available(iOS 27.0, *) { return true }
-        return false
-    }
+    @State private var showPairing = false
 
     var body: some View {
         Section {
-            Label(pairing.unreadable ? "Pairing file unreadable" : (pairing.hasPairingFile ? "Pairing file ready" : "Pairing needed"),
-                  systemImage: pairing.hasPairingFile ? "checkmark.circle" : "exclamationmark.circle")
-                .foregroundStyle(pairing.hasPairingFile ? ElsepinTheme.statusGood : ElsepinTheme.statusWarn)
-                .settingsIconSeparator()
-                .accessibilityIdentifier("connection.pairingStatus")
-            if let pairingError = pairingError ?? pairing.lastError {
-                Text(pairingError).font(.footnote).foregroundStyle(ElsepinTheme.statusWarn)
-            }
-            if pairing.canRestorePairing {
-                Button("Restore previous pairing", systemImage: "arrow.uturn.backward") {
-                    confirmRestorePairing = true
-                }.disabled(pairingChangeBlocked)
-                .confirmationDialog("Restore the previous pairing?", isPresented: $confirmRestorePairing,
-                                    titleVisibility: .visible) {
-                    Button("Restore pairing") {
-                        guard canReplacePairing(), pairing.canRestorePairing else { return }
-                        do { try pairing.restorePreviousPairing(); pairingError = nil }
-                        catch { pairingError = "The previous pairing could not be restored." }
-                    }
-                    Button("Cancel", role: .cancel) {}
-                } message: {
-                    Text("This replaces the current pairing. Check the connection afterward.")
-                }
-            }
-            if pairing.hasPairingFile || pairing.unreadable || pairing.canRestorePairing {
-                DisclosureGroup {
-                    if supportsOnDevicePairing { pairOnDevice }
-                    importFile
-                    pasteFile
-                    Button("Remove pairing file", role: .destructive) { confirmRemovePairing = true }
-                        .elsepinRowAction(destructive: true)
-                        .disabled(session.clearUnconfirmed)
-                    Text("Use an RPPairing file from idevice_pair. SideStore files are separate.")
-                        .elsepinSupportingText(.footnote)
-                } label: {
-                    SettingsRowLabel("Manage pairing", systemImage: "key")
-                }.settingsIconSeparator().disabled(pairingChangeBlocked)
-            } else {
-                if supportsOnDevicePairing {
-                    pairOnDevice.disabled(pairingChangeBlocked)
-                }
-                importFile.disabled(pairingChangeBlocked)
-                DisclosureGroup {
-                    pasteFile
-                    Text("Use an RPPairing file from idevice_pair. SideStore files are separate.")
-                        .elsepinSupportingText(.footnote)
-                } label: {
-                    SettingsRowLabel("More pairing options", systemImage: "ellipsis.circle")
-                }.settingsIconSeparator().disabled(pairingChangeBlocked)
-            }
-        } header: {
-            Text("iPhone pairing")
-        } footer: {
-            if session.hasSession {
-                Text("Stop spoofing before changing this iPhone’s pairing.")
-            } else if session.isBusy {
-                Text("Wait for the current request to finish before changing pairing.")
-            } else if session.clearUnconfirmed && pairing.hasPairingFile {
-                Text("You can replace the pairing file if needed. Tap Retry clear on the map before removing it.")
-            } else if !pairing.hasPairingFile && !supportsOnDevicePairing {
-                Text("Create an RPPairing file with idevice_pair on a computer.")
-            }
+            Button { showPairing = true } label: {
+                SettingsRowLabel("Manage pairing", systemImage: "key")
+            }.accessibilityIdentifier("connection.managePairing")
         }
         .elsepinSettingsRows()
-        .sheet(isPresented: $showImporter) {
-            PairingDocumentPicker(onPick: { url in
-                showImporter = false
-                guard canReplacePairing() else { return }
-                do { try pairing.importPairing(from: url) }
-                catch { pairingError = error.localizedDescription }
-            }, onCancel: { showImporter = false }).ignoresSafeArea()
-        }
-        .loggedConfirmationDialog("Remove this iPhone’s pairing?", isPresented: $confirmRemovePairing, titleVisibility: .visible) {
-            Button("Remove pairing", role: .destructive) {
-                guard !session.clearUnconfirmed, canReplacePairing() else { return }
-                do { try pairing.removePairing(); pairingError = nil }
-                catch { pairingError = error.localizedDescription }
-            }
-        } message: { Text("This removes the pairing and any recovery copy. Saved places and routes stay here.") }
-    }
-
-    private var pairOnDevice: some View {
-        Button("Pair on this iPhone", systemImage: "key") {
-            pairingError = nil
-            showPairOnDevice = true
-        }
-            .buttonStyle(ElsepinActionStyle(kind: pairing.hasPairingFile ? .row : .primary,
-                                         immediatePress: true, compact: true, fullWidth: true))
-            .accessibilityIdentifier("connection.pairOnDevice")
-    }
-
-    private var importFile: some View {
-        Button("Import pairing file", systemImage: "square.and.arrow.down") {
-            pairingError = nil
-            showImporter = true
-        }
-            .buttonStyle(ElsepinActionStyle(kind: !pairing.hasPairingFile && !supportsOnDevicePairing ? .primary : .row,
-                                         immediatePress: true, compact: true, fullWidth: true))
-            .accessibilityIdentifier("connection.importPairing")
-    }
-
-    private var pasteFile: some View {
-        Button("Paste pairing file", systemImage: "document.on.clipboard") {
-            guard canReplacePairing() else { return }
-            do { try pairing.importPairingFromClipboard(); pairingError = nil }
-            catch { pairingError = error.localizedDescription }
-        }.buttonStyle(ElsepinActionStyle(kind: .row))
-    }
-
-    private func canReplacePairing() -> Bool {
-        guard !pairingChangeBlocked else {
-            pairingError = "Stop spoofing before changing this iPhone’s pairing."
-            return false
-        }
-        return true
+        .sheet(isPresented: $showPairing) { ManagePairingSheet() }
     }
 }
 
@@ -745,7 +603,8 @@ struct DevelopmentTunnelSettingsView: View {
     @State private var showLocalDevVPN = false
     @State private var showWireGuard = false
     @State private var showClashMi = false
-    @AppStorage(DevelopmentProvider.selectionKey) private var provider = DevelopmentProvider.localDevVPN.rawValue
+    @ObservedObject private var methods = ConnectionMethods.shared
+    private var provider: String { methods.active.rawValue }
     @StateObject private var connection = SetupConnectionModel()
     #if ELSEPIN_TUNNEL_SIGNING_CHECK
     @ObservedObject private var builtIn = DevelopmentTunnelController.shared
@@ -841,7 +700,7 @@ struct DevelopmentTunnelSettingsView: View {
             } else if session.hasSession || !session.canChangeTunnelAddress {
                 Text("Stop the current session before switching VPNs.")
             } else if provider != DevelopmentProvider.directWiFi.rawValue {
-                Text("Use Check connection in the setup checklist to verify the paired service.")
+                Text("Use Check connection in Connection settings to verify the paired service.")
             }
         }.elsepinSettingsRows()
             .disabled(connection.nativeCheckOutstanding)
@@ -852,16 +711,16 @@ struct DevelopmentTunnelSettingsView: View {
             Section {
                 DisclosureGroup("Advanced connection settings") {
                     Group {
-                        TextField("Device tunnel IP", text: $tunnelIP)
+                        TextField("Device IP", text: $tunnelIP)
                             .textInputAutocapitalization(.never).autocorrectionDisabled()
                             .onSubmit(saveTunnelAddress)
-                        Button("Save tunnel IP", action: saveTunnelAddress).buttonStyle(ElsepinActionStyle(kind: .row))
+                        Button("Save Device IP", action: saveTunnelAddress).buttonStyle(ElsepinActionStyle(kind: .row))
                     }.disabled(!session.canChangeTunnelAddress)
                     if !session.canChangeTunnelAddress {
-                        Text("Stop spoofing to change the tunnel IP.")
+                        Text("Stop spoofing to change the Device IP.")
                             .font(.footnote).foregroundStyle(.secondary)
                     }
-                    Text("Default is \(TunnelConfig.defaultIP). Use the destination shown by your helper. You can paste an address ending in /32.")
+                    Text("Default is \(TunnelConfig.defaultIP). Use the Device IP shown in LocalDevVPN. You can paste an address ending in /32.")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
             }.elsepinSettingsRows()
@@ -879,7 +738,8 @@ struct DevelopmentTunnelSettingsView: View {
 
 struct LocalDevVPNControlRow: View {
     @EnvironmentObject private var session: SpoofSession
-    @AppStorage(DevelopmentProvider.selectionKey) private var provider = DevelopmentProvider.localDevVPN.rawValue
+    @ObservedObject private var methods = ConnectionMethods.shared
+    private var provider: String { methods.active.rawValue }
     @Environment(\.scenePhase) private var scenePhase
     @State private var canLaunch = LocalDevVPN.canLaunch
     @State private var showHelp = false
@@ -890,7 +750,7 @@ struct LocalDevVPNControlRow: View {
         Button {
             if !selected {
                 guard !session.hasSession, session.canChangeTunnelAddress else { return }
-                provider = DevelopmentProvider.localDevVPN.rawValue
+                guard methods.select(.localDevVPN) else { return }
                 PhoneLink.disconnect()
             } else if canLaunch {
                 LocalDevVPN.open { canLaunch = false; showHelp = true }

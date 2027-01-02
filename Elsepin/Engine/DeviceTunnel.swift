@@ -1,4 +1,5 @@
 import Foundation
+import Combine
 import CryptoKit
 import Security
 import ElsepinRouteIndexC
@@ -8,9 +9,17 @@ enum TunnelConfig {
     static let defaultIP = DevelopmentProvider.loopbackIP
     static let defaultsKey = "locus.targetDeviceIP"
 
-    static var provider: DevelopmentProvider {
-        DevelopmentProvider(rawValue: UserDefaults.standard.string(forKey: DevelopmentProvider.selectionKey) ?? "") ?? .localDevVPN
+    static let methods = ProviderRouting(defaults: .standard, supportsBuiltIn: builtInAvailable,
+                                         needsRecovery: SessionLifetime.shared.previousLocationMayRemain)
+    static var builtInAvailable: Bool {
+        #if ELSEPIN_TUNNEL_SIGNING_CHECK
+        return DevelopmentTunnelController.installedProvider != nil
+        #else
+        return false
+        #endif
     }
+    static var regularProvider: DevelopmentProvider { methods.regular }
+    static var provider: DevelopmentProvider { methods.active }
     static var targetIP: String {
         address(for: provider, wifiInterface: DirectWiFiEndpoint.selectedInterface) ?? ""
     }
@@ -136,5 +145,55 @@ enum PhoneLink {
         queue.async {
             if TunnelConfig.provider != .wireGuard { ep_phone_link_stop() }
         }
+    }
+}
+
+/// UI coordination only. Regular persistence is restricted to a current,
+/// authenticated, explicitly regular check. Recovery survives process death.
+@MainActor
+final class ConnectionMethods: ObservableObject {
+    static let shared = ConnectionMethods()
+    @Published private(set) var active = TunnelConfig.provider
+    @Published private(set) var lastVerification: (SetupConfiguration, Date)?
+    var revision: UUID { TunnelConfig.methods.revision }
+
+    @discardableResult func select(_ method: DevelopmentProvider) -> Bool {
+        guard TunnelConfig.methods.select(method) else { return false }
+        changed()
+        return true
+    }
+
+    @discardableResult func beginCellular() -> Bool {
+        guard TunnelConfig.provider == .localDevVPN else { return false }
+        return select(.localDevVPN)
+    }
+
+    func cancelSelection(_ revision: UUID) {
+        TunnelConfig.methods.cancelSelection(revision: revision)
+        if active != TunnelConfig.provider { changed() }
+    }
+
+    @discardableResult func verified(_ configuration: SetupConfiguration, revision: UUID) -> Bool {
+        guard TunnelConfig.methods.verifyRegular(configuration.provider, revision: revision) else { return false }
+        active = TunnelConfig.provider
+        lastVerification = (configuration, Date())
+        return true
+    }
+
+    func captureForRecovery(_ original: DevelopmentProvider? = nil) {
+        TunnelConfig.methods.captureForRecovery(original)
+        active = TunnelConfig.provider
+        lastVerification = nil
+    }
+    func finishRecovery() {
+        TunnelConfig.methods.finishRecovery()
+        changed()
+    }
+    func reset() { finishRecovery() }
+    func invalidateCheck() { if lastVerification != nil { lastVerification = nil } }
+    private func changed() {
+        active = TunnelConfig.provider
+        lastVerification = nil
+        if active != .wireGuard { PhoneLink.disconnect() }
     }
 }

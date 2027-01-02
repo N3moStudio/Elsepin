@@ -2213,7 +2213,7 @@ final class ElsepinFlowUITests: XCTestCase {
         #if ELSEPIN_TUNNEL_SIGNING_CHECK
         app.tabBars.buttons["Settings"].tap()
         revealLayoutElement(app.buttons["settings.connection"]).tap()
-        revealLayoutElement(app.buttons["settings.developmentTunnel"]).tap()
+        revealLayoutElement(app.buttons["validation.vpnDiagnostics"]).tap()
         revealLayoutElement(app.buttons["developmentTunnel.startupTest"]).tap()
         let connect = app.buttons["developmentTunnel.connect"]
         XCTAssertTrue(connect.waitForExistence(timeout: 8))
@@ -2286,7 +2286,7 @@ final class ElsepinFlowUITests: XCTestCase {
         let rows = app.descendants(matching: .any)
         revealLayoutElement(rows["settings.connection"].firstMatch).tap()
         XCTAssertTrue(app.navigationBars["Connection"].waitForExistence(timeout: 8))
-        revealLayoutElement(rows["settings.developmentTunnel"].firstMatch).tap()
+        revealLayoutElement(rows["validation.vpnDiagnostics"].firstMatch).tap()
         XCTAssertTrue(rows["developmentTunnel.service"].firstMatch.waitForExistence(timeout: 8))
     }
 
@@ -2440,15 +2440,16 @@ final class ElsepinFlowUITests: XCTestCase {
         launch("home-wireguard-delay", narrow: false)
         app.tabBars.buttons["Settings"].tap()
         revealLayoutElement(app.buttons["settings.connection"]).tap()
-        revealLayoutElement(app.buttons["Review setup checklist"]).tap()
-        let row = app.buttons["setup.wireguard"]
-        XCTAssertTrue(row.waitForExistence(timeout: 10))
-        XCTAssertTrue(row.label.contains("Tunnel detected"), row.label)
-        let check = app.buttons["Check connection"]
-        XCTAssertTrue(check.waitForExistence(timeout: 6))
-        check.tap()
-        XCTAssertTrue(app.buttons["Finish setup"].waitForExistence(timeout: 12))
-        XCTAssertTrue(row.label.contains("Verified"), row.label)
+        let row = revealLayoutElement(app.buttons["connection.method"])
+        XCTAssertTrue(row.label.contains("WireGuard"), row.label)
+        let transport = app.descendants(matching: .any)["connection.transport"].firstMatch
+        XCTAssertTrue(transport.waitForExistence(timeout: 6))
+        XCTAssertEqual(transport.value as? String, "Detected")
+        let phone = app.descendants(matching: .any)["connection.phoneCheck"].firstMatch
+        XCTAssertEqual(phone.value as? String, "Not checked")
+        revealLayoutElement(app.buttons["connection.check"]).tap()
+        let verified = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == 'Verified'"), object: phone)
+        XCTAssertEqual(XCTWaiter.wait(for: [verified], timeout: 12), .completed)
         XCTAssertFalse(app.buttons["session.stop"].exists)
         capture("wireguard-transient-recovered")
     }
@@ -2475,48 +2476,47 @@ final class ElsepinFlowUITests: XCTestCase {
         settings.tap()
         revealLayoutElement(app.buttons["settings.connection"]).tap()
         XCTAssertTrue(app.navigationBars["Connection"].waitForExistence(timeout: 8))
-        revealLayoutElement(app.buttons["Review setup checklist"]).tap()
-        let row = app.buttons["setup.localDevVPN"]
-        XCTAssertTrue(row.waitForExistence(timeout: 8))
-        XCTAssertTrue(row.isEnabled)
-        #if ELSEPIN_TUNNEL_SIGNING_CHECK
-        let builtIn = app.buttons["setup.builtIn"]
-        XCTAssertTrue(builtIn.isHittable)
-        builtIn.tap()
-        let sheet = app.navigationBars["Built-in VPN"]
-        XCTAssertTrue(sheet.waitForExistence(timeout: 5))
-        let status = app.descendants(matching: .any)["developmentTunnel.systemStatus"].firstMatch
-        XCTAssertTrue(status.isHittable)
-        XCTAssertTrue(status.label.contains("Elsepin VPN"), status.label)
-        attachScreenshot("checklist-built-in-options")
-        sheet.buttons["Done"].tap()
-        XCTAssertTrue(sheet.waitForNonExistence(timeout: 5))
-        #else
-        XCTAssertFalse(app.buttons["setup.directWiFi"].exists)
-        XCTAssertFalse(app.buttons["setup.builtIn"].exists)
-        XCTAssertTrue(app.buttons["setup.wireguard"].exists)
-        #endif
-        XCTAssertTrue(row.label.contains("Tunnel detected"), row.label)
-        XCTAssertFalse(app.buttons["Finish setup"].exists)
+        let method = revealLayoutElement(app.buttons["connection.method"])
+        XCTAssertTrue(method.label.contains("LocalDevVPN"), method.label)
+        let transport = app.descendants(matching: .any)["connection.transport"].firstMatch
+        XCTAssertTrue(transport.waitForExistence(timeout: 6))
+        XCTAssertEqual(transport.value as? String, "Detected")
+        let phone = app.descendants(matching: .any)["connection.phoneCheck"].firstMatch
+        XCTAssertEqual(phone.value as? String, "Not checked")
         captureLayout("local-vpn-01-detected", app.screenshot())
-        let wireGuard = app.buttons["setup.wireguard"]
-        let clash = app.buttons["setup.clashMi"]
-        XCTAssertLessThan(row.frame.midY, wireGuard.frame.midY)
-        XCTAssertLessThan(wireGuard.frame.midY, clash.frame.midY)
+        method.tap()
+        let picker = app.navigationBars["Connection method"]
+        XCTAssertTrue(picker.waitForExistence(timeout: 8))
+        let builtIn = app.buttons["connection.method.Elsepin VPN"]
+        XCTAssertTrue(builtIn.waitForExistence(timeout: 6))
+        #if ELSEPIN_TUNNEL_SIGNING_CHECK
+        XCTAssertTrue(builtIn.isEnabled)
+        XCTAssertTrue(builtIn.label.contains("Experimental"))
+        attachScreenshot("checklist-built-in-options")
+        #else
+        XCTAssertFalse(builtIn.isEnabled)
+        XCTAssertTrue(builtIn.label.contains("Unavailable"))
+        #endif
+        XCTAssertFalse(app.buttons["connection.method.Direct Wi-Fi"].exists)
+        let row = app.buttons["connection.method.LocalDevVPN"]
+        XCTAssertTrue(row.isEnabled)
+        let wireGuard = app.buttons["connection.method.WireGuard"]
+        let clash = app.buttons["connection.method.Clash Mi"]
+        XCTAssertLessThan(builtIn.frame.midY, row.frame.midY)
+        XCTAssertLessThan(row.frame.midY, clash.frame.midY)
+        XCTAssertLessThan(clash.frame.midY, wireGuard.frame.midY)
         row.tap()
         let local = app.navigationBars["LocalDevVPN"]
         XCTAssertTrue(local.waitForExistence(timeout: 6))
-        XCTAssertTrue(app.buttons["localvpn.download"].exists)
-        XCTAssertTrue(app.descendants(matching: .any)["localvpn.tunnel"].firstMatch.exists)
         XCTAssertFalse(app.buttons["localvpn.open"].exists)
+        revealLayoutElement(app.buttons["Need LocalDevVPN?"]).tap()
+        XCTAssertTrue(revealLayoutElement(app.descendants(matching: .any)["localvpn.download"].firstMatch).isHittable)
         captureLayout("local-vpn-instructions", app.screenshot())
-        app.buttons["localvpn.check"].tap()
-        let finish = app.buttons["Finish setup"]
-        XCTAssertTrue(finish.waitForExistence(timeout: 10))
-        XCTAssertTrue(row.label.contains("Verified"), row.label)
+        app.buttons["connection.check"].tap()
+        XCTAssertTrue(local.waitForNonExistence(timeout: 12))
+        XCTAssertTrue(method.waitForExistence(timeout: 5))
+        XCTAssertEqual(phone.value as? String, "Verified")
         captureLayout("local-vpn-02-verified", app.screenshot())
-        finish.tap()
-        XCTAssertTrue(finish.waitForNonExistence(timeout: 5))
         XCTAssertFalse(app.buttons["session.stop"].exists)
     }
 
@@ -2527,116 +2527,86 @@ final class ElsepinFlowUITests: XCTestCase {
         settings.tap()
         revealLayoutElement(app.buttons["settings.connection"]).tap()
         XCTAssertTrue(app.navigationBars["Connection"].waitForExistence(timeout: 8))
-        revealLayoutElement(app.buttons["Review setup checklist"]).tap()
-        let row = app.buttons["setup.localDevVPN"]
-        XCTAssertTrue(row.waitForExistence(timeout: 8))
-        XCTAssertTrue(row.label.contains("Tunnel detected"), row.label)
-        let offline = app.descendants(matching: .any).matching(
-            NSPredicate(format: "label CONTAINS 'Wi-Fi' AND label CONTAINS 'Not connected'")).firstMatch
-        XCTAssertTrue(offline.waitForExistence(timeout: 5))
-        XCTAssertFalse(app.buttons["Finish setup"].exists)
-        captureLayout("cellular-01-checklist", app.screenshot())
-        row.tap()
-
-        let local = app.navigationBars["LocalDevVPN"]
-        XCTAssertTrue(local.waitForExistence(timeout: 6))
-        let entry = revealLayoutElement(app.buttons["localvpn.cellular"])
-        captureLayout("cellular-02-local-vpn", app.screenshot())
-        entry.tap()
-        let cellular = app.navigationBars["Cellular"]
-        XCTAssertTrue(cellular.waitForExistence(timeout: 6))
-        captureLayout("cellular-03-actions", app.screenshot())
-        let acknowledge = app.buttons["cellular.checked-data"]
-        XCTAssertFalse(acknowledge.exists)
-        revealLayoutElement(app.buttons["cellular.instructions"]).tap()
-        let instructions = app.navigationBars["Shortcut setup"]
-        XCTAssertTrue(instructions.waitForExistence(timeout: 6))
-        let connectRecipe = app.buttons["Copy link for Elsepin Cellular"]
-        XCTAssertTrue(connectRecipe.waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["localdevvpn://enable?scheme=shortcuts"].exists)
-        captureLayout("cellular-04-shortcut-setup", app.screenshot())
-        let create = app.buttons["cellular.create"]
-        if !create.exists || !create.isHittable {
-            _ = revealLayoutElement(create)
-            captureLayout("cellular-05-restore-setup", app.screenshot())
+        let cellular = app.buttons["connection.cellular"]
+        XCTAssertTrue(cellular.waitForExistence(timeout: 8))
+        captureLayout("cellular-01-connection", app.screenshot())
+        revealLayoutElement(cellular).tap()
+        func tap(_ name: String) {
+            let button = app.buttons["cellular." + name]
+            XCTAssertTrue(button.waitForExistence(timeout: 6), name)
+            revealLayoutElement(button).tap()
         }
-        XCTAssertTrue(app.buttons["Copy link for Elsepin Restore"].exists)
-        XCTAssertTrue(app.staticTexts["localdevvpn://disable?scheme=shortcuts"].exists)
-        XCTAssertTrue(create.isEnabled)
-        instructions.buttons.firstMatch.tap()
-        XCTAssertTrue(cellular.waitForExistence(timeout: 6))
-
-        func request(_ action: String, cancel: Bool = false, capture name: String? = nil) {
-            let button = revealLayoutElement(app.buttons[action])
-            XCTAssertTrue(button.isEnabled)
-            button.tap()
-            let alert = app.alerts[action == "cellular.connect" ? "Run Elsepin Cellular?" : "Run Elsepin Restore?"]
+        let next = app.buttons["cellular.next"]
+        let acknowledge = app.buttons["cellular.checked-data"]
+        let noWrite = XCTDarwinNotificationExpectation(notificationName: "com.n3mostudio.elsepin.validation.cellular-write-1")
+        noWrite.isInverted = true
+        XCTAssertTrue(app.buttons["cellular.connect"].waitForExistence(timeout: 6))
+        XCTAssertFalse(app.buttons["cellular.teleport"].exists)
+        XCTAssertFalse(acknowledge.exists)
+        captureLayout("cellular-02-methods", app.screenshot())
+        tap("instructions")
+        XCTAssertTrue(next.waitForExistence(timeout: 5))
+        for step in 1...6 {
+            XCTAssertTrue(app.staticTexts["Step \(step) of 6"].waitForExistence(timeout: 5))
+            captureLayout("cellular-03-guide-\(step)", app.screenshot())
+            if step == 2 {
+                XCTAssertTrue(app.buttons["cellular.create"].exists)
+                XCTAssertTrue(app.staticTexts["Elsepin Cellular Connect"].exists)
+                tap("copy.name")
+                tap("later")
+                XCTAssertTrue(app.buttons["cellular.instructions"].waitForExistence(timeout: 5))
+                tap("instructions")
+                XCTAssertTrue(app.staticTexts["Step 2 of 6"].waitForExistence(timeout: 5))
+            } else if step == 3 {
+                XCTAssertTrue(app.staticTexts["phase1"].exists)
+                tap("copy.phase")
+            } else if step == 4 {
+                XCTAssertTrue(app.staticTexts["localdevvpn://enable?scheme=shortcuts"].exists)
+                tap("copy.address")
+            }
+            XCTAssertFalse(app.staticTexts["localdevvpn://disable?scheme=shortcuts"].exists)
+            tap("next")
+        }
+        func request(_ action: String = "Connect", capture: String? = nil) {
+            tap("connect")
+            let alert = app.alerts["Connect over cellular?"]
             XCTAssertTrue(alert.waitForExistence(timeout: 5))
             XCTAssertTrue(alert.buttons["Cancel"].isHittable)
-            if let name { captureLayout(name, app.screenshot()) }
-            alert.buttons[cancel ? "Cancel" : "Continue"].tap()
-            XCTAssertTrue(app.alerts.firstMatch.waitForNonExistence(timeout: 5))
-        }
-        func expectStatus(_ label: String) {
-            let status = app.staticTexts.matching(NSPredicate(format: "identifier == %@ AND label == %@",
-                                                              "cellular.status", label)).firstMatch
-            XCTAssertTrue(status.waitForExistence(timeout: 10), label)
-            XCTAssertTrue(status.isHittable, label)
+            if let capture { captureLayout(capture, app.screenshot()) }
+            alert.buttons[action].tap()
         }
         func probe(_ attempt: Int) -> XCTDarwinNotificationExpectation {
             XCTDarwinNotificationExpectation(notificationName: "com.n3mostudio.elsepin.validation.cellular-probe-\(attempt)")
         }
-
-        // The first simulated Shortcuts return is x-cancel. No service check should start.
-        let noWrite = XCTDarwinNotificationExpectation(notificationName: "com.n3mostudio.elsepin.validation.cellular-write-1")
-        noWrite.isInverted = true
         let cancelledProbe = probe(1)
         cancelledProbe.isInverted = true
-        request("cellular.connect", capture: "cellular-06-confirm")
-        expectStatus("Check Cellular Data")
-        let reminder = app.descendants(matching: .any)["Open Settings → Cellular and make sure Cellular Data is on."].firstMatch
-        XCTAssertTrue(reminder.isHittable)
-        XCTAssertFalse(app.staticTexts["Connection verified"].exists)
-        captureLayout("cellular-07-cancelled", app.screenshot())
+        request("Cancel", capture: "cellular-04-confirm")
+        XCTAssertFalse(acknowledge.exists)
+        request() // The first fixture callback cancels.
+        XCTAssertTrue(acknowledge.waitForExistence(timeout: 6))
         XCTAssertTrue(app.buttons["cellular.data-only"].exists)
-        XCTAssertTrue(acknowledge.isHittable)
-        acknowledge.tap()
-        XCTAssertTrue(reminder.waitForNonExistence(timeout: 5))
-        XCTAssertFalse(acknowledge.exists)
-        XCTAssertFalse(app.staticTexts["Check Cellular Data"].exists)
-        XCTAssertFalse(app.staticTexts["Connection verified"].exists)
-        captureLayout("cellular-07b-reminder-cleared", app.screenshot())
+        XCTAssertFalse(app.buttons["cellular.teleport"].exists)
+        captureLayout("cellular-05-interrupted", app.screenshot())
+        tap("data-only")
+        let recovery = app.alerts["Turn On Cellular Data?"]
+        XCTAssertTrue(recovery.waitForExistence(timeout: 5))
+        recovery.buttons["Cancel"].tap()
+        tap("checked-data")
+        XCTAssertTrue(acknowledge.waitForNonExistence(timeout: 5))
         XCTAssertEqual(XCTWaiter.wait(for: [cancelledProbe], timeout: 0.3), .completed)
-
-        // x-success still needs the independent setup check and its one transient retry.
         let first = probe(1), retry = probe(2), afterData = probe(3)
-        request("cellular.connect")
-        XCTAssertEqual(XCTWaiter.wait(for: [first, retry, afterData], timeout: 10, enforceOrder: true), .completed)
-        expectStatus("Connection verified")
+        request()
+        XCTAssertEqual(XCTWaiter.wait(for: [first, retry, afterData], timeout: 12, enforceOrder: true), .completed)
+        XCTAssertTrue(app.buttons["cellular.teleport"].waitForExistence(timeout: 6))
+        XCTAssertTrue(app.staticTexts["Verified"].exists)
         XCTAssertFalse(acknowledge.exists)
-        captureLayout("cellular-08-verified", app.screenshot())
-
-        let restoreProbe = probe(4)
-        restoreProbe.isInverted = true
-        request("cellular.restore", cancel: true, capture: "cellular-09-confirm-restore")
-        expectStatus("Connection verified")
-        request("cellular.restore")
-        expectStatus("Check your VPN")
-        captureLayout("cellular-10-returned", app.screenshot())
-        cellular.buttons.firstMatch.tap()
-        XCTAssertTrue(local.waitForExistence(timeout: 6))
-        local.buttons["Done"].tap()
-        XCTAssertTrue(row.waitForExistence(timeout: 6))
-        XCTAssertFalse(row.label.contains("Verified"), row.label)
-        XCTAssertFalse(app.buttons["Finish setup"].exists)
-        XCTAssertTrue(app.descendants(matching: .any)["Setup changed — check again"].firstMatch.waitForExistence(timeout: 5))
-        XCTAssertFalse(app.staticTexts["Check the connection again."].exists)
-        XCTAssertTrue(app.buttons["Try again"].isHittable)
-        XCTAssertEqual(XCTWaiter.wait(for: [restoreProbe, noWrite], timeout: 0.3), .completed)
-        captureLayout("cellular-11-checklist-after-restore", app.screenshot())
-        app.buttons["Close checklist"].tap()
-        XCTAssertTrue(app.navigationBars["Connection"].waitForExistence(timeout: 6))
+        captureLayout("cellular-06-verified", app.screenshot())
+        let extra = probe(4)
+        extra.isInverted = true
+        tap("done")
+        XCTAssertTrue(cellular.waitForExistence(timeout: 6))
         XCTAssertFalse(app.buttons["session.stop"].exists)
+        XCTAssertEqual(XCTWaiter.wait(for: [extra, noWrite], timeout: 0.5), .completed)
     }
 
     func testDirectCellularPinRequiresConfirmationAndStopsRefreshing() {
@@ -2647,31 +2617,46 @@ final class ElsepinFlowUITests: XCTestCase {
         revealLayoutElement(app.buttons["settings.connection"]).tap()
         XCTAssertTrue(app.buttons["connection.doctor"].waitForExistence(timeout: 8))
         revealLayoutElement(app.buttons["connection.cellular"]).tap()
-        let pin = app.buttons["cellular.teleport"]
-        XCTAssertTrue(pin.waitForExistence(timeout: 6))
+        func tap(_ name: String) {
+            let button = app.buttons["cellular." + name]
+            XCTAssertTrue(button.waitForExistence(timeout: 8), name)
+            revealLayoutElement(button).tap()
+        }
+        let forbidden = XCTDarwinNotificationExpectation(notificationName: "com.n3mostudio.elsepin.validation.cellular-write-1")
+        forbidden.isInverted = true
+        tap("airplane")
+        XCTAssertTrue(app.buttons["cellular.open"].waitForExistence(timeout: 5))
+        captureLayout("cellular-07-airplane", app.screenshot())
+        tap("open")
+        XCTAssertTrue(app.buttons["cellular.airplane-on"].waitForExistence(timeout: 5))
+        captureLayout("cellular-08-airplane-on", app.screenshot())
+        tap("airplane-on")
+        XCTAssertTrue(app.buttons["cellular.finish"].waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["cellular.teleport"].exists)
+        captureLayout("cellular-09-airplane-off", app.screenshot())
+        tap("finish")
+        tap("teleport")
+        let alert = app.alerts["Teleport here once?"]
+        XCTAssertTrue(alert.waitForExistence(timeout: 6))
+        XCTAssertTrue(alert.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Test garden entrance'")).firstMatch.exists)
+        captureLayout("cellular-10-confirm-pin", app.screenshot())
+        alert.buttons["Cancel"].tap()
+        XCTAssertEqual(XCTWaiter.wait(for: [forbidden], timeout: 0.5), .completed)
         let first = XCTDarwinNotificationExpectation(notificationName: "com.n3mostudio.elsepin.validation.cellular-write-1")
         let second = XCTDarwinNotificationExpectation(notificationName: "com.n3mostudio.elsepin.validation.cellular-write-2")
         second.isInverted = true
-        func confirmPin() {
-            revealLayoutElement(pin).tap()
-            let alert = app.alerts["Teleport to the selected pin?"]
-            XCTAssertTrue(alert.waitForExistence(timeout: 5))
-            alert.buttons["Continue"].tap()
-        }
-        confirmPin() // The fixture cancels the first Shortcut.
-        let dismissReminder = app.buttons["cellular.checked-data"]
-        XCTAssertTrue(dismissReminder.waitForExistence(timeout: 6))
-        XCTAssertFalse(app.buttons["cellular.stop"].exists)
-        dismissReminder.tap()
-        confirmPin()
+        tap("teleport")
+        XCTAssertTrue(alert.waitForExistence(timeout: 5))
+        alert.buttons["Teleport"].tap()
         XCTAssertEqual(XCTWaiter.wait(for: [first], timeout: 10), .completed)
         let accepted = app.staticTexts.matching(NSPredicate(format: "identifier == %@ AND label == %@",
-            "cellular.status", "Pin accepted. Check your VPN.")).firstMatch
+            "cellular.status", "Pin accepted")).firstMatch
         XCTAssertTrue(accepted.waitForExistence(timeout: 8))
-        XCTAssertFalse(pin.exists)
+        XCTAssertFalse(app.buttons["cellular.teleport"].exists)
         XCTAssertTrue(app.buttons["cellular.stop"].isEnabled)
-        captureLayout("cellular-12-pin-returned", app.screenshot())
-        XCTAssertEqual(XCTWaiter.wait(for: [second], timeout: 5), .completed)
+        captureLayout("cellular-11-pin-returned", app.screenshot())
+        // Observe the first real 10 s refresh deadline plus adapter latency.
+        XCTAssertEqual(XCTWaiter.wait(for: [second], timeout: 12), .completed)
         let stop = app.buttons["cellular.stop"]
         stop.tap()
         let confirm = app.alerts["session.stopConfirmation"]
@@ -2687,30 +2672,25 @@ final class ElsepinFlowUITests: XCTestCase {
     }
 
     func testDevelopmentTunnelSettingsHasOneProviderActionAndAdvancedAddress() {
-        launch("hold-relaunch", narrow: false)
+        launch("home-local-vpn-no-url", narrow: false)
         app.tabBars.buttons["Settings"].tap()
         revealLayoutElement(app.buttons["settings.connection"]).tap()
         XCTAssertTrue(app.navigationBars["Connection"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["localDevVPN.openOrInstall"].exists)
-        revealLayoutElement(app.buttons["settings.developmentTunnel"]).tap()
-        XCTAssertTrue(app.navigationBars["Development tunnel"].waitForExistence(timeout: 5))
-        #if ELSEPIN_TUNNEL_SIGNING_CHECK
-        revealLayoutElement(app.buttons["developmentTunnel.externalSettings"]).tap()
-        XCTAssertTrue(app.navigationBars["External VPNs"].waitForExistence(timeout: 5))
-        #else
-        XCTAssertFalse(app.buttons["developmentTunnel.checkService"].exists)
-        #endif
-
-        XCTAssertTrue(app.descendants(matching: .any)["developmentTunnel.provider"].firstMatch.exists)
-        XCTAssertTrue(app.descendants(matching: .any)["developmentTunnel.interface"].firstMatch.exists)
-        let actions = app.buttons.matching(identifier: "localDevVPN.openOrInstall")
+        let actions = app.buttons.matching(identifier: "connection.setup")
+        let setup = revealLayoutElement(actions.firstMatch)
         XCTAssertEqual(actions.count, 1)
-        XCTAssertEqual(actions.firstMatch.label, "Set up LocalDevVPN")
-        XCTAssertTrue(revealLayoutElement(actions.firstMatch).isHittable)
-
-        revealLayoutElement(app.buttons["Advanced connection settings"]).tap()
-        XCTAssertEqual(app.textFields["Device tunnel IP"].value as? String, "10.7.0.1")
-        XCTAssertTrue(app.buttons["Save tunnel IP"].isEnabled)
+        XCTAssertEqual(setup.label, "Set up LocalDevVPN")
+        XCTAssertTrue(app.descendants(matching: .any)["connection.transport"].firstMatch.exists)
+        XCTAssertTrue(app.descendants(matching: .any)["connection.phoneCheck"].firstMatch.exists)
+        setup.tap()
+        XCTAssertTrue(app.navigationBars["LocalDevVPN"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["developmentTunnel.checkService"].exists)
+        revealLayoutElement(app.buttons["Advanced"]).tap()
+        let ip = revealLayoutElement(app.textFields["developmentTunnel.ip"])
+        XCTAssertEqual(ip.value as? String, "10.7.0.1")
+        XCTAssertTrue(ip.isEnabled)
+        XCTAssertTrue(app.buttons["connection.check"].isEnabled)
     }
 
     func testBookmarkSavesFixedPinAndReopensWithoutRenaming() {
@@ -2849,13 +2829,16 @@ final class ElsepinFlowUITests: XCTestCase {
         let teleport = app.buttons["Teleport"]
         XCTAssertTrue(teleport.waitForExistence(timeout: 10))
         teleport.tap()
-        let warning = app.alerts.staticTexts["Connect to Wi-Fi or a hotspot to start a new Teleport."]
-        XCTAssertTrue(warning.waitForExistence(timeout: 3))
+        let details = app.navigationBars["Connection details"]
+        XCTAssertTrue(details.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Connect to teleport"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["session.stop"].exists)
         XCTAssertFalse(app.staticTexts["Holding location"].exists)
         capture("simulated-cellular-fresh-teleport-rejected")
-        app.alerts.buttons["OK"].tap()
+        details.buttons["Done"].tap()
+        XCTAssertTrue(details.waitForNonExistence(timeout: 5))
         XCTAssertTrue(teleport.isHittable)
+        XCTAssertFalse(app.buttons["session.stop"].exists)
         XCTAssertFalse(app.descendants(matching: .any)["map.heldLocationMarker"].exists)
     }
 
@@ -3034,15 +3017,16 @@ final class ElsepinFlowUITests: XCTestCase {
         captureLayout(prefix + "07-device", app.screenshot())
         connection.tap()
         XCTAssertTrue(app.navigationBars["Connection"].waitForExistence(timeout: 8))
-        let tunnel = revealLayoutElement(app.buttons["settings.developmentTunnel"])
+        let tunnel = revealLayoutElement(app.buttons["connection.method"])
         XCTAssertTrue(tunnel.isEnabled)
-        XCTAssertTrue(app.buttons["Review setup checklist"].isEnabled)
+        XCTAssertFalse(app.buttons["Review setup checklist"].exists)
+        XCTAssertTrue(app.buttons["connection.managePairing"].isEnabled)
         captureLayout(prefix + "08-connection", app.screenshot())
         tunnel.tap()
-        XCTAssertTrue(app.navigationBars["Development tunnel"].waitForExistence(timeout: 8))
-        let wireguard = revealLayoutElement(app.buttons["Set up WireGuard"])
+        XCTAssertTrue(app.navigationBars["Connection method"].waitForExistence(timeout: 8))
+        let wireguard = revealLayoutElement(app.buttons["connection.method.WireGuard"])
         XCTAssertTrue(wireguard.isEnabled)
-        XCTAssertTrue(app.buttons["localDevVPN.openOrInstall"].isEnabled)
+        XCTAssertTrue(app.buttons["connection.method.LocalDevVPN"].isEnabled)
         captureLayout(prefix + "09-tunnel", app.screenshot())
     }
 
@@ -3139,16 +3123,20 @@ final class ElsepinFlowUITests: XCTestCase {
         XCTAssertTrue(revealLayoutElement(app.buttons["connection.retryClear"]).isEnabled)
         revealLayoutElement(app.buttons["Connection settings"]).tap()
         XCTAssertTrue(app.navigationBars["Connection"].waitForExistence(timeout: 5))
-        let manage = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Manage pairing")).firstMatch
-        revealLayoutElement(manage).tap()
-        XCTAssertTrue(revealLayoutElement(app.buttons["connection.importPairing"]).isEnabled)
-        XCTAssertTrue(revealLayoutElement(app.buttons["settings.developmentTunnel"]).isEnabled)
-        let removal = app.buttons["Remove pairing file"]
-        XCTAssertTrue(removal.exists)
-        XCTAssertFalse(removal.isEnabled)
-        let setup = app.buttons["Review setup checklist"]
-        XCTAssertTrue(setup.exists)
-        XCTAssertFalse(setup.isEnabled)
+        XCTAssertFalse(app.buttons["Review setup checklist"].exists)
+        XCTAssertFalse(app.buttons["settings.developmentTunnel"].exists)
+        XCTAssertTrue(revealLayoutElement(app.buttons["connection.doctor"]).isEnabled)
+        openManagePairing()
+        let replace = app.buttons["Replace pairing"]
+        XCTAssertTrue(replace.waitForExistence(timeout: 5))
+        replace.tap()
+        let importFile = app.buttons["connection.importPairing"]
+        XCTAssertTrue(importFile.waitForExistence(timeout: 5))
+        XCTAssertTrue(importFile.isHittable && importFile.isEnabled)
+        XCTAssertFalse(app.buttons["Remove pairing"].exists)
+        XCTAssertFalse(app.buttons["connection.checkPairing"].exists)
+        closeManagePairing()
+        XCTAssertTrue(revealLayoutElement(app.buttons["connection.retryClear"]).isEnabled)
     }
 
     func testSelectedCustomPinRefreshesItsSavedAndRecentAddresses() {
@@ -3865,16 +3853,12 @@ final class ElsepinFlowUITests: XCTestCase {
         launch("empty", narrow: false)
         app.tabBars.buttons["Settings"].tap()
         revealLayoutElement(app.buttons["settings.connection"]).tap()
-        revealLayoutElement(app.buttons["settings.developmentTunnel"]).tap()
-        let bar = app.navigationBars["Development tunnel"]
-        XCTAssertTrue(bar.waitForExistence(timeout: 7))
-        #if ELSEPIN_TUNNEL_SIGNING_CHECK
-        revealLayoutElement(app.buttons["developmentTunnel.externalSettings"]).tap()
-        #endif
-        let provider = app.descendants(matching: .any)["developmentTunnel.provider"].firstMatch
-        XCTAssertTrue(provider.waitForExistence(timeout: 6))
+        let provider = revealLayoutElement(app.buttons["connection.method"])
         let before = provider.label
-        revealLayoutElement(app.buttons["developmentTunnel.clashMi"]).tap()
+        provider.tap()
+        let bar = app.navigationBars["Connection method"]
+        XCTAssertTrue(bar.waitForExistence(timeout: 7))
+        revealLayoutElement(app.buttons["connection.method.Clash Mi"]).tap()
         let clash = app.navigationBars["Clash Mi"]
         XCTAssertTrue(clash.waitForExistence(timeout: 8))
         let export = app.buttons["clash.export"]
@@ -3884,7 +3868,9 @@ final class ElsepinFlowUITests: XCTestCase {
         cancelProfileExport(capture: "clash-local-files", returningTo: export)
         XCTAssertTrue(clash.waitForExistence(timeout: 8))
         XCTAssertFalse(app.buttons["clash.open"].exists)
-        clash.buttons["Done"].tap()
+        clash.buttons.firstMatch.tap()
+        XCTAssertTrue(bar.waitForExistence(timeout: 7))
+        bar.buttons["Done"].tap()
         XCTAssertTrue(provider.waitForExistence(timeout: 7))
         XCTAssertEqual(provider.label, before)
         XCTAssertFalse(app.buttons["session.stop"].exists)
@@ -3896,14 +3882,18 @@ final class ElsepinFlowUITests: XCTestCase {
         app.tabBars.buttons["Settings"].tap()
         revealLayoutElement(app.buttons["settings.connection"]).tap()
         XCTAssertTrue(app.navigationBars["Connection"].waitForExistence(timeout: 8))
-        revealLayoutElement(app.buttons["Review setup checklist"]).tap()
-        let open = app.buttons["setup.wireguard"]
+        let provider = revealLayoutElement(app.buttons["connection.method"])
+        let before = provider.label
+        provider.tap()
+        let picker = app.navigationBars["Connection method"]
+        XCTAssertTrue(picker.waitForExistence(timeout: 7))
+        let open = app.buttons["connection.method.WireGuard"]
         XCTAssertTrue(open.waitForExistence(timeout: 10))
         revealWelcomeElement(open).tap()
         let export = app.buttons["wireguard.export"]
         XCTAssertTrue(export.waitForExistence(timeout: 8))
-        let choose = app.buttons["wireguard.select"]
-        XCTAssertTrue(choose.exists)
+        XCTAssertFalse(app.buttons["wireguard.select"].exists)
+        XCTAssertTrue(app.buttons["connection.check"].exists)
         captureLayout("wireguard-01-setup", app.screenshot())
         revealWelcomeElement(export).tap()
 
@@ -3913,13 +3903,15 @@ final class ElsepinFlowUITests: XCTestCase {
         XCTAssertFalse(app.buttons["wireguard.openIn"].exists)
         XCTAssertTrue(export.waitForExistence(timeout: 8))
         XCTAssertEqual(export.label, "Save Elsepin.conf")
-        choose.tap()
-        let error = app.staticTexts["wireguard.error"]
-        XCTAssertTrue(error.waitForExistence(timeout: 6))
-        XCTAssertEqual(error.label, "Save your profile before selecting WireGuard.")
-        XCTAssertTrue(app.buttons["wireguard.done"].isHittable)
-        app.buttons["wireguard.done"].tap()
+        // Cancelling the file picker cannot reach the import stage or
+        // select an unverified provider.
+        XCTAssertTrue(app.staticTexts["Step 1 of 2"].exists)
+        XCTAssertFalse(app.staticTexts["Step 2 of 2"].exists)
+        app.navigationBars["WireGuard"].buttons.firstMatch.tap()
         XCTAssertTrue(open.waitForExistence(timeout: 8))
+        picker.buttons["Done"].tap()
+        XCTAssertTrue(provider.waitForExistence(timeout: 7))
+        XCTAssertEqual(provider.label, before)
         XCTAssertFalse(app.buttons["session.stop"].exists)
     }
 
@@ -8168,6 +8160,20 @@ final class ElsepinFlowUITests: XCTestCase {
         checkBlockedRoutePairing(fixture: true)
     }
 
+    private func openManagePairing() {
+        let button = app.buttons["connection.managePairing"].firstMatch
+        XCTAssertTrue(button.waitForExistence(timeout: 6))
+        revealLayoutElement(button).tap()
+        XCTAssertTrue(app.navigationBars["Manage pairing"].waitForExistence(timeout: 6))
+    }
+
+    private func closeManagePairing() {
+        let bar = app.navigationBars["Manage pairing"]
+        XCTAssertTrue(bar.waitForExistence(timeout: 6))
+        bar.buttons["Done"].tap()
+        XCTAssertTrue(bar.waitForNonExistence(timeout: 5))
+    }
+
     private func checkBlockedRoutePairing(fixture: Bool) {
         launch("route-pace-steady", narrow: false, cellular: false, missingPairing: true, pairingUIFixture: fixture)
         openLibrary()
@@ -8179,11 +8185,10 @@ final class ElsepinFlowUITests: XCTestCase {
         let start = app.buttons["Start route"]
         XCTAssertTrue(start.waitForExistence(timeout: 10))
         start.tap()
-        let details = app.alerts.buttons["Connection details"]
-        XCTAssertTrue(details.waitForExistence(timeout: 7))
-        details.tap()
         let bar = app.navigationBars["Connection details"]
         XCTAssertTrue(bar.waitForExistence(timeout: 7))
+        XCTAssertTrue(app.staticTexts["Connect to start your route"].waitForExistence(timeout: 5))
+        openManagePairing()
         let pair = app.buttons["connection.pairOnDevice"]
         XCTAssertTrue(pair.waitForExistence(timeout: 8))
         pair.tap()
@@ -8199,6 +8204,7 @@ final class ElsepinFlowUITests: XCTestCase {
         stop.tap()
         XCTAssertTrue(app.buttons["Start pairing"].firstMatch.waitForExistence(timeout: 6))
         pairing.buttons.firstMatch.tap()
+        closeManagePairing()
         XCTAssertTrue(bar.waitForExistence(timeout: 6))
         bar.buttons["Done"].tap()
         XCTAssertTrue(start.waitForExistence(timeout: 6))
@@ -8215,7 +8221,7 @@ final class ElsepinFlowUITests: XCTestCase {
     }
 
     private func checkPairingNavigation(fixture: Bool) {
-        launch("first-launch", large: false, narrow: false, missingPairing: true, pairingUIFixture: fixture)
+        launch("first-launch", large: false, narrow: false, cellular: false, missingPairing: true, pairingUIFixture: fixture)
         answerWelcomeQuestions(goal: "strictParents", priority: "ease")
         openMapFromComparison()
         app.tabBars.buttons["Settings"].tap()
@@ -8225,20 +8231,13 @@ final class ElsepinFlowUITests: XCTestCase {
                 revealLayoutElement(app.buttons["connection.doctor"], towardTop: true).tap()
                 XCTAssertTrue(app.navigationBars["Connection Doctor"].waitForExistence(timeout: 8))
             }
-            let pair = revealLayoutElement(app.buttons["connection.pairOnDevice"])
-            let tabs = app.tabBars.firstMatch
-            XCTAssertTrue(tabs.exists)
-            // A sliver of the row behind a floating tab bar can pass isHittable.
-            // Bring the entire pairing button into view before a single tap.
-            if pair.frame.maxY >= tabs.frame.minY {
-                let list = app.collectionViews.firstMatch
-                let start = list.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.66))
-                let end = list.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.40))
-                start.press(forDuration: 0.1, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.3)
-            }
+            openManagePairing()
+            let pair = app.buttons["connection.pairOnDevice"]
+            XCTAssertTrue(pair.waitForExistence(timeout: 6))
             XCTAssertTrue(pair.isEnabled && pair.isHittable)
-            XCTAssertLessThan(pair.frame.maxY, tabs.frame.minY)
-            XCTAssertGreaterThanOrEqual(pair.frame.minY, app.navigationBars.firstMatch.frame.maxY)
+            XCTAssertGreaterThanOrEqual(pair.frame.height, 44)
+            XCTAssertLessThanOrEqual(pair.frame.maxY, app.frame.maxY)
+            XCTAssertGreaterThanOrEqual(pair.frame.minY, app.navigationBars["Manage pairing"].frame.maxY)
             captureLayout(fromDoctor ? "doctor-pairing-entry" : "connection-pairing-entry", app.screenshot())
             pair.tap()
             let bar = app.navigationBars["Pair on this iPhone"]
@@ -8252,6 +8251,7 @@ final class ElsepinFlowUITests: XCTestCase {
             XCTAssertTrue(start.isHittable)
             capture(fromDoctor ? "pair-from-doctor" : "pair-from-connection")
             bar.buttons.firstMatch.tap()
+            closeManagePairing()
             XCTAssertTrue(app.navigationBars[fromDoctor ? "Connection Doctor" : "Connection"].waitForExistence(timeout: 6))
         }
     }
@@ -8328,24 +8328,22 @@ final class ElsepinFlowUITests: XCTestCase {
             capture("first-launch-connection-before-tap")
             connection.tap()
             XCTAssertTrue(app.navigationBars["Connection"].waitForExistence(timeout: 5))
+            XCTAssertFalse(app.buttons["Review setup checklist"].exists)
+            openManagePairing()
             let onDevice = app.buttons["connection.pairOnDevice"]
             if #available(iOS 27, *) {
-                XCTAssertTrue(revealLayoutElement(onDevice).isEnabled)
+                XCTAssertTrue(onDevice.waitForExistence(timeout: 5))
+                XCTAssertTrue(onDevice.isEnabled || app.staticTexts["Connect to Wi-Fi first"].exists)
             } else {
-                // Earlier releases use file import. This is a real first launch,
-                // without the separate on-device pairing navigation fixture.
                 XCTAssertFalse(onDevice.exists)
-                XCTAssertTrue(app.buttons["More pairing options"].exists)
             }
-            let importButton = revealLayoutElement(app.buttons["connection.importPairing"])
+            let importButton = app.buttons["connection.importPairing"]
             XCTAssertTrue(importButton.isHittable && importButton.isEnabled)
-            capture("first-launch-deferred-pairing-settings")
-            revealLayoutElement(app.buttons["Review setup checklist"]).tap()
-            let close = app.buttons["Close checklist"]
-            XCTAssertTrue(close.waitForExistence(timeout: 10))
+            XCTAssertTrue(app.buttons["Paste pairing file"].isHittable)
             XCTAssertFalse(app.buttons["welcome.begin"].exists)
+            capture("first-launch-deferred-pairing-settings")
             inspectInitialPairingOptions()
-            close.tap()
+            closeManagePairing()
             XCTAssertTrue(app.navigationBars["Connection"].waitForExistence(timeout: 10))
         }
     }
@@ -8413,23 +8411,13 @@ final class ElsepinFlowUITests: XCTestCase {
     }
 
     private func inspectInitialPairingOptions() {
-        let wifi = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "Wi-Fi")).firstMatch
-        let vpn = app.buttons["setup.localDevVPN"]
-        let notPaired = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Not paired")).firstMatch
-        XCTAssertTrue(wifi.waitForExistence(timeout: 10))
-        XCTAssertTrue(vpn.exists)
-        XCTAssertTrue(notPaired.exists)
-
-        let checklist = app.scrollViews.containing(.button, identifier: "setup.localDevVPN").firstMatch
-        XCTAssertTrue(checklist.waitForExistence(timeout: 8))
-        let options = checklist.buttons["Pairing options"]
-        if !options.isHittable { checklist.swipeUp() }
-        XCTAssertTrue(options.isHittable)
-        options.tap()
-
-        let importPairing = checklist.buttons["Import pairing file"].firstMatch
-        XCTAssertTrue(checklist.buttons["Paste pairing file"].waitForExistence(timeout: 10))
-        if !importPairing.isHittable { checklist.swipeUp() }
+        // The provider and pairing actions now have their own destinations.
+        // Cancel must preserve the unpaired sheet without rerunning setup.
+        let heading = app.descendants(matching: .any)["connection.pairingStatus"].firstMatch
+        XCTAssertTrue(heading.waitForExistence(timeout: 6))
+        XCTAssertTrue(heading.label.contains("Pair this iPhone"))
+        let importPairing = app.buttons["connection.importPairing"]
+        XCTAssertTrue(app.buttons["Paste pairing file"].waitForExistence(timeout: 10))
         XCTAssertTrue(importPairing.isHittable)
         capture("first-launch-pairing-options")
         importPairing.tap()
@@ -8439,8 +8427,10 @@ final class ElsepinFlowUITests: XCTestCase {
         capture("first-launch-pairing-file-picker")
         dismissProfilePicker(fileBar)
         XCTAssertTrue(fileBar.waitForNonExistence(timeout: 25))
-        XCTAssertTrue(options.waitForExistence(timeout: 10))
-        XCTAssertTrue(notPaired.exists)
+        XCTAssertTrue(importPairing.waitForExistence(timeout: 10))
+        XCTAssertTrue(heading.label.contains("Pair this iPhone"))
+        XCTAssertFalse(app.buttons["connection.checkPairing"].exists)
+        XCTAssertFalse(app.buttons["Remove pairing"].exists)
         XCTAssertFalse(app.buttons["Open map"].exists)
     }
 

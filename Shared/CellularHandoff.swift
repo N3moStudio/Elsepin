@@ -94,22 +94,24 @@ enum CellularStage: String {
         }
     }
 
-    enum Decision: Equatable { case sendPin, restoreData, restoreVPN, verified, failed }
+    // Stage completion can only advance setup. It has no access to the pin.
+    enum Decision: Equatable { case restoreData, verified, failed }
 
-    func afterCheck(verified: Bool, issue: SetupIssue?, confirmedPin: UUID?,
-                    currentPin: UUID?) -> Decision {
-        guard self != .restore else { return .failed }
-        if verified && issue == nil {
-            if let confirmedPin {
-                return confirmedPin == currentPin ? .sendPin : .restoreVPN
-            }
-            return self == .prepare ? .restoreData : .verified
+    func afterCheck(verified: Bool, issue: SetupIssue?) -> Decision {
+        switch self {
+        case .prepare: return .restoreData
+        case .data: return verified && issue == nil ? .verified : .failed
+        case .restore: return .failed // No personal VPN stage in the current recipe.
         }
-        if self == .prepare {
-            // A sleeping service can become available once data comes back.
-            // Do not retry rejected pairing, configuration changes or cancellation.
-            return Self.transient(issue) ? .restoreData : .restoreVPN
-        }
-        return .failed
     }
+
+    static func allowsPin(confirmed: UUID, preview: UUID?, currentCheck: Bool) -> Bool {
+        currentCheck && confirmed == preview
+    }
+}
+
+enum CellularRecovery {
+    static let airplaneKey = "elsepin.cellular.checkAirplane"
+    static let dismissedKey = "elsepin.cellular.reminderDismissed"
+    static let guideKey = "elsepin.cellular.guideStep"
 }

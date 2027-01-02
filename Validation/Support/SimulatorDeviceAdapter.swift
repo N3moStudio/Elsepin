@@ -118,6 +118,7 @@ final class ValidationRouteSeekWrite: ObservableObject {
 /// Only the separate validation app links this adapter; normal builds fail
 /// closed without an idevice implementation rather than inventing success.
 enum LocationEngine {
+    static func discardPreparedConnection(_ id: UUID) {}
     private static let lock = NSLock()
     private static var acceptedWrites = 0
     static var validationAcceptedWrites: Int { lock.withLock { acceptedWrites } }
@@ -231,7 +232,7 @@ enum LocationEngine {
 
     static var setupCheckIsRunning: Bool { false }
     static func checkConnection(pairingPath: String, configuration: SetupConfiguration,
-                                cancellation: SetupConnectionCancellation) async -> SetupIssue? {
+                                cancellation: SetupConnectionCancellation, retainCellular: UUID? = nil) async -> SetupIssue? {
         if ValidationFixture.localVPNSetup {
             let expected: DevelopmentProvider = ValidationFixture.wireGuardSetup ? .wireGuard : .localDevVPN
             guard configuration.provider == expected,
@@ -354,8 +355,16 @@ enum LocationEngine {
 @MainActor final class PairingStore: ObservableObject {
     let unreadable = false
     let canRestorePairing = false
+    let hasRecoveryCopy = false
+    let previousPairingRestored = false
+    @Published private(set) var isPairingVerified = false
     func restorePreviousPairing() throws { throw PairingImportError.invalidContents }
-    func verifiedPairing(_ checkedRevision: UUID) {}
+    func verifiedPairing(_ checkedRevision: UUID) {
+        if hasPairingFile && revision == checkedRevision { isPairingVerified = true }
+    }
+    func rejectedPairing(_ checkedRevision: UUID) {
+        if revision == checkedRevision { isPairingVerified = false }
+    }
     @Published private(set) var hasPairingFile = ValidationFixture.enabled && !ValidationFixture.firstLaunch
         && !ProcessInfo.processInfo.arguments.contains("--missing-pairing-fixture")
     @Published private(set) var revision = UUID()
@@ -367,12 +376,13 @@ enum LocationEngine {
     func refresh() {}
     fileprivate func finishFixturePairing() {
         guard ValidationFixture.welcomePairing else { return }
+        isPairingVerified = false
         hasPairingFile = true
         revision = UUID()
     }
     func importPairing(from url: URL) throws { throw PairingImportError.invalidContents }
     func importPairingFromClipboard() throws { throw PairingImportError.invalidContents }
-    func removePairing() throws { hasPairingFile = false; revision = UUID() }
+    func removePairing() throws { hasPairingFile = false; isPairingVerified = false; revision = UUID() }
 }
 enum PairingImportError: LocalizedError {
     case invalidContents

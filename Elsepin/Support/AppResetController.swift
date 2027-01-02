@@ -80,6 +80,7 @@ final class AppResetController: ObservableObject {
             case .pairingAndSetup:
                 try pairing.removePairing()
                 for key in AppResetRules.setupKeys { UserDefaults.standard.removeObject(forKey: key) }
+                ConnectionMethods.shared.reset()
                 pairing.lastError = nil
             }
         }

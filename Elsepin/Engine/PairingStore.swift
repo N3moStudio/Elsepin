@@ -11,6 +11,9 @@ final class PairingStore: ObservableObject {
     @Published private(set) var revision: UUID
     private var recovery: PairingRecovery { PairingRecovery(live: pairingURL) }
     @Published private(set) var canRestorePairing = false
+    @Published private(set) var hasRecoveryCopy = false
+    @Published private(set) var previousPairingRestored = false
+    @Published private(set) var isPairingVerified = false
     @Published var lastError: String?
 
     static let fileName = "rp_pairing_file.plist"
@@ -59,8 +62,14 @@ final class PairingStore: ObservableObject {
         let invalid = fileState.status == .unreadable
         if unreadable != invalid { unreadable = invalid }
         let copy = recovery.hasCopy
-        if canRestorePairing != copy { canRestorePairing = copy }
-        if revision != fileState.revision { revision = fileState.revision }
+        if hasRecoveryCopy != copy { hasRecoveryCopy = copy }
+        let usable = copy && recovery.canRestore(validate: Self.validate)
+        if canRestorePairing != usable { canRestorePairing = usable }
+        if revision != fileState.revision {
+            isPairingVerified = false
+            previousPairingRestored = false
+            revision = fileState.revision
+        }
     }
 
     private static func validate(_ url: URL) throws {
@@ -121,16 +130,26 @@ final class PairingStore: ObservableObject {
         PairOnDeviceService.cancelCurrentAttempt()
         try recovery.restore(validate: Self.validate)
         refresh(changed: true)
+        previousPairingRestored = true
         lastError = nil
     }
 
+    func rejectedPairing(_ checkedRevision: UUID) {
+        guard revision == checkedRevision else { return }
+        isPairingVerified = false
+    }
+
     func verifiedPairing(_ checkedRevision: UUID) {
-        guard canRestorePairing, revision == checkedRevision else { return }
+        guard revision == checkedRevision else { return }
         refresh()
         guard revision == checkedRevision, hasPairingFile else { return }
+        isPairingVerified = true
+        previousPairingRestored = false
+        guard hasRecoveryCopy else { return }
         do {
             try recovery.discardCopy()
             canRestorePairing = false
+            hasRecoveryCopy = false
             lastError = nil
         } catch {
             lastError = "The previous pairing could not be removed. Check the connection again."

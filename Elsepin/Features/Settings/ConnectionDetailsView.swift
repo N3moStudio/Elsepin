@@ -2,19 +2,28 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct ConnectionDetailsView: View {
+    var title: String? = nil
+    var routePreview = false
+    @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var session: SpoofSession
     @State private var showPairOnDevice = false
     @ObservedObject private var computer = CompanionClient.shared
     var body: some View {
         List {
-            SessionSettingsSections(category: .connection)
-            ConnectionPairingSection(showPairOnDevice: $showPairOnDevice)
-            Section("Find My evidence") {
-                FindMyEvidenceSummary(useWindows: computer.enabled)
-                NavigationLink("Find My & Life360 checks") { FindMyChecksView() }
-            }.elsepinSettingsRows()
-            Section { NavigationLink("Connection settings") { ConnectionSettingsView() } }.elsepinSettingsRows()
+            if session.hasSession || session.isBusy || session.clearUnconfirmed || session.clearVerificationPending || (session.clearWasAccepted && title == nil) || session.showsClosedSessionNotice {
+                SessionSettingsSections(category: .connection)
+                ConnectionPairingSection(showPairOnDevice: $showPairOnDevice)
+                Section("Find My evidence") {
+                    FindMyEvidenceSummary(useWindows: computer.enabled)
+                    NavigationLink("Find My & Life360 checks") { FindMyChecksView() }
+                }.elsepinSettingsRows()
+                Section { NavigationLink("Connection settings") { ConnectionSettingsView() } }.elsepinSettingsRows()
+            } else {
+                ConnectionMethodSection(map: true, title: title, routePreview: routePreview)
+            }
         }.elsepinSettingsScreen().loggedNavigationTitle("Connection details").navigationBarTitleDisplayMode(.inline)
         .navigationDestination(isPresented: $showPairOnDevice) { PairOnDeviceView() }
+        .onReceive(NotificationCenter.default.publisher(for: Notification.Name("ElsepinReturnToMap"))) { _ in dismiss() }
     }
 }
 

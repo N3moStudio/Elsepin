@@ -194,7 +194,7 @@ final class SetupConnectionModel: ObservableObject {
 
     private func prerequisite(provider: DevelopmentProvider, pairing: PairingStore, session: SpoofSession) -> SetupIssue? {
         // Stop releases the local session before the iPhone confirms the clear.
-        if session.clearUnconfirmed { return .pendingClear }
+        if session.clearUnconfirmed || session.clearVerificationPending { return .pendingClear }
         if let issue = SetupReadiness.prerequisite(wifiAvailable: wifiAvailable, tunnelDetected: tunnelDetected,
             hasPairing: pairing.hasPairingFile, hasSession: session.hasSession || session.isBusy || !session.canChangeTunnelAddress,
             provider: provider) {
@@ -211,8 +211,14 @@ final class SetupConnectionModel: ObservableObject {
         return SetupConfiguration(pairingRevision: revision, tunnelAddress: address, provider: provider, wifiInterface: interface)
     }
 
-    func startCheck(pairing: PairingStore, session: SpoofSession) {
-        beginCheck(provider: TunnelConfig.provider, pairing: pairing, session: session)
+    func startCheck(pairing: PairingStore, session: SpoofSession, retainCellular: UUID? = nil) {
+        beginCheck(provider: TunnelConfig.provider, pairing: pairing, session: session, retainCellular: retainCellular)
+    }
+
+    // Only an explicit regular-provider action can change the remembered
+    // method. Cellular, repair and Doctor checks never enter this path.
+    func startRegularCheck(pairing: PairingStore, session: SpoofSession) {
+        beginCheck(provider: TunnelConfig.provider, pairing: pairing, session: session, regular: true)
     }
 
     func startDoctorCheck(pairing: PairingStore, session: SpoofSession) {
@@ -231,10 +237,11 @@ final class SetupConnectionModel: ObservableObject {
     #endif
 
     private func beginCheck(provider: DevelopmentProvider, pairing: PairingStore, session: SpoofSession,
-                            diagnostic: Bool = false) {
+                            diagnostic: Bool = false, regular: Bool = false, retainCellular: UUID? = nil) {
         DeveloperLogStore.shared.record("setup_check_tapped", ["provider": provider.rawValue, "doctor": String(diagnostic)])
         refreshTunnel()
         guard !nativeCheckOutstanding else {
+            if checking { return } // A queued repeat tap must not invalidate a live attempt.
             lifecycle.invalidate(.previousCheckRunning)
             return
         }
@@ -251,6 +258,8 @@ final class SetupConnectionModel: ObservableObject {
             lifecycle.invalidate(.configurationChanged)
             return
         }
+        let revision = ConnectionMethods.shared.revision
+        ConnectionMethods.shared.invalidateCheck()
         let id = lifecycle.begin(configuration: candidate)
         let token = SetupConnectionCancellation()
         cancellation = token
@@ -275,6 +284,7 @@ final class SetupConnectionModel: ObservableObject {
                 !token.isCancelled && self.lifecycle.attemptID == id
             }
             @MainActor func sameConfiguration() -> Bool {
+                guard revision == ConnectionMethods.shared.revision else { return false }
                 let candidateMatches = self.configuration(provider: provider, revision: pairing.revision) == candidate
                 guard diagnostic || provider.external else { return candidateMatches }
                 return candidateMatches && TunnelConfig.provider == provider &&
@@ -295,7 +305,7 @@ final class SetupConnectionModel: ObservableObject {
                 // A cancellation or configuration change during the delay can prevent a retry.
                 if attempt == 1 { self.didRetry = true }
                 let nativeIssue = await LocationEngine.checkConnection(pairingPath: path,
-                    configuration: candidate, cancellation: token)
+                    configuration: candidate, cancellation: token, retainCellular: retainCellular)
                 guard stillCurrent() else { return }
                 self.refreshTunnel()
                 guard stillCurrent() else { return }
@@ -316,19 +326,28 @@ final class SetupConnectionModel: ObservableObject {
                 do { try await Task.sleep(for: .seconds(1)) } catch { return }
             }
             guard stillCurrent() else { return }
-            self.lifecycle.finish(id, issue: resultIssue, now: Date())
-            if resultIssue == nil, case .verified = self.lifecycle.state,
-               sameConfiguration(), prerequisite() == nil {
+            guard sameConfiguration() else { self.lifecycle.invalidate(.configurationChanged); return }
+            if resultIssue == nil { resultIssue = prerequisite() }
+            if resultIssue == .pairingRejected { pairing.rejectedPairing(candidate.pairingRevision) }
+            if resultIssue == nil {
+                if regular {
+                    guard ConnectionMethods.shared.verified(candidate, revision: revision) else {
+                        self.lifecycle.invalidate(.configurationChanged)
+                        return
+                    }
+                } else if !diagnostic && (provider == .directWiFi || provider == .builtIn) {
+                    // The legacy diagnostic target can test an unselected built-in
+                    // or Direct Wi-Fi path. Only a successful explicit check selects it.
+                    self.observedProvider = provider
+                    self.observedTunnelAddress = candidate.tunnelAddress
+                    UserDefaults.standard.set(candidate.wifiInterface, forKey: DevelopmentProvider.directInterfaceKey)
+                    UserDefaults.standard.set(provider.rawValue, forKey: DevelopmentProvider.selectionKey)
+                    ConnectionMethods.shared.cancelSelection(revision)
+                    PhoneLink.disconnect()
+                }
                 pairing.verifiedPairing(candidate.pairingRevision)
             }
-            guard !diagnostic, resultIssue == nil, provider == .directWiFi || provider == .builtIn else { return }
-            // Save only the interface name. A fresh command resolves the phone's
-            // current address and performs a separate authenticated handshake.
-            self.observedProvider = provider
-            self.observedTunnelAddress = candidate.tunnelAddress
-            UserDefaults.standard.set(candidate.wifiInterface, forKey: DevelopmentProvider.directInterfaceKey)
-            UserDefaults.standard.set(provider.rawValue, forKey: DevelopmentProvider.selectionKey)
-            PhoneLink.disconnect()
+            self.lifecycle.finish(id, issue: resultIssue, now: Date())
         }
     }
 

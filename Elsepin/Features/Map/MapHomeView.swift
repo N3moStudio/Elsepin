@@ -26,6 +26,7 @@ struct MapHomeView: View {
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
     @State private var position: MapCameraPosition = .userLocation(fallback: .automatic)
     @State private var showSearch = false
+    @State private var showPinConnection = false
     @State private var readingInstruction: ActiveRouteContext?
     private struct ActiveRouteContext: Identifiable {
         let route: PlannedRoute
@@ -283,6 +284,10 @@ struct MapHomeView: View {
                     .contextMenu {
                         Button("Teleport to pin", systemImage: "location.fill") {
                             session.selectPin(pin.coordinate, name: pin.displayName)
+                            guard !MapConnectionPrompt.needed(session, pairing) else {
+                                showPinConnection = true
+                                return
+                            }
                             session.teleport(to: pin.coordinate, pairing: pairing)
                         }
                         .disabled(!canPlacePin || session.isBusy)
@@ -1203,6 +1208,7 @@ struct MapHomeView: View {
         // Fixed-coordinate entries (map star, recent pin, along-route save) use
         // the compact naming card over the map. The Library location editor
         // remains its own full-screen screen.
+        .sheet(isPresented: $showPinConnection) { MapConnectionPrompt() }
         .sheet(item: $pinEditor) { draft in
             PinEditor.presented(draft)
         }
@@ -1465,7 +1471,8 @@ struct MapHomeView: View {
             if showsSearchLauncher && !planner.isDrawing {
                 HStack(spacing: 0) {
                     searchLauncher
-                    if showsStatus { StatusBarView(isVisible: visualUpdatesEnabled).padding(.trailing, 4) }
+                    // The idle map also offers Connection details without a pin.
+                    StatusBarView(isVisible: visualUpdatesEnabled).padding(.trailing, 4)
                 }
                 // Keep the combined glass surface out of both button frames.
                 // Interactive glass on the container expands the search target
@@ -1524,7 +1531,7 @@ struct MapHomeView: View {
                     .foregroundStyle(.secondary).accessibilityHidden(true)
             }
             .padding(.leading, interfaceScale.compactMetric(regular: 10, compact: 8, textSize: typeSize))
-            .padding(.trailing, showsStatus ? 4 : 16)
+            .padding(.trailing, 4)
             .padding(.vertical, interfaceScale.compactMetric(regular: 7, compact: 4, textSize: typeSize))
             .frame(minHeight: compactControls ? 44 : 50)
             .contentShape(Rectangle())

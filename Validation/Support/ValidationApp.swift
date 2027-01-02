@@ -529,13 +529,17 @@ enum ValidationFixture {
         } else {
             defaults.removePersistentDomain(forName: domain)
         }
-        if wireGuardSetup { defaults.set(DevelopmentProvider.wireGuard.rawValue, forKey: DevelopmentProvider.selectionKey) }
+        if wireGuardSetup {
+            defaults.set(DevelopmentProvider.wireGuard.rawValue, forKey: DevelopmentProvider.selectionKey)
+        } else if localVPNSetup || directWiFiTest || scenario == "hold-relaunch" {
+            defaults.set(DevelopmentProvider.localDevVPN.rawValue, forKey: DevelopmentProvider.selectionKey)
+        }
         if let savedMapInterface { defaults.set(savedMapInterface, forKey: MapInterfacePreferences.defaultsKey) }
         if ProcessInfo.processInfo.arguments.contains("--afterhours-review") {
             defaults.set(ElsepinVisualStyle.afterhours.rawValue, forKey: ElsepinAppearanceSelection.styleKey)
         }
         if ProcessInfo.processInfo.arguments.contains("--check-in-with-limit") {
-            defaults.set(120, forKey: "locus.autoStopMinutes")
+            defaults.set(120, forKey: SessionSafety.nextLimitKey)
         }
         if ProcessInfo.processInfo.arguments.contains("--tour-simple") {
             var layout = MapInterfacePreferences()

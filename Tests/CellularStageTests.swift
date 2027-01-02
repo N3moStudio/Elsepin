@@ -35,29 +35,26 @@ final class CellularStageTests: XCTestCase {
     }
 
     func testConnectOnlyRestoresDataWithoutMovingOrDroppingTunnel() {
-        XCTAssertEqual(CellularStage.prepare.afterCheck(verified: true, issue: nil, confirmedPin: nil, currentPin: UUID()), .restoreData)
-        XCTAssertEqual(CellularStage.data.afterCheck(verified: true, issue: nil, confirmedPin: nil, currentPin: UUID()), .verified)
+        XCTAssertEqual(CellularStage.prepare.afterCheck(verified: true, issue: nil), .restoreData)
+        XCTAssertEqual(CellularStage.data.afterCheck(verified: true, issue: nil), .verified)
     }
 
     func testStagesRequireIndependentVerificationAndExactPin() {
         let pin = UUID()
-        for step in [CellularStage.prepare, .data] {
-            XCTAssertEqual(step.afterCheck(verified: true, issue: nil, confirmedPin: pin, currentPin: pin), .sendPin)
-            XCTAssertEqual(step.afterCheck(verified: true, issue: nil, confirmedPin: pin, currentPin: UUID()), .restoreVPN)
-            for issue: SetupIssue in [.cancelled, .pairingRequired, .pairingRejected, .pendingClear, .configurationChanged] {
-                XCTAssertNotEqual(step.afterCheck(verified: false, issue: issue, confirmedPin: pin, currentPin: pin), .sendPin)
-            }
+        XCTAssertTrue(CellularStage.allowsPin(confirmed: pin, preview: pin, currentCheck: true))
+        XCTAssertFalse(CellularStage.allowsPin(confirmed: pin, preview: UUID(), currentCheck: true))
+        XCTAssertFalse(CellularStage.allowsPin(confirmed: pin, preview: nil, currentCheck: true))
+        XCTAssertFalse(CellularStage.allowsPin(confirmed: pin, preview: pin, currentCheck: false))
+        for issue: SetupIssue in [.cancelled, .pairingRequired, .pairingRejected, .pendingClear, .configurationChanged] {
+            XCTAssertEqual(CellularStage.prepare.afterCheck(verified: false, issue: issue), .restoreData)
+            XCTAssertEqual(CellularStage.data.afterCheck(verified: true, issue: issue), .failed)
         }
-        XCTAssertEqual(CellularStage.restore.afterCheck(verified: true, issue: nil, confirmedPin: pin, currentPin: pin), .failed)
+        XCTAssertEqual(CellularStage.restore.afterCheck(verified: true, issue: nil), .failed)
     }
 
     func testSleepingServiceGetsOneDataRestoreAndRecheck() {
-        let pin = UUID()
-        XCTAssertEqual(CellularStage.prepare.afterCheck(verified: false, issue: .developerHandshakeFailed,
-                                                        confirmedPin: pin, currentPin: pin), .restoreData)
-        XCTAssertEqual(CellularStage.data.afterCheck(verified: false, issue: .developerHandshakeFailed,
-                                                     confirmedPin: pin, currentPin: pin), .failed)
-        XCTAssertEqual(CellularStage.prepare.afterCheck(verified: false, issue: .pairingRejected,
-                                                        confirmedPin: pin, currentPin: pin), .restoreVPN)
+        XCTAssertEqual(CellularStage.prepare.afterCheck(verified: false, issue: .developerHandshakeFailed), .restoreData)
+        XCTAssertEqual(CellularStage.data.afterCheck(verified: false, issue: .developerHandshakeFailed), .failed)
+        XCTAssertEqual(CellularStage.prepare.afterCheck(verified: false, issue: .pairingRejected), .restoreData)
     }
 }

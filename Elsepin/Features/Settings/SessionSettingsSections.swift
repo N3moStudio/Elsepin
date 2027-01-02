@@ -4,6 +4,7 @@ import UIKit
 struct SessionSettingsSections: View {
     enum Category { case activity, warnings, connection }
     var category: Category = .activity
+    var statusOnly = false
     @EnvironmentObject private var pairing: PairingStore
     @EnvironmentObject private var session: SpoofSession
     @EnvironmentObject private var preferences: SessionPreferences
@@ -48,9 +49,6 @@ struct SessionSettingsSections: View {
                 Toggle(isOn: $preferences.connectionAlerts) {
                     SettingsRowLabel("Connection warnings", systemImage: "bell.badge")
                 }.settingsIconSeparator()
-                NavigationLink { SessionSafetyView() } label: {
-                    SettingsRowLabel("Session safety", systemImage: SettingsDestination.sessionSafety.symbol)
-                }.settingsIconSeparator()
                 if !session.notificationPermission {
                     NotificationSettingsActions()
                 }
@@ -58,7 +56,7 @@ struct SessionSettingsSections: View {
                 Text("Manage recurring check-ins and Auto-stop in Session safety. Notification delivery depends on iOS settings.")
             }.elsepinSettingsRows()
         }
-        if category == .connection {
+        if category == .connection && !statusOnly {
             Section {
                 NavigationLink { ConnectionDoctorView() } label: {
                     SettingsRowLabel("Connection Doctor", systemImage: "stethoscope")
@@ -200,12 +198,13 @@ struct NotificationSettingsActions: View {
 }
 
 private struct CellularSettingsLink: View {
-    @AppStorage(DevelopmentProvider.selectionKey) private var provider = DevelopmentProvider.localDevVPN.rawValue
+    @ObservedObject private var methods = ConnectionMethods.shared
+    private var provider: String { methods.active.rawValue }
 
     var body: some View {
         if provider == DevelopmentProvider.localDevVPN.rawValue {
             NavigationLink { SavedCellularSettings() } label: {
-                SettingsRowLabel("Connect over cellular", systemImage: "antenna.radiowaves.left.and.right")
+                SettingsRowLabel("Cellular (Experimental)", systemImage: "antenna.radiowaves.left.and.right")
             }
             .settingsIconSeparator()
             .accessibilityIdentifier("connection.cellular")
@@ -213,18 +212,19 @@ private struct CellularSettingsLink: View {
     }
 }
 
-private struct SavedCellularSettings: View {
+struct SavedCellularSettings: View {
+    var routePreview = false
     @StateObject private var connection = SetupConnectionModel()
     @EnvironmentObject private var pairing: PairingStore
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
-        CellularConnectionView(connection: connection, useSavedPairing: pairing.hasPairingFile)
+        CellularConnectionView(connection: connection, useSavedPairing: pairing.hasPairingFile, routePreview: routePreview)
             .onAppear { connection.startMonitoring() }
             .onDisappear { connection.stopMonitoring() }
             .onChange(of: scenePhase) { _, value in
                 if value == .active { connection.startMonitoring() }
-                else { connection.leftForeground() }
+                else if value == .background { connection.leftForeground() }
             }
             .onChange(of: pairing.revision) { connection.pairingDidChange() }
     }

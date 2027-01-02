@@ -78,8 +78,8 @@ struct ConnectionDoctorView: View {
             }.elsepinSettingsRows()
 
             Section {
-                NavigationLink { DevelopmentTunnelSettingsView() } label: {
-                    SettingsRowLabel("Development tunnel", systemImage: "network")
+                NavigationLink { ConnectionSettingsView() } label: {
+                    SettingsRowLabel("Connection settings", systemImage: "network")
                 }.settingsIconSeparator()
                 NavigationLink { HomeWidgetsSettingsView() } label: {
                     SettingsRowLabel("Home Screen widgets", systemImage: SettingsDestination.widgets.symbol)

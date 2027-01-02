@@ -142,6 +142,7 @@
 	<key>LSApplicationQueriesSchemes</key>
 	<array>
 		<string>localdevvpn</string>
+		<string>clashmi</string>
 	</array>
 	<key>CFBundleURLTypes</key>
 	<array>

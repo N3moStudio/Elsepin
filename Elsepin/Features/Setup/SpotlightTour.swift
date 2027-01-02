@@ -138,7 +138,7 @@ struct MapSpotlight: View {
             heading = "Find a place"
             message = session.hasSession
                 ? "Your session continues during the tour. Skip to return to it. On the idle map, search or tap to drop a pin."
-                : "Search for an address or tap the map to drop a pin. This tour won’t change your location."
+                : "Search for an address or tap the map to drop a pin. Tap ⓘ to connect or change methods. This tour won’t change your location."
         case .place:
             heading = "Choose how to get there"
             message = "Route here shows a preview. Teleport here moves you right away. Tap the bookmark, then Save to keep a pin. This example won’t move you."
@@ -248,7 +248,7 @@ struct SettingsSpotlight: View {
             if !pairing.hasPairingFile && !session.hasSession {
                 return "Pair your iPhone here when you’re ready. During a session, Last location update shows when iOS last responded."
             }
-            return "During a session, Last location update shows when iOS last responded. A saved pairing alone doesn’t mean your location is updating."
+            return "During a session, Last location update shows when iOS last responded. A saved pairing alone doesn’t mean your location is updating. With LocalDevVPN selected, tap Cellular (Experimental) to connect over mobile data."
         default: return "Auto-stop starts off. Check-ins remind you to stop or keep going. If a clear isn’t confirmed, reopen Elsepin and tap Retry clear."
         }
     }

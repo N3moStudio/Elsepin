@@ -92,12 +92,8 @@ final class SessionPreferences: ObservableObject {
             save(minutes, "reminderMinutes")
         }
     }
-    @Published var autoStopMinutes: Int {
-        didSet {
-            let minutes = SessionSafety.limitMinutes(autoStopMinutes)
-            if minutes != autoStopMinutes { autoStopMinutes = minutes }
-            save(minutes, "autoStopMinutes")
-        }
+    @Published var nextAutoStopMinutes: Int {
+        didSet { SessionSafety.setNextLimit(nextAutoStopMinutes, in: defaults) }
     }
     @Published var appearance: String { didSet { save(appearance, "appearance") } }
     @Published var appLockEnabled: Bool {
@@ -169,7 +165,7 @@ final class SessionPreferences: ObservableObject {
         defaults.register(defaults: [
             "locus.liveActivities": true, "locus.hideLocation": false,
             "locus.hideIslandLocation": false,
-            "locus.connectionAlerts": true, "locus.reminderMinutes": 60, "locus.autoStopMinutes": 0,
+            "locus.connectionAlerts": true, "locus.reminderMinutes": 60,
             "locus.appearance": "theme", "locus.lockScreenProgress": true,
             "locus.islandProgress": true, "locus.islandTimer": true,
             "locus.showFindMyStatus": false, "locus.showLife360Status": false,
@@ -195,7 +191,7 @@ final class SessionPreferences: ObservableObject {
         mapPinSize = MapPinSize.bounded((defaults.object(forKey: "locus.mapPinSize") as? Double) ?? MapPinSize.defaultValue)
         connectionAlerts = defaults.bool(forKey: "locus.connectionAlerts")
         reminderMinutes = SessionSafety.checkInMinutes(defaults.integer(forKey: "locus.reminderMinutes"))
-        autoStopMinutes = SessionSafety.limitMinutes(defaults.integer(forKey: "locus.autoStopMinutes"))
+        nextAutoStopMinutes = SessionSafety.nextLimit(in: defaults)
         // Legacy color preferences remain readable in backups; themes now own color mode.
         appearance = "theme"
         appLockEnabled = device.bool(forKey: "locus.appLockEnabled")
@@ -229,7 +225,7 @@ final class SessionPreferences: ObservableObject {
         mapInterface = fresh.mapInterface
         showVPNShortcut = fresh.showVPNShortcut
         connectionCheckSeconds = fresh.connectionCheckSeconds; reminderMinutes = fresh.reminderMinutes
-        autoStopMinutes = fresh.autoStopMinutes
+        nextAutoStopMinutes = fresh.nextAutoStopMinutes
         appearance = fresh.appearance; appLockEnabled = fresh.appLockEnabled
         hideInAppSwitcher = fresh.hideInAppSwitcher; saveRecentLocations = fresh.saveRecentLocations
         recentHistoryRetention = fresh.recentHistoryRetention; panelShortcuts = fresh.panelShortcuts

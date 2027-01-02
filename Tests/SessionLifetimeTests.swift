@@ -634,6 +634,51 @@ final class SessionLifetimeTests: XCTestCase {
         XCTAssertEqual(s.next, s.start.addingTimeInterval(3600))
     }
 
+    func testLegacyTimeLimitNeverArmsANewSessionOrChangesLoadedDeadline() throws {
+        defaults.set(300, forKey: "locus.autoStopMinutes")
+        let existing = SessionSafety(start: Date(), reminderMinutes: 30, autoStopMinutes: 60)
+        existing.persist(in: defaults)
+        XCTAssertEqual(SessionSafety.nextLimit(in: defaults), 0)
+        XCTAssertNil(defaults.object(forKey: "locus.autoStopMinutes"))
+        XCTAssertEqual(SessionSafety.restore(from: defaults), existing)
+    }
+
+    func testNextLimitRemainsSeparateFromRunningScheduleAndWorkspace() throws {
+        let otherID = UUID().uuidString
+        let other = try XCTUnwrap(UserDefaults(suiteName: otherID))
+        defer { other.removePersistentDomain(forName: otherID) }
+        SessionSafety.setNextLimit(120, in: defaults)
+        XCTAssertNil(SessionSafety.restore(from: defaults))
+        XCTAssertEqual(SessionSafety.nextLimit(in: other), 0)
+        let start = Date(timeIntervalSince1970: 29220) // 08:07 UTC
+        let schedule = SessionSafety(start: start, reminderMinutes: 60,
+                                     autoStopMinutes: SessionSafety.nextLimit(in: defaults))
+        schedule.persist(in: defaults)
+        SessionSafety.setNextLimit(0, in: defaults)
+        let openAgain = try XCTUnwrap(UserDefaults(suiteName: suite))
+        XCTAssertEqual(SessionSafety.nextLimit(in: openAgain), 0)
+        XCTAssertEqual(SessionSafety.restore(from: openAgain)?.deadline, start.addingTimeInterval(7200))
+        SessionSafety.setNextLimit(61, in: defaults)
+        XCTAssertEqual(SessionSafety.nextLimit(in: defaults), 0)
+        SessionSafety.setNextLimit(60, in: defaults)
+        AppResetRules.clearPreferences(in: defaults, scope: .settings)
+        XCTAssertEqual(SessionSafety.nextLimit(in: defaults), 0)
+    }
+
+    func testRelaunchDuringAcceptedDeadlineClearCanRetryBeforeEvidenceCleanup() {
+        let original = SessionLifetime(defaults: defaults)
+        XCTAssertTrue(original.admitWrite(original.beginWrites()))
+        let token = original.requestStop()
+        XCTAssertTrue(original.acceptsClear(token))
+        let reopened = SessionLifetime(defaults: defaults)
+        XCTAssertTrue(reopened.stopPending)
+        XCTAssertTrue(reopened.previousLocationMayRemain)
+        XCTAssertFalse(reopened.acceptsClear(token))
+        let retry = reopened.requestStop()
+        XCTAssertTrue(reopened.locationCleared(for: retry))
+        XCTAssertFalse(SessionLifetime(defaults: defaults).previousLocationMayRemain)
+    }
+
     func testMissedCheckInsCoalesceWithoutPostponingAutoStop() throws {
         let start = Date(timeIntervalSince1970: 1000)
         var s = SessionSafety(start: start, reminderMinutes: 30, autoStopMinutes: 180)

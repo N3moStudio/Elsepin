@@ -102,7 +102,7 @@ enum BackupSettingKey: String, CaseIterable, Identifiable {
         case .showLife360Status: return (p.display?.showLife360Status).map { .boolean($0) }
         case .connectionAlerts: return (p.display?.connectionAlerts).map { .boolean($0) }
         case .reminderMinutes: return p.display.map { .text("\(SessionSafety.checkInMinutes($0.reminderMinutes)) minutes") }
-        case .autoStopMinutes: return (p.display?.autoStopMinutes).map { .text($0 == 0 ? "Off" : "\($0) minutes") }
+        case .autoStopMinutes: return nil // Legacy field is decodable but can never arm a session.
         case .connectionCheckSeconds: return (p.display?.connectionCheckSeconds).map { .text("\($0) seconds") }
         case .saveRecentLocations: return (p.display?.saveRecentLocations).map { .boolean($0) }
         case .recentHistoryRetention: return p.display.map { .text($0.recentHistoryRetention.title) }
@@ -163,7 +163,7 @@ enum BackupSettingKey: String, CaseIterable, Identifiable {
             case .showLife360Status: target.showLife360Status = source.showLife360Status
             case .connectionAlerts: target.connectionAlerts = source.connectionAlerts
             case .reminderMinutes: target.reminderMinutes = SessionSafety.checkInMinutes(source.reminderMinutes)
-            case .autoStopMinutes: target.autoStopMinutes = source.autoStopMinutes
+            case .autoStopMinutes: break
             case .connectionCheckSeconds: target.connectionCheckSeconds = source.connectionCheckSeconds
             case .saveRecentLocations: target.saveRecentLocations = source.saveRecentLocations
             case .recentHistoryRetention: target.recentHistoryRetention = source.recentHistoryRetention

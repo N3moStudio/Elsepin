@@ -44,13 +44,29 @@ enum TunnelConfig {
         p.targetAddress(localDevVPN: "10.7.0.1", directWiFi: DirectWiFiEndpoint.address(on: wifiInterface))
     }
 }
+@MainActor final class ConnectionMethods {
+    static let shared = ConnectionMethods()
+    var revision = UUID()
+    var remembered: DevelopmentProvider?
+    func invalidateCheck() {}
+    func cancelSelection(_ id: UUID) {}
+    func verified(_ config: SetupConfiguration, revision: UUID) -> Bool {
+        guard self.revision == revision else { return false }
+        remembered = config.provider
+        return true
+    }
+}
 class PairingStore {
+    var verified: UUID?
+    func verifiedPairing(_ id: UUID) { precondition(id == revision); verified = id }
+    func rejectedPairing(_ id: UUID) { precondition(id == revision); verified = nil }
     var hasPairingFile = true
     var pairingPath = "privatepairingpath"
     var revision = UUID()
 }
 class SpoofSession {
     var clearUnconfirmed = false
+    var clearVerificationPending = false
     var restoredRouteAwaitingConnection = false
     var isBusy = false
     var hasSession = false
@@ -59,10 +75,11 @@ class SpoofSession {
 enum PhoneLink { static func disconnect() { fatalError() } }
 class SetupConnectionCancellation { var isCancelled = false; func cancel() { isCancelled = true } }
 enum LocationEngine {
+    static func discardPreparedConnection(_ id: UUID) {}
     static var outcomes: [SetupIssue?] = []
     static var requests: [SetupConfiguration] = []
     @MainActor static var onStart: ((Int) -> Void)?
-    @MainActor static func checkConnection(pairingPath: String, configuration: SetupConfiguration, cancellation: SetupConnectionCancellation) async -> SetupIssue? {
+    @MainActor static func checkConnection(pairingPath: String, configuration: SetupConfiguration, cancellation: SetupConnectionCancellation, retainCellular: UUID? = nil) async -> SetupIssue? {
         precondition(configuration.provider == TunnelConfig.provider)
         precondition(!cancellation.isCancelled)
         requests.append(configuration)

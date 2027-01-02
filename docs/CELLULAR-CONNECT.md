@@ -1,29 +1,24 @@
-# Elsepin Cellular Connect
+# Cellular setup on the Connection review branch
 
-Experimental local review after build 180. The installed build and its two old shortcuts do not implement this sequence. Do not delete either shortcut. The signed Locus shortcut has a different name, another app’s callback and a specific personal VPN. It cannot be used unchanged.
+This experiment needs a saved iPhone pairing and LocalDevVPN. Keep Wi-Fi off and start with Cellular Data on. Neither method needs a personal VPN. Connecting leaves the preview in place. A route needs Start route and a one-time pin needs a separate Teleport confirmation. Keep LocalDevVPN available for Stop.
 
-## Set up once for the review version
+## One Apple Shortcut
 
-Start with an already paired iPhone, Cellular Data on, no active session or pending clear, and a previously working LocalDevVPN setup. In iPhone Settings → VPN → LocalDevVPN → Info, turn off Connect On Demand so it does not immediately reclaim the VPN slot after disconnecting. If you use a personal VPN, note the original settings first. Do not edit a managed VPN. Expect a short break in connectivity.
+1. Check that you can start LocalDevVPN. Pause other VPNs that automatically reconnect if they interfere.
+2. In Apple Shortcuts, create a shortcut named **Elsepin Cellular Connect**. Use the guide in Settings → Connection → Cellular for the copy buttons.
+3. Add **If**. Choose Shortcut Input as Text, condition **is**, and value `phase1`. Inside If, above Otherwise, add **Set Cellular Data** and select Off.
+4. Add **URL** with `localdevvpn://enable?scheme=shortcuts`, then **Open URLs** with that URL. Add **Wait** for two seconds.
+5. Between Otherwise and End If add **Set Cellular Data** and select On. Elsepin supplies `restore_cellular` to return data. Other inputs take the same safe branch. Do not add a disconnect or a personal VPN switch.
+6. Save the shortcut, return to Elsepin and choose Connect over cellular. Review permission requests in the app that presents them.
 
-In Shortcuts, create **Elsepin Cellular Connect**. Use **Shortcut Input** as **Text**. Use a nested If / Otherwise chain so exactly one branch runs. Let Shortcuts finish normally to return through the callback that Elsepin supplies. No separate Open Elsepin action, location, pasteboard access, file, network request, profile download or personal data is needed.
+The two old shortcuts and the optional VPN-switch recipe from earlier branches are superseded. The guide opens the Shortcuts editor. It does not install an automation. The Apple callback identifies the request. Only an independent service check can verify pairing. The data return checks for a usable cellular path. If a path is unavailable, check Settings → Cellular manually. An interrupted handoff leaves a reminder. Stop waiting ends only the wait.
 
-| If input equals | Actions in order |
-| --- | --- |
-| `phase1` | If applicable, turn off On Demand for your usual VPN, then disconnect it. Set Cellular Data **off**. Open URLs with `localdevvpn://enable?scheme=shortcuts`. Wait **2 seconds**. Finish with data still off. |
-| `restore_cellular` | Set Cellular Data **on**. Leave LocalDevVPN alone. |
-| `restore_vpn` | Set Cellular Data **on** first. If applicable, turn off On Demand for your usual VPN. Disconnect LocalDevVPN. Open URLs with `localdevvpn://disable?scheme=shortcuts`. Wait **2 seconds**. Restore your usual VPN’s On Demand setting if it was previously on. |
-| Otherwise, including empty input | Set Cellular Data **on** only. |
+## Airplane Mode
 
-Without another VPN, skip every personal VPN action. No particular VPN name is assumed. This is a manual recipe. There is no signed Elsepin shortcut included. Use the matching version of the app. Start from **Settings → Connection → Connect over cellular** with LocalDevVPN selected.
+Open LocalDevVPN and start it, then return. Turning on Airplane Mode can end cellular calls. Keep Wi-Fi off. Acknowledge Airplane Mode in Elsepin for a short first check. Turn it off even if that check fails, make sure Cellular Data is on, then choose Finish setup. Elsepin checks the paired service again. It cannot directly read the Airplane Mode switch. If interrupted, restore service first.
 
-## Check on the phone
+The first successful probe can retain its authenticated connection on the serial command queue. A fresh check after service returns still gates the in-app pin confirmation. A stale confirmation or callback cannot move the phone. Unused handles expire. An admitted write is owned by the session and remains recoverable through Stop. If needed, reconnect LocalDevVPN manually and use Retry clear. A successful clear request can precede a fresh iPhone location.
 
-1. First use **Connect over cellular** while idle with Wi-Fi off. This does not move the phone. Watch whether LocalDevVPN finishes connecting. Elsepin waits for the local interface, checks the paired service, asks for data back and checks the service again before showing **Connection verified**. If the service is temporarily unavailable it can restore data once for a retry. Keep the tunnel for continuous routes. Confirm Stop before **Return to my VPN**.
-2. Separately, with no session pending, preview a pin on the map. **Teleport over cellular** requires confirmation. Elsepin asks for one pin only after a successful check. After acknowledgment it stops refreshing, asks for data and VPN restoration, and leaves Stop available. Acknowledgment does not establish how long iOS will retain the pin. If necessary reconnect LocalDevVPN before Stop or Retry clear. Verify both clearing and a fresh device location.
-3. Cancel once before verification. Check for the data reminder and no movement. If interrupted, immediately check Settings → Cellular and turn Cellular Data on manually. Check VPN settings separately. The data-only action in Elsepin is an additional recovery option. A callback does not confirm the actual data switch or VPN state. Never retry a pending write by starting another session.
-4. If it fails, record the app build, iOS, which action ran, whether data came back, iOS VPN status, LocalDevVPN status and Elsepin’s message from that same attempt. Include any permission prompt and issuing app. Omit coordinates, credentials, pairing files, profile names and logs.
+## Validation
 
-## Scope
-
-Reference [Locus v1.1.10 build 20](https://github.com/taney/Locus/blob/v1.1.10-b20/Locus/Engine/SmartConnectController.swift#L420-L473), [local interface](https://github.com/taney/Locus/blob/v1.1.10-b20/Locus/Support/LocalDevVPN.swift) and [Shortcut instructions](https://github.com/taney/Locus/blob/v1.1.10-b20/shortcuts/README.md). This implementation targets the local VPN path. It omits the remote OpenWrt branch, uses unique Elsepin callbacks, requires explicit pin confirmation and treats empty input as recovery. A known conflicting route cannot qualify. The readiness and transient retry windows are 12 seconds each. An in-flight native check retains its own timeout. Cancellations, changed selections and stale callbacks cannot authorize a new pin. The system can still complete a command already dispatched. Stop and recovery remain necessary.
+Run the two methods in `qa/cellular-review.txt` in the existing unsigned validation workflow. Simulator callbacks, network state, pairing and location commands use fixtures. On an iPhone verify the actual Shortcuts actions, radio transitions, helper response, fresh check and first explicit send, sustained route updates, interruption recovery and Stop. Treat a missing interface as undetected. Do not infer that the app is missing or that pairing failed. Check the actual Device IP in LocalDevVPN when using a custom endpoint.

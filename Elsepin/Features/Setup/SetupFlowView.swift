@@ -14,7 +14,8 @@ struct SetupFlowView: View {
     @StateObject private var connection = SetupConnectionModel()
     @StateObject private var pairingHost = PairOnDeviceService()
     @State private var showImporter = false
-    @AppStorage(DevelopmentProvider.selectionKey) private var provider = DevelopmentProvider.localDevVPN.rawValue
+    @ObservedObject private var methods = ConnectionMethods.shared
+    private var provider: String { methods.active.rawValue }
     @State private var showWireGuard = false
     @State private var showClashMi = false
     @State private var showLocalDevVPN = false
@@ -46,7 +47,7 @@ struct SetupFlowView: View {
         if #available(iOS 27.0, *) { return true }
         return false
     }
-    private var setupBlocked: Bool { session.hasSession || session.isBusy || session.clearUnconfirmed }
+    private var setupBlocked: Bool { session.hasSession || session.isBusy || session.clearUnconfirmed || session.clearVerificationPending }
     private var changingProviderBlocked: Bool {
         setupBlocked || connection.checking || connection.nativeCheckOutstanding || pairingHost.isBusy
     }
@@ -71,7 +72,7 @@ struct SetupFlowView: View {
     private func checkLocalVPN() {
         guard !changingProviderBlocked, !localVPNBusy, !needsPairing,
               provider == DevelopmentProvider.localDevVPN.rawValue else { return }
-        connection.startCheck(pairing: pairing, session: session)
+        connection.startRegularCheck(pairing: pairing, session: session)
     }
 
     private var directStatus: String {
@@ -396,7 +397,7 @@ struct SetupFlowView: View {
             } else { primaryButton("Import pairing file") { showImporter = true } }
         } else {
             primaryButton(connection.issue == nil ? "Check connection" : "Try again") {
-                connection.startCheck(pairing: pairing, session: session)
+                connection.startRegularCheck(pairing: pairing, session: session)
             }
         }
     }
@@ -465,7 +466,8 @@ struct LocalDevVPNSetupView: View {
     var useSavedPairing = true
     var showCellular = true
     var check: (() -> Void)? = nil
-    @AppStorage(DevelopmentProvider.selectionKey) private var provider = DevelopmentProvider.localDevVPN.rawValue
+    @ObservedObject private var methods = ConnectionMethods.shared
+    private var provider: String { methods.active.rawValue }
     @State private var canLaunch = LocalDevVPN.canLaunch
     @State private var lookup = false
     @State private var lookupFailed = false
@@ -528,7 +530,7 @@ struct LocalDevVPNSetupView: View {
                     if !selected {
                         Button {
                             guard !blocked else { return }
-                            provider = DevelopmentProvider.localDevVPN.rawValue
+                            guard methods.select(.localDevVPN) else { return }
                             PhoneLink.disconnect()
                             connection.transportDidChange()
                             connection.refreshTunnel()
@@ -578,7 +580,7 @@ struct LocalDevVPNSetupView: View {
 }
 
 /// A private client configuration created only on an explicit export.
-private struct PhoneProfileDocument: FileDocument {
+struct PhoneProfileDocument: FileDocument {
     static let type = UTType(filenameExtension: "conf", conformingTo: .data) ?? .data
     static var readableContentTypes: [UTType] { [type, .yaml] }
     let data: Data
@@ -592,7 +594,7 @@ private struct PhoneProfileDocument: FileDocument {
 /// WireGuard on iOS registers com.wireguard.config.quick documents rather
 /// than a launch scheme. Let the user choose the recipient of the private
 /// file in Open In. Do not create another key file or put it on the clipboard.
-private struct WireGuardOpenIn: UIViewRepresentable {
+struct WireGuardOpenIn: UIViewRepresentable {
     let file: URL
     let unavailable: () -> Void
 
@@ -656,7 +658,8 @@ struct WireGuardSetupView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
     @EnvironmentObject private var session: SpoofSession
-    @AppStorage(DevelopmentProvider.selectionKey) private var provider = DevelopmentProvider.localDevVPN.rawValue
+    @ObservedObject private var methods = ConnectionMethods.shared
+    private var provider: String { methods.active.rawValue }
     @State private var document: PhoneProfileDocument?
     @State private var exporting = false
     @State private var preparing = false
@@ -697,7 +700,7 @@ struct WireGuardSetupView: View {
             errorMessage = SetupIssue.wireGuardRoute.setupAction
             return
         }
-        provider = DevelopmentProvider.wireGuard.rawValue
+        guard methods.select(.wireGuard) else { return }
         didSelect()
         dismiss()
     }
@@ -775,7 +778,8 @@ struct ClashMiSetupView: View {
     @Environment(\.openURL) private var openURL
     @EnvironmentObject private var session: SpoofSession
     @State private var saved = false
-    @AppStorage(DevelopmentProvider.selectionKey) private var provider = DevelopmentProvider.localDevVPN.rawValue
+    @ObservedObject private var methods = ConnectionMethods.shared
+    private var provider: String { methods.active.rawValue }
     @State private var exporting = false
     @State private var error: String?
     let didSelect: () -> Void
@@ -824,7 +828,7 @@ struct ClashMiSetupView: View {
                             error = SetupIssue.clashRoute.setupAction
                             return
                         }
-                        provider = DevelopmentProvider.clashMi.rawValue
+                        guard methods.select(.clashMi) else { return }
                         PhoneLink.disconnect()
                         didSelect()
                         dismiss()

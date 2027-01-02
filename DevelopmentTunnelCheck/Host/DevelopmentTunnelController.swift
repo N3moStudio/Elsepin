@@ -43,7 +43,7 @@ final class DevelopmentTunnelController: ObservableObject {
 
     // Sideloading tools can rewrite bundle identifiers or strip extensions.
     // Select only our embedded provider. Never ask iOS to launch an unrelated app.
-    static let installedProvider: String? = {
+    nonisolated static let installedProvider: String? = {
         #if ELSEPIN_UI_TESTING && targetEnvironment(simulator)
         return Bundle.main.bundleIdentifier.map { $0 + SigningCheckReceipt.bundleSuffix }
         #else

@@ -178,6 +178,8 @@ final class SessionSafetyUITests: XCTestCase {
         capture("T01-session-safety-entry")
         entry.tap()
         XCTAssertTrue(app.navigationBars["Session safety"].waitForExistence(timeout: 7))
+        XCTAssertFalse(app.buttons["safety.stop"].exists)
+        XCTAssertTrue(app.staticTexts["Auto-stop is off"].exists)
         capture("T02-active-without-limit")
         let limit = app.buttons["safety.limit"].firstMatch
         revealSettingsRow(limit)
@@ -267,6 +269,16 @@ final class SessionSafetyUITests: XCTestCase {
         capture("T07-check-in-deadline")
         app.buttons["safety.promptStop"].tap()
         XCTAssertTrue(app.buttons["session.stop"].waitForNonExistence(timeout: 6))
+        ready(app.tabBars.buttons["Settings"])
+        app.tabBars.buttons["Settings"].tap()
+        let entry = app.buttons["settings.sessionSafety"]
+        revealSettingsRow(entry)
+        entry.tap()
+        let limit = app.buttons["safety.limit"].firstMatch
+        ready(limit)
+        expectDuration("Off", on: limit)
+        XCTAssertTrue(app.staticTexts["Auto-stop is off"].exists)
+        capture("T07-time-limit-consumed")
     }
 
     func testUnconfirmedClear() throws {
@@ -288,14 +300,19 @@ final class SessionSafetyUITests: XCTestCase {
         XCTAssertFalse(pending.exists)
         XCTAssertFalse(hide.exists)
         XCTAssertEqual(retry.label, "Retry clear")
-        let done = app.buttons["Done"].firstMatch
-        checkSheetActions(retry, done)
+        let details = app.buttons["map.clearDetails"]
+        checkSheetActions(retry, details)
+        XCTAssertLessThan(details.frame.maxX, retry.frame.minX)
+        XCTAssertGreaterThan(retry.frame.width, details.frame.width)
         XCTAssertTrue(app.staticTexts["safety.unconfirmed"].exists)
         XCTAssertFalse(app.staticTexts["safety.cleared"].exists)
         capture("T09-unconfirmed")
-        done.tap()
-        XCTAssertTrue(retry.waitForNonExistence(timeout: 6))
-        ready(app.buttons["map.retryClear"])
+        details.tap()
+        let sheet = app.navigationBars["Connection details"]
+        XCTAssertTrue(sheet.waitForExistence(timeout: 5))
+        revealSettingsRow(app.buttons["connection.retryClear"])
+        sheet.buttons["Done"].tap()
+        ready(retry)
         XCTAssertFalse(app.buttons["session.stop"].exists)
         capture("T09-map-retry-available")
     }
@@ -306,14 +323,14 @@ final class SessionSafetyUITests: XCTestCase {
         let retry = app.buttons["safety.retry"]
         XCTAssertTrue(retry.waitForExistence(timeout: 20))
         XCTAssertTrue(app.staticTexts["safety.unconfirmed"].exists)
-        let status = app.staticTexts["safety.cleared"]
+        let status = app.staticTexts["safety.accepted"]
         XCTAssertFalse(status.exists)
 
         // Do not tap Retry. Only the original queued clear can resolve this.
         let release = CFNotificationName(rawValue: "com.n3mostudio.elsepin.validation.release-clear" as CFString)
         CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), release, nil, nil, true)
         XCTAssertTrue(status.waitForExistence(timeout: 8))
-        XCTAssertEqual(status.label, "Clear request accepted")
+        XCTAssertEqual(status.label, "Clear request accepted. Waiting for a fresh iPhone location.")
         XCTAssertFalse(retry.exists)
         XCTAssertFalse(app.staticTexts["safety.unconfirmed"].exists)
         capture("T14-late-clear-accepted")
@@ -321,11 +338,15 @@ final class SessionSafetyUITests: XCTestCase {
 
     func testClearAcceptedAwaitingFreshLocation() {
         startHold("--auto-stop-due")
-        let status = app.staticTexts["safety.cleared"]
+        let status = app.staticTexts["safety.accepted"]
         XCTAssertTrue(status.waitForExistence(timeout: 14))
-        XCTAssertEqual(status.label, "Clear request accepted")
-        checkSheetActions(app.buttons["Done"].firstMatch)
+        XCTAssertEqual(status.label, "Clear request accepted. Waiting for a fresh iPhone location.")
+        checkSheetActions(app.buttons["safety.hide"].firstMatch)
+        XCTAssertFalse(app.staticTexts["safety.cleared"].exists)
         capture("T11-accepted")
+        ready(app.buttons["safety.retry"], timeout: 19)
+        XCTAssertFalse(status.exists)
+        XCTAssertTrue(app.staticTexts["safety.unconfirmed"].exists)
     }
 
     func testRetryThenHidePendingClearKeepsMapWarning() throws {
@@ -341,8 +362,8 @@ final class SessionSafetyUITests: XCTestCase {
         ready(retry, timeout: 15)
         XCTAssertTrue(warning.exists)
         XCTAssertEqual(retry.label, "Retry clear")
-        checkSheetActions(retry, app.buttons["Done"].firstMatch)
-        capture("T13-retry-on-sheet")
+        checkSheetActions(retry, app.buttons["map.clearDetails"])
+        capture("T13-retry-on-tray")
         retry.tap()
         XCTAssertTrue(pending.waitForExistence(timeout: 5))
         try checkPendingClear(hide, capture: "T13-retry-pending")
@@ -383,11 +404,12 @@ final class SessionSafetyUITests: XCTestCase {
     func testAutoStopClears() {
         startHold("--auto-stop-due", "--post-clear-device")
         XCTAssertTrue(app.staticTexts["safety.cleared"].waitForExistence(timeout: 14))
-        XCTAssertEqual(app.staticTexts["safety.cleared"].label, "Simulation cleared")
-        let done = app.buttons["Done"].firstMatch
-        checkSheetActions(done)
+        XCTAssertEqual(app.staticTexts["safety.cleared"].label, "Simulation cleared.")
+        let hide = app.buttons["safety.hide"].firstMatch
+        XCTAssertTrue(hide.isHittable)
         capture("T06-limit-reached")
-        done.tap()
+        hide.tap()
+        XCTAssertTrue(app.staticTexts["safety.cleared"].waitForNonExistence(timeout: 6))
         XCTAssertTrue(app.buttons["session.stop"].waitForNonExistence(timeout: 6))
     }
 }

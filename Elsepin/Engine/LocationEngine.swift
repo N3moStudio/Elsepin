@@ -66,10 +66,10 @@ enum LocationEngineError: LocalizedError {
         default: break
         }
         switch self {
-        case .invalidIP: return "Tunnel IP is invalid. Check Settings → Tunnel IP (usually 10.7.0.1)."
+        case .invalidIP: return "Check the Device IP shown in LocalDevVPN and enter it in Connection → Advanced."
         case .pairingRejected: return SetupIssue.pairingRejected.detail
         case .pairingRead: return "Could not read the RPPairing file. Generate one with idevice_pair in RPPairing mode."
-        case .tunnelCreate: return "Could not open a new developer connection. A fresh connection needs Wi-Fi and your local tunnel. An existing connection can keep working after Wi-Fi disconnects."
+        case .tunnelCreate: return "Could not open a new developer connection. Check your VPN and pairing in Connection. If cellular setup fails, try again on Wi-Fi."
         case .remoteServer: return "Connected to the tunnel but RemoteXPC handshake failed."
         case .simulationCreate: return "Could not open Apple’s location simulation service."
         case .locationSet: return "Failed to set simulated coordinates."
@@ -133,15 +133,23 @@ enum LocationEngine {
         // numeric diagnostics only and never read pairing contents into the log.
     }
 
-    /// Opens an independent developer connection and closes its handles. Never
-    /// sends a coordinate, clears simulation, or uses cached session handles.
-    /// Callers must reject checks while any location session exists.
+    // Only the location queue owns these handles. A prepared connection expires
+    // if unused. A set or clear adopts it before the expiry block can run.
+    private static var warmAttempt: UUID?
+    static func discardPreparedConnection(_ id: UUID) {
+        queue.async { if warmAttempt == id { cleanup() } }
+    }
+
+    /// Always open an independent connection. Only explicit cellular setup can
+    /// keep it available for a later user command. A check never sets or clears.
     static func checkConnection(pairingPath: String, configuration: SetupConfiguration,
-                                cancellation: SetupConnectionCancellation) async -> SetupIssue? {
+                                cancellation: SetupConnectionCancellation, retainCellular: UUID? = nil) async -> SetupIssue? {
         guard reserveSetupCheck() else { return .previousCheckRunning }
         return await withCheckedContinuation { continuation in
-            setupQueue.async {
-                let issue = probeConnection(pairingPath: pairingPath, configuration: configuration, cancellation: cancellation)
+            let worker = retainCellular == nil ? setupQueue : queue
+            worker.async {
+                let issue = probeConnection(pairingPath: pairingPath, configuration: configuration,
+                                            cancellation: cancellation, retainCellular: retainCellular)
                 releaseSetupCheck()
                 continuation.resume(returning: issue)
             }
@@ -163,8 +171,10 @@ enum LocationEngine {
     }
 
     private static func probeConnection(pairingPath: String, configuration: SetupConfiguration,
-                                        cancellation: SetupConnectionCancellation) -> SetupIssue? {
+                                        cancellation: SetupConnectionCancellation, retainCellular: UUID?) -> SetupIssue? {
         let deviceIP = configuration.tunnelAddress
+        let original = retainCellular == nil ? nil : DeveloperSessionContext(endpoint: deviceIP,
+            pairingPath: pairingPath, provider: configuration.provider, wifiInterface: DirectWiFiEndpoint.selectedInterface)
         guard !cancellation.isCancelled else { return .cancelled }
         var address = sockaddr_in()
         address.sin_family = sa_family_t(AF_INET)
@@ -222,7 +232,34 @@ enum LocationEngine {
         }
         probeServer = nil // The simulation handle owns the remote server.
         guard let simulation else { return .serviceUnavailable }
-        location_simulation_free(simulation)
+        if let attempt = retainCellular {
+            dispatchPrecondition(condition: .onQueue(queue))
+            guard !cancellation.isCancelled, configuration.provider == .localDevVPN,
+                  TunnelConfig.provider == .localDevVPN, deviceIP == TunnelConfig.targetIP,
+                  let original, original == DeveloperSessionContext(endpoint: deviceIP, pairingPath: pairingPath,
+                      provider: configuration.provider, wifiInterface: DirectWiFiEndpoint.selectedInterface),
+                  SessionLifetime.shared.acceptsCommands, !SessionLifetime.shared.stopPending,
+                  !SessionLifetime.shared.previousLocationMayRemain,
+                  locationSimulation == nil || warmAttempt != nil else {
+                location_simulation_free(simulation)
+                return .configurationChanged
+            }
+            cleanup()
+            adapter = probeAdapter
+            handshake = probeHandshake
+            channelOwner = probeOwner
+            locationSimulation = simulation
+            connectedContext = original
+            probeAdapter = nil
+            probeHandshake = nil
+            probeOwner = 0
+            warmAttempt = attempt
+            queue.asyncAfter(deadline: .now() + CellularHandoff.lifetime) {
+                if warmAttempt == attempt { cleanup() }
+            }
+        } else {
+            location_simulation_free(simulation)
+        }
         return nil
     }
 
@@ -288,6 +325,7 @@ enum LocationEngine {
     }
 
     private static func cleanup() {
+        warmAttempt = nil
         connectedContext = nil
         if let locationSimulation {
             location_simulation_free(locationSimulation)
@@ -333,6 +371,7 @@ enum LocationEngine {
     private static func runCommand(pairingPath: String, deviceIP: String, explicit: Bool,
                                    perform: () -> Int32) -> Result<Void, LocationEngineError> {
         guard SessionLifetime.shared.acceptsCommands else { return .failure(.notActive) }
+        warmAttempt = nil
         let connected = locationSimulation == nil ? nil : connectedContext
         let provider = TunnelConfig.provider
         let wifiInterface = DirectWiFiEndpoint.selectedInterface

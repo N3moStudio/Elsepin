@@ -392,6 +392,20 @@ struct SessionSafety: Codable, Equatable {
     static let autoStopOptions = [0, 60, 120, 180, 240, 300]
     static let checkInOptions = [30, 60, 120, 180, 240, 300]
     static let storageKey = "locus.sessionSafety"
+    static let nextLimitKey = "shift.nextSessionLimit"
+
+    // A recurring legacy preference cannot express whether its owner intended
+    // to arm the next session. Preserve only an existing live schedule.
+    static func nextLimit(in defaults: UserDefaults) -> Int {
+        defaults.removeObject(forKey: "locus.autoStopMinutes")
+        return limitMinutes(defaults.integer(forKey: nextLimitKey))
+    }
+
+    static func setNextLimit(_ minutes: Int, in defaults: UserDefaults) {
+        let value = limitMinutes(minutes)
+        if value == 0 { defaults.removeObject(forKey: nextLimitKey) }
+        else { defaults.set(value, forKey: nextLimitKey) }
+    }
 
     static func checkInMinutes(_ value: Int) -> Int {
         if value == 15 { return 30 }
