@@ -1083,6 +1083,14 @@ struct BottomControlsView: View {
         Text(status).accessibilityIdentifier("route.activeStatus")
     }
 
+    private func liveRouteTitle(_ route: PlannedRoute) -> String {
+        // Saving from the map links the live ID without mutating its geometry.
+        if let id = session.activeSavedTripID, let trip = library.trips.first(where: { $0.id == id }) {
+            return trip.name
+        }
+        return route.hasExplicitName ? route.name : route.destination.name
+    }
+
     private func journeyDetails(route: PlannedRoute, trip: JourneyProgress, status: String, remaining: String, showTarget: Bool) -> some View {
         // Keep the summary passive. Route details is in the actions menu.
         let simple = preferences.mapInterface.isSimple
@@ -1096,11 +1104,11 @@ struct BottomControlsView: View {
                 if showsDestination || !typeSize.isAccessibilitySize {
                     VStack(alignment: .leading, spacing: 2 + (typeSize.isAccessibilitySize ? 0 : scale.extraTextSpacing)) {
                         if showsDestination {
-                            Text(route.hasExplicitName ? route.name : route.destination.name).elsepinTitle(.headline, fallbackWeight: .semibold)
+                            Text(liveRouteTitle(route)).elsepinTitle(.headline, fallbackWeight: .semibold)
                                 .lineLimit(1)
                                 .truncationMode(.tail)
                                 .frame(maxWidth: .infinity, alignment: .leading)
-                                .accessibilityLabel(route.hasExplicitName ? route.name : route.destination.name)
+                                .accessibilityLabel(liveRouteTitle(route))
                                 .accessibilityIdentifier("route.destinationName")
                         }
                         if !typeSize.isAccessibilitySize {
@@ -1220,7 +1228,7 @@ struct BottomControlsView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     if layout.shows(.details) {
                         HStack {
-                            Text(route.hasExplicitName ? route.name : route.destination.name).font(.headline)
+                            Text(liveRouteTitle(route)).font(.headline)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                             routeActionsMenu
                         }

@@ -5128,6 +5128,33 @@ final class ElsepinFlowUITests: XCTestCase {
         XCTAssertTrue(review.waitForNonExistence(timeout: 6))
         XCTAssertTrue(add.waitForExistence(timeout: 8))
         captureLayout("travel-13-reviewed-stops", app.screenshot())
+
+        // The duration row should edit its own stop directly. One snapshot
+        // applies to all existing stops, then individual waits can differ.
+        let first = app.buttons["travel.plan.wait.1"]
+        let second = app.buttons["travel.plan.wait.2"]
+        XCTAssertTrue(first.waitForExistence(timeout: 6))
+        XCTAssertTrue(first.label.contains("1 min"))
+        XCTAssertTrue(second.label.contains("30 sec"))
+        first.tap()
+        let all = app.buttons["travel.wait.applyAll"]
+        XCTAssertTrue(all.waitForExistence(timeout: 6))
+        app.pickerWheels.element(boundBy: 1).adjust(toPickerWheelValue: "15")
+        all.tap()
+        XCTAssertTrue(all.waitForNonExistence(timeout: 6))
+        XCTAssertTrue(first.label.contains("15 min") && second.label.contains("15 min"))
+        second.tap()
+        XCTAssertTrue(done.waitForExistence(timeout: 6))
+        app.pickerWheels.element(boundBy: 1).adjust(toPickerWheelValue: "2")
+        done.tap()
+        XCTAssertTrue(done.waitForNonExistence(timeout: 6))
+        XCTAssertTrue(first.label.contains("15 min") && second.label.contains("2 min"))
+        captureLayout("travel-12-independent", app.screenshot())
+        app.buttons["travel.plan.show"].tap()
+        let startTravel = app.buttons["travel.start"]
+        XCTAssertTrue(startTravel.waitForExistence(timeout: 8))
+        XCTAssertFalse(startTravel.isEnabled)
+        captureLayout("travel-13-combined", app.screenshot())
     }
 
     func testLibraryCategoriesScrollWithSavedRoutes() {

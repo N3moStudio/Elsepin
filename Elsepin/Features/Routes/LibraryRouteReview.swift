@@ -47,7 +47,12 @@ struct LibraryRouteReviewSheet: View {
     }
 
     private var route: PlannedRoute { state.draft.route }
-    private var current: String { session.activeRoute?.name ?? review.currentName }
+    private var current: String {
+        if let id = session.activeSavedTripID, let trip = library.trips.first(where: { $0.id == id }) {
+            return trip.name
+        }
+        return session.activeRoute?.name ?? review.currentName
+    }
     private var stale: Bool {
         guard let original = review.original ?? savedImport else { return false }
         return library.trips.first { $0.id == original.id } != original
@@ -90,9 +95,10 @@ struct LibraryRouteReviewSheet: View {
                 SwitchRouteChoices(title: route.name, live: current, status: status,
                     moving: session.journey?.state == .moving && !session.routePaused,
                     imported: review.original == nil, jumping: state.pane == .choices(.jump),
-                    canJoin: suggestedJoin != nil, canPlan: !unavailable && state.draft.nextRoute == nil,
+                    canJoin: suggestedJoin != nil,
+                    canPlan: !unavailable && state.draft.nextRoute == nil && session.nextRoutePlan == nil,
                     plan: { joining in
-                        guard !unavailable, state.draft.nextRoute == nil else { return }
+                        guard !unavailable, state.draft.nextRoute == nil, session.nextRoutePlan == nil else { return }
                         pendingTravel = joining ? suggestedJoin : TravelEntry(startOf: state.draft)
                         options = false
                     },
@@ -241,7 +247,7 @@ struct LibraryRouteReviewSheet: View {
                 }.buttonStyle(.plain).accessibilityLabel("Return to current route")
                     .accessibilityIdentifier("library.review.return")
                 Button {
-                    suggestedJoin = TravelEntry.suggestion(for: state.draft)
+                    suggestedJoin = session.nextRoutePlan == nil ? TravelEntry.suggestion(for: state.draft) : nil
                     state.openChoices()
                     options = true
                 } label: {
@@ -298,6 +304,7 @@ private struct SwitchRouteChoices: View {
     let cancel: () -> Void
     let edit: () -> Void
     let select: (Bool) -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var joining = false
     @Environment(\.dynamicTypeSize) private var textSize
     @Environment(\.accessibilityReduceTransparency) private var opaque
@@ -339,6 +346,10 @@ private struct SwitchRouteChoices: View {
                             choice(false, "Join partway", "Travel to a point along the route.", join: true)
                         }
                     }.modifier(InspectionSurface(radius: 21))
+                    if !canPlan {
+                        Text("Check the current trip and its next route before planning a switch.")
+                            .font(.footnote).fixedSize(horizontal: false, vertical: true)
+                    }
                     // Only navigation into a draft is enabled. No dispatch from this sheet.
                     Button {
                         guard canPlan, !jumping else { return }
@@ -390,8 +401,10 @@ private struct SwitchRouteChoices: View {
     private func choice(_ jump: Bool, _ name: String, _ subtitle: String, join: Bool = false) -> some View {
         let selected = join ? joining : !joining && jumping == jump
         return Button {
-            joining = join
-            select(jump)
+            withAnimation(reduceMotion ? nil : .snappy(duration: 0.22, extraBounce: 0.08)) {
+                joining = join
+                select(jump)
+            }
         } label: {
             HStack(spacing: 12) {
                 Group {

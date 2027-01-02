@@ -89,6 +89,7 @@ private struct TravelPlanEditor: View {
     @State private var snapshot: TravelDraft<PlannedRoute>
     @State private var automatic: Bool
     @State private var preview: PreparedRoute?
+    @StateObject private var waitEditor: TravelStopWorkspace
     @State private var add = false
     @State private var leg: Leg?
     @State private var order: [RouteStop]?
@@ -108,6 +109,7 @@ private struct TravelPlanEditor: View {
         self.draft = draft
         self.changePoint = changePoint
         self.show = show
+        _waitEditor = StateObject(wrappedValue: TravelStopWorkspace(draft, skipped: entry.skipped))
         _snapshot = State(initialValue: draft.editor.reviewed)
         _automatic = State(initialValue: draft.automatically)
         _preview = State(initialValue: try? draft.preview())
@@ -159,6 +161,12 @@ private struct TravelPlanEditor: View {
         .fullScreenCover(isPresented: $add) {
             TravelStopPicker(draft: draft, currentPosition: session.simulated ?? snapshot.origin.coordinate,
                              skipped: entry.skipped, onReview: sync)
+        }
+        .sheet(isPresented: $waitEditor.showsWait, onDismiss: {
+            draft.editor.cancelWait()
+            do { try draft.editor.reviewStops(); sync() } catch { report(error) }
+        }) {
+            TravelStopWait(workspace: waitEditor)
         }
         .sheet(item: $leg) { leg in
             RouteSectionChoiceSheet(title: "To " + leg.title, choice: leg.choice, keepsExactPath: true,
@@ -232,11 +240,18 @@ private struct TravelPlanEditor: View {
                     } label: { Image(systemName: "ellipsis").frame(width: 44, height: 44) }
                         .accessibilityLabel("Options for " + label)
                 }
-                Button { add = true } label: {
+                Button {
+                    do {
+                        try draft.editor.select(stop.id)
+                        try draft.editor.beginWait()
+                        waitEditor.showsWait = true
+                    } catch { report(error) }
+                } label: {
                     Label(stop.waitSeconds > 0 ? "Wait " + StopDuration.label(stop.waitSeconds) : "Pass through",
                           systemImage: "clock")
                     Image(systemName: "chevron.right").font(.caption)
                 }.font(.subheadline).padding(.leading, 38).frame(minHeight: 44)
+                    .accessibilityIdentifier("travel.plan.wait.\(index + 1)")
             }
             movement(RouteLegChoice.destinationID, endpoint)
             if let point = entry.point {

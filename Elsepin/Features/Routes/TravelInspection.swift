@@ -66,6 +66,9 @@ struct TravelInspection: View {
     @State private var planner = false
     @State private var approach: PreparedRoute?
     @State private var draft: TravelRouteDraft?
+    @State private var checkpoint: TravelStopEditor<PlannedRoute>?
+    @State private var previousDeparture = true
+    @State private var proposedJoin: TravelEntry?
     @State private var input = TravelMapInput()
     @State private var notice: String?
     @State private var planningStart = false
@@ -104,7 +107,21 @@ struct TravelInspection: View {
         .onChange(of: blocked) { _, value in
             if value { planner = false; input.leave() }
         }
+        .alert("Change join point?", isPresented: Binding(get: { proposedJoin != nil }, set: { _ in })) {
+            Button("Keep plan", role: .cancel) { proposedJoin = nil }
+            Button("Change point", role: .destructive) {
+                if let proposedJoin { apply(proposedJoin) }
+                proposedJoin = nil
+            }
+        } message: {
+            Text("The travel path and its stops will be replaced. The saved route stays the same.")
+        }
         .sheet(isPresented: $planner, onDismiss: {
+            if let checkpoint {
+                draft?.editor = checkpoint
+                draft?.automatically = previousDeparture
+                self.checkpoint = nil
+            }
             if planningStart && approach == nil { exit() }
             if picking { input.enter(.join) }
         }) {
@@ -113,6 +130,7 @@ struct TravelInspection: View {
                 planner = false
             }, show: { draft, preview in
                 guard !blocked else { return }
+                checkpoint = nil
                 self.draft = draft
                 self.approach = preview
                 notice = nil
@@ -145,6 +163,12 @@ struct TravelInspection: View {
         guard let matcher = entry.matcher, let updated = TravelEntry(whole: entry.whole, matcher: matcher, point: point)
         else { notice = "Choose a different point on this route."; return }
         guard entry.point != point else { notice = nil; return }
+        if let draft, !draft.editor.reviewed.path.stops.isEmpty {
+            proposedJoin = updated
+        } else { apply(updated) }
+    }
+
+    private func apply(_ updated: TravelEntry) {
         entry = updated
         draft = nil
         notice = nil
@@ -174,7 +198,11 @@ struct TravelInspection: View {
                     HStack(spacing: 0) { arrow(-1); arrow(1) }
                         .modifier(InspectionSurface(radius: 24, inset: true))
                 } else {
-                    Button("Edit") { planner = true }
+                    Button("Edit") {
+                        checkpoint = draft?.editor
+                        previousDeparture = draft?.automatically ?? true
+                        planner = true
+                    }
                         .font(.body.bold()).foregroundStyle(Color(uiColor: .link))
                         .frame(minWidth: 60, minHeight: 44)
                         .modifier(InspectionSurface(radius: 22, inset: true))
