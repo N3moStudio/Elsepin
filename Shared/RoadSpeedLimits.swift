@@ -174,6 +174,28 @@ struct RoadSpeedProfile: Codable, Equatable, Sendable {
         return result
     }
 
+    /// Shift mapped limits and explicit targets together in one pass. An
+    /// empty suffix has no map date and can still contain manual gap speeds.
+    /// The caller validates the resulting profile before offering the join.
+    func suffix(after metres: Double, length: Double, rebase: (Double) -> Double) -> Self {
+        let remaining = zones.compactMap { zone -> Zone? in
+            guard zone.end > metres else { return nil }
+            return Zone(start: rebase(zone.start), end: rebase(zone.end), metresPerSecond: zone.metresPerSecond)
+        }
+        var result = Self(date: remaining.isEmpty ? 0 : date, zones: remaining)
+        if let parts {
+            let edits = parts.compactMap { part -> StretchSpeed? in
+                guard part.end > metres else { return nil }
+                return StretchSpeed(start: rebase(part.start), end: rebase(part.end), mph: part.mph)
+            }
+            if !edits.isEmpty {
+                result.parts = edits
+                result.editedLength = length
+            }
+        }
+        return result
+    }
+
     /// New maps take precedence only where a limit was actually recorded.
     func preservingTargets(from old: Self?, length: Double) -> Self {
         guard let old, let previous = old.parts, old.editedLength == nil || old.editedLength == length else { return self }

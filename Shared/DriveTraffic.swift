@@ -28,6 +28,31 @@ struct DriveTraffic: Codable, Equatable {
         let level: Level
         let seed: UInt32
         static let bandLength = 180.0
+        // A join shortens the first segment, sometimes at high latitude.
+        // Keep the existing bands in the original route's distance system.
+        // Absent for all older checkpoints and unsliced trips.
+        fileprivate struct Join: Codable, Equatable {
+            let origin: Double
+            let firstEnd: Double
+            let firstLength: Double
+
+            var valid: Bool {
+                origin.isFinite && firstEnd.isFinite && firstLength.isFinite &&
+                origin > 0 && firstEnd > origin && firstEnd < 3e12 && firstLength > 0
+            }
+        }
+        fileprivate var join: Join?
+
+        init(level: Level, seed: UInt32) {
+            self.level = level
+            self.seed = seed
+        }
+
+        fileprivate func original(_ metres: Double) -> Double {
+            guard let join, join.valid else { return metres }
+            if metres >= join.firstLength { return join.firstEnd + (metres - join.firstLength) }
+            return join.origin + (metres / join.firstLength) * (join.firstEnd - join.origin)
+        }
 
         // Stateless, distance-indexed draws. No polling, GPS jitter or new
         // random values when the user scrubs, pauses or reopens the app.
@@ -42,12 +67,15 @@ struct DriveTraffic: Codable, Equatable {
         func speed(at metres: Double, cruise: Double, limit: Double?) -> Double {
             let cap = min(cruise, limit ?? cruise)
             let range = level.range(fast: (limit ?? cruise) >= DriveTraffic.fastThreshold)
-            let draw = fraction(Int(metres / Self.bandLength), stream: 1)
+            let draw = fraction(Int(original(metres) / Self.bandLength), stream: 1)
             return cap * (range.lowerBound + draw * (range.upperBound - range.lowerBound))
         }
 
         func nextChange(after metres: Double) -> Double {
-            (floor(metres / Self.bandLength) + 1) * Self.bandLength
+            let next = (floor(original(metres) / Self.bandLength) + 1) * Self.bandLength
+            guard let join, join.valid else { return next }
+            if next >= join.firstEnd { return join.firstLength + (next - join.firstEnd) }
+            return (next - join.origin) / (join.firstEnd - join.origin) * join.firstLength
         }
     }
 
@@ -90,6 +118,19 @@ struct DriveTraffic: Codable, Equatable {
         delays = waits
     }
 
+    private init(pace: Pace, delays: [RouteStop]) {
+        self.pace = pace
+        self.delays = delays
+    }
+
+    func suffix(after metres: Double, firstEnd: Double, firstLength: Double,
+                delays: [RouteStop]) -> Self {
+        var shifted = pace
+        shifted.join = .init(origin: pace.original(metres), firstEnd: pace.original(firstEnd),
+                             firstLength: firstLength)
+        return Self(pace: shifted, delays: delays)
+    }
+
     static func supports(mode: TravelMode, sections: [RouteTravelSection]) -> Bool {
         mode == .drive && sections.allSatisfy { $0.mode == .drive }
     }
@@ -107,15 +148,16 @@ struct DriveTraffic: Codable, Equatable {
     }
 
     func valid(length: Double, planned: [RouteStop]) -> Bool {
-        guard delays.count <= 64 else { return false }
+        guard delays.count <= 64, pace.join?.valid != false, (pace.join?.firstLength ?? 0) <= length else { return false }
         var ids = Set(planned.map(\.id))
         var previous = -200.0
         for stop in delays {
             guard ids.insert(stop.id).inserted, stop.isValid(length: length),
                   !planned.contains(where: { abs($0.metres - stop.metres) < 90 }),
                   stop.name == Self.queueName || stop.name == Self.signalName,
-                  stop.metres >= 100, stop.metres < length - 65, stop.metres - previous >= 200,
-                  stop.waitSeconds >= 4, stop.waitSeconds <= Double(pace.level.maxWait) else { return false }
+                  pace.original(stop.metres) >= 100, stop.metres < length - 65, stop.metres - previous >= 200,
+                  stop.waitSeconds >= 4 || (pace.join != nil && stop.metres == 0 && stop.waitSeconds > 0),
+                  stop.waitSeconds <= Double(pace.level.maxWait) else { return false }
             previous = stop.metres
         }
         return true
