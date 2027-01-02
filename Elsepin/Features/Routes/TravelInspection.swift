@@ -58,6 +58,7 @@ struct TravelEntry {
 }
 
 struct TravelInspection: View {
+    @EnvironmentObject private var session: SpoofSession
     @State var entry: TravelEntry
     let blocked: Bool
     let exit: () -> Void
@@ -78,7 +79,8 @@ struct TravelInspection: View {
 
     var body: some View {
         MapReader { proxy in
-            TravelOverviewMap(entry: entry, approach: approach, candidate: input.candidate, compact: false)
+            TravelOverviewMap(entry: entry, approach: approach, candidate: input.candidate, compact: false,
+                              currentPosition: picking ? session.simulated : nil)
                 .gesture(JoinHold(enabled: picking && !blocked && !planner) { event, location in
                     hold(event, at: location, proxy: proxy)
                 })
@@ -192,7 +194,7 @@ struct TravelInspection: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(picking ? "Choose join point" : entry.target.route.name)
                         .font(.body.bold()).lineLimit(2)
-                    Text(summary).font(.footnote).foregroundStyle(.secondary)
+                    Text(summary).font(.footnote.weight(.medium)).foregroundStyle(inspectionDetail)
                 }.frame(maxWidth: .infinity, alignment: .leading)
                 if picking {
                     HStack(spacing: 0) { arrow(-1); arrow(1) }
@@ -231,7 +233,7 @@ struct TravelInspection: View {
                     .accessibilityHint(approach != nil ? "Movement is unavailable during review" : "")
                     .accessibilityIdentifier(approach == nil ? "travel.plan" : "travel.start")
             }
-        }.buttonStyle(.plain).padding(.horizontal, 14).padding(.vertical, 5)
+        }.buttonStyle(.plain).padding(.horizontal, 14).padding(.bottom, 1)
             .modifier(InspectionSurface(radius: 18))
     }
 
@@ -272,7 +274,7 @@ struct TravelActionStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .background(inspectionInk, in: RoundedRectangle(cornerRadius: radius))
-            .opacity(!enabled ? 0.69 : configuration.isPressed ? 0.82 : 1)
+            .opacity(!enabled ? 0.78 : configuration.isPressed ? 0.82 : 1)
             .frame(minHeight: 44)
     }
 }

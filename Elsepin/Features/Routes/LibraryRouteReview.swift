@@ -64,6 +64,7 @@ struct LibraryRouteReviewSheet: View {
         if session.journey?.state == .arrived { return "Arrived" }
         if session.routePaused { return "Paused" }
         if session.journey?.state == .waiting { return "Waiting" }
+        if session.journey?.state == .moving { return "Active" }
         return session.journey?.state.title ?? "Current route"
     }
 
@@ -158,14 +159,16 @@ struct LibraryRouteReviewSheet: View {
         PreparedRouteMap(route: route) { line in
             Map(initialPosition: .automatic, interactionModes: [.pan, .zoom]) {
                 if let line {
+                    MapPolyline(line).stroke(.white, style: StrokeStyle(lineWidth: 8, lineCap: .round, lineJoin: .round))
                     MapPolyline(line).stroke(inspectionInk, style: StrokeStyle(lineWidth: 5.5, lineCap: .round, lineJoin: .round))
                 }
                 Marker("Route start", systemImage: "circle", coordinate: route.origin.coordinate)
-                    .tint(.secondary)
+                    .tint(.secondary).annotationTitles(.hidden)
                 Annotation("Finish", coordinate: route.destination.coordinate) {
                     Image(systemName: "flag.checkered").font(.headline).foregroundStyle(.white)
                         .padding(7).background(inspectionInk, in: Circle())
-                }
+                        .overlay { Circle().stroke(.white, lineWidth: 2) }
+                }.annotationTitles(.hidden)
             }
             .mapStyle(.standard(elevation: .flat))
         }
@@ -180,7 +183,7 @@ struct LibraryRouteReviewSheet: View {
                 HStack(spacing: 6) {
                     Image(systemName: session.routePaused ? "pause.fill" : "figure.walk.motion")
                     Text(current).fontWeight(.semibold).lineLimit(2)
-                    Text("· " + status).foregroundStyle(.secondary).lineLimit(1)
+                    Text("· " + status).foregroundStyle(inspectionDetail).lineLimit(1)
                 }.font(.subheadline).padding(.horizontal, 14).frame(minHeight: 44)
                     .modifier(InspectionSurface(radius: 24))
             }.buttonStyle(.plain).accessibilityHint("Return to current route")
@@ -266,7 +269,14 @@ struct LibraryRouteReviewSheet: View {
 
 let inspectionInk = Color(red: 0.18, green: 0.23, blue: 0.25)
 
-private let inspectionDetail = Color(uiColor: .label).opacity(0.76)
+let inspectionDetail = Color(uiColor: .label).opacity(0.83)
+
+// A single specular edge belongs to the outer surface. Inset controls
+// only tint the existing material so the map is sampled once.
+private let inspectionEdge = LinearGradient(
+    colors: [.white.opacity(0.98), .white.opacity(0.23), .white.opacity(0.82),
+             .white.opacity(0.26), .white.opacity(0.94)],
+    startPoint: .topLeading, endPoint: .bottomTrailing)
 
 /// A route-local finish, independent of the map controls preference.
 struct InspectionSurface: ViewModifier {
@@ -279,14 +289,16 @@ struct InspectionSurface: ViewModifier {
         content.background {
             if opaque || contrast == .increased {
                 shape.fill(Color(uiColor: .secondarySystemBackground))
+            } else if inset {
+                shape.fill(Color(uiColor: .systemBackground).opacity(0.72))
             } else if #available(iOS 26, *) {
-                shape.fill(Color(uiColor: .systemBackground).opacity(0.60))
+                shape.fill(Color(uiColor: .systemBackground).opacity(0.47))
                     .glassEffect(.clear, in: shape)
             } else {
                 shape.fill(.ultraThinMaterial)
             }
         }
-        .overlay { shape.stroke(.white.opacity(0.62), lineWidth: 0.8).allowsHitTesting(false) }
+        .overlay { shape.strokeBorder(inspectionEdge, lineWidth: inset ? 0.9 : 1.4).allowsHitTesting(false) }
         .shadow(color: .black.opacity(inset ? 0.05 : 0.10), radius: inset ? 2 : 5, y: inset ? 1 : 2)
     }
 }
@@ -309,7 +321,7 @@ private struct SwitchRouteChoices: View {
     @Environment(\.dynamicTypeSize) private var textSize
     @Environment(\.accessibilityReduceTransparency) private var opaque
     @Environment(\.colorSchemeContrast) private var contrast
-    @ScaledMetric(relativeTo: .subheadline) private var detailSize: CGFloat = 14
+    @ScaledMetric(relativeTo: .footnote) private var detailSize: CGFloat = 13
 
     var body: some View {
         VStack(spacing: 12) {
@@ -345,7 +357,7 @@ private struct SwitchRouteChoices: View {
                             Divider().padding(.leading, 50)
                             choice(false, "Join partway", "Travel to a point along the route.", join: true)
                         }
-                    }.modifier(InspectionSurface(radius: 21))
+                    }.modifier(InspectionSurface(radius: 21, inset: true))
                     if !canPlan {
                         Text("Check the current trip and its next route before planning a switch.")
                             .font(.footnote).fixedSize(horizontal: false, vertical: true)
@@ -369,10 +381,11 @@ private struct SwitchRouteChoices: View {
         }
         .presentationContentInteraction(.resizes)
         .ignoresSafeArea(.container, edges: .bottom)
-        .fontDesign(.default)
-        .presentationDetents(textSize.isAccessibilitySize ? [.large] : [.height(canJoin ? 428 : 358), .large])
+        .fontDesign(.rounded)
+        .presentationDetents(textSize.isAccessibilitySize ? [.large] : [.height(canJoin ? 416 : 349), .large])
         .presentationCornerRadius(40).presentationDragIndicator(.visible)
-        .presentationBackground {
+        .presentationBackground(.clear)
+        .background {
             // The sheet owns the entire background, including the bottom safe area.
             // Putting a second glass panel behind the scroll view creates a false edge.
             let shape = RoundedRectangle(cornerRadius: 40, style: .continuous)
@@ -380,13 +393,13 @@ private struct SwitchRouteChoices: View {
                 if opaque || contrast == .increased {
                     shape.fill(Color(uiColor: .secondarySystemBackground))
                 } else if #available(iOS 26, *) {
-                    shape.fill(Color(uiColor: .systemBackground).opacity(0.09))
+                    shape.fill(Color(uiColor: .systemBackground).opacity(0.32))
                         .glassEffect(.clear, in: shape)
                 } else {
                     shape.fill(.ultraThinMaterial)
                 }
             }
-            .overlay { shape.strokeBorder(.white.opacity(0.70), lineWidth: 1.5) }
+            .overlay { shape.strokeBorder(inspectionEdge, lineWidth: 2) }
             .ignoresSafeArea()
         }
     }
@@ -394,7 +407,7 @@ private struct SwitchRouteChoices: View {
     private func headerButton(_ text: String, action: @escaping () -> Void) -> some View {
         Button(text, action: action).font(.body.weight(.medium)).foregroundStyle(Color(uiColor: .link))
             .padding(.horizontal, 12).frame(minWidth: 61, minHeight: 44)
-            .modifier(InspectionSurface(radius: 23))
+            .modifier(InspectionSurface(radius: 23, inset: true))
     }
 
     private func choice(_ jump: Bool, _ name: String, _ subtitle: String, join: Bool = false) -> some View {
@@ -407,13 +420,13 @@ private struct SwitchRouteChoices: View {
         } label: {
             HStack(spacing: 12) {
                 Group {
-                    if join { Image(systemName: "arrow.triangle.merge").font(.title3.weight(.medium)) }
+                    if join { Image(systemName: "arrow.turn.up.right").rotationEffect(.degrees(-90)).font(.title3.weight(.medium)) }
                     else if jump { Image(systemName: "location").font(.title3.weight(.medium)) }
                     else { TravelLine().stroke(style: StrokeStyle(lineWidth: 1.7, lineCap: .round)).frame(width: 20, height: 18) }
                 }
                 .foregroundStyle(inspectionDetail).frame(width: 24).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(name).font(.headline)
+                    Text(name).font(.callout.weight(.semibold))
                     Text(subtitle).font(.system(size: detailSize)).fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 0)

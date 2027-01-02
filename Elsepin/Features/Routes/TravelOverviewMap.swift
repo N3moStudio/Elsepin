@@ -8,6 +8,7 @@ struct TravelOverviewMap: View {
     let approach: PreparedRoute?
     var candidate: RouteJoinPoint?
     let compact: Bool
+    var currentPosition: CLLocationCoordinate2D? = nil
     @Environment(\.colorScheme) private var scheme
     @State private var visibleRegion: MKCoordinateRegion?
     private var target: PlannedRoute { entry.target.route }
@@ -31,6 +32,13 @@ struct TravelOverviewMap: View {
                 Annotation("Route start", coordinate: entry.whole.route.origin.coordinate) {
                     Image(systemName: "circle.inset.filled").font(.title3).foregroundStyle(.gray)
                         .background(.white, in: Circle())
+                        .overlay(alignment: .bottom) {
+                            if !compact {
+                                Text("Route start").font(.caption2.bold()).fixedSize()
+                                    .padding(.horizontal, 4).background(.regularMaterial, in: Capsule())
+                                    .offset(y: 17)
+                            }
+                        }
                 }.annotationTitles(.hidden)
             }
             MapPolyline(coordinates: target.coordinates)
@@ -41,6 +49,14 @@ struct TravelOverviewMap: View {
                 travelLine(approach.route)
             }
             if !compact {
+                // Keep the map fitted to the route. A distant live location
+                // must never zoom the join picker out to another city.
+                if let currentPosition, isVisible(currentPosition) {
+                    Annotation("Current position", coordinate: currentPosition) {
+                        badge("location.fill", color: .blue, size: 24)
+                    }.annotationTitles(.hidden)
+                }
+                directionMarks
                 let marker = target.track.point(at: target.track.length * 0.68).coordinate
                 Annotation("Follow", coordinate: marker, anchor: .trailing) {
                     if approach == nil {
@@ -81,6 +97,37 @@ struct TravelOverviewMap: View {
             if !compact { visibleRegion = context.region }
         }
         .id(approach?.id)
+    }
+
+    private func isVisible(_ point: CLLocationCoordinate2D) -> Bool {
+        guard let visibleRegion else { return false }
+        let longitude = (point.longitude - visibleRegion.center.longitude).remainder(dividingBy: 360)
+        return abs(longitude) < visibleRegion.span.longitudeDelta * 0.48 &&
+            abs(point.latitude - visibleRegion.center.latitude) < visibleRegion.span.latitudeDelta * 0.48
+    }
+
+    @MapContentBuilder
+    private var directionMarks: some MapContent {
+        // Sample only the retained portion. Omit arrows near stops and
+        // endpoints, where a direction marker can obscure the actual pin.
+        let length = target.track.length
+        let clearance = max(12, length * 0.08)
+        ForEach([0.25, 0.55, 0.80], id: \.self) { fraction in
+            let distance = fraction * length
+            if distance > clearance && distance < length - clearance &&
+                !target.stops.contains(where: { abs($0.metres - distance) < clearance }) {
+                let before = MKMapPoint(target.track.point(at: distance - 3).coordinate)
+                let after = MKMapPoint(target.track.point(at: distance + 3).coordinate)
+                let bearing = atan2(after.x - before.x, before.y - after.y)
+                Annotation("Direction", coordinate: target.track.point(at: distance).coordinate) {
+                    ZStack {
+                        Image(systemName: "chevron.up").font(.system(size: 14, weight: .black)).foregroundStyle(inspectionInk)
+                        Image(systemName: "chevron.up").font(.system(size: 10, weight: .bold)).foregroundStyle(.white)
+                    }
+                    .rotationEffect(.radians(bearing)).allowsHitTesting(false).accessibilityHidden(true)
+                }.annotationTitles(.hidden)
+            }
+        }
     }
 
     @MapContentBuilder

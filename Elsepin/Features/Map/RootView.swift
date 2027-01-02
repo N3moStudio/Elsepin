@@ -1334,18 +1334,52 @@ struct BottomControlsView: View {
         let radius: CGFloat?
         @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
         @Environment(\.colorSchemeContrast) private var contrast
+        @Environment(\.colorScheme) private var scheme
+
+        private var glassInk: Color {
+            if scheme == .dark { return stop ? ElsepinTheme.danger : .primary }
+            return stop ? Color(red: 0.706, green: 0.027, blue: 0.141)
+                        : Color(red: 0.086, green: 0.137, blue: 0.165)
+        }
+
+        // The v7 study reflects light at opposite corners. Keep the centre
+        // transparent so the changing map provides the colour under Pause.
+        private var reflection: LinearGradient {
+            let light = Color.white.opacity(scheme == .dark ? 0.58 : 0.98)
+            return LinearGradient(stops: [
+                .init(color: light, location: 0.09),
+                .init(color: light.opacity(0.49), location: 0.24),
+                .init(color: .black.opacity(0.08), location: 0.35),
+                .init(color: .black.opacity(0.06), location: 0.62),
+                .init(color: light.opacity(0.53), location: 0.77),
+                .init(color: light, location: 0.92)
+            ], startPoint: .topLeading, endPoint: .bottomTrailing)
+        }
 
         func body(content: Content) -> some View {
             if #available(iOS 26.0, *),
                finish?.resolved(supportsGlass: true, reduceTransparency: reduceTransparency,
                                 increasedContrast: contrast == .increased) == .glass {
-                let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+                let shape = RoundedRectangle(cornerRadius: 17, style: .continuous)
+                let sheen = stop ? Color(red: 1, green: 0.60, blue: 0.64).opacity(0.25)
+                                 : Color(red: 0.54, green: 0.75, blue: 0.81).opacity(0.13)
                 content
                     .buttonStyle(.plain)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(stop ? ElsepinTheme.danger : Color.primary)
+                    .font(.subheadline.weight(.heavy))
+                    .foregroundStyle(glassInk)
                     .frame(minHeight: 48)
+                    .background {
+                        shape.fill(LinearGradient(colors: [.white.opacity(0.16), sheen, .clear],
+                                                  startPoint: .topLeading, endPoint: .bottomTrailing))
+                            .allowsHitTesting(false)
+                    }
                     .glassEffect(.clear.interactive(), in: shape)
+                    .overlay {
+                        shape.strokeBorder(reflection, lineWidth: 1.7)
+                            .allowsHitTesting(false)
+                    }
+                    .shadow(color: .black.opacity(0.15), radius: 1.5, y: 1)
+                    .shadow(color: .black.opacity(0.09), radius: 4, y: 2)
             } else {
                 content.buttonStyle(ElsepinActionStyle(kind: stop ? .destructive : .primary,
                     immediatePress: true, compact: finish == nil, cornerRadius: radius,

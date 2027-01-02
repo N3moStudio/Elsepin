@@ -9,6 +9,10 @@ struct TravelStopMap: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dynamicTypeSize) private var textSize
+    @Environment(\.verticalSizeClass) private var verticalSize
+    @Environment(\.accessibilityReduceTransparency) private var opaque
+    @Environment(\.colorSchemeContrast) private var contrast
+    @State private var presets = false
     @State private var centered = false
     @State private var geometry: TravelStopCanvas.Geometry?
     @State private var hint: String?
@@ -21,6 +25,8 @@ struct TravelStopMap: View {
         return TravelStopWait.preferredHeight(textSize, multiple: workspace.editor.canApplyToAll)
     }
 
+    private var compactPresets: Bool { textSize <= .large && verticalSize != .compact }
+
     var body: some View {
         ZStack {
             if let geometry, geometry.id == route.id {
@@ -30,7 +36,13 @@ struct TravelStopMap: View {
                                     workspace.routing == nil && workspace.notice == nil,
                                  action: perform, detour: detour, missed: showHint)
                     .ignoresSafeArea()
+                    .accessibilityHidden(presets)
             } else { ProgressView("Preparing map…") }
+            if presets {
+                Color.clear.ignoresSafeArea().contentShape(Rectangle())
+                    .onTapGesture { setPresets(false) }
+                    .accessibilityHidden(true)
+            }
             VStack(spacing: 10) {
                 HStack {
                     Button(action: back) { Image(systemName: "chevron.left").frame(width: 44, height: 44) }
@@ -52,19 +64,30 @@ struct TravelStopMap: View {
                     .accessibilityLabel(centered ? "Show route overview" : "Show current position")
                     .accessibilityIdentifier("travel.stops.camera")
                 }
-                if !workspace.showsWait {
+                .allowsHitTesting(!presets)
+                .accessibilityHidden(presets)
+                if !workspace.showsWait && !presets {
                     Text(hint ?? "Tap to add · Hold a number to move")
                         .font(.caption.weight(.medium)).multilineTextAlignment(.center)
                         .padding(.horizontal, 13).padding(.vertical, 8)
                         .elsepinGlass(.mapLabel, in: Capsule()).allowsHitTesting(false)
                 }
                 Spacer(minLength: 0)
+                if presets, let index = selectedIndex {
+                    presetList(stops[index])
+                        .frame(maxWidth: .infinity, alignment: .trailing)
+                        .transition(.opacity.combined(with: .scale(scale: 0.95, anchor: .bottomTrailing)))
+                }
                 if !stops.isEmpty || !workspace.editor.reviewed.path.stops.isEmpty {
-                    controls
+                    controls.opacity(workspace.showsWait ? 0 : 1)
+                        .allowsHitTesting(!presets && !workspace.showsWait)
+                        .accessibilityHidden(presets || workspace.showsWait)
                 }
             }
             .padding(.horizontal, 16).padding(.top, 6).padding(.bottom, 8)
         }
+        .onChange(of: compactPresets) { _, compact in if !compact { presets = false } }
+        .onChange(of: scenePhase) { _, phase in if phase != .active { presets = false } }
         .task(id: route.id) {
             let path = route
             guard let index = await path.prepareSnapIndex(), let line = await path.prepareMapPolyline() else {
@@ -100,19 +123,32 @@ struct TravelStopMap: View {
                 }
             }
             Button(action: review) {
-                Text("Review stops · \(stops.count)").frame(maxWidth: .infinity)
+                Text("Review stops · \(stops.count)").font(.body.bold())
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .background(inspectionInk, in: RoundedRectangle(cornerRadius: 14))
             }
-            .buttonStyle(ElsepinActionStyle(compact: true, overMap: true))
+            .buttonStyle(.plain)
             .accessibilityIdentifier("travel.stops.review")
         }
-        .padding(12).elsepinGlass(.regular, in: RoundedRectangle(cornerRadius: 26))
+        .padding(12)
+        .background(traySurface(radius: 26))
+    }
+
+    private func traySurface(radius: CGFloat) -> some View {
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        return shape.fill(.regularMaterial)
+            .overlay(shape.fill(Color(uiColor: .systemBackground)
+                .opacity(opaque || contrast == .increased ? 1 : 0.42)))
+            .overlay(shape.strokeBorder(.white.opacity(0.48), lineWidth: 0.8))
+            .shadow(color: .black.opacity(0.12), radius: 8, y: 3)
     }
 
     private func stopTitle(_ index: Int) -> some View {
         let stop = stops[index]
         return VStack(alignment: .leading, spacing: 3) {
             Text(stop.name).font(.subheadline.bold()).lineLimit(2)
-            Text("Stop \(index + 1) · On path").font(.caption).foregroundStyle(.secondary)
+            Text("Stop \(index + 1) · On path").font(.caption).foregroundStyle(Color.primary.opacity(0.77))
         }
         .accessibilityElement(children: .combine)
         .accessibilityAdjustableAction { direction in
@@ -139,44 +175,92 @@ struct TravelStopMap: View {
         seconds == 0 ? "Pass through" : "Wait \(StopDuration.label(seconds))"
     }
 
-    private func waitMenu(_ stop: RouteStop) -> some View {
-        Menu {
-            ForEach([0, 60, 120, 300, 600], id: \.self) { seconds in
-                Button {
-                    workspace.edit { editor in
-                        try editor.select(stop.id)
-                        try editor.beginWait()
-                        for part in StopDuration.Component.allCases {
-                            try editor.setWaitComponent(part, value: StopDuration.value(part, in: Double(seconds)))
-                        }
-                        try editor.applyWait()
-                    }
-                } label: {
-                    if stop.waitSeconds == Double(seconds) {
-                        Label(waitLabel(Double(seconds)), systemImage: "checkmark")
-                    } else { Text(waitLabel(Double(seconds))) }
-                }
-                .accessibilityIdentifier("travel.wait.preset.\(seconds)")
-            }
-            Divider()
-            Button("Custom…") {
-                do {
-                    try workspace.editor.select(stop.id)
-                    try workspace.editor.beginWait()
-                    workspace.showsWait = true
-                } catch { workspace.report(error) }
-            }
-            .accessibilityIdentifier("travel.wait.custom")
-        } label: {
-            HStack(spacing: 6) {
-                Text(waitLabel(stop.waitSeconds)).font(.subheadline.weight(.semibold)).lineLimit(2)
-                Image(systemName: "chevron.up.chevron.down").font(.caption2)
-            }
-            .padding(.horizontal, 13).frame(minHeight: 44)
-            .elsepinGlass(.interactive, in: Capsule())
+    @ViewBuilder private func waitMenu(_ stop: RouteStop) -> some View {
+        let label = HStack(spacing: 7) {
+            Text(waitLabel(stop.waitSeconds)).font(.footnote.weight(.semibold)).lineLimit(2)
+            Image(systemName: "chevron.up.chevron.down").font(.caption2)
         }
-        .menuOrder(.fixed).buttonStyle(.plain)
-        .accessibilityIdentifier("travel.stops.wait")
+        .padding(.horizontal, 12).frame(minHeight: 40)
+        .background(Color(uiColor: .systemBackground).opacity(opaque ? 1 : 0.82), in: Capsule())
+        .overlay(Capsule().strokeBorder(.white.opacity(0.5), lineWidth: 0.7))
+        .shadow(color: .black.opacity(0.09), radius: 2, y: 1)
+        .frame(minHeight: 44).contentShape(Rectangle())
+        if compactPresets {
+            Button { setPresets(true) } label: { label }
+                .buttonStyle(.plain).accessibilityIdentifier("travel.stops.wait")
+        } else {
+            Menu {
+                ForEach([0, 60, 120, 300, 600], id: \.self) { seconds in
+                    Button { select(stop, seconds: seconds) } label: {
+                        if stop.waitSeconds == Double(seconds) {
+                            Label(waitLabel(Double(seconds)), systemImage: "checkmark")
+                        } else { Text(waitLabel(Double(seconds))) }
+                    }
+                    .accessibilityIdentifier("travel.wait.preset.\(seconds)")
+                }
+                Divider()
+                Button("Custom…") { custom(stop) }.accessibilityIdentifier("travel.wait.custom")
+            } label: { label }
+            .menuOrder(.fixed).buttonStyle(.plain)
+            .accessibilityIdentifier("travel.stops.wait")
+        }
+    }
+
+    // Keep the menu directly above the stop tray so the stop's name stays
+    // visible. Landscape and larger text use the system's scrolling menu.
+    private func presetList(_ stop: RouteStop) -> some View {
+        VStack(spacing: 0) {
+            ForEach([0, 60, 120, 300, 600], id: \.self) { seconds in
+                let checked = stop.waitSeconds == Double(seconds)
+                Button { select(stop, seconds: seconds) } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "checkmark").font(.footnote.bold())
+                            .foregroundStyle(.blue).opacity(checked ? 1 : 0)
+                            .accessibilityHidden(true)
+                        Text(waitLabel(Double(seconds)))
+                    }.frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityAddTraits(checked ? .isSelected : [])
+                .accessibilityIdentifier("travel.wait.preset.\(seconds)")
+                Divider()
+            }
+            Button { custom(stop) } label: {
+                Text("Custom…").fontWeight(.semibold).padding(.leading, 23)
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .contentShape(Rectangle())
+            }.accessibilityIdentifier("travel.wait.custom")
+        }
+        .font(.subheadline).buttonStyle(.plain)
+        .padding(.horizontal, 14).padding(.vertical, 4)
+        .frame(width: 170)
+        .background(traySurface(radius: 22))
+        .accessibilityAction(.escape) { setPresets(false) }
+    }
+
+    private func setPresets(_ visible: Bool) {
+        withAnimation(reduceMotion ? nil : .snappy(duration: 0.2)) { presets = visible }
+    }
+
+    private func select(_ stop: RouteStop, seconds: Int) {
+        setPresets(false)
+        workspace.edit { editor in
+            try editor.select(stop.id)
+            try editor.beginWait()
+            for part in StopDuration.Component.allCases {
+                try editor.setWaitComponent(part, value: StopDuration.value(part, in: Double(seconds)))
+            }
+            try editor.applyWait()
+        }
+    }
+
+    private func custom(_ stop: RouteStop) {
+        setPresets(false)
+        do {
+            try workspace.editor.select(stop.id)
+            try workspace.editor.beginWait()
+            workspace.showsWait = true
+        } catch { workspace.report(error) }
     }
 
     private func showHint() { hint = "Zoom in and choose a single stretch of the route." }
@@ -346,7 +430,7 @@ private struct TravelStopCanvas: UIViewRepresentable {
             guard let id = content.selected, let pin = pins[id] else { return }
             let topEdge = bounds.maxY - cover - safeAreaInsets.bottom
             guard topEdge > safeAreaInsets.top + 100 else { return }
-            let shift = pin.frame.maxY + 32 - topEdge
+            let shift = pin.frame.maxY + 34 - topEdge
             guard shift > 0 else { return }
             let point = CGPoint(x: bounds.midX, y: bounds.midY + shift)
             let center = map.convert(point, toCoordinateFrom: self)

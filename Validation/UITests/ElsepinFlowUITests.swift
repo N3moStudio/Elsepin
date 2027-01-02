@@ -5127,6 +5127,11 @@ final class ElsepinFlowUITests: XCTestCase {
         XCTAssertTrue(app.buttons["session.stop"].waitForExistence(timeout: 8))
     }
 
+    func testStudioWaitRendering() {
+        launch("studio-waits", narrow: false, guidedCapture: true)
+        verifyWaitCameraAndApplyAll(isolated: true)
+    }
+
     func testTravelWaitCameraAndApplyAll() {
         openTravelPlanner(join: true)
         let add = app.buttons["travel.plan.add"]
@@ -5135,6 +5140,10 @@ final class ElsepinFlowUITests: XCTestCase {
         let choose = app.buttons["travel.stops.chooseMap"]
         XCTAssertTrue(choose.waitForExistence(timeout: 8))
         choose.tap()
+        verifyWaitCameraAndApplyAll(isolated: false)
+    }
+
+    private func verifyWaitCameraAndApplyAll(isolated: Bool) {
         let (first, second, review) = placeTravelStops()
         let original = second.frame
         let wait = app.buttons["travel.stops.wait"].firstMatch
@@ -5146,6 +5155,8 @@ final class ElsepinFlowUITests: XCTestCase {
         tapCenter(of: custom.frame, in: app.frame)
         let all = app.buttons["travel.wait.applyAll"]
         XCTAssertTrue(all.waitForExistence(timeout: 10))
+        XCTAssertEqual(app.pickerWheels.count, 3)
+        captureLayout("travel-11-before-adjusting", app.screenshot())
         app.pickerWheels.element(boundBy: 1).adjust(toPickerWheelValue: "15")
         XCTAssertEqual(app.staticTexts["travel.wait.value"].label, "15 min")
         captureLayout("travel-11-marker-15-min", app.screenshot())
@@ -5168,6 +5179,7 @@ final class ElsepinFlowUITests: XCTestCase {
         XCTAssertTrue(custom.waitForNonExistence(timeout: 8))
         XCTAssertEqual(first.value as? String, "15 min")
         XCTAssertEqual(second.value as? String, "2 min")
+        if isolated { return }
         review.tap()
         let firstWait = app.buttons["travel.plan.wait.1"]
         let secondWait = app.buttons["travel.plan.wait.2"]

@@ -86,6 +86,8 @@ private struct TravelPlanEditor: View {
     let show: (TravelRouteDraft, PreparedRoute) -> Void
     @EnvironmentObject private var preferences: SessionPreferences
     @EnvironmentObject private var session: SpoofSession
+    @Environment(\.elsepinVisualStyle) private var style
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var snapshot: TravelDraft<PlannedRoute>
     @State private var automatic: Bool
     @State private var preview: PreparedRoute?
@@ -115,6 +117,9 @@ private struct TravelPlanEditor: View {
         _preview = State(initialValue: try? draft.preview())
     }
 
+    private var surface: Color { ElsepinPalette.color(.surface, style: style) }
+    private var canvas: Color { ElsepinPalette.color(.canvas, style: style) }
+    private var muted: Color { ElsepinPalette.color(.muted, style: style) }
     private var stops: [RouteStop] { snapshot.path.stops }
     private var endpoint: String { entry.point == nil ? "Route start" : "Join point" }
     private var stale: Bool {
@@ -125,7 +130,7 @@ private struct TravelPlanEditor: View {
     var body: some View {
         VStack(spacing: 0) {
             ScrollView {
-                VStack(alignment: .leading, spacing: 9) {
+                VStack(alignment: .leading, spacing: 0) {
                     if stops.isEmpty { overview }
                     destinations
                     arrival
@@ -133,22 +138,31 @@ private struct TravelPlanEditor: View {
                         Button {
                             modify { try $0.proposeRefresh(from: RoutePoint(coordinate)) }
                         } label: { Label("Refresh from current position", systemImage: "arrow.clockwise") }
-                            .font(.subheadline.weight(.medium)).frame(minHeight: 44)
+                            .font(.subheadline.weight(.medium)).frame(minHeight: 44).padding(.horizontal, 14)
                             .accessibilityIdentifier("travel.plan.refresh")
                     }
-                }.frame(maxWidth: 600).padding(.horizontal, 18).padding(.vertical, 12)
+                }
+                .frame(maxWidth: 600)
+                .padding(.horizontal, 18)
+                .padding(.top, stops.isEmpty ? 5 : 2)
+                .padding(.bottom, 10)
             }
             Button {
                 do { show(draft, try draft.preview()) }
                 catch { failure = "Review your stops before showing the route." }
             } label: {
-                Label("Show route", systemImage: "map").font(.body.bold())
+                Label("Show route", systemImage: "map").font(.subheadline.bold())
                     .frame(maxWidth: 560, minHeight: 44)
                     .foregroundStyle(.white).background(inspectionInk, in: RoundedRectangle(cornerRadius: 12))
-            }.buttonStyle(.plain).padding(10).modifier(InspectionSurface(radius: 21))
-                .padding(.horizontal, 16).padding(.bottom, 8).accessibilityIdentifier("travel.plan.show")
+            }
+            .buttonStyle(.plain)
+            .padding(10)
+            .background(surface, in: RoundedRectangle(cornerRadius: 20))
+            .padding(.horizontal, 16).padding(.bottom, 6)
+            .accessibilityIdentifier("travel.plan.show")
         }
-        .background(Color(uiColor: .systemGroupedBackground))
+        .background(canvas)
+        .toolbarBackground(canvas, for: .navigationBar)
         .disabled(routing != nil)
         .overlay {
             if let routing {
@@ -205,17 +219,25 @@ private struct TravelPlanEditor: View {
     }
 
     @ViewBuilder private var overview: some View {
-        HStack {
-            Text("Route preview").font(.subheadline.bold()).padding(.leading, 12)
-            Spacer()
+        HStack(spacing: 8) {
+            Text("Route preview").font(.subheadline.bold()).padding(.leading, 8)
+            Spacer(minLength: 0)
             if entry.point != nil {
-                Button(action: changePoint) { Label("Change point", systemImage: "scope") }
-                    .font(.footnote.bold()).buttonStyle(.bordered).buttonBorderShape(.capsule)
-                    .accessibilityIdentifier("travel.plan.change")
+                Button(action: changePoint) {
+                    Label("Change point", systemImage: "scope")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(ElsepinTheme.accent)
+                        .padding(.horizontal, 12).frame(minHeight: 40)
+                        .background(surface, in: Capsule())
+                        .overlay(Capsule().strokeBorder(ElsepinTheme.accent.opacity(0.65), lineWidth: 1))
+                        .frame(minHeight: 44).contentShape(Capsule())
+                }
+                .buttonStyle(.plain).accessibilityIdentifier("travel.plan.change")
             }
-        }
+        }.frame(minHeight: 44)
         TravelOverviewMap(entry: entry, approach: preview, compact: true)
-            .frame(height: 161).clipShape(RoundedRectangle(cornerRadius: 22))
+            .frame(height: 172).clipShape(RoundedRectangle(cornerRadius: 18))
+            .padding(.top, 5).padding(.bottom, 13)
             .accessibilityLabel("Travel route to " + entry.target.route.name)
     }
 
@@ -224,9 +246,12 @@ private struct TravelPlanEditor: View {
             Text("Stops").font(.subheadline.bold())
             Spacer()
             if stops.count > 1 {
-                Button("Reorder") { order = stops }.font(.subheadline.weight(.medium)).frame(minHeight: 44)
+                Button { order = stops } label: {
+                    Text("Reorder").font(.footnote.bold()).foregroundStyle(ElsepinTheme.accent)
+                        .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+                }.buttonStyle(.plain)
             }
-        }.padding(.horizontal, 12)
+        }.padding(.horizontal, 14).frame(minHeight: 40)
         VStack(alignment: .leading, spacing: 0) {
             waypoint("S", "Start", "Current position")
             ForEach(Array(stops.enumerated()), id: \.element.id) { index, stop in
@@ -247,11 +272,18 @@ private struct TravelPlanEditor: View {
                         waitEditor.showsWait = true
                     } catch { report(error) }
                 } label: {
-                    Label(stop.waitSeconds > 0 ? "Wait " + StopDuration.label(stop.waitSeconds) : "Pass through",
-                          systemImage: "clock")
-                    Image(systemName: "chevron.right").font(.caption)
-                }.font(.subheadline).padding(.leading, 38).frame(minHeight: 44)
-                    .accessibilityIdentifier("travel.plan.wait.\(index + 1)")
+                    HStack(spacing: 7) {
+                        Image(systemName: "clock").accessibilityHidden(true)
+                        Text(stop.waitSeconds > 0 ? "Wait " + StopDuration.label(stop.waitSeconds) : "Pass through")
+                        Image(systemName: "chevron.right").font(.caption2.bold())
+                            .foregroundStyle(muted).accessibilityHidden(true)
+                    }
+                    .font(.footnote.weight(.medium))
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .padding(.leading, 39)
+                .accessibilityIdentifier("travel.plan.wait.\(index + 1)")
             }
             movement(RouteLegChoice.destinationID, endpoint)
             if let point = entry.point {
@@ -259,61 +291,99 @@ private struct TravelPlanEditor: View {
             } else {
                 waypoint("F", "Route start", entry.target.route.origin.name)
             }
-            Divider().padding(.vertical, 3)
+            Divider().padding(.top, 3)
             Button { add = true } label: {
-                Label("Add stop", systemImage: "plus.circle").font(.body.weight(.medium))
-                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
+                HStack(spacing: 12) {
+                    Image(systemName: "plus.circle").font(.title3).frame(width: 26).accessibilityHidden(true)
+                    Text("Add stop").font(.subheadline.weight(.semibold))
+                }
+                .frame(maxWidth: .infinity, minHeight: 46, alignment: .leading).contentShape(Rectangle())
             }.accessibilityIdentifier("travel.plan.add")
-        }.buttonStyle(.plain).padding(.horizontal, 16).padding(.vertical, 5)
-            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 24))
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, 18).padding(.vertical, 6)
+        .background(surface, in: RoundedRectangle(cornerRadius: 22))
+        .padding(.bottom, stops.isEmpty ? 11 : 3)
     }
 
     private func waypoint(_ mark: String, _ subtitle: String, _ title: String) -> some View {
-        HStack(spacing: 10) {
-            Text(mark).font(.caption.bold()).foregroundStyle(.white)
-                .frame(width: 26, height: 26).background(inspectionInk, in: Circle())
+        HStack(spacing: 12) {
+            Text(mark).font(.footnote.bold()).foregroundStyle(.white)
+                .frame(minWidth: 26, minHeight: 26).padding(typeSize.isAccessibilitySize ? 5 : 0)
+                .background(inspectionInk, in: Circle())
             VStack(alignment: .leading, spacing: 2) {
-                Text(subtitle).font(.caption).foregroundStyle(.secondary)
-                Text(title).font(.body.bold()).lineLimit(2)
+                Text(subtitle).font(.caption.weight(.medium)).foregroundStyle(muted)
+                Text(title).font(.callout.bold()).lineLimit(typeSize.isAccessibilitySize ? nil : 2)
             }
-        }.frame(minHeight: 40)
+        }.frame(minHeight: stops.isEmpty ? 50 : 40)
     }
 
     private func movement(_ id: UUID, _ title: String) -> some View {
         let choice = snapshot.choices[id] ?? snapshot.fallback
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+                                                  : AnyLayout(HStackLayout(spacing: 6))
         return Button { leg = Leg(id: id, title: title, choice: choice) } label: {
-            HStack(spacing: 6) {
-                Rectangle().fill(.tertiary).frame(width: 2, height: 32).padding(.horizontal, 12)
-                Label(choice.mode.title + " · " + preferences.speedUnit.formatted(mph: choice.speedMPH),
-                      systemImage: choice.mode.icon).foregroundStyle(Color.primary.opacity(0.78))
-                Spacer(minLength: 2)
-                Text("Mode & speed").fontWeight(.semibold)
-                Image(systemName: "chevron.right").font(.caption2.bold()).foregroundStyle(.secondary)
-            }.font(.footnote).frame(minHeight: 44).contentShape(Rectangle())
+            HStack(spacing: 13) {
+                Capsule().fill(muted.opacity(0.38)).frame(width: 1.5, height: 37).frame(width: 26)
+                layout {
+                    HStack(spacing: 7) {
+                        Image(systemName: choice.mode.icon).frame(minWidth: 18).accessibilityHidden(true)
+                        Text(choice.mode.title + " · " + preferences.speedUnit.formatted(mph: choice.speedMPH))
+                    }
+                    .font(.footnote.weight(.medium)).foregroundStyle(muted)
+                    if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
+                    HStack(spacing: 6) {
+                        Text("Mode & speed").font(.footnote.bold()).foregroundStyle(ElsepinTheme.accent)
+                        Image(systemName: "chevron.right").font(.caption2.bold())
+                            .foregroundStyle(muted).accessibilityHidden(true)
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
         }.accessibilityIdentifier("travel.plan.leg")
     }
 
-    @ViewBuilder private var arrival: some View {
-        Text("After arrival").font(.subheadline.bold()).padding(.leading, 12)
-        HStack {
-            VStack(alignment: .leading, spacing: 3) {
-                Text("Next route · " + JourneyText.distance(entry.target.route.track.length) + " left")
-                    .font(.caption).foregroundStyle(.secondary)
-                Text(entry.target.route.name).font(.body.bold()).lineLimit(2)
-            }
-            Spacer()
+    private var departure: some View {
+        Menu {
             Picker("Next route", selection: $automatic) {
                 Text("On arrival").tag(true)
                 Text("Manually").tag(false)
-            }.labelsHidden().pickerStyle(.menu).tint(.primary).font(.subheadline.bold())
-                .background(Color.secondary.opacity(0.09), in: Capsule())
-                .accessibilityIdentifier("travel.plan.departure")
-                .onChange(of: automatic) { _, value in draft.automatically = value; sync() }
-        }.padding(16).background(Color(uiColor: .secondarySystemGroupedBackground),
-                                  in: RoundedRectangle(cornerRadius: 24))
+            }
+        } label: {
+            HStack(spacing: 6) {
+                Text(automatic ? "On arrival" : "Manually").font(.footnote.bold())
+                Image(systemName: "chevron.up.chevron.down").font(.caption2.bold()).accessibilityHidden(true)
+            }
+            .padding(.horizontal, 12).frame(minHeight: 42)
+            .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 16))
+            .frame(minHeight: 44).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Next route")
+        .accessibilityValue(automatic ? "On arrival" : "Manually")
+        .accessibilityIdentifier("travel.plan.departure")
+        .onChange(of: automatic) { _, value in draft.automatically = value; sync() }
+    }
+
+    @ViewBuilder private var arrival: some View {
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+                                                  : AnyLayout(HStackLayout(spacing: 10))
+        Text("After arrival").font(.subheadline.bold()).padding(.leading, 14).frame(minHeight: 40)
+        layout {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Next route · " + JourneyText.distance(entry.target.route.track.length) + " left")
+                    .font(.caption.weight(.medium)).foregroundStyle(muted)
+                Text(entry.target.route.name).font(.callout.bold()).lineLimit(typeSize.isAccessibilitySize ? nil : 2)
+            }.frame(maxWidth: .infinity, alignment: .leading)
+            departure.layoutPriority(1)
+        }
+        .padding(.leading, 18).padding(.trailing, 14).padding(.vertical, 10)
+        .frame(minHeight: 70)
+        .background(surface, in: RoundedRectangle(cornerRadius: 22))
         ForEach(entry.whole.route.stops) { stop in
             Text((stop.name.isEmpty ? "Stop" : stop.name) + " · " + entry.stopText(stop, approach: nil))
-                .font(.footnote).foregroundStyle(.secondary).padding(.horizontal, 14)
+                .font(.footnote).foregroundStyle(muted)
+                .padding(.horizontal, 34).padding(.top, stops.isEmpty ? 9 : 5)
         }
     }
 

@@ -219,6 +219,8 @@ private struct TravelStopSearch: View {
     let choosePlace: (RouteStopSearchModel.Result) -> Void
     @EnvironmentObject private var session: SpoofSession
     @Environment(\.elsepinVisualStyle) private var style
+    @Environment(\.dynamicTypeSize) private var textSize
+    @Environment(\.interfaceScale) private var scale
     @FocusState private var focused: Bool
     @State private var camera: MapCameraPosition = .automatic
 
@@ -228,22 +230,26 @@ private struct TravelStopSearch: View {
                 focused = false
                 model.search(in: session)
             }
+            .mask {
+                Capsule().padding(.horizontal, 20)
+                    .padding(.vertical, scale.compactMetric(regular: 12, compact: 10, textSize: textSize))
+            }
             GeometryReader { bounds in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
                         routeMap
-                            .frame(height: max(142, bounds.size.height * (model.hasTravelQuery ? 0.37 : 0.73)))
+                            .frame(height: max(142, bounds.size.height * (model.hasTravelQuery ? 0.38 : 0.76)))
                             .clipShape(RoundedRectangle(cornerRadius: 22))
                         Button {
                             focused = false
                             chooseMap()
                         } label: {
                             HStack {
-                                Label("Choose on map", systemImage: "mappin.and.ellipse").font(.body.weight(.semibold))
+                                Label("Choose on map", systemImage: "mappin.circle").font(.subheadline.weight(.semibold))
                                 Spacer()
                                 Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
                             }
-                            .padding(.horizontal, 16).frame(minHeight: 54)
+                            .padding(.horizontal, 16).frame(minHeight: 52)
                             .background(surface, in: RoundedRectangle(cornerRadius: 18))
                         }
                         .buttonStyle(.plain).accessibilityIdentifier("travel.stops.chooseMap")

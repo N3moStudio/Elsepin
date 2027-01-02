@@ -279,7 +279,7 @@ enum ValidationFixture {
     @MainActor static func travelDirections(_ start: RoutePlace, _ end: RoutePlace, _ stops: [TripWaypoint],
                                            _ mode: TravelMode, _ walking: Bool,
                                            _ choices: [UUID: RouteLegChoice], _ speed: Double) async throws -> [PlannedRoute] {
-        guard enabled, scenario == "route-identity-travel", stops.isEmpty else { throw TravelEditError.invalidPath }
+        guard enabled, ["route-identity-travel", "studio-waits"].contains(scenario), stops.isEmpty else { throw TravelEditError.invalidPath }
         let middle = -73.979
         let points = [start.coordinate,
                       CLLocationCoordinate2D(latitude: start.coordinate.latitude, longitude: middle),
@@ -1045,6 +1045,39 @@ private actor ValidationUpdateFeed {
     }
 }
 
+/// Exercise the same native stop map and wait sheet without an active
+/// session. This isolates wheel and camera regressions from session recovery.
+private struct ValidationWaitEditor: View {
+    @State private var workspace: TravelStopWorkspace?
+    @State private var errorText: String?
+    private let start = CLLocationCoordinate2D(latitude: 40.774, longitude: -73.983)
+
+    var body: some View {
+        if let workspace {
+            TravelStopMap(workspace: workspace, currentPosition: start, back: {}, review: {})
+        } else if let errorText {
+            Text(errorText)
+        } else {
+            ProgressView().task {
+                do {
+                    let route = ValidationFixture.makeRoute([
+                        .init(latitude: 40.771, longitude: -73.974),
+                        .init(latitude: 40.775, longitude: -73.972)],
+                        start: "Park entrance", end: "Bow Bridge walk")
+                    let target = PreparedRoute.storedPath(route, mode: .walk, speedMPH: 3,
+                        smoothMovement: false, arrival: .stay, editingTripID: nil)
+                    let draft = try await TravelRouteDraft.plan(from: RoutePoint(start), to: target,
+                        movement: RouteLegChoice(mode: .cycle, speedMPH: 10), automatically: true,
+                        smoothMovement: false, preferWalkingPaths: false, build: ValidationFixture.travelDirections)
+                    workspace = TravelStopWorkspace(draft, skipped: [])
+                } catch {
+                    errorText = error.localizedDescription
+                }
+            }
+        }
+    }
+}
+
 private struct ValidationHost: View {
     @Environment(\.scenePhase) private var scenePhase
     @StateObject private var directions = PreviewDirections()
@@ -1262,6 +1295,7 @@ private struct ValidationHost: View {
             else if ValidationFixture.scenario == "home-simple-preview" {
                 RootView(incomingShortcut: $shortcut, incomingSessionDetails: $details, planner: directions.planner)
             }
+            else if ValidationFixture.scenario == "studio-waits" { ValidationWaitEditor() }
             else if ValidationFixture.scenario == "route-identity-disconnected" {
                 // Exercise the real stop picker, planner and recovery even on a
                 // day when the live unsaved-trip test gets connected directions.
