@@ -38,6 +38,10 @@
 
 > Start here in a new chat. Preserve Elsepin’s existing SwiftUI components, native type and compact spacing. Make the next useful action obvious. Carry out the current request only. Keep suggestions marked Held separate from requested work.
 
+## 11A · Connection appearance after build 180
+
+**Settings → Connection** on `codex/11a-connection-visual` uses a device overview with the transparent selected map mark, two direct actions, separate VPN and iPhone readings, a full-width check and a blue setup action. Keep the LocalDevVPN-only Cellular entry and the interval stepper within the initial viewport when space permits. Preserve native Back, the tab bar, live status, recovery and all scrollable checks. The Studio 11A reference remains authoritative. Visual acceptance is pending.
+
 ## 1 · Start here
 
 Keep review work proportionate. Group failures by cause. Prioritize movement, Stop, saved data and reachable controls. Keep the existing Settings structure and choices. Show the visible difference before expanding the scope of a UI change. Recheck only affected actions and record any remaining uncertainty.

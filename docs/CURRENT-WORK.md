@@ -1,5 +1,9 @@
 # Current work
 
+## 11A · Connection appearance after build 180
+
+On `codex/11a-connection-visual` from `1ab978b`, Settings → Connection follows the approved Studio 11A reference. A targeted simulator comparison and owner review are pending. Keep this work separate from route inspection and from the shared map sheet. No build number or release change.
+
 ## Connection review after build 180
 
 On `codex/b326-connection-review` the Connection screens share provider selection, protected pairing recovery, [one Shortcut and manual Airplane Mode](CELLULAR-CONNECT.md). A successful ordinary check remembers the method. Cellular is temporary and leaves LocalDevVPN available for Stop. Confirm movement separately. Session safety has a single-use limit. Keep the normal app target separate from the optional tunnel signing experiment. Device behavior, including disconnected startup, real Shortcut permissions, support for a built-in VPN and physical location recovery, remains open. No IPA or release.

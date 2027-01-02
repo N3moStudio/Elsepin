@@ -2468,6 +2468,34 @@ final class ElsepinFlowUITests: XCTestCase {
         capture("wireguard-profile-missing")
     }
 
+    func testConnectionOverviewFromSettings() {
+        launch("home-glass", narrow: false, guidedCapture: true)
+        let tab = app.tabBars.buttons["Settings"]
+        XCTAssertTrue(tab.waitForExistence(timeout: 15))
+        tab.tap()
+        let entry = revealLayoutElement(app.buttons["settings.connection"])
+        captureLayout("11A-01-directory", app.screenshot())
+        entry.tap()
+        let bar = app.navigationBars["Connection"]
+        XCTAssertTrue(bar.waitForExistence(timeout: 8))
+        let method = app.buttons["connection.method"]
+        XCTAssertTrue(method.waitForExistence(timeout: 6))
+        captureLayout("11A-02-connection", app.screenshot())
+        for name in ["doctor", "managePairing", "method", "check", "setup", "cellular"] {
+            let action = app.buttons["connection." + name]
+            XCTAssertTrue(action.isHittable, name)
+            XCTAssertGreaterThanOrEqual(action.frame.height, 44, name)
+        }
+        for key in ["transport", "phoneCheck", "interval"] {
+            XCTAssertTrue(app.descendants(matching: .any)["connection." + key].firstMatch.exists, key)
+        }
+        bar.buttons.firstMatch.tap()
+        XCTAssertTrue(entry.waitForExistence(timeout: 6))
+        entry.tap()
+        XCTAssertTrue(method.waitForExistence(timeout: 6))
+        captureLayout("11A-03-reopened", app.screenshot())
+    }
+
     func testLocalVPNTunnelWithoutURLHandlerCanFinishSetup() {
         // Simulate a working VPN whose first endpoint check races tunnel startup.
         launch("home-local-vpn-no-url", narrow: false, guidedCapture: true)

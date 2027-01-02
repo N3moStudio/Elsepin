@@ -1,5 +1,9 @@
 # Elsepin Change Ledger
 
+## 11A · Connection appearance after build 180
+
+Isolated 11A presentation change from `1ab978b` on `codex/11a-connection-visual`. The prior iPhone 17 simulator capture in [the Connection recheck](https://github.com/N3moStudio/Elsepin/actions/runs/53241971073) showed the check interval below the first viewport. A new focused test captures the actual Settings entry, Connection and reopening at standard system text size. Native execution and visual review are pending.
+
 ## Connection review after build 180
 
 The review branch builds on the functional work at `699dc2f`. The first Linux pass ran 1,187 Swift tests without failures in a scratch package omitting GPXImportReviewModel and its two Combine-dependent test files. The connection model passed 50 scenarios. The 226 Python tests, source layout, identity and appearance checks passed. The two cellular simulator tests cover the guide, cancellation, independent checks, explicit pin confirmation, one write past the first refresh deadline and Stop. Apple platform and device results are recorded separately when available.

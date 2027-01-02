@@ -557,7 +557,25 @@ struct ConnectionSettingsView: View {
                 SessionSettingsSections(category: .connection, statusOnly: true)
             }
             ConnectionMethodSection(navigation: navigation, map: false)
-            Section("Connection checks") {
+            VStack(alignment: .leading, spacing: 0) {
+                ConnectionGroupTitle("Connection checks")
+                Stepper(value: $preferences.connectionCheckSeconds, in: 3...15) {
+                    HStack(spacing: 11) {
+                        Image(systemName: "stopwatch").font(.title3)
+                            .foregroundStyle(ElsepinPalette.secondary)
+                            .frame(width: 22).accessibilityHidden(true)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Check interval")
+                            Text("\(preferences.connectionCheckSeconds) seconds").elsepinSupportingText(.callout)
+                        }
+                    }
+                }
+                .accessibilityIdentifier("connection.interval")
+                .padding(.horizontal, 18)
+                .frame(minHeight: 66)
+                .connectionPanel()
+            }.connectionRow()
+            Section {
                 #if ELSEPIN_TUNNEL_SIGNING_CHECK
                 if TunnelConfig.builtInAvailable || preferences.showVPNShortcut {
                     Toggle("Show VPN icon on map", isOn: $preferences.showVPNShortcut)
@@ -570,18 +588,22 @@ struct ConnectionSettingsView: View {
                 NavigationLink("VPN diagnostics") { DevelopmentTunnelSettingsView() }
                     .accessibilityIdentifier("validation.vpnDiagnostics")
                 #endif
-                Stepper(value: $preferences.connectionCheckSeconds, in: 3...15) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Check interval")
-                        Text("\(preferences.connectionCheckSeconds) seconds").elsepinSupportingText()
-                    }
-                }.frame(minHeight: 44)
                 NavigationLink { FindMyChecksView() } label: {
                     SettingsRowLabel(SettingsDestination.remoteFindMy.title, systemImage: SettingsDestination.remoteFindMy.symbol)
                 }.settingsIconSeparator()
-            }.elsepinSettingsRows()
+            }
+            .padding(.horizontal, 18)
+            .frame(minHeight: 52)
+            .connectionPanel()
+            .connectionRow(top: 12)
         }
-        .elsepinSettingsScreen().loggedNavigationTitle("Connection").navigationBarTitleDisplayMode(.inline)
+        .listStyle(.plain)
+        .listRowSpacing(0)
+        .contentMargins(.top, 6, for: .scrollContent)
+        .scrollContentBackground(.hidden)
+        .background { ElsepinSettingsCanvas() }
+        .tint(ElsepinTheme.accent)
+        .loggedNavigationTitle("Connection").navigationBarTitleDisplayMode(.inline)
         .modifier(ConnectionDestinations(navigation: navigation))
     }
 }

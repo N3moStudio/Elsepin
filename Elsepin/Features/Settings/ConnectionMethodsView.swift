@@ -47,55 +47,6 @@ private struct DoctorButton: View {
     }
 }
 
-struct ThisPhoneOverview: View {
-    let navigation: ConnectionNavigation
-    @EnvironmentObject private var pairing: PairingStore
-    @EnvironmentObject private var preferences: SessionPreferences
-    @EnvironmentObject private var session: SpoofSession
-    @Environment(\.dynamicTypeSize) private var typeSize
-
-    private var summary: String {
-        if pairing.unreadable { return "Pairing needs attention" }
-        if !pairing.hasPairingFile { return "No pairing saved" }
-        return pairing.isPairingVerified ? "Pairing verified" : "Pairing file saved"
-    }
-
-    var body: some View {
-        Section {
-            VStack(alignment: .leading, spacing: 16) {
-                HStack(spacing: 22) {
-                    ZStack {
-                        RoundedRectangle(cornerRadius: 15)
-                            .fill(LinearGradient(colors: [.indigo, .blue.opacity(0.45), .cyan.opacity(0.3)],
-                                                 startPoint: .topTrailing, endPoint: .bottomLeading))
-                            .overlay(RoundedRectangle(cornerRadius: 15).strokeBorder(Color.primary, lineWidth: 2))
-                        ElsepinMapIcon(selection: preferences.iconSelection, size: 31)
-                        Capsule().fill(Color.black).frame(width: 21, height: 6).offset(y: -49)
-                    }.frame(width: 57, height: 116).accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("This iPhone").font(.title2.bold())
-                        Text(session.statusTitle).font(.subheadline)
-                        Label(summary, systemImage: pairing.isPairingVerified ? "checkmark.circle" : "key")
-                            .font(.footnote).foregroundStyle(pairing.isPairingVerified ? Color.green : Color.secondary)
-                    }
-                }.padding(.leading, 10).fixedSize(horizontal: false, vertical: true)
-                let layout = typeSize > .large ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
-                layout {
-                    DoctorButton(navigation: navigation)
-                    Button { navigation.sheet = .manage } label: {
-                        Label("Manage pairing", systemImage: "key").frame(maxWidth: .infinity)
-                    }.accessibilityIdentifier("connection.managePairing")
-                }
-                .buttonStyle(ElsepinActionStyle(kind: .secondary, horizontalPadding: 6))
-            }.padding(.vertical, 5)
-                .background(alignment: .topLeading) {
-                    RadialGradient(colors: [.blue.opacity(0.13), .clear], center: .topLeading,
-                                   startRadius: 15, endRadius: 195).padding(-25)
-                }
-        }.elsepinSettingsRows()
-    }
-}
-
 /// Shared by the ordinary Settings surface and the map's connection sheet.
 /// Entry context affects explanatory copy only. It cannot authorize movement.
 struct ConnectionMethodSection: View {
@@ -111,6 +62,7 @@ struct ConnectionMethodSection: View {
     @EnvironmentObject private var pairing: PairingStore
     @EnvironmentObject private var session: SpoofSession
     @Environment(\.scenePhase) private var scene
+    @Environment(\.colorScheme) private var scheme
     @Environment(\.dynamicTypeSize) private var typeSize
     @ObservedObject private var connection: SetupConnectionModel
     @ObservedObject private var methods = ConnectionMethods.shared
@@ -171,28 +123,7 @@ struct ConnectionMethodSection: View {
                     }
                 }.listRowBackground(Color.clear)
             }
-            Section {
-                if provider == .builtIn && !TunnelConfig.builtInAvailable {
-                    Text("Elsepin VPN unavailable").font(.headline)
-                    Text("This installation doesn’t support Elsepin VPN. Choose another way to connect.")
-                    Button("Choose another method") { presentPicker() }.disabled(locked)
-                } else {
-                    methodButton
-                    VStack(spacing: 12) {
-                        ConnectionReadings(connection: connection, provider: provider, verified: verified)
-                        if provider == .builtIn {
-                            builtInControls
-                        } else if provider.external {
-                            externalControls
-                        }
-                        if !map, let issue = connection.issue, !blocked {
-                            Text(issue.setupAction).elsepinSupportingText(.footnote)
-                        }
-                    }.padding(.vertical, 4)
-                }
-            } header: {
-                if !map { SettingsSectionHeading("Connection method") }
-            }.elsepinSettingsRows()
+            methodPanel
             .onAppear {
                 visible = true
                 if scene == .active { connection.startMonitoring() }
@@ -227,9 +158,73 @@ struct ConnectionMethodSection: View {
                     }
                 }.listRowBackground(Color.clear)
             } else if provider == .localDevVPN {
-                Section { cellularLink }.elsepinSettingsRows()
+                cellularLink
+                    .buttonStyle(.plain)
+                    .padding(.horizontal, 18)
+                    .frame(minHeight: 60)
+                    .connectionPanel()
+                    .connectionRow(top: 12)
             }
         }
+    }
+
+    private var unavailable: Bool { provider == .builtIn && !TunnelConfig.builtInAvailable }
+
+    @ViewBuilder private var unavailableControls: some View {
+        Text("Elsepin VPN unavailable").font(.headline)
+        Text("This installation doesn’t support Elsepin VPN. Choose another way to connect.")
+        Button("Choose another method") { presentPicker() }.disabled(locked)
+    }
+
+    @ViewBuilder private var methodPanel: some View {
+        if map {
+            Section {
+                if unavailable {
+                    unavailableControls
+                } else {
+                    methodButton
+                    VStack(spacing: 12) {
+                        ConnectionReadings(connection: connection, provider: provider, verified: verified)
+                        methodControls
+                    }.padding(.vertical, 4)
+                }
+            }.elsepinSettingsRows()
+        } else {
+            VStack(alignment: .leading, spacing: 0) {
+                ConnectionGroupTitle("Connection method")
+                VStack(spacing: 0) {
+                    if unavailable {
+                        VStack(alignment: .leading, spacing: 10) { unavailableControls }
+                            .padding(.vertical, 16).frame(maxWidth: .infinity, alignment: .leading)
+                    } else {
+                        methodButton
+                        Divider()
+                        ConnectionReadings(connection: connection, provider: provider, verified: verified, settings: true)
+                            .padding(.horizontal, 4).padding(.vertical, 11)
+                        VStack(spacing: 4) { methodControls }
+                        if let issue = connection.issue, !blocked {
+                            Text(issue.setupAction).elsepinSupportingText(.footnote).padding(.vertical, 8)
+                        }
+                    }
+                }
+                .padding(.horizontal, 14)
+                .padding(.bottom, !blocked && provider.external ? 6 : 14)
+                .connectionPanel()
+            }
+            .connectionRow()
+        }
+    }
+
+    @ViewBuilder private var methodControls: some View {
+        if provider == .builtIn {
+            builtInControls
+        } else if provider.external {
+            externalControls
+        }
+    }
+
+    private var linkColor: Color {
+        scheme == .dark ? Color(red: 0.62, green: 0.82, blue: 1) : Color(red: 0.15, green: 0.34, blue: 0.49)
     }
 
     private func presentPicker(setup: Bool = false) {
@@ -239,31 +234,50 @@ struct ConnectionMethodSection: View {
 
     private var methodButton: some View {
         Button { presentPicker() } label: {
-            HStack {
+            HStack(spacing: map ? nil : 11) {
                 if map { Text("Method").foregroundStyle(.secondary); Spacer() }
-                ProviderIcon(method: provider)
+                if !map && provider == .localDevVPN {
+                    Image(systemName: "shield")
+                        .font(.title3.weight(.medium)).foregroundStyle(linkColor)
+                        .frame(width: 34, height: 34)
+                        .background(linkColor.opacity(0.1), in: RoundedRectangle(cornerRadius: 11))
+                        .accessibilityHidden(true)
+                } else {
+                    ProviderIcon(method: provider)
+                }
                 Text(provider == .directWiFi ? "Choose method" : provider.rawValue)
-                    .font(.body.weight(.semibold)).foregroundStyle(map ? Color.accentColor : Color.primary)
+                    .font(map ? .body.weight(.semibold) : .title3.weight(.semibold))
+                    .foregroundStyle(map ? Color.accentColor : Color.primary)
                     .fixedSize(horizontal: false, vertical: true)
                 if provider == .builtIn { Text("Experimental").font(.caption).foregroundStyle(.teal) }
-                if !map { Spacer() }
-                Image(systemName: "chevron.right").font(.footnote).foregroundStyle(.secondary)
+                if !map { Spacer(minLength: 0) }
+                Image(systemName: "chevron.right")
+                    .font(map ? .footnote : .footnote.weight(.bold))
+                    .foregroundStyle(map ? Color.secondary : ElsepinPalette.secondary)
             }
+            .padding(.horizontal, map ? 0 : 4)
+            .frame(minHeight: map ? 44 : 58)
         }.buttonStyle(ElsepinActionStyle(kind: .row)).disabled(locked)
             .accessibilityIdentifier("connection.method")
     }
 
     private var cellularLink: some View {
         Button { navigation.sheet = .cellular } label: {
-            HStack {
-                Image(systemName: "antenna.radiowaves.left.and.right").foregroundStyle(.teal)
-                VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: map ? nil : 11) {
+                Image(systemName: "antenna.radiowaves.left.and.right")
+                    .foregroundStyle(map ? Color.teal : ElsepinPalette.secondary)
+                    .font(map ? nil : .title3)
+                    .frame(width: map ? nil : 22)
+                VStack(alignment: .leading, spacing: map ? 2 : 4) {
                     if map { Text("Experimental").font(.caption).foregroundStyle(.blue) }
                     Text(map ? "Cellular" : "Cellular (Experimental)")
-                    if !map { Text("Uses LocalDevVPN").elsepinSupportingText(.footnote) }
+                    if !map { Text("Uses LocalDevVPN").elsepinSupportingText(.callout) }
                 }.frame(maxWidth: .infinity, alignment: .leading)
-                if !map { Image(systemName: "chevron.right").font(.footnote).foregroundStyle(.secondary) }
-            }.frame(minHeight: 44).contentShape(Rectangle())
+                if !map {
+                    Image(systemName: "chevron.right").font(.footnote.weight(.bold))
+                        .foregroundStyle(ElsepinPalette.secondary)
+                }
+            }.frame(minHeight: map ? 44 : 60).contentShape(Rectangle())
         }.accessibilityIdentifier("connection.cellular")
     }
 
@@ -284,14 +298,18 @@ struct ConnectionMethodSection: View {
                     .buttonStyle(ElsepinActionStyle(kind: .secondary, horizontalPadding: 4))
                     .accessibilityLabel("Open \(provider.rawValue)").disabled(locked)
                 }
-                RegularCheckButton(connection: connection, disabled: locked)
+                RegularCheckButton(connection: connection, disabled: locked, settings: !map)
             }
             if connection.checking {
                 Button("Stop waiting") { connection.cancelCheck() }.frame(minHeight: 44)
             }
             if !map {
-                Button("Set up \(provider.rawValue)") { presentPicker(setup: true) }
-                    .buttonStyle(.borderless).frame(minHeight: 44).disabled(locked)
+                Button { presentPicker(setup: true) } label: {
+                    Text("Set up \(provider.rawValue)")
+                        .font(.body.weight(.medium)).foregroundStyle(linkColor)
+                        .frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
+                }
+                    .buttonStyle(.plain).disabled(locked)
                     .accessibilityIdentifier("connection.setup")
             }
         } else if provider == .localDevVPN, !session.isBusy, !session.isStopping,
@@ -375,14 +393,22 @@ struct RegularCheckButton: View {
     @EnvironmentObject private var session: SpoofSession
     @ObservedObject var connection: SetupConnectionModel
     var disabled: Bool
+    var settings = false
     var body: some View {
         Button {
             guard !disabled else { return }
             connection.startRegularCheck(pairing: pairing, session: session)
         } label: {
-            Label(connection.checking ? "Checking…" : (connection.issue == nil ? "Check connection" : "Try again"),
-                  systemImage: "waveform.path.ecg").frame(maxWidth: .infinity)
-        }.buttonStyle(ElsepinActionStyle(immediatePress: true, horizontalPadding: 5))
+            let title = connection.checking ? "Checking…" : (connection.issue == nil ? "Check connection" : "Try again")
+            if settings {
+                HStack(spacing: 9) {
+                    Image(systemName: "waveform.path.ecg").accessibilityHidden(true)
+                    Text(title)
+                }.font(.body.weight(.semibold)).frame(maxWidth: .infinity)
+            } else {
+                Label(title, systemImage: "waveform.path.ecg").frame(maxWidth: .infinity)
+            }
+        }.buttonStyle(ElsepinActionStyle(immediatePress: true, compact: settings, horizontalPadding: 5))
             .disabled(disabled).accessibilityIdentifier("connection.check")
     }
 }
@@ -391,6 +417,7 @@ struct ConnectionReadings: View {
     @ObservedObject var connection: SetupConnectionModel
     let provider: DevelopmentProvider
     let verified: Bool
+    var settings = false
     private var vpn: String {
         if provider == .builtIn {
             #if ELSEPIN_TUNNEL_SIGNING_CHECK
@@ -412,12 +439,32 @@ struct ConnectionReadings: View {
         }
     }
     var body: some View {
-        VStack(spacing: 9) {
-            LabeledContent("VPN", value: vpn).accessibilityElement(children: .ignore)
-                .accessibilityLabel("VPN").accessibilityValue(vpn).accessibilityIdentifier("connection.transport")
-            LabeledContent("iPhone check", value: phone).accessibilityElement(children: .ignore)
-                .accessibilityLabel("iPhone check").accessibilityValue(phone).accessibilityIdentifier("connection.phoneCheck")
-        }.font(.subheadline)
+        VStack(spacing: settings ? 0 : 9) {
+            reading("VPN", value: vpn, id: "connection.transport")
+            reading("iPhone check", value: phone, id: "connection.phoneCheck")
+        }.font(settings ? .body : .subheadline)
+    }
+
+    private func reading(_ title: String, value: String, id: String) -> some View {
+        Group {
+            if settings {
+                ViewThatFits(in: .horizontal) {
+                    HStack {
+                        Text(title).foregroundStyle(ElsepinPalette.color(.muted))
+                        Spacer(minLength: 8)
+                        Text(value).fontWeight(.medium)
+                    }.fixedSize(horizontal: false, vertical: true)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(title).foregroundStyle(ElsepinPalette.color(.muted))
+                        Text(value).fontWeight(.medium)
+                    }.frame(maxWidth: .infinity, alignment: .leading)
+                }.frame(minHeight: 27)
+            } else {
+                LabeledContent(title, value: value)
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(title).accessibilityValue(value).accessibilityIdentifier(id)
     }
 }
 
