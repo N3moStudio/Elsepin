@@ -283,7 +283,16 @@ final class SessionMapEvidenceUITests: XCTestCase {
         app.navigationBars["Themes"].buttons.firstMatch.tap()
         ready(themes)
         XCTAssertEqual(themes.value as? String, "Sand")
-        XCTAssertTrue(app.segmentedControls["appearance.material"].buttons["Liquid Glass"].isSelected)
+        XCTAssertFalse(app.segmentedControls["appearance.material"].exists)
+        let finish = app.buttons["appearance.stopPauseFinish"]
+        ready(finish)
+        XCTAssertEqual(finish.value as? String, "Solid")
+        finish.tap()
+        let glass = app.buttons["Liquid Glass"].firstMatch
+        ready(glass)
+        glass.tap()
+        ready(finish)
+        XCTAssertEqual(finish.value as? String, "Liquid Glass")
         snapshot("M29-sand-appearance")
         app.navigationBars["Appearance"].buttons.firstMatch.tap()
         ready(appearance)
@@ -305,6 +314,9 @@ final class SessionMapEvidenceUITests: XCTestCase {
         appearance.tap()
         ready(themes)
         XCTAssertEqual(themes.value as? String, "Sand")
+        let restoredFinish = app.buttons["appearance.stopPauseFinish"]
+        ready(restoredFinish)
+        XCTAssertEqual(restoredFinish.value as? String, "Liquid Glass")
     }
 
     // A row can be tappable at its leading edge while its caption sits

@@ -249,14 +249,14 @@ struct RootView: View {
         let target = PreparedRoute.storedPath(route, mode: draft.draftMode, speedMPH: draft.draftSpeedMPH,
             smoothMovement: draft.draftSmoothMovement, arrival: draft.draftArrival, editingTripID: nil)
         selectedTab = .map
-        review = LibraryRouteReview(context: context, prepared: target, original: nil, currentName: current.name) { prepared in
+        review = LibraryRouteReview(context: context, prepared: target, original: nil, currentName: current.name) { prepared, name in
             let route = prepared.route
             guard context.destination(now: reviewContext, blocked: reviewBlocked) == .preview,
                   tripLibrary.isReady else { return "The current route or library changed." }
             guard !tripLibrary.trips.contains(where: { $0.points == route.track.points }) else {
                 return "This path is already in Library."
             }
-            let saved = tripLibrary.save(route: route, name: route.name,
+            let saved = tripLibrary.save(route: route, name: name,
                                          mode: prepared.mode, speed: prepared.speedMPH, smooth: prepared.smoothMovement,
                                          arrival: prepared.arrival)
             return saved ? nil : (tripLibrary.error ?? "Couldn’t save the route.")
@@ -667,6 +667,7 @@ struct MapConnectionPrompt: View {
 }
 
 struct BottomControlsView: View {
+    @EnvironmentObject private var library: TripLibrary
     @Environment(\.interfaceScale) private var scale
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -1060,7 +1061,8 @@ struct BottomControlsView: View {
                         .accessibilityIdentifier("route.detailsScroll")
                     }
                 }
-                journeyActions(trip: trip).fixedSize(horizontal: false, vertical: true).layoutPriority(2)
+                journeyActions(trip: trip, inset: activeTrayInset)
+                    .fixedSize(horizontal: false, vertical: true).layoutPriority(2)
             }
             .padding(.horizontal, activeTrayInset)
             .padding(.vertical, 14)
@@ -1250,10 +1252,16 @@ struct BottomControlsView: View {
         }
     }
 
-    private func journeyActions(trip: JourneyProgress) -> some View {
-        VStack(spacing: 8) {
-            let actions = typeSize.isAccessibilitySize && !compactJourneyControls
-                ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 10))
+    private func journeyActions(trip: JourneyProgress, inset: CGFloat = 0) -> some View {
+        let stacked = typeSize.isAccessibilitySize && !compactJourneyControls
+        let showsPause = session.routeActive && !session.routeStopping
+        let spacing: CGFloat = 10
+        // The minimized tray has no inner inset. Keep recovery and single actions flexible.
+        let leadingWidth = ((availableWidth - 2 * inset - spacing) * 0.42).rounded()
+        let stopWidth: CGFloat? = showsPause && !stacked && leadingWidth >= 44 ? leadingWidth : nil
+        return VStack(spacing: 8) {
+            let actions = stacked
+                ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: spacing))
             actions {
                 if session.restoredRouteAwaitingConnection {
                     Button { showRecovery = true } label: {
@@ -1276,7 +1284,11 @@ struct BottomControlsView: View {
                         Button("Cancel", role: .cancel) {}
                     } message: { Text("This removes the recovery point. It won’t clear a simulated location.") }
                 }
-                if session.routeActive && !session.routeStopping {
+                if session.hasSession {
+                    stopSpoofing(cornerRadius: activeActionRadius, liveRoute: showsPause)
+                        .frame(width: stopWidth)
+                }
+                if showsPause {
                     let title = trip.state == .pausing ? "Pausing…" : session.routePaused ? "Resume" : "Pause"
                     let icon = session.routePaused ? "play.fill" : "pause.fill"
                     let request = session.routePauseRequest
@@ -1292,14 +1304,45 @@ struct BottomControlsView: View {
                         }
                         .frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
                     }
-                    .buttonStyle(ElsepinActionStyle(immediatePress: true, cornerRadius: activeActionRadius))
+                    .modifier(LiveActionFinish(finish: liveActionFinish, stop: false, radius: activeActionRadius))
                     .disabled(!session.canEditRouteMovement || trip.state == .pausing || (session.routePaused && session.effectivePhase != .active))
                     .accessibilityLabel(title)
                     .accessibilityIdentifier("session.pause")
                 }
-                if session.hasSession { stopSpoofing(cornerRadius: activeActionRadius) }
             }
             if session.routeStopping { ProgressView("Ending route…").font(.caption) }
+        }
+    }
+
+    private var liveActionFinish: StopPauseFinish {
+        session.lowPower ? .solid : preferences.stopPauseFinish
+    }
+
+    // Only the active pair opts into glass. A nil finish preserves the standard
+    // compact Stop treatment for pins, disconnected sessions and recovery.
+    private struct LiveActionFinish: ViewModifier {
+        let finish: StopPauseFinish?
+        let stop: Bool
+        let radius: CGFloat?
+        @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+        @Environment(\.colorSchemeContrast) private var contrast
+
+        func body(content: Content) -> some View {
+            if #available(iOS 26.0, *),
+               finish?.resolved(supportsGlass: true, reduceTransparency: reduceTransparency,
+                                increasedContrast: contrast == .increased) == .glass {
+                let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+                content
+                    .buttonStyle(.plain)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(stop ? ElsepinTheme.danger : Color.primary)
+                    .frame(minHeight: 48)
+                    .glassEffect(.clear.interactive(), in: shape)
+            } else {
+                content.buttonStyle(ElsepinActionStyle(kind: stop ? .destructive : .primary,
+                    immediatePress: true, compact: finish == nil, cornerRadius: radius,
+                    horizontalPadding: stop ? 8 : 13, overMap: stop))
+            }
         }
     }
 
@@ -1402,9 +1445,11 @@ struct BottomControlsView: View {
 
     private func preparedTitle(_ prepared: PreparedRoute, simple: Bool) -> some View {
         let distance = JourneyText.distance(prepared.route.track.length)
+        let savedID = prepared.editingTripID ?? prepared.historyID
+        let name = library.trips.first { $0.id == savedID }?.name ?? prepared.route.name
         return Button { planner.editPreparedRoute() } label: {
             VStack(alignment: .leading, spacing: simple ? 8 : 2) {
-                Text(prepared.route.destination.name)
+                Text(name)
                     .font(simple ? .headline.weight(.semibold) : .subheadline.weight(.semibold))
                     .lineLimit(1).truncationMode(.tail)
                 Text(simple ? "Preview · \(distance)" : distance)
@@ -1415,9 +1460,9 @@ struct BottomControlsView: View {
         }
         .buttonStyle(.plain)
         .disabled(session.isBusy || session.routeActive)
-        .accessibilityLabel(prepared.route.destination.name)
+        .accessibilityLabel(name)
         .accessibilityValue(distance)
-        .accessibilityHint("Opens the full destination name and route details")
+        .accessibilityHint("Opens the full route name and details")
         .accessibilityIdentifier("route.preparedName")
     }
 
@@ -1614,7 +1659,7 @@ struct BottomControlsView: View {
         return SessionLifetime.shared.stopPending ? "Clear" : "Stop"
     }
 
-    private func stopSpoofing(cornerRadius: CGFloat?) -> some View {
+    private func stopSpoofing(cornerRadius: CGFloat?, liveRoute: Bool = false) -> some View {
         StopSpoofingButton(pendingStop: $pendingStop, isVisible: controlsEnabled) {
             Group {
                 if cornerRadius != nil && compactJourneyControls && !session.isStopping {
@@ -1631,8 +1676,7 @@ struct BottomControlsView: View {
             }
             .frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
         }
-        .buttonStyle(ElsepinActionStyle(kind: .destructive, immediatePress: true,
-            compact: true, cornerRadius: cornerRadius, horizontalPadding: 8, overMap: true))
+        .modifier(LiveActionFinish(finish: liveRoute ? liveActionFinish : nil, stop: true, radius: cornerRadius))
         .disabled(session.isStopping)
         .accessibilityLabel(session.stopButtonTitle)
         .accessibilityIdentifier("session.stop")

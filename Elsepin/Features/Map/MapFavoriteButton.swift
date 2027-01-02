@@ -9,6 +9,9 @@ struct MapFavoriteButton: View {
     @State private var pinDraft: PinDraft?
     @State private var saveChoice = false
     @State private var pendingRouteID: UUID?
+    @State private var pendingFavorite = false
+    @State private var showRouteName = false
+    @State private var routeName = RouteNameDraft(origin: "", destination: "")
 
     private var route: PlannedRoute? { session.activeRoute ?? planner.preparedRoute?.route }
     private var coordinate: CLLocationCoordinate2D? { session.pinIsPreview ? session.pin : session.simulated ?? session.pin }
@@ -35,9 +38,14 @@ struct MapFavoriteButton: View {
                     PinEditor.presented(draft)
                 }
                 .confirmationDialog("Save this route", isPresented: $saveChoice, titleVisibility: .visible) {
-                    Button("Save to Library") { saveRoute(favorite: false) }
-                    Button("Save & Favorite") { saveRoute(favorite: true) }
+                    Button("Save to Library") { beginSave(favorite: false) }
+                    Button("Save & Favorite") { beginSave(favorite: true) }
                     Button("Cancel", role: .cancel) { pendingRouteID = nil }
+                }
+                .routeNameAlert(isPresented: $showRouteName, draft: $routeName,
+                                canSubmit: route?.id == pendingRouteID,
+                                onCancel: { pendingRouteID = nil }) { name in
+                    saveRoute(name: name, favorite: pendingFavorite)
                 }
         }
     }
@@ -61,7 +69,19 @@ struct MapFavoriteButton: View {
             pinDraft = draft
         }
     }
-    private func saveRoute(favorite: Bool) {
+    private func beginSave(favorite: Bool) {
+        guard let route, route.id == pendingRouteID else { return }
+        if let savedRoute {
+            if favorite && !savedRoute.isFavorite { library.toggleFavorite(savedRoute) }
+            pendingRouteID = nil
+            return
+        }
+        pendingFavorite = favorite
+        routeName = route.saveNameDraft()
+        showRouteName = true
+    }
+
+    private func saveRoute(name: String, favorite: Bool) {
         defer { pendingRouteID = nil }
         if let route, route.id == pendingRouteID {
             // The deferred Library read can finish while this dialog is open.
@@ -73,7 +93,7 @@ struct MapFavoriteButton: View {
             let active = session.activeRoute != nil
             let start = active ? route.plannedStart(in: session) :
                 RouteLegChoice(mode: planner.preparedRoute?.mode ?? .walk, speedMPH: planner.preparedRoute?.speedMPH ?? 3)
-            guard library.save(route: route, name: route.name, mode: start.mode, speed: start.speedMPH,
+            guard library.save(route: route, name: name, mode: start.mode, speed: start.speedMPH,
                 smooth: active ? session.currentSmoothMovement : planner.preparedRoute?.smoothMovement ?? false,
                 arrival: active ? session.arrivalChoice : planner.preparedRoute?.arrival ?? .stay, favorite: favorite),
                 let id = library.lastSavedID else { session.lastError = library.error; return }

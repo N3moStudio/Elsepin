@@ -1,0 +1,138 @@
+import SwiftUI
+import MapKit
+
+/// One fit for both paths. Only the approach and the part still to follow
+/// are solid. A dashed trace is context for a join, never a third live route.
+struct TravelOverviewMap: View {
+    let entry: TravelEntry
+    let approach: PreparedRoute?
+    var candidate: RouteJoinPoint?
+    let compact: Bool
+    @Environment(\.colorScheme) private var scheme
+    private var target: PlannedRoute { entry.target.route }
+    private var timing: Double? {
+        guard let approach, approach.nextRoute?.automatically == true else { return nil }
+        return approach.remainingTravelSeconds()
+    }
+    private var join: CLLocationCoordinate2D {
+        candidate?.point.coordinate ?? target.track.point(at: 0).coordinate
+    }
+    private var outline: Color { scheme == .dark ? Color.white.opacity(0.9) : Color.white }
+    private var width: CGFloat { compact ? 4 : 5.5 }
+
+    var body: some View {
+        Map(initialPosition: .automatic, interactionModes: compact ? [] : [.pan, .zoom]) {
+            if !entry.skipped.isEmpty {
+                MapPolyline(coordinates: entry.skipped)
+                    .stroke(outline, style: StrokeStyle(lineWidth: width + 3, lineCap: .round))
+                MapPolyline(coordinates: entry.skipped)
+                    .stroke(.gray, style: StrokeStyle(lineWidth: width, lineCap: .round, dash: [7, 8]))
+                Annotation("Route start", coordinate: entry.whole.route.origin.coordinate) {
+                    Image(systemName: "circle.inset.filled").font(.title3).foregroundStyle(.gray)
+                        .background(.white, in: Circle())
+                }.annotationTitles(.hidden)
+            }
+            MapPolyline(coordinates: target.coordinates)
+                .stroke(outline, style: StrokeStyle(lineWidth: width + 3, lineCap: .round, lineJoin: .round))
+            MapPolyline(coordinates: target.coordinates)
+                .stroke(inspectionInk, style: StrokeStyle(lineWidth: width, lineCap: .round, lineJoin: .round))
+            if let approach {
+                travelLine(approach.route)
+            }
+            if !compact {
+                let marker = target.track.point(at: target.track.length * 0.68).coordinate
+                Annotation("Follow", coordinate: marker, anchor: .trailing) {
+                    if approach == nil {
+                        Text(target.name).font(.caption.bold()).lineLimit(2).frame(maxWidth: 160)
+                            .padding(8).modifier(InspectionSurface(radius: 14)).padding(.trailing, 9)
+                    } else {
+                        segment("2", "Follow", target, color: inspectionInk)
+                    }
+                }.annotationTitles(.hidden)
+                ForEach(entry.whole.route.stops) { stop in
+                    let position = entry.whole.route.track.point(at: stop.metres).coordinate
+                    Annotation(stop.name, coordinate: position) { stopLabel(stop) }.annotationTitles(.hidden)
+                }
+            }
+            Annotation("Finish", coordinate: target.destination.coordinate) {
+                badge("flag.checkered", color: inspectionInk, size: compact ? 19 : 28)
+            }.annotationTitles(.hidden)
+            Annotation(entry.point == nil ? "Route start" : "Join here", coordinate: join) {
+                Circle().fill(inspectionInk).frame(width: 18, height: 18)
+                    .overlay { Circle().fill(.white).frame(width: 8, height: 8) }
+                    .overlay { Circle().stroke(.white, lineWidth: 2.5) }
+                    .overlay(alignment: .leading) {
+                        if !compact {
+                            Text(entry.point == nil ? "Route start" : "Join here")
+                                .font(.caption.bold()).foregroundStyle(.white).fixedSize()
+                                .padding(.horizontal, 10).padding(.vertical, 6)
+                                .background(inspectionInk, in: Capsule()).offset(x: 24)
+                        }
+                    }
+                    .shadow(color: .black.opacity(0.18), radius: 3, y: 2)
+                    .accessibilityIdentifier("travel.transition")
+            }.annotationTitles(.hidden)
+        }
+        .mapStyle(.standard(elevation: .flat))
+        .mapControls { }
+        .id(approach?.id)
+    }
+
+    @MapContentBuilder
+    private func travelLine(_ route: PlannedRoute) -> some MapContent {
+        MapPolyline(coordinates: route.coordinates)
+            .stroke(outline, style: StrokeStyle(lineWidth: width + 3, lineCap: .round, lineJoin: .round))
+        MapPolyline(coordinates: route.coordinates)
+            .stroke(.blue, style: StrokeStyle(lineWidth: width, lineCap: .round, lineJoin: .round))
+        Annotation("Departure", coordinate: route.origin.coordinate) {
+            badge("location.fill", color: .blue, size: compact ? 18 : 24)
+        }.annotationTitles(.hidden)
+        if !compact {
+            Annotation("Travel", coordinate: route.track.point(at: route.track.length * 0.36).coordinate,
+                       anchor: .trailing) {
+                segment("1", "Travel", route, color: .blue)
+            }.annotationTitles(.hidden)
+            ForEach(Array(route.stops.enumerated()), id: \.element.id) { index, stop in
+                Annotation(stop.name, coordinate: route.track.point(at: stop.metres).coordinate) {
+                    Text("\(index + 1)").font(.caption.bold()).foregroundStyle(.white)
+                        .frame(width: 24, height: 24).background(inspectionInk, in: Circle())
+                        .overlay { Circle().stroke(.white, lineWidth: 2) }
+                }.annotationTitles(.hidden)
+            }
+        }
+    }
+
+    private func badge(_ icon: String, color: Color, size: CGFloat) -> some View {
+        Image(systemName: icon).font(.system(size: size * 0.51, weight: .bold))
+            .foregroundStyle(.white).frame(width: size, height: size)
+            .background(color, in: Circle()).overlay { Circle().stroke(.white, lineWidth: 2) }
+    }
+
+    private func segment(_ numeral: String, _ text: String, _ route: PlannedRoute, color: Color) -> some View {
+        HStack(spacing: 5) {
+            Text(numeral).foregroundStyle(color).frame(width: 18, height: 18).background(.white, in: Circle())
+            Text(text + " · " + JourneyText.distance(route.track.length)).foregroundStyle(.white)
+        }.font(.caption.bold()).fixedSize().padding(.vertical, 5).padding(.leading, 5).padding(.trailing, 10)
+            .background(color, in: Capsule()).shadow(color: .black.opacity(0.15), radius: 3, y: 2)
+            .padding(.trailing, 8)
+    }
+
+    private func stopLabel(_ stop: RouteStop) -> some View {
+        let passed = !target.stops.contains { $0.id == stop.id }
+        let title = stop.name.isEmpty ? "Stop" : "Stop · " + stop.name
+        return Image(systemName: passed ? "minus" : stop.waitSeconds > 0 ? "pause.fill" : "circle.fill")
+            .font(.caption.bold()).foregroundStyle(.white).frame(width: 21, height: 21)
+            .background(passed ? Color.brown : Color(red: 0.02, green: 0.36, blue: 0.29),
+                        in: RoundedRectangle(cornerRadius: 6))
+            .overlay { RoundedRectangle(cornerRadius: 6).stroke(.white, lineWidth: 2) }
+            .overlay(alignment: .leading) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(title).font(.caption.bold()).lineLimit(1)
+                    Text(entry.stopText(stop, approach: timing)).font(.caption2)
+                }.padding(.horizontal, 9).padding(.vertical, 6)
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 11))
+                    .frame(width: 157, alignment: .leading).fixedSize(horizontal: false, vertical: true).offset(x: 26)
+            }
+            .accessibilityLabel(title + ", " + entry.stopText(stop, approach: timing))
+    }
+}

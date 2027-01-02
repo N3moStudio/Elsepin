@@ -1,5 +1,9 @@
 # Elsepin · Design and decisions
 
+## Studio DESIGN-001 · route inspection
+
+Use Show route for a preview and Switch to inspect choices. Cancel returns to the preview. The close circle returns to the live trip. Use one Join here marker, gray skipped path, blue approach, dark remaining path and explicit stop waits. Preserve the native name suggestion, per-leg movement editor and map-only wait edits. On the live map Stop leads and Pause or Resume is wider. The compact Stop & Pause buttons menu affects only that pair.
+
 **N3mo Studio · 30 December 2026 · Review source 2.7.9 (180)**
 
 **After 180 · Connection review.** On `codex/b326-connection-review`, keep the method picker, pairing and Cellular sheets attached to the parent screen. The check-in menu must expose the current interval as its accessible value. Maintain the separate one-session Auto-stop limit. See [Connection](CELLULAR-CONNECT.md) and [native results](CHANGE-LEDGER.md).

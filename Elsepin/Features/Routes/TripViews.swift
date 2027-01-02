@@ -12,9 +12,10 @@ struct ArrivalControls: View {
                 let layout = typeSize.isAccessibilitySize
                     ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(spacing: 8))
                 layout {
-                    Label("Next: \(next.route.destination.name)", systemImage: "arrow.turn.down.right")
+                    Label("Next: \(next.route.name)", systemImage: "arrow.turn.down.right")
                         .font(.subheadline.weight(.semibold)).lineLimit(typeSize.isAccessibilitySize ? nil : 2)
                         .frame(maxWidth: .infinity, alignment: .leading)
+                        .accessibilityIdentifier("route.arrivalNextName")
                     Button("Cancel next route") {
                         session.cancelNextRoute()
                         #if ELSEPIN_UI_TESTING && targetEnvironment(simulator)
@@ -75,24 +76,18 @@ struct SavedTripsSection: View {
     @State private var historyTrip: SavedTrip?
     @State private var renaming: SavedTrip?
     @State private var deletingTrip: SavedTrip?
-    @State private var name = ""
+    @State private var nameDraft = RouteNameDraft(origin: "", destination: "")
     @State private var copyNotice: String?
 
     var body: some View {
         sections
             .sheet(item: $historyTrip) { trip in TripEditHistoryView(tripID: trip.id) }
-            .loggedAlert("Rename trip", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
-                TextField("Trip name", text: $name)
-                Button("Cancel", role: .cancel) {
-                    if let renaming { library.discardPendingName(for: renaming.id) }
-                    renaming = nil
-                }
-                Button("Save") { if let renaming { library.rename(renaming, to: name) }; renaming = nil }
-                    .disabled(!NameLimit.route.acceptsSave(name, replacing: renaming?.name))
-            } message: {
-                if let hint = NameLimit.route.blockingFeedback(name, replacing: renaming?.name) ?? NameLimit.route.countHint(name) {
-                    Text(hint)
-                }
+            .routeNameAlert(isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } }),
+                            draft: $nameDraft, title: "Rename trip", canSubmit: library.isReady,
+                            onCancel: { [renaming] in
+                if let renaming { library.discardPendingName(for: renaming.id) }
+            }) { [renaming] name in
+                if let renaming { library.rename(renaming, to: name) }
             }
             .loggedAlert("Delete route?", isPresented: Binding(get: { deletingTrip != nil }, set: { if !$0 { deletingTrip = nil } })) {
                 Button("Cancel", role: .cancel) { deletingTrip = nil }
@@ -207,7 +202,9 @@ struct SavedTripsSection: View {
         }
     }
     private func beginRename(_ trip: SavedTrip) {
-        name = library.pendingName(for: trip.id) ?? trip.name
+        var draft = RouteNameDraft(origin: trip.originName, destination: trip.destinationName, saved: trip.name)
+        if let pending = library.pendingName(for: trip.id) { draft.input = pending }
+        nameDraft = draft
         renaming = trip
     }
 

@@ -274,7 +274,26 @@ enum ValidationFixture {
         speedResetScope && ProcessInfo.processInfo.arguments.contains("--speed-restore-boundary")
     }
 
+    // A reproducible, synthetic path for UI tests only. The approach starts
+    // at the real simulated session sample and ends at the retained join.
+    @MainActor static func travelDirections(_ start: RoutePlace, _ end: RoutePlace, _ stops: [TripWaypoint],
+                                           _ mode: TravelMode, _ walking: Bool,
+                                           _ choices: [UUID: RouteLegChoice], _ speed: Double) async throws -> [PlannedRoute] {
+        guard enabled, scenario == "route-identity-travel", stops.isEmpty else { throw TravelEditError.invalidPath }
+        let middle = -73.979
+        let points = [start.coordinate,
+                      CLLocationCoordinate2D(latitude: start.coordinate.latitude, longitude: middle),
+                      CLLocationCoordinate2D(latitude: end.coordinate.latitude, longitude: middle), end.coordinate]
+        return [makeRoute(points, start: start.name, end: end.name)]
+    }
+
     static var route: PlannedRoute {
+        if scenario == "route-identity-travel" {
+            return makeRoute([.init(latitude: 40.774, longitude: -73.983),
+                              .init(latitude: 40.777, longitude: -73.981),
+                              .init(latitude: 40.778, longitude: -73.979)],
+                             start: "Westside", end: "Museum Mile")
+        }
         if speedResetScope {
             var plan = makeRoute(points, start: "Test garden entrance", end: longName)
             let boundary = plan.track.cumulative[1]
@@ -750,7 +769,7 @@ enum ValidationFixture {
             SavedPlace.save([SavedPlace(name: longName, latitude: points[1].latitude,
                 longitude: points[1].longitude, favorite: true)], key: "locus.favorites")
             let library = TripLibrary()
-            library.save(route: route, name: scenario == "route-identity-inspect" ? "Park loop" : longName,
+            library.save(route: route, name: ["route-identity-inspect", "route-identity-travel"].contains(scenario) ? "Park loop" : longName,
                          mode: .walk, speed: 1.4, smooth: false, favorite: scenario != "route-identity-unstarred")
             // Generated titles can be shortened. Keep the identity returned by the actual save.
             if routeIdentityScenario { seededRouteID = library.lastSavedID }
@@ -841,8 +860,11 @@ enum ValidationFixture {
             guard library.trips.contains(where: { $0.id == id && $0.folder == "Route QA" }) else {
                 preconditionFailure("Could not move the disposable route")
             }
-            if scenario == "route-identity-inspect" {
-                let target = makeRoute(points, start: "Columbus Circle", end: "Bow Bridge")
+            if ["route-identity-inspect", "route-identity-travel"].contains(scenario) {
+                var target = makeRoute(points, start: "Columbus Circle", end: "Bow Bridge")
+                if scenario == "route-identity-travel" {
+                    target.stops = [RouteStop(name: "Lakeside Café", metres: target.track.length * 0.58, waitSeconds: 600)]
+                }
                 precondition(library.save(route: target, name: "Bow Bridge walk", mode: .walk,
                                           speed: 3, smooth: false, favorite: true))
             }

@@ -35,8 +35,9 @@ struct NextRouteEditor: View {
                     Button("Choose another destination", systemImage: "magnifyingglass") { showSearch = true }
                     if let chosen {
                         Button { nextPlanner.edit(chosen); showPlanner = true } label: {
-                            LabeledContent("Edit next route", value: chosen.route.destination.name)
+                            LabeledContent("Edit next route", value: chosen.route.name)
                         }
+                        .accessibilityIdentifier("nextRoute.edit")
                     }
                 }
                 Section {

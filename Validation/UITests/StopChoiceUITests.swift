@@ -185,7 +185,7 @@ final class StopChoiceUITests: XCTestCase {
             let start = app.buttons["Start route"]
             XCTAssertTrue(start.waitForExistence(timeout: 10))
             XCTAssertTrue(start.isHittable && start.isEnabled)
-            XCTAssertEqual(name.label, "Hudson Greenway")
+            XCTAssertEqual(name.label, "Riverside walk")
             XCTAssertTrue(app.buttons["Discard route preview"].isHittable)
             XCTAssertFalse(app.buttons["session.stop"].exists)
             XCTAssertFalse(app.buttons["session.pause"].exists)

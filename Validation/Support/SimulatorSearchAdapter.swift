@@ -90,6 +90,11 @@ struct PlaceSearchResponse { let mapItems: [MKMapItem] }
             default: break
             }
         }
+        if ValidationFixture.scenario == "route-identity-travel", query == "Coffee" {
+            let item = MKMapItem(placemark: MKPlacemark(coordinate: .init(latitude: 40.774, longitude: -73.981)))
+            item.name = "Westside Coffee"
+            return .init(mapItems: [item])
+        }
         if ValidationFixture.scenario == "route-search-coverage" {
             if query == "Coffee" { return .init(mapItems: corridorResults()) }
             if query == "Many places" { return .init(mapItems: marketsAlongRoute()) }

@@ -40,7 +40,7 @@ struct RoutePlaceSearchSheet: View {
     @State private var pinEditor: PinDraft?
     @State private var selectedTrip: SavedTrip?
     @State private var renameTrip = false
-    @State private var tripName = ""
+    @State private var tripName = RouteNameDraft(origin: "", destination: "")
     @State private var resultNote: String?
     @State private var selectedPlace: PlaceSearchResult?
     @State private var pendingAction: (PlaceAction, PlaceSearchResult)?
@@ -149,10 +149,7 @@ struct RoutePlaceSearchSheet: View {
                                 .disabled(!library.isReady || session.journey != nil || session.isBusy)
                                 .contextMenu {
                                     Button("Name route", systemImage: "pencil") {
-                                        selectedTrip = recent.trip
-                                        tripName = library.pendingName(for: recent.trip.id)
-                                            ?? library.trips.first { $0.id == recent.trip.id }?.name ?? recent.trip.destinationName
-                                        renameTrip = true
+                                        beginNaming(recent.trip)
                                     }.disabled(!library.isReady)
                                 }
                                 .swipeActions {
@@ -257,18 +254,12 @@ struct RoutePlaceSearchSheet: View {
             .sheet(item: $pinEditor) { draft in
                 PinEditor.presented(draft)
             }
-            .alert("Name route", isPresented: $renameTrip) {
-                TextField("Route name", text: $tripName)
-                Button("Save") {
-                    if let trip = selectedTrip, !library.saveRecent(trip, name: tripName) {
-                        error = library.recoveringEdit ? nil : library.error
-                    }
-                }.disabled(!library.isReady || !NameLimit.route.acceptsSave(tripName, replacing: selectedTrip?.name))
-                Button("Cancel", role: .cancel) {
-                    if let selectedTrip { library.discardPendingName(for: selectedTrip.id) }
+            .routeNameAlert(isPresented: $renameTrip, draft: $tripName, canSubmit: library.isReady, onCancel: {
+                if let selectedTrip { library.discardPendingName(for: selectedTrip.id) }
+            }) { name in
+                if let trip = selectedTrip, !library.saveRecent(trip, name: name) {
+                    error = library.recoveringEdit ? nil : library.error
                 }
-            } message: {
-                Text(NameLimit.route.blockingFeedback(tripName, replacing: selectedTrip?.name) ?? NameLimit.route.countHint(tripName) ?? "Saves to your Library.")
             }
             .sheet(isPresented: $showDeviceLocation, onDismiss: {
                 if switchToMapPin {
@@ -466,6 +457,23 @@ struct RoutePlaceSearchSheet: View {
                 }
             }
         }
+    }
+
+    // Recent snapshots have no explicit-name bit. Keep imported titles even
+    // when the GPX author chose exactly the destination's name.
+    private func recentTitle(_ trip: SavedTrip) -> String? {
+        trip.source == .gpx || trip.name != trip.destinationName ? trip.name : nil
+    }
+
+    private func beginNaming(_ recent: SavedTrip) {
+        let saved = library.trips.first { $0.id == recent.id }
+        let trip = saved ?? recent
+        var draft = RouteNameDraft(origin: trip.originName, destination: trip.destinationName,
+                                   saved: saved?.name, explicit: recentTitle(trip))
+        if let pending = library.pendingName(for: trip.id) { draft.input = pending }
+        selectedTrip = trip
+        tripName = draft
+        renameTrip = true
     }
 
     private func chooseTrip(_ trip: SavedTrip) {

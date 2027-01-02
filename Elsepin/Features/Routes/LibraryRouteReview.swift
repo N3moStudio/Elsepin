@@ -6,7 +6,7 @@ struct LibraryRouteReview: Identifiable {
     let prepared: PreparedRoute
     let original: SavedTrip?
     let currentName: String
-    let saveImport: ((PreparedRoute) -> String?)?
+    let saveImport: ((PreparedRoute, String) -> String?)?
     let id = UUID()
 }
 
@@ -24,9 +24,15 @@ struct LibraryRouteReviewSheet: View {
     @State private var state: RouteInspection<PreparedRoute>
     @State private var pendingStop: StopRequest?
     @State private var details = false
-    @State private var saved = false
+    @State private var savedImport: SavedTrip?
+    @State private var showImportName = false
+    @State private var importName = RouteNameDraft(origin: "", destination: "")
+    @State private var namingRevision: UUID?
     @State private var saveError: String?
     @State private var options = false
+    @State private var pendingTravel: TravelEntry?
+    @State private var travel: TravelEntry?
+    @State private var suggestedJoin: TravelEntry?
     @State private var editAfterDismiss = false
     @State private var editTicket: UUID?
 
@@ -43,7 +49,7 @@ struct LibraryRouteReviewSheet: View {
     private var route: PlannedRoute { state.draft.route }
     private var current: String { session.activeRoute?.name ?? review.currentName }
     private var stale: Bool {
-        guard let original = review.original else { return false }
+        guard let original = review.original ?? savedImport else { return false }
         return library.trips.first { $0.id == original.id } != original
     }
     private var unavailable: Bool {
@@ -57,18 +63,39 @@ struct LibraryRouteReviewSheet: View {
     }
 
     var body: some View {
-        routeMap
+        Group {
+            if let travel {
+                TravelInspection(entry: travel, blocked: unavailable, exit: { self.travel = nil },
+                                 returnToMap: returnToMap)
+            } else {
+                routeMap
+                    .safeAreaInset(edge: .bottom, spacing: 0) {
+                        tray.padding(.horizontal, 15).padding(.bottom, 24).opacity(options ? 0 : 1)
+                    }
+            }
+        }
             .safeAreaInset(edge: .top, spacing: 0) { liveHeader.padding(.horizontal, 16).padding(.top, 6) }
-            .safeAreaInset(edge: .bottom, spacing: 0) { tray.padding(.horizontal, 15).padding(.bottom, 22).opacity(options ? 0 : 1) }
+            .fontDesign(.default)
+            .onChange(of: unavailable) { _, lost in
+                if lost { pendingTravel = nil; options = false }
+            }
             .background { StopConfirmationHost(pendingStop: $pendingStop) }
             .sheet(isPresented: $options, onDismiss: {
                 state.dismissChoices()
-                defer { editAfterDismiss = false }
-                if editAfterDismiss && !unavailable { edit() }
+                defer { editAfterDismiss = false; pendingTravel = nil; suggestedJoin = nil }
+                guard !unavailable else { return }
+                if editAfterDismiss { edit() }
+                else if let pendingTravel { travel = pendingTravel }
             }) {
                 SwitchRouteChoices(title: route.name, live: current, status: status,
                     moving: session.journey?.state == .moving && !session.routePaused,
                     imported: review.original == nil, jumping: state.pane == .choices(.jump),
+                    canJoin: suggestedJoin != nil, canPlan: !unavailable && state.draft.nextRoute == nil,
+                    plan: { joining in
+                        guard !unavailable, state.draft.nextRoute == nil else { return }
+                        pendingTravel = joining ? suggestedJoin : TravelEntry(startOf: state.draft)
+                        options = false
+                    },
                     cancel: { options = false },
                     edit: { editAfterDismiss = true; options = false },
                     select: { state.choose($0 ? .jump : .travel) })
@@ -88,6 +115,31 @@ struct LibraryRouteReviewSheet: View {
                     .environment(\.elsepinEditorEmbedded, true)
                 }
             }
+            .routeNameAlert(isPresented: $showImportName, draft: $importName,
+                            canSubmit: !unavailable && namingRevision == state.revision,
+                            onCancel: { namingRevision = nil }, onSave: saveImportedRoute)
+    }
+
+    private func saveImportedRoute(_ name: String) {
+        guard let save = review.saveImport, savedImport == nil, !unavailable,
+              namingRevision == state.revision, state.pane == .preview else { return }
+        let draft = state.draft
+        saveError = save(draft, name)
+        guard saveError == nil, let id = library.lastSavedID,
+              let trip = library.trips.first(where: { $0.id == id }) else { return }
+        // Keep the inspected geometry and editor choices. A newly saved GPX
+        // gets its own Library identity and a fresh inspection revision.
+        var named = draft.route
+        named.name = trip.name
+        named.hasExplicitName = true
+        let linked = PreparedRoute(directions: draft.directions, route: named, mode: draft.mode,
+            speedMPH: draft.speedMPH, smoothMovement: draft.smoothMovement, arrival: draft.arrival,
+            editingTripID: trip.id, continuationNote: draft.continuationNote, historyID: draft.historyID,
+            nextRoute: draft.nextRoute, waypoints: draft.waypoints, usesStoredPath: draft.usesStoredPath,
+            sectionChoices: draft.sectionChoices, pathAlternative: draft.pathAlternative)
+        savedImport = trip
+        state = RouteInspection(context: review.context, savedID: trip.id, draft: linked)
+        namingRevision = nil
     }
 
     private func edit() {
@@ -118,11 +170,15 @@ struct LibraryRouteReviewSheet: View {
 
     private var liveHeader: some View {
         HStack(spacing: 8) {
-            Label(current, systemImage: session.routePaused ? "pause.fill" : "location.fill")
-                .font(.subheadline.weight(.semibold)).lineLimit(2)
-                .padding(.horizontal, 14).frame(minHeight: 44)
-                .modifier(InspectionSurface(radius: 24))
-                .accessibilityValue(status).accessibilityIdentifier("library.review.current")
+            Button(action: returnToMap) {
+                HStack(spacing: 6) {
+                    Image(systemName: session.routePaused ? "pause.fill" : "figure.walk.motion")
+                    Text(current).fontWeight(.semibold).lineLimit(2)
+                    Text("· " + status).foregroundStyle(.secondary).lineLimit(1)
+                }.font(.subheadline).padding(.horizontal, 14).frame(minHeight: 44)
+                    .modifier(InspectionSurface(radius: 24))
+            }.buttonStyle(.plain).accessibilityHint("Return to current route")
+                .accessibilityIdentifier("library.review.current")
             Spacer(minLength: 0)
             StopSpoofingButton(pendingStop: $pendingStop) {
                 Label("Stop", systemImage: "stop.fill").font(.subheadline.bold())
@@ -157,13 +213,14 @@ struct LibraryRouteReviewSheet: View {
                     .accessibilityIdentifier("library.review.edit")
             }
             if stale { Text("Saved route changed. Reopen it in Library.").font(.footnote) }
-            if let save = review.saveImport {
-                if saved { Label("Saved to Library", systemImage: "checkmark") }
+            if review.saveImport != nil {
+                if savedImport != nil { Label("Saved to Library", systemImage: "checkmark") }
                 else {
                     Button("Save to Library") {
-                        guard !saved, !unavailable else { return }
-                        saveError = save(state.draft)
-                        saved = saveError == nil
+                        guard savedImport == nil, !unavailable else { return }
+                        if namingRevision != state.revision { importName = route.saveNameDraft() }
+                        namingRevision = state.revision
+                        showImportName = true
                     }.frame(minHeight: 44).disabled(unavailable).accessibilityIdentifier("library.review.save")
                     if let saveError { Text(saveError).font(.footnote) }
                 }
@@ -184,6 +241,7 @@ struct LibraryRouteReviewSheet: View {
                 }.buttonStyle(.plain).accessibilityLabel("Return to current route")
                     .accessibilityIdentifier("library.review.return")
                 Button {
+                    suggestedJoin = TravelEntry.suggestion(for: state.draft)
                     state.openChoices()
                     options = true
                 } label: {
@@ -200,12 +258,12 @@ struct LibraryRouteReviewSheet: View {
     }
 }
 
-private let inspectionInk = Color(red: 0.18, green: 0.23, blue: 0.25)
+let inspectionInk = Color(red: 0.18, green: 0.23, blue: 0.25)
 
 private let inspectionDetail = Color(uiColor: .label).opacity(0.76)
 
 /// A route-local finish, independent of the map controls preference.
-private struct InspectionSurface: ViewModifier {
+struct InspectionSurface: ViewModifier {
     let radius: CGFloat
     var inset = false
     @Environment(\.accessibilityReduceTransparency) private var opaque
@@ -234,9 +292,13 @@ private struct SwitchRouteChoices: View {
     let moving: Bool
     let imported: Bool
     let jumping: Bool
+    let canJoin: Bool
+    let canPlan: Bool
+    let plan: (Bool) -> Void
     let cancel: () -> Void
     let edit: () -> Void
     let select: (Bool) -> Void
+    @State private var joining = false
     @Environment(\.dynamicTypeSize) private var textSize
     @Environment(\.accessibilityReduceTransparency) private var opaque
     @Environment(\.colorSchemeContrast) private var contrast
@@ -262,29 +324,37 @@ private struct SwitchRouteChoices: View {
                     }.font(.footnote.weight(.semibold)).foregroundStyle(inspectionDetail)
                     Text(title).font(.title2.bold()).fixedSize(horizontal: false, vertical: true)
                     Text(moving ? "\(live) keeps moving until you switch." : "\(live) · \(status)")
-                        .font(.system(size: detailSize, design: .rounded)).fixedSize(horizontal: false, vertical: true)
+                        .font(.system(size: detailSize)).fixedSize(horizontal: false, vertical: true)
                 }.padding(.horizontal, 4)
                 VStack(spacing: 0) {
                     choice(false, "Travel to start", "Choose the path, stops and speeds.")
                     Divider().padding(.leading, 50)
                     choice(true, "Jump to start", "Move instantly, then follow the route.")
+                    if canJoin {
+                        Divider().padding(.leading, 50)
+                        choice(false, "Join partway", "Travel to a point along the route.", join: true)
+                    }
                 }.modifier(InspectionSurface(radius: 21))
-                // This review stops at Edit. No authority to dispatch a location.
-                Button(action: {}) {
-                    Text(jumping ? "Switch and travel" : "Plan travel route").font(.headline)
+                // Only navigation into a draft is enabled. No dispatch from this sheet.
+                Button {
+                    guard canPlan, !jumping else { return }
+                    plan(joining)
+                } label: {
+                    Text(jumping ? "Switch and travel" : joining ? "Choose join point" : "Plan travel route").font(.headline)
                         .frame(maxWidth: .infinity, minHeight: 50)
                         .foregroundStyle(.white)
                 }
-                    .buttonStyle(.plain).disabled(true)
+                    .buttonStyle(.plain).disabled(jumping || !canPlan)
                     .background(inspectionInk.opacity(0.92), in: RoundedRectangle(cornerRadius: 16))
                     .accessibilityIdentifier("library.review.action")
-                    .accessibilityHint("Unavailable during route inspection review")
+                    .accessibilityHint(jumping ? "Movement is unavailable during review" : "Create a separate travel plan")
             }
             .padding(.horizontal, 18).padding(.top, 20).padding(.bottom, 10)
         }
         .scrollBounceBehavior(.basedOnSize)
         .ignoresSafeArea(.container, edges: .bottom)
-        .presentationDetents(textSize.isAccessibilitySize ? [.large] : [.height(355), .large])
+        .fontDesign(.default)
+        .presentationDetents(textSize.isAccessibilitySize ? [.large] : [.height(canJoin ? 428 : 358), .large])
         .presentationCornerRadius(40).presentationDragIndicator(.visible)
         .presentationBackground {
             // The sheet owns the entire background, including the bottom safe area.
@@ -311,21 +381,26 @@ private struct SwitchRouteChoices: View {
             .modifier(InspectionSurface(radius: 23))
     }
 
-    private func choice(_ jump: Bool, _ name: String, _ subtitle: String) -> some View {
-        Button { select(jump) } label: {
+    private func choice(_ jump: Bool, _ name: String, _ subtitle: String, join: Bool = false) -> some View {
+        let selected = join ? joining : !joining && jumping == jump
+        return Button {
+            joining = join
+            select(jump)
+        } label: {
             HStack(spacing: 12) {
                 Group {
-                    if jump { Image(systemName: "location").font(.title3.weight(.medium)) }
+                    if join { Image(systemName: "arrow.triangle.merge").font(.title3.weight(.medium)) }
+                    else if jump { Image(systemName: "location").font(.title3.weight(.medium)) }
                     else { TravelLine().stroke(style: StrokeStyle(lineWidth: 1.7, lineCap: .round)).frame(width: 20, height: 18) }
                 }
                 .foregroundStyle(inspectionDetail).frame(width: 24).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(name).font(.headline)
-                    Text(subtitle).font(.system(size: detailSize, design: .rounded)).fixedSize(horizontal: false, vertical: true)
+                    Text(subtitle).font(.system(size: detailSize)).fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 0)
                 Group {
-                    if jumping == jump {
+                    if selected {
                         Circle().fill(Color.blue)
                             .overlay { Image(systemName: "checkmark").font(.system(size: 12, weight: .bold)).foregroundStyle(.white) }
                     } else {
@@ -336,8 +411,8 @@ private struct SwitchRouteChoices: View {
             .padding(.horizontal, 14).padding(.vertical, 6)
             .frame(minHeight: 67).contentShape(Rectangle())
         }
-        .buttonStyle(.plain).accessibilityAddTraits(jumping == jump ? .isSelected : [])
-        .accessibilityIdentifier(jump ? "library.review.jump" : "library.review.travel")
+        .buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityIdentifier(join ? "library.review.join" : jump ? "library.review.jump" : "library.review.travel")
     }
 }
 

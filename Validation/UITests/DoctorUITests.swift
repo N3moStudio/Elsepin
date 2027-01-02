@@ -505,6 +505,10 @@ final class DoctorUITests: XCTestCase {
         let save = app.buttons["Save & Favorite"]
         ready(save, checkSize: false)
         save.tap()
+        let saveName = app.alerts["Save trip"].buttons["Save"]
+        ready(saveName, checkSize: false)
+        capture("bookmark-01b-save-name")
+        saveName.tap()
         expectValue(bookmark, "Favorited")
         let linked = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value MATCHES %@",
             "[0-9a-fA-F-]{36}/interrupted/.*"), object: banner)

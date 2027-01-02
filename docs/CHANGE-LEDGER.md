@@ -1,5 +1,9 @@
 # Elsepin Change Ledger
 
+## Studio DESIGN-001 · review branch
+
+Visual integration of the 16 Studio boards on the isolated route branch. Kept the live worker, pending Stop, shared finishes and Connection separate. Native movement from Switch and travel or Start travel route remains unavailable.
+
 ## Connection review after build 180
 
 The review branch builds on the functional work at `699dc2f`. The first Linux pass ran 1,187 Swift tests without failures in a scratch package omitting GPXImportReviewModel and its two Combine-dependent test files. The connection model passed 50 scenarios. The 226 Python tests, source layout, identity and appearance checks passed. The two cellular simulator tests cover the guide, cancellation, independent checks, explicit pin confirmation, one write past the first refresh deadline and Stop. Apple platform and device results are recorded separately when available.

@@ -1,5 +1,9 @@
 # Current work
 
+## Studio DESIGN-001 · visual review
+
+Start from 0e4cc8f on the Studio branch. Validate the review flow in iPhone Simulator with a synthetic travel fixture and screenshots. Pending visual acceptance and device validation. The 5 m drift guard, hidden continuation conflict and short mapped zone limit remain with 01.
+
 ## Connection review after build 180
 
 On `codex/b326-connection-review` the Connection screens share provider selection, protected pairing recovery, [one Shortcut and manual Airplane Mode](CELLULAR-CONNECT.md). A successful ordinary check remembers the method. Cellular is temporary and leaves LocalDevVPN available for Stop. Confirm movement separately. Session safety has a single-use limit. Keep the normal app target separate from the optional tunnel signing experiment. Device behavior, including disconnected startup, real Shortcut permissions, support for a built-in VPN and physical location recovery, remains open. No IPA or release.

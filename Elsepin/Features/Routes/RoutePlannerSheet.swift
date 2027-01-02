@@ -52,8 +52,14 @@ struct RoutePlannerSheet: View {
     }
     @State private var pathStop: PathStopTarget?
     @State private var showSaveTrip = false
-    @State private var tripName = ""
-    @State private var unsavedNameRoute: UUID?
+    @State private var tripName = RouteNameDraft(origin: "", destination: "")
+    @State private var naming: NameTarget?
+    @State private var showAfterSave = false
+    private struct NameTarget: Equatable {
+        let routeID: UUID
+        let savedID: UUID?
+        let live: Bool
+    }
     @State private var savedNoticeID: UUID?
     @State private var showPractice = false
     @State private var showStopOrder = false
@@ -374,30 +380,11 @@ struct RoutePlannerSheet: View {
                         description: Text("Go back to review the current route."))
                 }
             }
-            .loggedAlert("Save trip", isPresented: $showSaveTrip) {
-                TextField("Trip name", text: $tripName)
-                Button("Cancel", role: .cancel) { unsavedNameRoute = nil }
-                Button("Save") {
-                    let replacingID = hasJourney ? session.activeSavedTripID : planner.editingTripID
-                    guard let route else { return }
-                    let start = hasJourney ? route.plannedStart(in: session) : RouteLegChoice(mode: displayMode, speedMPH: displaySpeed)
-                    if library.save(route: route, name: tripName, mode: start.mode, speed: start.speedMPH,
-                        smooth: displaySmooth, arrival: hasJourney ? session.arrivalChoice : planner.draftArrival,
-                        favorite: replacingID == nil ? true : nil, replacingID: replacingID) {
-                        if let id = library.lastSavedID {
-                            if hasJourney { session.rememberSavedTrip(id, routeID: route.id) }
-                            else { planner.editingTripID = id; planner.renameRoute(tripName) }
-                        }
-                        unsavedNameRoute = nil
-                        savedNoticeID = UUID()
-                    } else if library.recoveringEdit {
-                        savedNoticeID = nil
-                        unsavedNameRoute = route.id
-                    }
-                }.disabled(!canSaveTripName || library.recoveringEdit)
-            } message: {
-                Text(tripNameMessage)
-            }
+            .routeNameAlert(isPresented: $showSaveTrip, draft: $tripName,
+                            canSubmit: library.isReady && naming == nameTarget,
+                            note: route?.manualDriveMPH == nil ? nil :
+                                "Saves the route, stops, travel modes and planned speeds. Manual speed is for this trip only.",
+                            onCancel: { naming = nil }, onSave: saveTrip)
             .modifier(GPXFilePicker(presented: $showImporter) { url in
                 guard library.isCurrentWorkspace, session.journey == nil, !session.isBusy else { return }
                 gpxImport.start(url)
@@ -640,9 +627,8 @@ struct RoutePlannerSheet: View {
             }.disabled(route == nil)
             if !inspecting, place.id == RoutePlacesEditor.startID {
                 Button("Name route", systemImage: "point.topleft.down.curvedto.point.bottomright.up") {
-                    if unsavedNameRoute != route?.id { tripName = suggestedTripName }
-                    showSaveTrip = true
-                }.disabled(route == nil)
+                    beginSaveTrip()
+                }.disabled(route == nil || !library.isReady)
             }
             if place.wait != nil {
             if !planner.usesStoredPath {
@@ -731,32 +717,55 @@ struct RoutePlannerSheet: View {
         return [RouteLegChoice(mode: displayMode, speedMPH: displaySpeed)]
     }
 
-    /// The name already attached to this route, so an unchanged legacy label is
-    /// allowed in full. A new name must satisfy the current cap.
-    private var savedTripName: String? {
-        let id = hasJourney ? session.activeSavedTripID : planner.editingTripID
-        return id.flatMap { id in library.trips.first { $0.id == id }?.name }
+    private var nameTarget: NameTarget? {
+        guard let route, !inspecting else { return nil }
+        return NameTarget(routeID: route.id, savedID: hasJourney ? session.activeSavedTripID : planner.editingTripID,
+                          live: hasJourney)
     }
 
-    private var suggestedTripName: String {
-        if let savedTripName { return savedTripName }
-        guard let route else { return "" }
-        return NameLimit.route.suggestion(route.name, avoiding: library.trips.map(\.name),
-                                          preservingExplicitName: route.hasExplicitName)
+    private func beginSaveTrip(andShow: Bool = false) {
+        guard let route, let target = nameTarget, library.isReady else { return }
+        let saved = library.trips.first { $0.id == target.savedID }
+        var draft = route.saveNameDraft(saved: saved?.name)
+        // A failed write may be retried after reloading this same item.
+        if naming == target { draft.input = tripName.input }
+        tripName = draft
+        naming = target
+        showAfterSave = andShow
+        showSaveTrip = true
     }
 
-    private var canSaveTripName: Bool {
-        NameLimit.route.acceptsSave(tripName, replacing: savedTripName)
-    }
-
-    private var tripNameMessage: String {
-        if let hint = canSaveTripName ? NameLimit.route.countHint(tripName) : NameLimit.route.feedback(tripName) {
-            return hint
+    private func saveTrip(_ name: String) {
+        guard let target = naming, target == nameTarget, let route, library.isReady else { return }
+        if showAfterSave {
+            // Validate the named plan before writing the Library entry. In
+            // particular a long GPX title must be editable before preparation.
+            guard planner.savesToLibraryOnCompletion, canShowRoute else { return }
+            planner.renameRoute(name)
+            guard planner.prepareSelectedRoute(mode: displayMode, speedMPH: displaySpeed, smoothMovement: displaySmooth) else { return }
         }
-        if route?.manualDriveMPH != nil {
-            return "Saves the route, stops, travel modes and planned speeds. Manual speed is for this trip only."
+        let start = hasJourney ? route.plannedStart(in: session) : RouteLegChoice(mode: displayMode, speedMPH: displaySpeed)
+        guard library.save(route: route, name: name, mode: start.mode, speed: start.speedMPH,
+                           smooth: displaySmooth, arrival: hasJourney ? session.arrivalChoice : planner.draftArrival,
+                           favorite: target.savedID == nil ? true : nil, replacingID: target.savedID),
+              let id = library.lastSavedID else {
+            savedNoticeID = nil
+            if showAfterSave {
+                planner.error = library.recoveringEdit ? nil : library.error
+                planner.discardPreparedRoute()
+            }
+            return
         }
-        return "Saves the whole path from its start, travel mode, target speed, and all stops."
+        naming = nil
+        if showAfterSave {
+            planner.rememberSavedTrip(id, routeID: route.id)
+            planner.savesToLibraryOnCompletion = false
+            finishShowingRoute()
+            return
+        }
+        if hasJourney { session.rememberSavedTrip(id, routeID: route.id) }
+        else { planner.editingTripID = id; planner.renameRoute(name) }
+        savedNoticeID = UUID()
     }
 
     private func renamePlace() {
@@ -1132,11 +1141,11 @@ struct RoutePlannerSheet: View {
                 }
                 if !readiness.offersDirections {
                     Button(action: showRoute) {
-                        Label(planner.isLoading ? "Finding route…" : nextRouteMode ? "Use this route" : planner.savesToLibraryOnCompletion ? "Save route & preview" : "Show route", systemImage: "map")
+                        Label(planner.isLoading ? "Finding route…" : nextRouteMode ? "Use this route" : planner.savesToLibraryOnCompletion ? "Save route & show" : "Show route", systemImage: "map")
                             .font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
                     }
                     .buttonStyle(ElsepinActionStyle(compact: true))
-                    .disabled(!canShowRoute)
+                    .disabled(!canShowRoute || (planner.savesToLibraryOnCompletion && !library.isReady))
                 }
                 if let guidance {
                     Text(guidance).font(.caption).foregroundStyle(.secondary)
@@ -1198,19 +1207,15 @@ struct RoutePlannerSheet: View {
 
     private func showRoute() {
         guard canShowRoute else { return }
-        // Validate the complete plan before saving a Library-created route.
-        guard planner.prepareSelectedRoute(mode: displayMode, speedMPH: displaySpeed, smoothMovement: displaySmooth) else { return }
-        if planner.savesToLibraryOnCompletion, let route {
-            guard library.save(route: route, name: route.name, mode: displayMode,
-                speed: displaySpeed, smooth: displaySmooth, arrival: planner.draftArrival,
-                favorite: true, replacingID: planner.editingTripID) else {
-                planner.error = library.recoveringEdit ? nil : library.error
-                planner.discardPreparedRoute()
-                return
-            }
-            if let id = library.lastSavedID { planner.rememberSavedTrip(id, routeID: route.id) }
-            planner.savesToLibraryOnCompletion = false
+        if planner.savesToLibraryOnCompletion {
+            beginSaveTrip(andShow: true)
+            return
         }
+        guard planner.prepareSelectedRoute(mode: displayMode, speedMPH: displaySpeed, smoothMovement: displaySmooth) else { return }
+        finishShowingRoute()
+    }
+
+    private func finishShowingRoute() {
         if let onPrepared, let prepared = planner.preparedRoute {
             onPrepared(prepared); dismiss(); return
         }
@@ -1306,6 +1311,13 @@ struct RoutePlannerSheet: View {
 
     private func routeSummary(_ route: PlannedRoute) -> some View {
         Section {
+            let savedID = hasJourney ? session.activeSavedTripID : planner.editingTripID
+            let savedTitle = savedID.flatMap { id in library.trips.first { $0.id == id }?.name }
+            if let name = savedTitle ?? (route.hasExplicitName ? route.name : nil) {
+                LabeledContent("Route name", value: name)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("route.summaryName")
+            }
             if hasJourney, let warning = route.cyclingWarning {
                 Text(warning).font(.footnote).foregroundStyle(ElsepinTheme.statusWarn)
             }
@@ -1345,12 +1357,11 @@ struct RoutePlannerSheet: View {
             }
             if !inspecting {
                 Button {
-                    if unsavedNameRoute != route.id { tripName = suggestedTripName }
-                    showSaveTrip = true
+                    beginSaveTrip()
                 } label: {
                     Label((hasJourney ? session.activeSavedTripID : planner.editingTripID) != nil ? "Save changes" : "Save route", systemImage: "star")
                         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
-                }.buttonStyle(.borderless)
+                }.buttonStyle(.borderless).disabled(!library.isReady)
             }
             if let savedNoticeID {
                 Text("Trip saved with its place names and stops.")

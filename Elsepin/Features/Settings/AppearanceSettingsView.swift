@@ -41,16 +41,17 @@ struct AppearanceSettingsView: View {
                 .accessibilityLabel("App icon")
                 .accessibilityValue(preferences.iconSelection.title)
                 .accessibilityIdentifier("appearance.appIcon")
-            }.elsepinSettingsRows()
-            Section {
-                Picker("Map surfaces", selection: $preferences.material) {
-                    Text(AppearanceMaterial.glass.title).tag(AppearanceMaterial.glass)
-                    Text(AppearanceMaterial.solid.title).tag(AppearanceMaterial.solid)
+
+                Picker("Stop & Pause buttons", selection: $preferences.stopPauseFinish) {
+                    ForEach(StopPauseFinish.allCases, id: \.self) { finish in
+                        Text(finish.title).tag(finish)
+                    }
                 }
-                .pickerStyle(.segmented)
-                .accessibilityIdentifier("appearance.material")
-            } header: { Text("Map surfaces") }
-            .elsepinSettingsRows()
+                .pickerStyle(.menu)
+                .menuOrder(.fixed)
+                .accessibilityValue(Text(preferences.stopPauseFinish.title))
+                .accessibilityIdentifier("appearance.stopPauseFinish")
+            }.elsepinSettingsRows()
             Section {
                 Picker("Map view", selection: $preferences.mapInterface.mode) {
                     ForEach(MapViewMode.allCases) { mode in
