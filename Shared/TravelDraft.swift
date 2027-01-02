@@ -299,3 +299,70 @@ struct TravelStopEditor<Path: TravelPath> {
         draft = reviewed
     }
 }
+
+/// Local to the full-screen map editor. A gesture is owned until every
+/// finger lifts, including when a second touch turns a hold into a pinch.
+/// Gesture recognizers supply the platform's tap, long-press and pan decisions.
+struct TravelMapInput {
+    enum Mode { case join, stops }
+    enum Action: Equatable {
+        case setJoin(RouteJoinPoint)
+        case select(UUID)
+        case add(Double)
+        case move(UUID, Double)
+    }
+    private enum Touch { case idle, down(UUID?), holding(UUID?), camera }
+    private var touch: Touch = .idle
+    private(set) var mode: Mode?
+    private(set) var candidate: RouteJoinPoint?
+    var ownsMap: Bool { mode != nil }
+
+    mutating func enter(_ mode: Mode) {
+        self.mode = mode
+        touch = .idle
+        candidate = nil
+    }
+    mutating func leave() {
+        self = Self()
+    }
+    mutating func begin(on stop: UUID? = nil) {
+        guard ownsMap else { return }
+        guard case .idle = touch else { cameraGesture(); return }
+        touch = .down(stop)
+    }
+    mutating func cameraGesture() {
+        touch = .camera
+        candidate = nil
+    }
+    mutating func hold() {
+        guard case .down(let id) = touch, mode == .join || (mode == .stops && id != nil) else { return }
+        touch = .holding(id)
+    }
+
+    /// Resolve a single preview marker without changing the travel draft.
+    /// A missed/ambiguous refinement invalidates this gesture through lift.
+    mutating func refine(_ point: RoutePoint, on matcher: RouteJoinMatcher, tolerance: Double) {
+        guard case .holding = touch else { return }
+        guard let match = matcher.point(near: point, tolerance: tolerance, refining: candidate) else {
+            cameraGesture()
+            return
+        }
+        candidate = match
+    }
+
+    mutating func end(tapMetres: Double? = nil) -> Action? {
+        defer { candidate = nil; touch = .idle }
+        guard let mode else { return nil }
+        switch (mode, touch) {
+        case (.join, .holding): return candidate.map(Action.setJoin)
+        case (.stops, .holding(let id?)):
+            guard let candidate else { return nil }
+            return .move(id, candidate.metres)
+        case (.stops, .down(let id?)): return .select(id)
+        case (.stops, .down(nil)):
+            guard let metres = tapMetres, metres.isFinite, metres >= 0 else { return nil }
+            return .add(metres)
+        default: return nil
+        }
+    }
+}

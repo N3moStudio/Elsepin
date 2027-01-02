@@ -1,7 +1,7 @@
 import MapKit
 import SwiftUI
 
-private struct RouteStopChoice: Identifiable {
+struct RouteStopChoice: Identifiable {
     let id = UUID()
     let place: RoutePlace
     let metres: Double?
@@ -424,7 +424,7 @@ private struct RouteStopSearchStatus: View {
 }
 
 @MainActor
-private final class RouteStopSearchModel: ObservableObject {
+final class RouteStopSearchModel: ObservableObject {
     private struct RequestContext: Hashable {
         let workspace: UUID
         let access: PlaceSearchCacheKey.LocationAccess
@@ -586,8 +586,12 @@ private final class RouteStopSearchModel: ObservableObject {
         nextWindow = nil
     }
 
+    /// Travel search starts empty. Changing or clearing the query already
+    /// cancels the old request and invalidates its generation in didSet.
+    var hasTravelQuery: Bool { !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+
     func search(in session: SpoofSession) {
-        guard !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, !isSearching else { return }
+        guard hasTravelQuery, !isSearching else { return }
         refreshProgress(in: session)
         reset()
         started = true
