@@ -94,6 +94,9 @@ struct TravelOverviewMap: View {
         }
         .mapStyle(.standard(elevation: .flat))
         .mapControls { }
+        // Reserve camera room for a right-hand label without reducing the
+        // drawable map or moving the coordinate its pin represents.
+        .safeAreaPadding(.trailing, compact || entry.whole.route.stops.isEmpty ? 0 : 52)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
             if !compact { mapWidth = width }
         }
@@ -204,6 +207,7 @@ struct TravelOverviewMap: View {
         let passed = !target.stops.contains { $0.id == stop.id }
         let room = captionRoom(entry.whole.route.track.point(at: stop.metres).coordinate)
         let title = stop.name.isEmpty ? "Stop" : "Stop · " + stop.name
+        let detail = entry.stopText(stop, approach: timing)
         return Image(systemName: passed ? "minus" : stop.waitSeconds > 0 ? "pause.fill" : "circle.fill")
             .font(.caption.bold()).foregroundStyle(.white).frame(width: 21, height: 21)
             .background(passed ? Color.brown : Color(red: 0.02, green: 0.36, blue: 0.29),
@@ -211,16 +215,20 @@ struct TravelOverviewMap: View {
             .overlay { RoundedRectangle(cornerRadius: 6).stroke(.white, lineWidth: 2) }
             .overlay(alignment: .leading) {
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(title).font(.caption.weight(.semibold)).lineLimit(1)
-                        .allowsTightening(true).minimumScaleFactor(0.86)
-                    Text(entry.stopText(stop, approach: timing)).font(.caption2.weight(.medium))
-                        .lineLimit(2).allowsTightening(true)
+                    Text(title).font(room.width < 124 ? .caption2.bold() : .caption.weight(.semibold))
+                        .lineLimit(2).allowsTightening(true).minimumScaleFactor(0.90)
+                    ViewThatFits(in: .horizontal) {
+                        Text(detail).fixedSize(horizontal: true, vertical: false)
+                        Text(detail.replacingOccurrences(of: " · ", with: "\n"))
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .font(.caption2.weight(.medium))
                 }.padding(.horizontal, 6).padding(.vertical, 6)
                     .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 11))
                     .frame(width: room.width, alignment: room.left ? .trailing : .leading)
                     .fixedSize(horizontal: false, vertical: true)
                     .offset(x: room.left ? -room.width - 5 : 26, y: passed ? 19 : room.left ? 20 : -10)
             }
-            .accessibilityLabel(title + ", " + entry.stopText(stop, approach: timing))
+            .accessibilityLabel(title + ", " + detail)
     }
 }
