@@ -20,7 +20,6 @@ struct LibraryRouteReviewSheet: View {
     @EnvironmentObject private var session: SpoofSession
     @EnvironmentObject private var library: TripLibrary
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.dynamicTypeSize) private var textSize
     @StateObject private var editor = RoutePlanner()
     @State private var state: RouteInspection<PreparedRoute>
     @State private var pendingStop: StopRequest?
@@ -144,7 +143,7 @@ struct LibraryRouteReviewSheet: View {
                 } label: {
                     HStack(spacing: 6) {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(route.name).font(.subheadline.bold()).lineLimit(2)
+                            Text(route.name).font(.body.bold()).lineLimit(2)
                             Text("Preview · " + JourneyText.distance(route.track.length))
                                 .font(.footnote.weight(.medium)).foregroundStyle(.secondary)
                         }
@@ -205,14 +204,23 @@ private let inspectionInk = Color(red: 0.18, green: 0.23, blue: 0.25)
 /// A route-local finish, independent of the map controls preference.
 private struct InspectionSurface: ViewModifier {
     let radius: CGFloat
-    @Environment(\.accessibilityReduceTransparency) var opaque
+    var sheet = false
+    @Environment(\.accessibilityReduceTransparency) private var opaque
+    @Environment(\.colorSchemeContrast) private var contrast
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         content.background {
-            if opaque { shape.fill(Color(uiColor: .secondarySystemBackground)) }
-            else { shape.fill(.thinMaterial).overlay(shape.fill(Color(uiColor: .systemBackground).opacity(0.48))) }
-        }.overlay(shape.stroke(.white.opacity(0.64), lineWidth: 0.8))
-            .shadow(color: .black.opacity(0.09), radius: 5, y: 2)
+            if opaque || contrast == .increased {
+                shape.fill(Color(uiColor: .secondarySystemBackground))
+            } else if #available(iOS 26, *) {
+                shape.fill(Color(uiColor: .systemBackground).opacity(sheet ? 0.39 : 0.60))
+                    .glassEffect(.clear, in: shape)
+            } else {
+                shape.fill(.ultraThinMaterial)
+            }
+        }
+        .overlay { shape.stroke(.white.opacity(0.62), lineWidth: sheet ? 1.5 : 0.8).allowsHitTesting(false) }
+        .shadow(color: .black.opacity(0.10), radius: 5, y: 2)
     }
 }
 
@@ -227,7 +235,6 @@ private struct SwitchRouteChoices: View {
     let edit: () -> Void
     let select: (Bool) -> Void
     @Environment(\.dynamicTypeSize) private var textSize
-    @Environment(\.accessibilityReduceTransparency) private var opaque
 
     var body: some View {
         ScrollView {
@@ -235,14 +242,14 @@ private struct SwitchRouteChoices: View {
                 HStack {
                     headerButton("Cancel", action: cancel)
                     Spacer(minLength: 4)
-                    Text("Switch route").font(.headline.bold()).multilineTextAlignment(.center)
+                    Text("Switch route").font(.title3.bold()).multilineTextAlignment(.center)
                     Spacer(minLength: 4)
                     headerButton("Edit", action: edit).accessibilityIdentifier("library.review.choiceEdit")
                 }
                 VStack(alignment: .leading, spacing: 3) {
                     Label(imported ? "Imported route" : "Saved route", systemImage: "bookmark")
                         .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                    Text(title).font(.title3.bold()).fixedSize(horizontal: false, vertical: true)
+                    Text(title).font(.title2.bold()).fixedSize(horizontal: false, vertical: true)
                     Text(moving ? "\(live) keeps moving until you switch." : "\(live) · \(status)")
                         .font(.subheadline).fixedSize(horizontal: false, vertical: true)
                 }.padding(.horizontal, 4)
@@ -262,9 +269,10 @@ private struct SwitchRouteChoices: View {
             .padding(.horizontal, 18).padding(.top, 20).padding(.bottom, 10)
         }
         .scrollBounceBehavior(.basedOnSize)
-        .presentationDetents(textSize.isAccessibilitySize ? [.large] : [.height(392), .large])
+        .modifier(InspectionSurface(radius: 38, sheet: true))
+        .presentationDetents(textSize.isAccessibilitySize ? [.large] : [.height(374), .large])
         .presentationCornerRadius(38).presentationDragIndicator(.visible)
-        .presentationBackground(opaque ? AnyShapeStyle(Color(uiColor: .systemBackground)) : AnyShapeStyle(.ultraThinMaterial))
+        .presentationBackground(.clear)
     }
 
     private func headerButton(_ text: String, action: @escaping () -> Void) -> some View {

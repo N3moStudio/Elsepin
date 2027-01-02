@@ -1094,11 +1094,11 @@ struct BottomControlsView: View {
                 if showsDestination || !typeSize.isAccessibilitySize {
                     VStack(alignment: .leading, spacing: 2 + (typeSize.isAccessibilitySize ? 0 : scale.extraTextSpacing)) {
                         if showsDestination {
-                            Text(route.destination.name).elsepinTitle(.headline, fallbackWeight: .semibold)
+                            Text(route.hasExplicitName ? route.name : route.destination.name).elsepinTitle(.headline, fallbackWeight: .semibold)
                                 .lineLimit(1)
                                 .truncationMode(.tail)
                                 .frame(maxWidth: .infinity, alignment: .leading)
-                                .accessibilityLabel(route.destination.name)
+                                .accessibilityLabel(route.hasExplicitName ? route.name : route.destination.name)
                                 .accessibilityIdentifier("route.destinationName")
                         }
                         if !typeSize.isAccessibilitySize {
@@ -1218,7 +1218,7 @@ struct BottomControlsView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     if layout.shows(.details) {
                         HStack {
-                            Text(route.destination.name).font(.headline)
+                            Text(route.hasExplicitName ? route.name : route.destination.name).font(.headline)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                             routeActionsMenu
                         }

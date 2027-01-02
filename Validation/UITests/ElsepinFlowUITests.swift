@@ -4846,6 +4846,9 @@ final class ElsepinFlowUITests: XCTestCase {
         back.tap()
         XCTAssertTrue(app.buttons["session.stop"].waitForExistence(timeout: 8))
         XCTAssertFalse(change.exists)
+        let liveTitle = app.staticTexts["route.destinationName"].firstMatch
+        XCTAssertTrue(liveTitle.waitForExistence(timeout: 6))
+        XCTAssertEqual(liveTitle.label, "Park loop")
         captureLayout("route-02-07-live", app.screenshot())
     }
 
