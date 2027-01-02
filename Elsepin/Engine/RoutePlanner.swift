@@ -221,7 +221,8 @@ final class RoutePlanner: ObservableObject {
             guard route.stops.map(\.id) == current.stops.map(\.id) else { return }
             // Retain names and wait edits while restoring the original metres,
             // waypoints, instructions, geometry and provider provenance.
-            route.name = draftName ?? route.name
+            route.name = RouteNameDraft.display(destination: current.destination.name, explicit: draftName)
+            route.hasExplicitName = draftName != nil
             route.origin = RoutePlace(name: current.origin.name, coordinate: route.origin.coordinate)
             route.destination = RoutePlace(name: current.destination.name, coordinate: route.destination.coordinate)
             for stopIndex in route.stops.indices {
@@ -366,6 +367,10 @@ final class RoutePlanner: ObservableObject {
     @discardableResult
     func prepareSelectedRoute(mode: TravelMode, speedMPH: Double, smoothMovement: Bool) -> Bool {
         guard !isLoading, var route = selectedRoute, route.supports(mode) else { return false }
+        guard route.name.count <= 120 else {
+            error = "This route name exceeds the storage limit. Choose a shorter name before continuing."
+            return false
+        }
         if !DriveTraffic.supports(mode: mode, sections: route.travelSections) { route.traffic = nil }
         if let next = draftNextRoute, !next.begins(at: route) {
             error = "The destination changed. Edit or remove the next route before continuing."
@@ -454,7 +459,7 @@ final class RoutePlanner: ObservableObject {
         pathAlternative = preparedRoute.pathAlternative
         editingTripID = preparedRoute.editingTripID
         draftHistoryID = preparedRoute.historyID ?? route.id
-        draftName = route.name
+        draftName = route.hasExplicitName || preparedRoute.editingTripID != nil ? route.name : nil
         draftContinuationNote = preparedRoute.continuationNote
         draftArrival = preparedRoute.arrival
         draftNextRoute = preparedRoute.nextRoute
@@ -680,7 +685,8 @@ final class RoutePlanner: ObservableObject {
                 self.previewSelection = nil
                 self.alternatives = routes.map { route in
                     var named = route
-                    if let name = self.draftName { named.name = name }
+                    named.name = RouteNameDraft.display(destination: route.destination.name, explicit: self.draftName)
+                    named.hasExplicitName = self.draftName != nil
                     return named
                 }
                 self.selectedID = first.id
@@ -743,13 +749,14 @@ final class RoutePlanner: ObservableObject {
         usesStoredPath = true
         origin = route.origin
         destination = route.destination
-        // Keep a supplied name up to the stored-format limit.
-        if let name {
-            let imported = String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(120))
+        // A generated track number is a picker label, not an explicit title.
+        route.name = route.destination.name
+        if let name, !nameWasGenerated {
+            let imported = NameLimit.normalized(name)
             if !imported.isEmpty {
                 draftName = imported
                 route.name = imported
-                route.hasExplicitName = !nameWasGenerated
+                route.hasExplicitName = true
             }
         }
         alternatives = [route]
@@ -771,7 +778,7 @@ final class RoutePlanner: ObservableObject {
     }
 
     func rememberDraft(in session: SpoofSession) {
-        guard !isLoading, let route = selectedRoute, route.supports(draftMode) else { return }
+        guard !isLoading, let route = selectedRoute, route.name.count <= 120, route.supports(draftMode) else { return }
         var trip = route.savedTrip(name: route.name, mode: draftMode, speed: draftSpeedMPH,
                                   smooth: draftSmoothMovement, arrival: draftArrival)
         trip.id = editingTripID ?? draftHistoryID
@@ -1035,6 +1042,7 @@ final class RoutePlanner: ObservableObject {
             for index in alternatives.indices {
                 alternatives[index].origin = RoutePlace(name: start.name, coordinate: start.point.coordinate)
                 alternatives[index].destination = RoutePlace(name: end.name, coordinate: end.point.coordinate)
+                alternatives[index].name = RouteNameDraft.display(destination: end.name, explicit: draftName)
                 for j in alternatives[index].stops.indices {
                     if let value = stops.first(where: { $0.id == alternatives[index].stops[j].id }) {
                         alternatives[index].stops[j].name = value.name

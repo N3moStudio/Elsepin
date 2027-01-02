@@ -211,10 +211,18 @@ final class TripLibrary: ObservableObject {
         guard trips.count < 50 || replacingIndex != nil else { error = "You have 50 saved trips. Remove one before saving another."; return false }
         let title = NameLimit.normalized(name)
         let existingName = replacingIndex.map { trips[$0].name }
-        // A generated title can be shorter than the full destination in route details.
-        let generated = title.isEmpty || title == route.destination.name
-        let storedTitle = generated && title != existingName ? NameLimit.route.suggestion(route.destination.name) : title
-        guard NameLimit.route.acceptsSave(storedTitle, replacing: existingName) else {
+        // Distinguish a deliberate title from a generated destination, including
+        // when an imported name happens to equal the destination.
+        var draft = route.saveNameDraft(saved: existingName)
+        if !title.isEmpty {
+            let generated = existingName == nil && !route.hasExplicitName && title == route.destination.name
+            draft.input = generated ? NameLimit.route.suggestion(title) : title
+        } else if existingName != nil {
+            error = "Enter a name for this route."
+            return false
+        }
+        let storedTitle = draft.value
+        guard draft.canSave else {
             error = NameLimit.route.tooLongMessage
             return false
         }
@@ -467,7 +475,7 @@ final class TripLibrary: ObservableObject {
 extension SavedTrip {
     var plannedRoute: PlannedRoute? {
         guard let track = validatedTrack, let first = points.first, let last = points.last else { return nil }
-        return PlannedRoute(name: name, origin: RoutePlace(name: originName, coordinate: first.coordinate),
+        return PlannedRoute(name: name, hasExplicitName: true, origin: RoutePlace(name: originName, coordinate: first.coordinate),
             destination: RoutePlace(name: destinationName, coordinate: last.coordinate), coordinates: points.map(\.coordinate),
             track: track, source: source, distance: track.length,
             notices: ["Saved path. Directions are not recalculated when you open this trip."],
@@ -477,6 +485,11 @@ extension SavedTrip {
 }
 
 extension PlannedRoute {
+    func saveNameDraft(saved: String? = nil) -> RouteNameDraft {
+        RouteNameDraft(origin: origin.name, destination: destination.name, saved: saved,
+                       explicit: hasExplicitName ? name : nil)
+    }
+
     func savedTrip(name: String, mode: TravelMode, speed: Double, smooth: Bool, arrival: ArrivalChoice) -> SavedTrip {
         SavedTrip(name: String(name.prefix(120)), mode: mode, speedMPH: mode.clampedSpeedMPH(speed),
             smoothMovement: smooth, originName: origin.name, destinationName: destination.name,
