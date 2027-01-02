@@ -22,6 +22,7 @@ struct TravelOverviewMap: View {
     }
     private var outline: Color { scheme == .dark ? Color.white.opacity(0.9) : Color.white }
     private var width: CGFloat { compact ? 4 : 5.5 }
+    private var captionInset: CGFloat { compact || entry.whole.route.stops.isEmpty ? 0 : 52 }
 
     var body: some View {
         Map(initialPosition: .automatic, interactionModes: compact ? [] : [.pan, .zoom]) {
@@ -96,7 +97,7 @@ struct TravelOverviewMap: View {
         .mapControls { }
         // Reserve camera room for a right-hand label without reducing the
         // drawable map or moving the coordinate its pin represents.
-        .safeAreaPadding(.trailing, compact || entry.whole.route.stops.isEmpty ? 0 : 52)
+        .safeAreaPadding(.trailing, captionInset)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
             if !compact { mapWidth = width }
         }
@@ -197,8 +198,10 @@ struct TravelOverviewMap: View {
             return (false, 112)
         }
         let delta = (coordinate.longitude - region.center.longitude).remainder(dividingBy: 360)
-        let x = CGFloat(0.5 + delta / region.span.longitudeDelta) * mapWidth
-        let room = mapWidth - x - 21
+        // MapKit reports the fitted region inside its safe area. The label
+        // can occupy the trailing inset too, unlike the route itself.
+        let x = CGFloat(0.5 + delta / region.span.longitudeDelta) * max(0, mapWidth - captionInset)
+        let room = mapWidth - x - 20
         if room >= 100 { return (false, min(157, room)) }
         return (true, min(157, max(100, x - 21)))
     }
