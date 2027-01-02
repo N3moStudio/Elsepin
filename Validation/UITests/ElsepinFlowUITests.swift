@@ -923,6 +923,9 @@ final class ElsepinFlowUITests: XCTestCase {
         capture("route-01-06-saved-name")
         field.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
         field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: suggestion.count))
+        // Let SwiftUI propagate the final deletion to the native alert.
+        let disabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == false"), object: save)
+        XCTAssertEqual(XCTWaiter.wait(for: [disabled], timeout: 5), .completed)
         XCTAssertFalse(save.isEnabled)
         field.typeText(custom)
         XCTAssertEqual(field.value as? String, custom)
@@ -5219,11 +5222,12 @@ final class ElsepinFlowUITests: XCTestCase {
         captureLayout("travel-13-combined", app.screenshot())
     }
 
-    func testTravelStopMapAndWait() throws {
-        openTravelPlanner(join: true)
-        let add = app.buttons["travel.plan.add"]
-        XCTAssertTrue(add.waitForExistence(timeout: 8))
-        add.tap()
+    func testStudioStopSearchAndCustomDuration() {
+        launch("studio-search", narrow: false, guidedCapture: true)
+        _ = verifyStopSearchAndCustomDuration()
+    }
+
+    private func verifyStopSearchAndCustomDuration() -> XCUIElement {
         let search = app.textFields["route.searchField"].firstMatch
         let choose = app.buttons["travel.stops.chooseMap"]
         XCTAssertTrue(search.waitForExistence(timeout: 8))
@@ -5262,6 +5266,16 @@ final class ElsepinFlowUITests: XCTestCase {
         XCTAssertEqual(second.value as? String, "30 sec")
         XCTAssertEqual(first.value as? String, "1 min")
         captureLayout("travel-12-applied", app.screenshot())
+        return review
+    }
+
+    func testTravelStopMapAndWait() throws {
+        openTravelPlanner(join: true)
+        let add = app.buttons["travel.plan.add"]
+        XCTAssertTrue(add.waitForExistence(timeout: 8))
+        add.tap()
+        let review = verifyStopSearchAndCustomDuration()
+        let done = app.buttons["travel.wait.done"]
         review.tap()
         XCTAssertTrue(review.waitForNonExistence(timeout: 6))
         XCTAssertTrue(add.waitForExistence(timeout: 8))

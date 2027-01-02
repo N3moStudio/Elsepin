@@ -28,7 +28,7 @@ struct TravelOverviewMap: View {
                 MapPolyline(coordinates: entry.skipped)
                     .stroke(outline, style: StrokeStyle(lineWidth: width + 3, lineCap: .round))
                 MapPolyline(coordinates: entry.skipped)
-                    .stroke(.gray, style: StrokeStyle(lineWidth: width, lineCap: .round, dash: [7, 8]))
+                    .stroke(.gray, style: StrokeStyle(lineWidth: width * 0.60, lineCap: .round, dash: [4, 6]))
                 Annotation("Route start", coordinate: entry.whole.route.origin.coordinate) {
                     Image(systemName: "circle.inset.filled").font(.title3).foregroundStyle(.gray)
                         .background(.white, in: Circle())
@@ -51,7 +51,7 @@ struct TravelOverviewMap: View {
             if !compact {
                 // Keep the map fitted to the route. A distant live location
                 // must never zoom the join picker out to another city.
-                if let currentPosition, isVisible(currentPosition) {
+                if let currentPosition, isNearby(currentPosition) {
                     Annotation("Current position", coordinate: currentPosition) {
                         badge("location.fill", color: .blue, size: 24)
                     }.annotationTitles(.hidden)
@@ -99,11 +99,10 @@ struct TravelOverviewMap: View {
         .id(approach?.id)
     }
 
-    private func isVisible(_ point: CLLocationCoordinate2D) -> Bool {
-        guard let visibleRegion else { return false }
-        let longitude = (point.longitude - visibleRegion.center.longitude).remainder(dividingBy: 360)
-        return abs(longitude) < visibleRegion.span.longitudeDelta * 0.48 &&
-            abs(point.latitude - visibleRegion.center.latitude) < visibleRegion.span.latitudeDelta * 0.48
+    private func isNearby(_ position: CLLocationCoordinate2D) -> Bool {
+        let track = entry.whole.route.track
+        let limit = min(5_000, max(250, track.length * 1.25))
+        return RoutePoint(position).distance(to: track.point(at: 0)) <= limit
     }
 
     @MapContentBuilder
@@ -195,12 +194,12 @@ struct TravelOverviewMap: View {
             .overlay(alignment: .leading) {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(title).font(.caption.bold()).lineLimit(1)
-                    Text(entry.stopText(stop, approach: timing)).font(.caption2)
+                    Text(entry.stopText(stop, approach: timing)).font(.caption2.weight(.medium))
                 }.padding(.horizontal, 9).padding(.vertical, 6)
                     .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 11))
                     .frame(width: 157, alignment: left ? .trailing : .leading)
                     .fixedSize(horizontal: false, vertical: true)
-                    .offset(x: left ? -162 : 26, y: left ? 28 : -15)
+                    .offset(x: left ? -162 : 26, y: passed ? 28 : -17)
             }
             .accessibilityLabel(title + ", " + entry.stopText(stop, approach: timing))
     }

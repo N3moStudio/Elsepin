@@ -279,7 +279,7 @@ enum ValidationFixture {
     @MainActor static func travelDirections(_ start: RoutePlace, _ end: RoutePlace, _ stops: [TripWaypoint],
                                            _ mode: TravelMode, _ walking: Bool,
                                            _ choices: [UUID: RouteLegChoice], _ speed: Double) async throws -> [PlannedRoute] {
-        guard enabled, ["route-identity-travel", "studio-waits"].contains(scenario), stops.isEmpty else { throw TravelEditError.invalidPath }
+        guard enabled, ["route-identity-travel", "studio-waits", "studio-search"].contains(scenario), stops.isEmpty else { throw TravelEditError.invalidPath }
         let middle = -73.979
         let points = [start.coordinate,
                       CLLocationCoordinate2D(latitude: start.coordinate.latitude, longitude: middle),
@@ -1054,7 +1054,11 @@ private struct ValidationWaitEditor: View {
 
     var body: some View {
         if let workspace {
-            TravelStopMap(workspace: workspace, currentPosition: start, back: {}, review: {})
+            if ValidationFixture.scenario == "studio-search" {
+                TravelStopPicker(draft: workspace.routeDraft, currentPosition: start, onReview: {})
+            } else {
+                TravelStopMap(workspace: workspace, currentPosition: start, back: {}, review: {})
+            }
         } else if let errorText {
             Text(errorText)
         } else {
@@ -1295,7 +1299,7 @@ private struct ValidationHost: View {
             else if ValidationFixture.scenario == "home-simple-preview" {
                 RootView(incomingShortcut: $shortcut, incomingSessionDetails: $details, planner: directions.planner)
             }
-            else if ValidationFixture.scenario == "studio-waits" { ValidationWaitEditor() }
+            else if ["studio-waits", "studio-search"].contains(ValidationFixture.scenario) { ValidationWaitEditor() }
             else if ValidationFixture.scenario == "route-identity-disconnected" {
                 // Exercise the real stop picker, planner and recovery even on a
                 // day when the live unsaved-trip test gets connected directions.

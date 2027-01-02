@@ -290,7 +290,7 @@ struct InspectionSurface: ViewModifier {
             if opaque || contrast == .increased {
                 shape.fill(Color(uiColor: .secondarySystemBackground))
             } else if inset {
-                shape.fill(Color(uiColor: .systemBackground).opacity(0.72))
+                shape.fill(Color(uiColor: .systemBackground).opacity(0.66))
             } else if #available(iOS 26, *) {
                 shape.fill(Color(uiColor: .systemBackground).opacity(0.47))
                     .glassEffect(.clear, in: shape)
@@ -392,11 +392,11 @@ private struct SwitchRouteChoices: View {
             Group {
                 if opaque || contrast == .increased {
                     shape.fill(Color(uiColor: .secondarySystemBackground))
-                } else if #available(iOS 26, *) {
-                    shape.fill(Color(uiColor: .systemBackground).opacity(0.32))
-                        .glassEffect(.clear, in: shape)
                 } else {
-                    shape.fill(.ultraThinMaterial)
+                    // Keep the route visible under the sheet. A second glass
+                    // effect here compounds the blur of the iOS presentation.
+                    shape.fill(.ultraThinMaterial.opacity(0.68))
+                        .overlay { shape.fill(Color(uiColor: .systemBackground).opacity(0.30)) }
                 }
             }
             .overlay { shape.strokeBorder(inspectionEdge, lineWidth: 2) }
