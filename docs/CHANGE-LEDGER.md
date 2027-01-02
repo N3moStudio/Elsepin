@@ -1,5 +1,17 @@
 # Elsepin Change Ledger
 
+## Route inspection and draft isolation after build 180
+
+Branch `codex/design001-route-review` starts at `1ab978b`. The [initial iPhone 17 simulator run](https://github.com/N3moStudio/Elsepin/actions/runs/53250682377) at `b2485df` passed both tests on iOS 26.5. Library → Routes → inspect → Switch → Jump selection → Edit → Show route returned to preview and cleared the selection. Cancel dismissed Switch. The direct editor retained a changed origin label after Show and reopen. Close returned to live controls. The 50-item list scrolled correctly. On inspection, the returning tray used the destination instead of the saved route name, and the sheet was too opaque. The second long-list capture had not yet loaded its map tiles.
+
+The [unsigned Release build](https://github.com/N3moStudio/Elsepin/actions/runs/53251296672) at `c5e0f3f` passed the app and extension compile, 1,239 Swift tests and 226 Python checks. New model coverage includes source identity and interrupted sends, manual continuation, crossing ambiguity, wait and traffic rebasing, stable stop IDs, leg changes, detour rollback, title retention, independent finish storage and selective restore. The subsequent camera-gesture test brings the Linux-compatible run to 1,219 passed. That copy excludes the Combine import model and two dependent test files. Counts overlap.
+
+The [follow-up at 62c652b](https://github.com/N3moStudio/Elsepin/actions/runs/53252660093) passed the Library stress case. The second Edit opened. The “Label in this route” menu row was visible, but XCTest could not compute its activation point, so the new saved-title assertion was not reached. The inspection tray let the map show through. The Switch panel still had an extra lower rim and too little contrast. At the owner's request we compared those screens at a matched width and refined this same flow. The new check taps the reported centre of the enabled menu row and still requires the edited label to survive Show and reopen. It also checks swipe dismissal, both choices, unavailable final actions and minimum tap areas.
+
+The revision check at `099eeb4` binds the selected item before confirmation. The sender asks for the current preview revision at dispatch, including edits, dismissal and supersession. All nine switch rule tests passed, with 1,220 total in the Linux-compatible suite.
+
+**Handoff to visual review.** The final code at [0e4cc8f](https://github.com/N3moStudio/Elsepin/actions/runs/53254453858) adjusts the local tray, native Switch sheet, option marks, row tap and swipe test. The Mac build and focused tests were queued at handoff. Collect their evidence before starting another run. The last available images came from `62c652b`. Travel and Jump remain disabled on the review panel. The location adapter is synthetic. The live phone, final styling, route planning screens and button menu remain unverified. No signing, package, merge or release.
+
 ## Connection review after build 180
 
 The review branch builds on the functional work at `699dc2f`. The first Linux pass ran 1,187 Swift tests without failures in a scratch package omitting GPXImportReviewModel and its two Combine-dependent test files. The connection model passed 50 scenarios. The 226 Python tests, source layout, identity and appearance checks passed. The two cellular simulator tests cover the guide, cancellation, independent checks, explicit pin confirmation, one write past the first refresh deadline and Stop. Apple platform and device results are recorded separately when available.

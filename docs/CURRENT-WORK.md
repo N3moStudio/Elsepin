@@ -1,5 +1,9 @@
 # Current work
 
+## Route inspection review · 2 January 2027
+
+The isolated `codex/design001-route-review` branch begins at `1ab978b` after build 180. From Library → Routes, inspect a separate path on Map, use either Edit, then Show route or close to the live trip. The travel and jump buttons stay disabled in this review slice. See [route decisions](ELSEPIN-STYLE.md) and the [test record](CHANGE-LEDGER.md) before enabling more UI. No new package or release. Physical switching, interruption and visual acceptance remain open.
+
 ## Connection review after build 180
 
 On `codex/b326-connection-review` the Connection screens share provider selection, protected pairing recovery, [one Shortcut and manual Airplane Mode](CELLULAR-CONNECT.md). A successful ordinary check remembers the method. Cellular is temporary and leaves LocalDevVPN available for Stop. Confirm movement separately. Session safety has a single-use limit. Keep the normal app target separate from the optional tunnel signing experiment. Device behavior, including disconnected startup, real Shortcut permissions, support for a built-in VPN and physical location recovery, remains open. No IPA or release.
