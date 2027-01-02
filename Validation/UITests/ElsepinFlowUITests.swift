@@ -4803,13 +4803,25 @@ final class ElsepinFlowUITests: XCTestCase {
         XCTAssertTrue(app.buttons["library.review.stop"].exists)
         XCTAssertFalse(app.buttons["Start route"].exists)
         XCTAssertTrue(edit.isHittable)
+        for button in [back, edit, change] {
+            XCTAssertGreaterThanOrEqual(button.frame.height, 44)
+            XCTAssertGreaterThanOrEqual(button.frame.width, 44)
+        }
         captureLayout("route-02-02-inspect", app.screenshot())
         change.tap()
         XCTAssertTrue(options.waitForExistence(timeout: 6))
         XCTAssertTrue(travel.isSelected)
+        let action = app.buttons["library.review.action"]
+        XCTAssertTrue(action.exists)
+        XCTAssertEqual(action.label, "Plan travel route")
+        XCTAssertFalse(action.isEnabled)
         captureLayout("route-02-03-choices", app.screenshot())
         jump.tap()
         XCTAssertTrue(jump.isSelected)
+        XCTAssertFalse(travel.isSelected)
+        XCTAssertEqual(action.label, "Switch and travel")
+        XCTAssertFalse(action.isEnabled)
+        captureLayout("route-02-03b-jump", app.screenshot())
         options.tap()
         XCTAssertTrue(show.waitForExistence(timeout: 8))
         XCTAssertTrue(app.buttons["library.review.editorStop"].exists)
@@ -4823,12 +4835,27 @@ final class ElsepinFlowUITests: XCTestCase {
         XCTAssertTrue(travel.isSelected)
         app.buttons["Cancel"].firstMatch.tap()
         XCTAssertTrue(edit.waitForExistence(timeout: 6))
+        change.tap()
+        let heading = app.staticTexts["Switch route"].firstMatch
+        XCTAssertTrue(heading.waitForExistence(timeout: 6))
+        heading.swipeDown()
+        XCTAssertTrue(heading.waitForNonExistence(timeout: 6))
+        XCTAssertTrue(change.waitForExistence(timeout: 6))
+        XCTAssertTrue(edit.isHittable)
         edit.tap()
         XCTAssertTrue(show.waitForExistence(timeout: 8))
         let origin = app.buttons["Options for Columbus Circle"].firstMatch
         XCTAssertTrue(origin.waitForExistence(timeout: 5))
         origin.tap()
-        app.buttons["Label in this route"].firstMatch.tap()
+        // The iOS 26 context menu can expose a visible row without a usable
+        // accessibility activation point. Tap its reported centre, never fixed pixels.
+        let rename = app.buttons["Label in this route"].firstMatch
+        XCTAssertTrue(rename.waitForExistence(timeout: 6))
+        XCTAssertTrue(rename.isEnabled)
+        let rowFrame = rename.frame
+        XCTAssertFalse(rowFrame.isEmpty)
+        XCTAssertTrue(app.frame.contains(rowFrame))
+        tapCenter(of: rowFrame, in: app.frame)
         let field = app.alerts.textFields.firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.tap()

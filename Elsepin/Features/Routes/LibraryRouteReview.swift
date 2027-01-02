@@ -59,7 +59,7 @@ struct LibraryRouteReviewSheet: View {
     var body: some View {
         routeMap
             .safeAreaInset(edge: .top, spacing: 0) { liveHeader.padding(.horizontal, 16).padding(.top, 6) }
-            .safeAreaInset(edge: .bottom, spacing: 0) { tray.padding(.horizontal, 15).padding(.bottom, 12) }
+            .safeAreaInset(edge: .bottom, spacing: 0) { tray.padding(.horizontal, 15).padding(.bottom, 22).opacity(options ? 0 : 1) }
             .background { StopConfirmationHost(pendingStop: $pendingStop) }
             .sheet(isPresented: $options, onDismiss: {
                 state.dismissChoices()
@@ -102,11 +102,8 @@ struct LibraryRouteReviewSheet: View {
                 if let line {
                     MapPolyline(line).stroke(inspectionInk, style: StrokeStyle(lineWidth: 5.5, lineCap: .round, lineJoin: .round))
                 }
-                Annotation("Route start", coordinate: route.origin.coordinate, anchor: .bottom) {
-                    Image(systemName: "mappin.circle.fill").font(.system(size: 31))
-                        .symbolRenderingMode(.palette).foregroundStyle(.white, inspectionInk.opacity(0.7))
-                        .background(.white, in: Circle()).clipShape(Circle())
-                }
+                Marker("Route start", systemImage: "circle", coordinate: route.origin.coordinate)
+                    .tint(.secondary)
                 Annotation("Finish", coordinate: route.destination.coordinate) {
                     Image(systemName: "flag.checkered").font(.headline).foregroundStyle(.white)
                         .padding(7).background(inspectionInk, in: Circle())
@@ -136,26 +133,28 @@ struct LibraryRouteReviewSheet: View {
     }
 
     private var tray: some View {
-        VStack(spacing: 2) {
+        VStack(spacing: 0) {
             HStack(spacing: 6) {
                 Button {
                     withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) { details.toggle() }
                 } label: {
                     HStack(spacing: 6) {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(route.name).font(.body.bold()).lineLimit(2)
+                            Text(route.name).font(.body.weight(.heavy)).lineLimit(2)
                             Text("Preview · " + JourneyText.distance(route.track.length))
-                                .font(.footnote.weight(.medium)).foregroundStyle(.secondary)
+                                .font(.footnote.weight(.medium)).foregroundStyle(inspectionDetail)
                         }
                         Spacer(minLength: 0)
                         Image(systemName: "chevron.down").font(.caption.bold()).foregroundStyle(.secondary)
                             .rotationEffect(.degrees(details ? 180 : 0))
                     }.contentShape(Rectangle()).frame(minHeight: 44)
                 }.buttonStyle(.plain).accessibilityIdentifier("library.review.steps")
-                Button("Edit", action: edit)
-                    .font(.subheadline.bold()).foregroundStyle(Color(uiColor: .link))
-                    .frame(minWidth: 56, minHeight: 44).modifier(InspectionSurface(radius: 24))
-                    .disabled(unavailable).accessibilityIdentifier("library.review.edit")
+                Button(action: edit) {
+                    Text("Edit").font(.body.bold()).foregroundStyle(Color(uiColor: .link))
+                        .frame(minWidth: 54, minHeight: 36).modifier(InspectionSurface(radius: 19, inset: true))
+                        .frame(minHeight: 44).contentShape(Rectangle())
+                }.buttonStyle(.plain).disabled(unavailable).opacity(unavailable ? 0.5 : 1)
+                    .accessibilityIdentifier("library.review.edit")
             }
             if stale { Text("Saved route changed. Reopen it in Library.").font(.footnote) }
             if let save = review.saveImport {
@@ -180,31 +179,35 @@ struct LibraryRouteReviewSheet: View {
             HStack(spacing: 10) {
                 Button(action: returnToMap) {
                     Image(systemName: "xmark").font(.headline).foregroundStyle(.primary)
-                        .frame(width: 44, height: 44).modifier(InspectionSurface(radius: 22))
+                        .frame(width: 36, height: 36).modifier(InspectionSurface(radius: 18, inset: true))
+                        .frame(width: 44, height: 44).contentShape(Rectangle())
                 }.buttonStyle(.plain).accessibilityLabel("Return to current route")
                     .accessibilityIdentifier("library.review.return")
                 Button {
                     state.openChoices()
                     options = true
                 } label: {
-                    Label("Switch", systemImage: "play.fill").font(.subheadline.bold())
-                        .frame(maxWidth: .infinity, minHeight: 44)
+                    Label("Switch", systemImage: "play.fill").font(.body.bold())
+                        .frame(maxWidth: .infinity, minHeight: 40)
                         .foregroundStyle(.white).background(inspectionInk, in: RoundedRectangle(cornerRadius: 11))
+                        .frame(minHeight: 44).contentShape(Rectangle())
                 }.buttonStyle(.plain).disabled(unavailable).opacity(unavailable ? 0.5 : 1)
                     .accessibilityIdentifier("library.review.switch")
             }
         }
-        .padding(.horizontal, 14).padding(.vertical, 5)
-        .modifier(InspectionSurface(radius: 21))
+        .padding(.horizontal, 14).padding(.bottom, 1)
+        .modifier(InspectionSurface(radius: 18))
     }
 }
 
 private let inspectionInk = Color(red: 0.18, green: 0.23, blue: 0.25)
 
+private let inspectionDetail = Color(uiColor: .label).opacity(0.76)
+
 /// A route-local finish, independent of the map controls preference.
 private struct InspectionSurface: ViewModifier {
     let radius: CGFloat
-    var sheet = false
+    var inset = false
     @Environment(\.accessibilityReduceTransparency) private var opaque
     @Environment(\.colorSchemeContrast) private var contrast
     func body(content: Content) -> some View {
@@ -213,14 +216,14 @@ private struct InspectionSurface: ViewModifier {
             if opaque || contrast == .increased {
                 shape.fill(Color(uiColor: .secondarySystemBackground))
             } else if #available(iOS 26, *) {
-                shape.fill(Color(uiColor: .systemBackground).opacity(sheet ? 0.39 : 0.60))
+                shape.fill(Color(uiColor: .systemBackground).opacity(0.60))
                     .glassEffect(.clear, in: shape)
             } else {
                 shape.fill(.ultraThinMaterial)
             }
         }
-        .overlay { shape.stroke(.white.opacity(0.62), lineWidth: sheet ? 1.5 : 0.8).allowsHitTesting(false) }
-        .shadow(color: .black.opacity(0.10), radius: 5, y: 2)
+        .overlay { shape.stroke(.white.opacity(0.62), lineWidth: 0.8).allowsHitTesting(false) }
+        .shadow(color: .black.opacity(inset ? 0.05 : 0.10), radius: inset ? 2 : 5, y: inset ? 1 : 2)
     }
 }
 
@@ -235,68 +238,123 @@ private struct SwitchRouteChoices: View {
     let edit: () -> Void
     let select: (Bool) -> Void
     @Environment(\.dynamicTypeSize) private var textSize
+    @Environment(\.accessibilityReduceTransparency) private var opaque
+    @Environment(\.colorSchemeContrast) private var contrast
+    @ScaledMetric(relativeTo: .subheadline) private var detailSize: CGFloat = 14
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 HStack {
                     headerButton("Cancel", action: cancel)
+                        .frame(minWidth: 78, alignment: .leading)
                     Spacer(minLength: 4)
-                    Text("Switch route").font(.title3.bold()).multilineTextAlignment(.center)
+                    Text("Switch route").font(.headline.weight(.heavy)).multilineTextAlignment(.center)
                     Spacer(minLength: 4)
-                    headerButton("Edit", action: edit).accessibilityIdentifier("library.review.choiceEdit")
+                    headerButton("Edit", action: edit)
+                        .frame(minWidth: 78, alignment: .trailing)
+                        .accessibilityIdentifier("library.review.choiceEdit")
                 }
                 VStack(alignment: .leading, spacing: 3) {
-                    Label(imported ? "Imported route" : "Saved route", systemImage: "bookmark")
-                        .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                    HStack(spacing: 5) {
+                        Image(systemName: "bookmark").accessibilityHidden(true)
+                        Text(imported ? "Imported route" : "Saved route")
+                    }.font(.footnote.weight(.semibold)).foregroundStyle(inspectionDetail)
                     Text(title).font(.title2.bold()).fixedSize(horizontal: false, vertical: true)
                     Text(moving ? "\(live) keeps moving until you switch." : "\(live) · \(status)")
-                        .font(.subheadline).fixedSize(horizontal: false, vertical: true)
+                        .font(.system(size: detailSize, design: .rounded)).fixedSize(horizontal: false, vertical: true)
                 }.padding(.horizontal, 4)
                 VStack(spacing: 0) {
-                    choice(false, "Travel to start", "Choose the path, stops and speeds.", "point.topleft.down.curvedto.point.bottomright.up")
+                    choice(false, "Travel to start", "Choose the path, stops and speeds.")
                     Divider().padding(.leading, 50)
-                    choice(true, "Jump to start", "Move instantly, then follow the route.", "location")
+                    choice(true, "Jump to start", "Move instantly, then follow the route.")
                 }.modifier(InspectionSurface(radius: 21))
                 // This review stops at Edit. No authority to dispatch a location.
                 Button(action: {}) {
                     Text(jumping ? "Switch and travel" : "Plan travel route").font(.headline)
                         .frame(maxWidth: .infinity, minHeight: 50)
-                        .foregroundStyle(.white).background(inspectionInk.opacity(0.92), in: RoundedRectangle(cornerRadius: 16))
-                }.buttonStyle(.plain).disabled(true)
+                        .foregroundStyle(.white)
+                }
+                    .buttonStyle(.plain).disabled(true)
+                    .background(inspectionInk.opacity(0.92), in: RoundedRectangle(cornerRadius: 16))
+                    .accessibilityIdentifier("library.review.action")
                     .accessibilityHint("Unavailable during route inspection review")
             }
             .padding(.horizontal, 18).padding(.top, 20).padding(.bottom, 10)
         }
         .scrollBounceBehavior(.basedOnSize)
-        .modifier(InspectionSurface(radius: 38, sheet: true))
-        .presentationDetents(textSize.isAccessibilitySize ? [.large] : [.height(374), .large])
-        .presentationCornerRadius(38).presentationDragIndicator(.visible)
-        .presentationBackground(.clear)
+        .ignoresSafeArea(.container, edges: .bottom)
+        .presentationDetents(textSize.isAccessibilitySize ? [.large] : [.height(355), .large])
+        .presentationCornerRadius(40).presentationDragIndicator(.visible)
+        .presentationBackground {
+            // The sheet owns the entire background, including the bottom safe area.
+            // Putting a second glass panel behind the scroll view creates a false edge.
+            let shape = RoundedRectangle(cornerRadius: 40, style: .continuous)
+            Group {
+                if opaque || contrast == .increased {
+                    shape.fill(Color(uiColor: .secondarySystemBackground))
+                } else if #available(iOS 26, *) {
+                    shape.fill(Color(uiColor: .systemBackground).opacity(0.18))
+                        .glassEffect(.clear, in: shape)
+                } else {
+                    shape.fill(.ultraThinMaterial)
+                }
+            }
+            .overlay { shape.strokeBorder(.white.opacity(0.70), lineWidth: 1.5) }
+            .ignoresSafeArea()
+        }
     }
 
     private func headerButton(_ text: String, action: @escaping () -> Void) -> some View {
         Button(text, action: action).font(.body.weight(.medium)).foregroundStyle(Color(uiColor: .link))
-            .padding(.horizontal, 14).frame(minWidth: 66, minHeight: 44)
+            .padding(.horizontal, 12).frame(minWidth: 61, minHeight: 44)
             .modifier(InspectionSurface(radius: 23))
     }
 
-    private func choice(_ jump: Bool, _ name: String, _ subtitle: String, _ icon: String) -> some View {
+    private func choice(_ jump: Bool, _ name: String, _ subtitle: String) -> some View {
         Button { select(jump) } label: {
             HStack(spacing: 12) {
-                Image(systemName: icon).font(.title3).frame(width: 24)
+                Group {
+                    if jump { Image(systemName: "location").font(.title3.weight(.medium)) }
+                    else { TravelLine().stroke(style: StrokeStyle(lineWidth: 1.7, lineCap: .round)).frame(width: 20, height: 18) }
+                }
+                .foregroundStyle(inspectionDetail).frame(width: 24).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(name).font(.headline)
-                    Text(subtitle).font(.subheadline).fixedSize(horizontal: false, vertical: true)
+                    Text(subtitle).font(.system(size: detailSize, design: .rounded)).fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 0)
-                Image(systemName: jumping == jump ? "checkmark.circle.fill" : "circle")
-                    .font(.title2).foregroundStyle(jumping == jump ? Color.blue : Color.secondary)
+                Group {
+                    if jumping == jump {
+                        Circle().fill(Color.blue)
+                            .overlay { Image(systemName: "checkmark").font(.system(size: 12, weight: .bold)).foregroundStyle(.white) }
+                    } else {
+                        Circle().strokeBorder(.secondary, lineWidth: 1.5)
+                    }
+                }.frame(width: 20, height: 20).accessibilityHidden(true)
             }
             .padding(.horizontal, 14).padding(.vertical, 6)
-            .frame(minHeight: 70).contentShape(Rectangle())
+            .frame(minHeight: 67).contentShape(Rectangle())
         }
         .buttonStyle(.plain).accessibilityAddTraits(jumping == jump ? .isSelected : [])
         .accessibilityIdentifier(jump ? "library.review.jump" : "library.review.travel")
+    }
+}
+
+/// Two turns distinguish planning an approach from a direct jump.
+private struct TravelLine: Shape {
+    func path(in rect: CGRect) -> Path {
+        let w = rect.width, h = rect.height
+        let r = h / 6
+        var path = Path()
+        path.addEllipse(in: CGRect(x: 0, y: 0, width: 2 * r, height: 2 * r))
+        path.move(to: CGPoint(x: 2 * r, y: r))
+        path.addArc(center: CGPoint(x: w - 2 * r, y: 2 * r), radius: r,
+                    startAngle: .degrees(-90), endAngle: .degrees(90), clockwise: false)
+        path.addArc(center: CGPoint(x: 2 * r, y: 4 * r), radius: r,
+                    startAngle: .degrees(-90), endAngle: .degrees(90), clockwise: true)
+        path.addLine(to: CGPoint(x: w - 2 * r, y: 5 * r))
+        path.addEllipse(in: CGRect(x: w - 2 * r, y: 4 * r, width: 2 * r, height: 2 * r))
+        return path
     }
 }
