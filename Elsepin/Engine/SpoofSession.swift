@@ -1364,6 +1364,8 @@ final class SpoofSession: ObservableObject {
     private struct PendingRouteSwitch {
         let review: RouteSwitchReview
         let first: PreparedRoute
+        let selection: RouteSelectionSnapshot
+        let library: TripLibrary
         let onStarted: () -> Void
     }
     @Published private var switchAuthorization = RouteSwitchAuthorization()
@@ -1444,14 +1446,26 @@ final class SpoofSession: ObservableObject {
         switchAuthorization.dismiss(review.id)
     }
 
+    private func currentSelection(_ selection: RouteSelectionSnapshot, revision: UUID,
+                                  library: TripLibrary) -> Bool {
+        guard library.isCurrentWorkspace, selection.original == nil || library.isReady else { return false }
+        let context = RouteReviewContext(workspace: AppDataWorkspace.shared.context.generation,
+                                         generation: epoch, journeyID: activeRoute?.id)
+        let current = selection.original.flatMap { saved in library.trips.first { $0.id == saved.id } }
+        return selection.matches(now: context, revision: revision, current: current)
+    }
+
     /// Only Switch and travel or Start travel route may enqueue this. The
     /// original route worker owns the handoff, including any pending refresh.
     @discardableResult
     func commitRouteSwitch(_ review: RouteSwitchReview, to target: PreparedRoute, via approach: PreparedRoute? = nil,
+                           selection: RouteSelectionSnapshot, revision: UUID, library: TripLibrary,
                            pairing: PairingStore, onStarted: @escaping () -> Void = {}) -> Bool {
         guard !routeSwitchPending else { return false }
         let issue = switchIssue(review)
         guard issue == nil, pairing === activePairingStore, target.nextRoute == nil,
+              currentSelection(selection, revision: revision, library: library),
+              target.editingTripID == nil || target.editingTripID == selection.original?.id,
               switchDraft(target) == review.target, switchAction(target: review.target, via: approach) == review.action,
               switchAuthorization.confirm(review.id, now: ProcessInfo.processInfo.systemUptime) else {
             switchAuthorization.dismiss(review.id)
@@ -1459,7 +1473,8 @@ final class SpoofSession: ObservableObject {
             return false
         }
         routeSwitchIssue = nil
-        pendingSwitch = PendingRouteSwitch(review: review, first: approach ?? target, onStarted: onStarted)
+        pendingSwitch = PendingRouteSwitch(review: review, first: approach ?? target,
+                                           selection: selection, library: library, onStarted: onStarted)
         closePausedRefresh()
         routeControls.signal()
         return true
@@ -1478,6 +1493,7 @@ final class SpoofSession: ObservableObject {
         let review = request.review
         let issue = switchIssue(review)
         guard issue == nil, pairing === activePairingStore, SessionLifetime.shared.acceptsWrite(writeToken),
+              currentSelection(request.selection, revision: request.selection.revision, library: request.library),
               switchAuthorization.dispatch(review.id, now: ProcessInfo.processInfo.systemUptime) else {
             resetRouteSwitch()
             routeSwitchIssue = (issue ?? .changed).rawValue

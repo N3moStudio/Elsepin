@@ -113,3 +113,16 @@ struct RouteSwitchAuthorization {
         return interrupted ? .hold : .replace
     }
 }
+
+/// Retain the source Library revision even when Join builds a new unsaved
+/// suffix. The visible route's UUID alone cannot detect a saved item update.
+struct RouteSelectionSnapshot {
+    let context: RouteReviewContext
+    let revision: UUID
+    let original: SavedTrip?
+
+    func matches(now: RouteReviewContext, revision: UUID, current: SavedTrip?) -> Bool {
+        self.revision == revision && context.destination(now: now, blocked: false) == .preview &&
+            original == current
+    }
+}

@@ -137,4 +137,18 @@ final class RouteSwitchTests: XCTestCase {
         XCTAssertNotEqual(manual, .travel(initial, automatically: true))
         XCTAssertNotEqual(manual, .jump)
     }
+
+    func testSameIDChangedDestinationOrNewInspectionRequiresFreshConfirmation() {
+        let live = RouteReviewContext(workspace: source.workspace, generation: source.epoch, journeyID: source.route)
+        let original = draft(join, end).trip
+        let ticket = RouteSelectionSnapshot(context: live, revision: UUID(), original: original)
+        XCTAssertTrue(ticket.matches(now: live, revision: ticket.revision, current: original))
+        var moved = original
+        moved.points[1] = current
+        XCTAssertFalse(ticket.matches(now: live, revision: ticket.revision, current: moved))
+        XCTAssertFalse(ticket.matches(now: live, revision: ticket.revision, current: nil))
+        XCTAssertFalse(ticket.matches(now: live, revision: UUID(), current: original))
+        let imported = RouteSelectionSnapshot(context: live, revision: UUID(), original: nil)
+        XCTAssertTrue(imported.matches(now: live, revision: imported.revision, current: nil))
+    }
 }
