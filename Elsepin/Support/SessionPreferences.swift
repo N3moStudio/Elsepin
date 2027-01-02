@@ -56,6 +56,11 @@ final class SessionPreferences: ObservableObject {
             defaults.set(value, forKey: "locus.mapPinSize")
         }
     }
+    @Published var stopPauseFinish: StopPauseFinish {
+        didSet {
+            if oldValue != stopPauseFinish { defaults.set(stopPauseFinish.rawValue, forKey: StopPauseFinish.key) }
+        }
+    }
     @Published var material: AppearanceMaterial {
         didSet {
             guard material != oldValue,
@@ -158,6 +163,7 @@ final class SessionPreferences: ObservableObject {
         let branding = ElsepinAppearanceSelection(defaults: defaults)
         visualStyle = branding.style
         iconSelection = ElsepinAppearanceSelection(defaults: device).icon
+        stopPauseFinish = StopPauseFinish.stored(in: defaults)
         material = AppearanceOverrides.stored(in: defaults).material
         interfaceScale = InterfaceScale.stored(in: defaults)
         connectionCheckSeconds = SessionTiming.checkSeconds(defaults.object(forKey: "shift.connectionCheckSeconds") as? Int ?? SessionTiming.defaultCheckSeconds)
@@ -229,6 +235,7 @@ final class SessionPreferences: ObservableObject {
         appearance = fresh.appearance; appLockEnabled = fresh.appLockEnabled
         hideInAppSwitcher = fresh.hideInAppSwitcher; saveRecentLocations = fresh.saveRecentLocations
         recentHistoryRetention = fresh.recentHistoryRetention; panelShortcuts = fresh.panelShortcuts
+        stopPauseFinish = fresh.stopPauseFinish
         material = fresh.material
         visualStyle = fresh.visualStyle
         publishAppearance()

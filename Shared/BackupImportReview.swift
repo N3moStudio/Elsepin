@@ -21,12 +21,12 @@ enum BackupSettingGroup: String, CaseIterable, Identifiable {
 
 enum BackupSettingKey: String, CaseIterable, Identifiable {
     case mapInterface, showVPNShortcut
-    case interfaceScale, mapPinSize, turnJumpLeadSeconds
+    case interfaceScale, mapPinSize, turnJumpLeadSeconds, stopPauseFinish
     case visualStyle, material, glassPanel, speedUnit, smoothMovement, preferWalkingPaths, shortcuts, walkSpeed, runSpeed, cycleSpeed, eBikeSpeed, driveSpeed, liveActivities, hideLocation, hideIslandLocation, lockScreenProgress, islandProgress, islandTimer, showFindMyStatus, showLife360Status, connectionAlerts, reminderMinutes, autoStopMinutes, connectionCheckSeconds, saveRecentLocations, recentHistoryRetention, mapStyle, showSavedPinsOnMap, showNamedAreasOnMap
     var id: String { rawValue }
     var group: BackupSettingGroup {
         switch self {
-        case .visualStyle, .material, .glassPanel, .interfaceScale, .mapStyle, .showSavedPinsOnMap, .showNamedAreasOnMap, .mapPinSize, .mapInterface, .showVPNShortcut:
+        case .visualStyle, .material, .stopPauseFinish, .glassPanel, .interfaceScale, .mapStyle, .showSavedPinsOnMap, .showNamedAreasOnMap, .mapPinSize, .mapInterface, .showVPNShortcut:
             return .appearanceAndMap
         case .speedUnit, .smoothMovement, .turnJumpLeadSeconds, .preferWalkingPaths, .shortcuts, .walkSpeed, .runSpeed, .cycleSpeed, .eBikeSpeed, .driveSpeed:
             return .movement
@@ -42,6 +42,7 @@ enum BackupSettingKey: String, CaseIterable, Identifiable {
         switch self {
         case .visualStyle: return "Theme"
         case .material: return "Surfaces"
+        case .stopPauseFinish: return "Stop & Pause buttons"
         case .interfaceScale: return "Interface size"
         case .glassPanel: return "Liquid Glass (legacy setting)"
         case .speedUnit: return "Speed units"
@@ -80,6 +81,7 @@ enum BackupSettingKey: String, CaseIterable, Identifiable {
         switch self {
         case .visualStyle: return p.visualStyle.map { .text($0.title) }
         case .material: return p.material.map { .text($0.title) }
+        case .stopPauseFinish: return p.stopPauseFinish.map { .text($0.title) }
         case .glassPanel: return nil // Legacy duplicate field.
         case .interfaceScale: return p.resolvedInterfaceScale.map { .text($0.title) }
         case .speedUnit: return p.speedUnit.map { .text($0.title) }
@@ -136,6 +138,7 @@ enum BackupSettingKey: String, CaseIterable, Identifiable {
         switch self {
         case .visualStyle: current.visualStyle = incoming.visualStyle
         case .material: current.material = incoming.material
+        case .stopPauseFinish: current.stopPauseFinish = incoming.stopPauseFinish
         case .glassPanel: break
         case .interfaceScale: current.setInterfaceScale(incoming.resolvedInterfaceScale)
         case .speedUnit: current.speedUnit = incoming.speedUnit

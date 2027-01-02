@@ -60,6 +60,7 @@ struct BackupPreferences: Codable, Equatable {
     var speedUnit: SpeedUnit? = nil
     var visualStyle: ElsepinVisualStyle? = nil
     var material: AppearanceMaterial? = nil
+    var stopPauseFinish: StopPauseFinish? = nil
     var font: AppearanceFont? = nil
     var textSize: AppearanceTextSize? = nil
     var interfaceScale: InterfaceScale? = nil

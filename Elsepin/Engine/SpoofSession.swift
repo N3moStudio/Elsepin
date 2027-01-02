@@ -694,6 +694,7 @@ final class SpoofSession: ObservableObject {
             visualStyle: preferences.visualStyle, material: preferences.material,
             font: AppearanceFixed.font, textSize: AppearanceFixed.textSize,
             turnJumpLeadSeconds: preferences.turnJumpLeadSeconds)
+        backup.stopPauseFinish = preferences.stopPauseFinish
         backup.setInterfaceScale(preferences.interfaceScale)
         return backup
     }
@@ -730,6 +731,7 @@ final class SpoofSession: ObservableObject {
             usualSpeeds = settings.usualSpeeds
             if let style = settings.visualStyle { preferences.visualStyle = style }
             if let material = settings.material { preferences.material = material }
+            if let finish = settings.stopPauseFinish { preferences.stopPauseFinish = finish }
             if let scale = settings.resolvedInterfaceScale { preferences.interfaceScale = scale }
             if let lead = settings.turnJumpLeadSeconds { preferences.turnJumpLeadSeconds = lead }
             preferences.appearance = "theme"

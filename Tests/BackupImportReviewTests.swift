@@ -2,6 +2,24 @@ import XCTest
 @testable import SessionPresentation
 
 final class BackupImportReviewTests: XCTestCase {
+    func testRouteButtonFinishImportsWithoutChangingMapSurfaces() throws {
+        var current = try context()
+        current.preferences.stopPauseFinish = .solid
+        current.preferences.material = .solid
+        var backup = try sample("Shift-Settings-Test")
+        backup.preferences?.material = .glass
+        let old = BackupImportReview(backup: backup, current: current)
+        XCTAssertFalse(old.changes.contains { $0.key == .stopPauseFinish })
+        XCTAssertEqual(try old.plan(BackupImportSelection(settings: [.material])).preferences?.stopPauseFinish, .solid)
+        backup.preferences?.stopPauseFinish = .glass
+        let decoded = try LibraryBackup.decode(backup.encoded())
+        let review = BackupImportReview(backup: decoded, current: current)
+        let imported = try XCTUnwrap(review.plan(BackupImportSelection(settings: [.stopPauseFinish])).preferences)
+        var expected = current.preferences
+        expected.stopPauseFinish = .glass
+        XCTAssertEqual(imported, expected)
+    }
+
     func testTurnJumpLeadImportsSelectivelyAndPreservesLegacyChoice() throws {
         var current = try context()
         current.preferences.turnJumpLeadSeconds = 7

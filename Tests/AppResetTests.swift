@@ -62,6 +62,26 @@ final class AppResetTests: XCTestCase {
             XCTAssertTrue(MovementDefaults.loadSmoothMovement(from: defaults), scope.rawValue)
         }
     }
+    func testRouteControlsStaySeparateFromMapAppearanceAndReset() throws {
+        let personal = try storage(), demo = try storage()
+        personal.set(true, forKey: "locus.glassPanel")
+        XCTAssertEqual(StopPauseFinish.stored(in: personal), .solid)
+        personal.set("unknown", forKey: StopPauseFinish.key)
+        XCTAssertEqual(StopPauseFinish.stored(in: personal), .solid)
+        for scope in AppResetScope.allCases {
+            personal.set("glass", forKey: StopPauseFinish.key)
+            let choice = StopPauseFinish.stored(in: personal)
+            XCTAssertEqual(choice, .glass)
+            XCTAssertEqual(choice.resolved(supportsGlass: false, reduceTransparency: false, increasedContrast: false), .solid)
+            XCTAssertEqual(choice.resolved(supportsGlass: true, reduceTransparency: true, increasedContrast: false), .solid)
+            XCTAssertEqual(choice.resolved(supportsGlass: true, reduceTransparency: false, increasedContrast: true), .solid)
+            XCTAssertEqual(StopPauseFinish.stored(in: personal), .glass)
+            XCTAssertEqual(StopPauseFinish.stored(in: demo), .solid)
+            AppResetRules.clearPreferences(in: personal, scope: scope)
+            XCTAssertEqual(StopPauseFinish.stored(in: personal), .solid)
+        }
+    }
+
     func testInterfaceScaleLoadsFromItsWorkspaceAndResetsToUltraCompact() throws {
         let personal = try storage()
         let demo = try storage()
