@@ -25,4 +25,42 @@ final class RouteReviewContextTests: XCTestCase {
             XCTAssertNil(original.destination(now: later, blocked: false))
         }
     }
+
+    func testBothEditorsReturnToPreviewAndNeverReuseAChoice() throws {
+        let live = RouteReviewContext(workspace: UUID(), generation: 3, journeyID: UUID())
+        let id = UUID()
+        var state = RouteInspection(context: live, savedID: id, draft: "A")
+        let direct = try XCTUnwrap(state.beginEdit())
+        XCTAssertNil(state.beginEdit())
+        let initial = state.revision
+        XCTAssertTrue(state.show("B", ticket: direct, now: live, blocked: false))
+        XCTAssertNotEqual(initial, state.revision)
+        state.openChoices()
+        state.choose(.jump)
+        let second = try XCTUnwrap(state.beginEdit())
+        state.dismissChoices()
+        XCTAssertEqual(state.pane, .editing(second))
+        XCTAssertEqual(state.draft, "B")
+        XCTAssertFalse(state.show("late", ticket: direct, now: live, blocked: false))
+        XCTAssertTrue(state.show("C", ticket: second, now: live, blocked: false))
+        XCTAssertEqual(state.pane, .preview)
+        state.openChoices()
+        XCTAssertEqual(state.pane, .choices(.travel))
+        state.dismissChoices()
+        XCTAssertEqual(state.draft, "C")
+        XCTAssertEqual(state.savedID, id)
+    }
+
+    func testCancelledImportedEditOrEndedTripCannotApply() throws {
+        let live = RouteReviewContext(workspace: UUID(), generation: 3, journeyID: UUID())
+        var state = RouteInspection(context: live, savedID: nil, draft: 1)
+        let ticket = try XCTUnwrap(state.beginEdit())
+        let ended = RouteReviewContext(workspace: live.workspace, generation: 4, journeyID: nil)
+        XCTAssertFalse(state.show(2, ticket: ticket, now: ended, blocked: false))
+        XCTAssertFalse(state.show(2, ticket: ticket, now: live, blocked: true))
+        state.cancelEdit()
+        XCTAssertFalse(state.show(2, ticket: ticket, now: live, blocked: false))
+        XCTAssertEqual(state.draft, 1)
+        XCTAssertNil(state.savedID)
+    }
 }
