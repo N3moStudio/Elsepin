@@ -93,15 +93,21 @@ struct TravelOverviewMap: View {
             badge("location.fill", color: .blue, size: compact ? 18 : 24)
         }.annotationTitles(.hidden)
         if !compact {
+            // Keep the leg caption above the departure and numbered pauses.
+            // Padding is part of the annotation bounds used for the initial fit.
             Annotation("Travel", coordinate: route.track.point(at: route.track.length * 0.36).coordinate,
-                       anchor: .trailing) {
+                       anchor: .bottomTrailing) {
                 segment("1", "Travel", route, color: .blue)
+                    .padding(.bottom, 38)
+                    .accessibilityIdentifier("travel.overview.approach")
             }.annotationTitles(.hidden)
             ForEach(Array(route.stops.enumerated()), id: \.element.id) { index, stop in
                 Annotation(stop.name, coordinate: route.track.point(at: stop.metres).coordinate) {
                     Text("\(index + 1)").font(.caption.bold()).foregroundStyle(.white)
                         .frame(width: 24, height: 24).background(inspectionInk, in: Circle())
                         .overlay { Circle().stroke(.white, lineWidth: 2) }
+                        .accessibilityLabel("Travel stop \(index + 1), " + stop.name)
+                        .accessibilityIdentifier("travel.overview.stop.\(index + 1)")
                 }.annotationTitles(.hidden)
             }
         }

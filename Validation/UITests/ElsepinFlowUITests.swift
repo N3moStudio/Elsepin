@@ -5089,6 +5089,44 @@ final class ElsepinFlowUITests: XCTestCase {
         return (first, second, review)
     }
 
+    func testTravelTwoStopOverviewAndEdit() {
+        openTravelPlanner(join: true)
+        let add = app.buttons["travel.plan.add"]
+        XCTAssertTrue(add.waitForExistence(timeout: 8))
+        add.tap()
+        let choose = app.buttons["travel.stops.chooseMap"]
+        XCTAssertTrue(choose.waitForExistence(timeout: 8))
+        choose.tap()
+        let (_, _, review) = placeTravelStops()
+        review.tap()
+        let wait = app.buttons["travel.plan.wait.2"]
+        XCTAssertTrue(wait.waitForExistence(timeout: 8))
+        let show = app.buttons["travel.plan.show"]
+        show.tap()
+        let start = app.buttons["travel.start"]
+        XCTAssertTrue(start.waitForExistence(timeout: 10))
+        XCTAssertFalse(start.isEnabled)
+        captureLayout("travel-13-overview", app.screenshot())
+        // MapKit may group annotations under a single accessibility element.
+        // Check their individual frames when exported and always capture the map.
+        let nodes = app.descendants(matching: .any)
+        let caption = nodes["travel.overview.approach"].firstMatch
+        let pin = nodes["travel.overview.stop.1"].firstMatch
+        if caption.exists && pin.exists {
+            XCTAssertLessThan(caption.frame.midY, pin.frame.minY)
+        }
+        app.buttons["travel.edit"].tap()
+        XCTAssertTrue(wait.waitForExistence(timeout: 8))
+        XCTAssertTrue(wait.label.contains("1 min"))
+        let back = app.buttons["travel.plan.back"]
+        XCTAssertTrue(back.isHittable)
+        back.tap()
+        XCTAssertTrue(start.waitForExistence(timeout: 8))
+        XCTAssertFalse(start.isEnabled)
+        app.buttons["travel.close"].tap()
+        XCTAssertTrue(app.buttons["session.stop"].waitForExistence(timeout: 8))
+    }
+
     func testTravelWaitCameraAndApplyAll() {
         openTravelPlanner(join: true)
         let add = app.buttons["travel.plan.add"]
