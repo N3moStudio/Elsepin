@@ -2,7 +2,9 @@
 
 ## 11A · Connection appearance after build 180
 
-Isolated 11A presentation change from `1ab978b` on `codex/11a-connection-visual`. The prior iPhone 17 simulator capture in [the Connection recheck](https://github.com/N3moStudio/Elsepin/actions/runs/53241971073) showed the check interval below the first viewport. A new focused test captures the actual Settings entry, Connection and reopening at standard system text size. Native execution and visual review are pending.
+Isolated 11A presentation change from `1ab978b` on `codex/11a-connection-visual`. The prior iPhone 17 simulator capture in [the Connection recheck](https://github.com/N3moStudio/Elsepin/actions/runs/53241971073) showed the check interval below the first viewport. A new focused test captures the actual Settings entry, Connection and reopening at standard system text size. The [first native pass](https://github.com/N3moStudio/Elsepin/actions/runs/53250345108) at `7172a25` passed 5/5 tests including setup, pairing and Cellular. Image inspection found a wrapped Connection Doctor label and an interval value overlapped by the tab bar.
+
+The [focused follow-up](https://github.com/N3moStudio/Elsepin/actions/runs/53252052719) at `51906ee` passed 2/2 tests on iPhone 17, iOS 26.5, standard system text and the default app scale. Doctor and Manage pairing measured 175 and 155 points wide with 44-point heights. Doctor fit one line. The interval ended at y=780, above the native tab bar at y=791. Increment and decrement restored the original 10 seconds. Find My & Life360 opened after scrolling. Entry and reopening PNGs matched byte for byte. The provider test passed after returning from LocalDevVPN setup. The lower row remains faintly visible through the system tab bar. Physical service behavior, other sizes and owner visual acceptance remain open. No app packaging.
 
 ## Connection review after build 180
 

@@ -2,7 +2,7 @@
 
 ## 11A · Connection appearance after build 180
 
-On `codex/11a-connection-visual` from `1ab978b`, Settings → Connection follows the approved Studio 11A reference. A targeted simulator comparison and owner review are pending. Keep this work separate from route inspection and from the shared map sheet. No build number or release change.
+On `codex/11a-connection-visual` from `1ab978b`, Settings → Connection follows the approved Studio 11A reference. Native checks on iPhone 17, iOS 26.5 passed at `51906ee`. Owner visual approval is pending. See [11A evidence](CHANGE-LEDGER.md#11a--connection-appearance-after-build-180). Keep this work separate from route inspection and from the shared map sheet. No build number or release change.
 
 ## Connection review after build 180
 
